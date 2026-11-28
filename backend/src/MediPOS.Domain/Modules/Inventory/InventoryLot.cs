@@ -7,7 +7,8 @@ public sealed class InventoryLot
     public Guid TenantId { get; private set; }
     public Guid BranchId { get; private set; }
     public Guid BusinessProductId { get; private set; }
-    public Guid SourcePurchaseLineId { get; private set; }
+    public Guid? SourcePurchaseLineId { get; private set; }
+    public Guid? SourceOpeningLineId { get; private set; }
     public Guid? SourceTransferLotAllocationId { get; private set; }
     public string? BatchNumber { get; private set; }
     public DateOnly? ExpirationDate { get; private set; }
@@ -33,6 +34,23 @@ public sealed class InventoryLot
             CreatedAt = now.ToUniversalTime(),
         };
     }
+    public static InventoryLot ReceiveOpening(InventoryOpeningLine line, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(line);
+        return new()
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = line.TenantId,
+            BranchId = line.BranchId,
+            BusinessProductId = line.BusinessProductId,
+            SourceOpeningLineId = line.Id,
+            QuantityAvailableBase = line.QuantityBase,
+            BatchNumber = line.BatchNumber,
+            ExpirationDate = line.ExpirationDate,
+            CreatedAt = now.ToUniversalTime()
+        };
+    }
+
     public decimal PreviewAdjustment(decimal delta)
     {
         if (delta == 0) throw new ArgumentException("Adjustment delta cannot be zero.", nameof(delta));
@@ -47,10 +65,20 @@ public sealed class InventoryLot
         if (!allocation.ReceivedQuantityBase.HasValue || allocation.ReceivedQuantityBase.Value <= 0 || now.ToUniversalTime() < allocation.CreatedAt)
             throw new ArgumentException("Positive recorded allocation receipt is required.");
         allocation.ValidateReceived(allocation.ReceivedQuantityBase.Value);
-        var lot = Receive(allocation.TenantId, allocation.DestinationBranchId, allocation.BusinessProductId, allocation.SourcePurchaseLineId,
-            allocation.ReceivedQuantityBase.Value, allocation.BatchNumberSnapshot, allocation.ExpirationDateSnapshot, now);
-        lot.SourceTransferLotAllocationId = allocation.Id;
-        return lot;
+        return new()
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = allocation.TenantId,
+            BranchId = allocation.DestinationBranchId,
+            BusinessProductId = allocation.BusinessProductId,
+            SourcePurchaseLineId = allocation.SourcePurchaseLineId,
+            SourceOpeningLineId = allocation.SourceOpeningLineId,
+            SourceTransferLotAllocationId = allocation.Id,
+            QuantityAvailableBase = allocation.ReceivedQuantityBase.Value,
+            BatchNumber = allocation.BatchNumberSnapshot,
+            ExpirationDate = allocation.ExpirationDateSnapshot,
+            CreatedAt = now.ToUniversalTime()
+        };
     }
 
     public void ApplyTransferDispatch(StockMovement movement)

@@ -40,6 +40,9 @@ public sealed partial class TenantCommercialContractTests
         [
             ("POST", "/branches/{branchId}/purchase-receipts"),
             ("POST", "/branches/{branchId}/checkout"),
+            ("GET", "/branches/{branchId}/inventory/openings/template"),
+            ("POST", "/branches/{branchId}/inventory/openings/preview"),
+            ("POST", "/branches/{branchId}/inventory/openings"),
             ("GET", "/branches/{branchId}/operational-products"),
             ("GET", "/branches/{branchId}/operational-categories"),
             ("PUT", "/products/{productId}/local-data"),

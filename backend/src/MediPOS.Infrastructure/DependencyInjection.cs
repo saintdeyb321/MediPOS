@@ -246,6 +246,9 @@ public static class DependencyInjection
         services.AddScoped<IPurchaseDirectoryReader, PurchaseDirectoryReader>();
         services.AddScoped<PurchaseDirectoryQueries>();
         services.AddScoped<IPurchaseReceiptWriter, PurchaseReceiptWriter>();
+        services.AddScoped<IInventoryOpeningStore, InventoryOpeningStore>();
+        services.AddScoped<IInventoryOpeningWorkbook, InventoryOpeningWorkbook>();
+        services.AddScoped<InventoryOpeningHandler>();
         services.AddScoped<IStockAdjustmentTransaction, StockAdjustmentTransaction>();
         services.AddScoped<IInventoryReadStore, InventoryReadStore>();
         services.AddScoped<AdjustStockHandler>();

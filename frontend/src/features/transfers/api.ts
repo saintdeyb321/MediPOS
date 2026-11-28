@@ -14,7 +14,7 @@ export type GoodsAction = 'create' | 'approve' | 'cancel' | 'dispatch' | 'receiv
 export interface TransferSummary { id: string; sourceBranchId: string; sourceBranchName: string; destinationBranchId: string; destinationBranchName: string; status: TransferState; requestedAt: string; updatedAt: string }
 export interface TransferLine { id: string; businessProductId: string; productUnitIdSnapshot: string; requestedQuantity: JsonNumber; requestedBaseQuantity: JsonNumber; unitNameSnapshot: string; conversionToBaseSnapshot: JsonNumber }
 export interface TransferEvent { id: string; eventType: 'requested' | 'approved' | 'dispatched' | 'received' | 'cancelled'; actorId: string; occurredAt: string; reason: string | null }
-export interface TransferAllocation { id: string; transferLineId: string; sourceInventoryLotId: string; sourcePurchaseLineId: string; businessProductId: string; batchNumber: string | null; expirationDate: string | null; dispatchedQuantityBase: JsonNumber; receivedQuantityBase: JsonNumber | null; differenceBase: JsonNumber | null }
+export interface TransferAllocation { id: string; transferLineId: string; sourceInventoryLotId: string; sourcePurchaseLineId: string | null; sourceOpeningLineId?: string | null; businessProductId: string; batchNumber: string | null; expirationDate: string | null; dispatchedQuantityBase: JsonNumber; receivedQuantityBase: JsonNumber | null; differenceBase: JsonNumber | null }
 export interface Transfer extends TransferSummary { tenantId: string; lines: TransferLine[]; events: TransferEvent[]; allocations: TransferAllocation[] }
 export interface TransferLineInput { businessProductId: string; productUnitId: string; quantity: JsonNumber }
 export interface DispatchSelection { transferLineId: string; inventoryLotId: string; quantityBase: JsonNumber }
@@ -24,7 +24,7 @@ const summary = object<TransferSummary>(summaryShape)
 const detail = object<Transfer>({ ...summaryShape, tenantId: uuid,
   lines: array(object<TransferLine>({ id: uuid, businessProductId: uuid, productUnitIdSnapshot: uuid, requestedQuantity: decimal, requestedBaseQuantity: decimal, unitNameSnapshot: text, conversionToBaseSnapshot: decimal })),
   events: array(object<TransferEvent>({ id: uuid, eventType: oneOf('requested', 'approved', 'dispatched', 'received', 'cancelled'), actorId: uuid, occurredAt: utc, reason: nullable(text) })),
-  allocations: array(object<TransferAllocation>({ id: uuid, transferLineId: uuid, sourceInventoryLotId: uuid, sourcePurchaseLineId: uuid, businessProductId: uuid, batchNumber: nullable(text), expirationDate: nullable(dateOnly), dispatchedQuantityBase: decimal, receivedQuantityBase: nullable(decimal), differenceBase: nullable(decimal) })),
+  allocations: array(object<TransferAllocation>({ id: uuid, transferLineId: uuid, sourceInventoryLotId: uuid, sourcePurchaseLineId: nullable(uuid), sourceOpeningLineId: value => value === undefined ? undefined : nullable(uuid)(value), businessProductId: uuid, batchNumber: nullable(text), expirationDate: nullable(dateOnly), dispatchedQuantityBase: decimal, receivedQuantityBase: nullable(decimal), differenceBase: nullable(decimal) })),
 })
 export const equalId = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 export function pageQuery(offset: number, limit: number) {

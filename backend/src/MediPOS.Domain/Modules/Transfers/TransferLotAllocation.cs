@@ -12,7 +12,8 @@ public sealed class TransferLotAllocation
     public Guid SourceBranchId { get; private set; }
     public Guid DestinationBranchId { get; private set; }
     public Guid SourceInventoryLotId { get; private set; }
-    public Guid SourcePurchaseLineId { get; private set; }
+    public Guid? SourcePurchaseLineId { get; private set; }
+    public Guid? SourceOpeningLineId { get; private set; }
     public Guid BusinessProductId { get; private set; }
     public string? BatchNumberSnapshot { get; private set; }
     public DateOnly? ExpirationDateSnapshot { get; private set; }
@@ -26,7 +27,7 @@ public sealed class TransferLotAllocation
         line.ValidateFor(transfer); TransferQuantity.Require(quantity);
         if (transfer.Status != TransferStatus.Approved || !transfer.Lines.Any(l => l.Id == line.Id) ||
             lot.TenantId != transfer.TenantId || lot.BranchId != transfer.SourceBranchId || lot.BusinessProductId != line.BusinessProductId ||
-            lot.SourcePurchaseLineId == Guid.Empty || quantity > line.RequestedBaseQuantity || now.ToUniversalTime() < transfer.UpdatedAt || now.ToUniversalTime() < lot.CreatedAt)
+            lot.SourcePurchaseLineId.HasValue == lot.SourceOpeningLineId.HasValue || quantity > line.RequestedBaseQuantity || now.ToUniversalTime() < transfer.UpdatedAt || now.ToUniversalTime() < lot.CreatedAt)
             throw new ArgumentException("Dispatch allocation must match the approved transfer, source lot and line.");
         lot.PreviewAdjustment(-quantity);
         return new()
@@ -39,6 +40,7 @@ public sealed class TransferLotAllocation
             DestinationBranchId = transfer.DestinationBranchId,
             SourceInventoryLotId = lot.Id,
             SourcePurchaseLineId = lot.SourcePurchaseLineId,
+            SourceOpeningLineId = lot.SourceOpeningLineId,
             BusinessProductId = lot.BusinessProductId,
             BatchNumberSnapshot = lot.BatchNumber,
             ExpirationDateSnapshot = lot.ExpirationDate,
@@ -50,7 +52,7 @@ public sealed class TransferLotAllocation
     {
         var line = transfer.Lines.SingleOrDefault(l => l.Id == TransferLineId);
         if (Id == Guid.Empty || TenantId != transfer.TenantId || TransferId != transfer.Id || SourceBranchId != transfer.SourceBranchId ||
-            DestinationBranchId != transfer.DestinationBranchId || SourceInventoryLotId == Guid.Empty || SourcePurchaseLineId == Guid.Empty ||
+            DestinationBranchId != transfer.DestinationBranchId || SourceInventoryLotId == Guid.Empty || SourcePurchaseLineId.HasValue == SourceOpeningLineId.HasValue ||
             line is null || line.BusinessProductId != BusinessProductId || CreatedAt.Offset != TimeSpan.Zero ||
             CreatedAt < transfer.RequestedAt || CreatedAt > transfer.UpdatedAt ||
             (BatchNumberSnapshot is not null && (string.IsNullOrWhiteSpace(BatchNumberSnapshot) || BatchNumberSnapshot.Length > 128)))

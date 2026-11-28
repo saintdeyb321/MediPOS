@@ -3,12 +3,13 @@ using MediPOS.Domain.Modules.Transfers;
 
 namespace MediPOS.Domain.Modules.Inventory;
 
-public enum StockMovementType { PurchaseReceipt, Adjustment, Sale, SaleReversal, TransferDispatch, TransferReceipt }
+public enum StockMovementType { PurchaseReceipt, Adjustment, Sale, SaleReversal, TransferDispatch, TransferReceipt, Opening }
 
 public static class StockMovementCodes
 {
     public static string ToCode(StockMovementType type) => type switch
     {
+        StockMovementType.Opening => "opening",
         StockMovementType.PurchaseReceipt => "purchase_receipt",
         StockMovementType.Adjustment => "adjustment",
         StockMovementType.Sale => "sale",
@@ -19,6 +20,7 @@ public static class StockMovementCodes
     };
     public static StockMovementType FromCode(string code) => code switch
     {
+        "opening" => StockMovementType.Opening,
         "purchase_receipt" => StockMovementType.PurchaseReceipt,
         "adjustment" => StockMovementType.Adjustment,
         "sale" => StockMovementType.Sale,
@@ -52,7 +54,8 @@ public sealed class StockMovement
     {
         ArgumentNullException.ThrowIfNull(lot);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(quantityBase);
-        if (actorId == Guid.Empty) throw new ArgumentException("Actor is required.", nameof(actorId));
+        if (actorId == Guid.Empty || !lot.SourcePurchaseLineId.HasValue)
+            throw new ArgumentException("A purchase origin and actor are required.");
         return new StockMovement
         {
             Id = Guid.CreateVersion7(),
@@ -67,6 +70,25 @@ public sealed class StockMovement
             OccurredAt = now.ToUniversalTime(),
         };
     }
+    public static StockMovement Open(InventoryLot lot, Guid actor, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(lot);
+        if (!lot.SourceOpeningLineId.HasValue || lot.SourceTransferLotAllocationId.HasValue || actor == Guid.Empty || lot.QuantityAvailableBase <= 0)
+            throw new ArgumentException("Opening movement requires the original opening lot and actor.");
+        return new()
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = lot.TenantId,
+            BranchId = lot.BranchId,
+            BusinessProductId = lot.BusinessProductId,
+            InventoryLotId = lot.Id,
+            MovementType = StockMovementType.Opening,
+            QuantityDeltaBase = lot.QuantityAvailableBase,
+            ActorId = actor,
+            OccurredAt = now.ToUniversalTime()
+        };
+    }
+
     public static StockMovement Sell(InventoryLot lot, Sale sale, SaleLine line, decimal quantityBase, Guid actorId, DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(lot);

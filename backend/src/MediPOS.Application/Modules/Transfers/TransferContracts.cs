@@ -13,8 +13,11 @@ public sealed record TransferSnapshot(Transfer Transfer, IReadOnlyList<TransferE
 public sealed record TransferLineDetails(Guid Id, Guid BusinessProductId, Guid ProductUnitIdSnapshot, decimal RequestedQuantity,
     decimal RequestedBaseQuantity, string UnitNameSnapshot, decimal ConversionToBaseSnapshot);
 public sealed record TransferEventDetails(Guid Id, string EventType, Guid ActorId, DateTimeOffset OccurredAt, string? Reason);
-public sealed record TransferAllocationDetails(Guid Id, Guid TransferLineId, Guid SourceInventoryLotId, Guid SourcePurchaseLineId,
-    Guid BusinessProductId, string? BatchNumber, DateOnly? ExpirationDate, decimal DispatchedQuantityBase, decimal? ReceivedQuantityBase, decimal? DifferenceBase);
+public sealed record TransferAllocationDetails(Guid Id, Guid TransferLineId, Guid SourceInventoryLotId, Guid? SourcePurchaseLineId,
+    Guid BusinessProductId, string? BatchNumber, DateOnly? ExpirationDate, decimal DispatchedQuantityBase, decimal? ReceivedQuantityBase, decimal? DifferenceBase)
+{
+    public Guid? SourceOpeningLineId { get; init; }
+}
 public sealed record TransferDetails(Guid Id, Guid TenantId, Guid SourceBranchId, string SourceBranchName, Guid DestinationBranchId,
     string DestinationBranchName, string Status, DateTimeOffset RequestedAt, DateTimeOffset UpdatedAt,
     IReadOnlyList<TransferLineDetails> Lines, IReadOnlyList<TransferEventDetails> Events, IReadOnlyList<TransferAllocationDetails> Allocations)
@@ -31,7 +34,8 @@ public sealed record TransferDetails(Guid Id, Guid TenantId, Guid SourceBranchId
                 TransferEventCodes.ToCode(e.EventType), e.ActorId, e.OccurredAt, e.Reason)).ToArray()),
             Array.AsReadOnly(snapshot.Allocations.OrderBy(a => a.Id).Select(a => new TransferAllocationDetails(a.Id, a.TransferLineId, a.SourceInventoryLotId,
                 a.SourcePurchaseLineId, a.BusinessProductId, a.BatchNumberSnapshot, a.ExpirationDateSnapshot,
-                a.DispatchedQuantityBase, a.ReceivedQuantityBase, a.DifferenceBase)).ToArray()));
+                a.DispatchedQuantityBase, a.ReceivedQuantityBase, a.DifferenceBase)
+            { SourceOpeningLineId = a.SourceOpeningLineId }).ToArray()));
     }
 }
 public interface ITransferRequestStore

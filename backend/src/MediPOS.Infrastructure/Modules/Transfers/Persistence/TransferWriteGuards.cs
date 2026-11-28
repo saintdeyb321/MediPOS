@@ -78,7 +78,7 @@ public sealed partial class MediPosDbContext
                 foreach (var a in own)
                 {
                     var lot = ChangeTracker.Entries<InventoryLot>().Single(e => e.Entity.Id == a.SourceInventoryLotId).Entity;
-                    if (lot.SourcePurchaseLineId != a.SourcePurchaseLineId || lot.BatchNumber != a.BatchNumberSnapshot || lot.ExpirationDate != a.ExpirationDateSnapshot)
+                    if (lot.SourcePurchaseLineId != a.SourcePurchaseLineId || lot.SourceOpeningLineId != a.SourceOpeningLineId || lot.BatchNumber != a.BatchNumberSnapshot || lot.ExpirationDate != a.ExpirationDateSnapshot)
                         throw new InvalidOperationException("Dispatch provenance must come from the source lot.");
                     RequireTransferMovement(ownMovements, a, transition, StockMovementType.TransferDispatch, a.SourceInventoryLotId, t.SourceBranchId, -a.DispatchedQuantityBase);
                 }
@@ -93,7 +93,7 @@ public sealed partial class MediPosDbContext
                 {
                     var lot = ownLots.Single(l => l.SourceTransferLotAllocationId == a.Id);
                     if (lot.TenantId != t.TenantId || lot.BranchId != t.DestinationBranchId || lot.BusinessProductId != a.BusinessProductId ||
-                        lot.SourcePurchaseLineId != a.SourcePurchaseLineId || lot.BatchNumber != a.BatchNumberSnapshot || lot.ExpirationDate != a.ExpirationDateSnapshot ||
+                        lot.SourcePurchaseLineId != a.SourcePurchaseLineId || lot.SourceOpeningLineId != a.SourceOpeningLineId || lot.BatchNumber != a.BatchNumberSnapshot || lot.ExpirationDate != a.ExpirationDateSnapshot ||
                         lot.QuantityAvailableBase != a.ReceivedQuantityBase || lot.CreatedAt != transition.OccurredAt)
                         throw new InvalidOperationException("Destination receipt must preserve exact allocation provenance.");
                     RequireTransferMovement(ownMovements, a, transition, StockMovementType.TransferReceipt, lot.Id, t.DestinationBranchId, a.ReceivedQuantityBase!.Value);

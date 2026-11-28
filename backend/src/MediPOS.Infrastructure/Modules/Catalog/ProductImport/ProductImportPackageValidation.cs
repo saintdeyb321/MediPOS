@@ -33,7 +33,7 @@ internal static class ProductImportPackageValidation
     private static readonly HashSet<string> StyleCollections = new(StringComparer.Ordinal)
     { "fonts", "fills", "borders", "cellStyleXfs", "cellXfs", "cellStyles", "dxfs", "numFmts" };
 
-    internal static Dictionary<(int Row, int Column), string> Validate(Stream stream, CancellationToken cancellationToken)
+    internal static Dictionary<(int Row, int Column), string> Validate(Stream stream, CancellationToken cancellationToken, string expectedSheet = ProductImportTemplate.SheetName)
     {
         using var archive = new ZipArchive(stream, ZipArchiveMode.Read, true);
         if (archive.Entries.Count > ProductImportLimits.MaximumPackageEntries) Fail(ProductImportErrors.FileLimit);
@@ -100,7 +100,7 @@ internal static class ProductImportPackageValidation
             if (entry.FullName == "xl/workbook.xml")
             {
                 var sheets = document.Descendants(Spreadsheet + "sheet").ToArray();
-                if (sheets.Length != 1 || (string?)sheets[0].Attribute("name") != ProductImportTemplate.SheetName)
+                if (sheets.Length != 1 || (string?)sheets[0].Attribute("name") != expectedSheet)
                     Fail(ProductImportErrors.TemplateVersion);
             }
             if (entry.FullName == "xl/styles.xml")

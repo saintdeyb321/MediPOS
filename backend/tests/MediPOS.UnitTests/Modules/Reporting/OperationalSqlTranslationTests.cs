@@ -88,7 +88,7 @@ public sealed class OperationalSqlTranslationTests
                 new(scope, null, false, 0, 10)).GroupBy(_ => 1).Select(group => new { Count = group.LongCount(), Critical = group.LongCount(row => row.IsCritical) }),
             "expiry" => OperationalInventoryQueries.Expirations(context.InventoryLots, context.BusinessProducts, new(scope, scope.TodayLocal.AddDays(-1), scope.TodayLocal.AddDays(31), 0, 10))
                 .GroupBy(_ => 1).Select(group => new { Expired = group.LongCount(row => row.State == OwnerExpirationState.Expired) }),
-            "capital" => OperationalInventoryQueries.CapitalBranches(OperationalInventoryQueries.CapitalLots(context.InventoryLots, context.PurchaseLines, context.BusinessProducts, scope)),
+            "capital" => OperationalInventoryQueries.CapitalBranches(OperationalInventoryQueries.CapitalLots(context.InventoryLots, context.PurchaseLines, context.BusinessProducts, scope, context.InventoryOpeningLines)),
             "dashboard" => OperationalSalesQueries.DashboardSales(context.Sales, scope, period),
             _ => OperationalInventoryQueries.Rotation(context.BusinessProducts, OperationalSalesQueries.Lines(context.Sales, context.SaleLines, context.BusinessProducts, scope, period),
                 context.InventoryLots, new(scope, period, report == "top" ? OwnerProductRotationMode.Top : OwnerProductRotationMode.LowActivity, 0, 10))
@@ -97,7 +97,11 @@ public sealed class OperationalSqlTranslationTests
         var sql = query.ToQueryString();
         Assert.Contains("GROUP BY", sql, StringComparison.Ordinal);
         Assert.DoesNotContain("FOR UPDATE", sql, StringComparison.OrdinalIgnoreCase);
-        if (report == "capital") Assert.Contains("public.report_lot_capital4", sql, StringComparison.Ordinal);
+        if (report == "capital")
+        {
+            Assert.Contains("public.report_lot_capital4", sql, StringComparison.Ordinal);
+            Assert.Contains("inventory_opening_lines", sql, StringComparison.Ordinal);
+        }
     }
 
     private static MediPosDbContext Context() => new(new DbContextOptionsBuilder<MediPosDbContext>()

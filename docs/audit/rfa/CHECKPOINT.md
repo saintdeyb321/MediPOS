@@ -21,13 +21,21 @@ B3: PurchasesPage/ReceiptEditor y purchasingApi preparan líneas con la revisió
 
 **0850958 · B4.** POS reconsulta una vez la operación original al entrar y conserva el bloqueo cuando el GET no acredita el resultado. El carrito sigue limitado al workspace y al identificador de caja. El ticket se abre por ID confirmado, con actualización de caché de stock y caja. El escenario PostgreSQL directo ahora compara movimientos originales/reversos, pagos mixtos, cierre de caja, comisiones, reporte, ticket y auditoría. Su ejecución aislada sigue pendiente.
 
-### Control comercial MB02
+### Control comercial MB02 · candidato anterior
 
 **MB02_COMERCIAL_PARCIAL_CON_BLOQUEOS.** [RUN-34](VALIDATION.md#run-34) acredita MB01. [RUN-35](VALIDATION.md#run-35) registra los escenarios directos con dobles y los tests PostgreSQL preparados. El flujo directo en React se habilita en el artefacto de pruebas con `VITE_MB02_DIRECT_POSTING=true`. El build ordinario usa legacy. El operador despacha una vez Backend validation y B-02 sobre el mismo SHA publicado. Las rutas de este cambio no activan B-02 por push. En el navegador aislado y con el build directo, repetir recepción y checkout con pérdida de acuse, recarga, una sola escritura y anulación. La evidencia P0–P5 previa corresponde al build legacy.
 
 En el runner PostgreSQL efímero, los escenarios nuevos se localizan con `dotnet test tests/MediPOS.IntegrationTests --filter "FullyQualifiedName~RecoverableOperationPostgreSqlTests"` desde `backend/`. El CI integral ya incluye este fixture. La aceptación directa en navegador requiere un artefacto separado compilado con el flag.
 
 Siguiente tarea de B3: diseñar el documento de apertura y referencias de origen mutuamente excluyentes, preservar el origen en transferencias y exponer costo y fecha en valorización/vencimientos. Incorporar plantilla distinta de catálogo con validación por lote, confirmación explícita y constancia por unidad de trabajo. Verificar el upgrade y el aislamiento con PostgreSQL antes de habilitar una entrada sin compra documentada. B1/B2 quedan para la entrega del mismo MB02. Producción NO-GO.
+
+### MB02_COMERCIAL_CANDIDATO sobre 9d5742d
+
+B3: apertura documental Owner, línea con cantidad y costo base, relación de lote y copia de origen a transferencias. La plantilla Excel previsualiza el conjunto y la confirmación registra todas las filas en una transacción idempotente. Migración 41 preparada con FORCE RLS, claves y verificaciones diferidas de documento, auditoría y movimiento. Downgrade rechazado si existen aperturas. El fixture PostgreSQL comprueba replay, ausencia de compra nueva y procedencia de apertura conservada en sede destino.
+
+B4: B-02 ejecuta builds legacy y directo en jobs aislados. P0–P5 permanecen en legacy. El escenario directo comprueba recepción y checkout con pérdida de acuse y recarga, carrito SPA, anulaciones, movimientos y pagos. El fixture de competencia usa dos cajas y dos actores. Docker ausente, PG/E4 NOT_RUN local. [RUN-36](VALIDATION.md#run-36)
+
+Próxima acción: publicar un único SHA y despachar una vez B-02 y Backend validation sobre ese SHA. B-02 queda manual. Si falta su registro en la rama por defecto, usar el runner Linux aislado con el procedimiento de dos modos. Exigir P0–P5 en legacy, RECEIPT/CHECKOUT en directo y el gate PostgreSQL de apertura, transferencias y contención. Mantener el checkout directo opt-in hasta esa evidencia.
 
 ## MB01 v1.1 · Control B
 

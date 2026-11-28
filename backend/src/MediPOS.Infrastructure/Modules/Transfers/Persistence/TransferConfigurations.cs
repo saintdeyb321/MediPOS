@@ -97,7 +97,7 @@ internal sealed class TransferLotAllocationConfiguration : IEntityTypeConfigurat
         });
         b.HasKey(t => t.Id);
         b.HasAlternateKey(t => new { t.TenantId, t.Id, t.BusinessProductId });
-        b.HasAlternateKey(t => new { t.TenantId, t.DestinationBranchId, t.BusinessProductId, t.SourcePurchaseLineId, t.Id });
+        b.HasAlternateKey(t => new { t.TenantId, t.DestinationBranchId, t.BusinessProductId, t.Id });
         b.Property(t => t.Id).HasColumnName("id").ValueGeneratedNever();
         b.Property(t => t.TenantId).HasColumnName("tenant_id");
         b.Property(t => t.TransferId).HasColumnName("transfer_id");
@@ -107,6 +107,9 @@ internal sealed class TransferLotAllocationConfiguration : IEntityTypeConfigurat
         b.Property(t => t.BusinessProductId).HasColumnName("business_product_id");
         b.Property(t => t.SourceInventoryLotId).HasColumnName("source_inventory_lot_id");
         b.Property(t => t.SourcePurchaseLineId).HasColumnName("source_purchase_line_id");
+        b.Property(t => t.SourceOpeningLineId).HasColumnName("source_opening_line_id");
+        b.ToTable("transfer_lot_allocations", table =>
+            table.HasCheckConstraint("ck_transfer_lot_allocations_origin", "num_nonnulls(source_purchase_line_id, source_opening_line_id) = 1"));
         b.Property(t => t.BatchNumberSnapshot).HasColumnName("batch_number_snapshot").HasMaxLength(128);
         b.Property(t => t.ExpirationDateSnapshot).HasColumnName("expiration_date_snapshot").HasColumnType("date");
         b.Property(t => t.DispatchedQuantityBase).HasColumnName("dispatched_quantity_base").HasPrecision(28, 12);
@@ -117,8 +120,8 @@ internal sealed class TransferLotAllocationConfiguration : IEntityTypeConfigurat
             .HasPrincipalKey(t => new { t.TenantId, t.Id, t.SourceBranchId, t.DestinationBranchId }).OnDelete(DeleteBehavior.Restrict);
         b.HasOne<TransferLine>().WithMany().HasForeignKey(t => new { t.TenantId, t.TransferId, t.BusinessProductId, t.TransferLineId })
             .HasPrincipalKey(t => new { t.TenantId, t.TransferId, t.BusinessProductId, t.Id }).OnDelete(DeleteBehavior.Restrict);
-        b.HasOne<InventoryLot>().WithMany().HasForeignKey(t => new { t.TenantId, t.SourceInventoryLotId, t.SourceBranchId, t.BusinessProductId, t.SourcePurchaseLineId })
-            .HasPrincipalKey(t => new { t.TenantId, t.Id, t.BranchId, t.BusinessProductId, t.SourcePurchaseLineId }).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<InventoryLot>().WithMany().HasForeignKey(t => new { t.TenantId, t.SourceInventoryLotId, t.SourceBranchId, t.BusinessProductId })
+            .HasPrincipalKey(t => new { t.TenantId, t.Id, t.BranchId, t.BusinessProductId }).OnDelete(DeleteBehavior.Restrict);
         b.HasIndex(t => new { t.TenantId, t.TransferId, t.TransferLineId, t.SourceInventoryLotId }).IsUnique().HasDatabaseName("ux_transfer_allocations_line_lot");
     }
 }

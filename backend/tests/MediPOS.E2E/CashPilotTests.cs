@@ -22,10 +22,10 @@ public sealed partial class CashPilotTests(ITestOutputHelper output)
     [Fact]
     public async Task CashPilotsOnRealStack()
     {
-        var (build, sha) = BrowserHost.ReadInputs();
+        var (build, sha, mode) = BrowserHost.ReadInputs();
         var manifest = await HashBuildAsync(build);
-        output.WriteLine($"B02 SHA {sha} BUILD {manifest}");
-        output.WriteLine("B02 P0 START");
+        output.WriteLine($"B02 SHA {sha} BUILD {manifest} MODE {mode}");
+        if (mode == "legacy") output.WriteLine("B02 P0 START");
         await using var database = new PostgreSqlFixture();
         await database.StartForBrowserAsync();
         await using var host = new BrowserHost();
@@ -39,6 +39,11 @@ public sealed partial class CashPilotTests(ITestOutputHelper output)
         var page = await browser.NewPageAsync();
         var stranger = await foreign.NewPageAsync();
         await P0Async(host, browser, page, origin, foreign, stranger, other, database);
+        if (mode == "direct")
+        {
+            await RunDirectAsync(host, browser, page, database, origin, foreign);
+            return;
+        }
         output.WriteLine("B02 P0 PASS");
         output.WriteLine("B02 P1 START");
         var cash = await P1Async(host, browser, page, database, origin, destination, foreign, other);

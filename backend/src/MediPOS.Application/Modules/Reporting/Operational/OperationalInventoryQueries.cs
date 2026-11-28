@@ -98,22 +98,36 @@ public static class OperationalInventoryQueries
     }
 
     public static IQueryable<OperationalCapitalLot> CapitalLots(IQueryable<InventoryLot> lots, IQueryable<PurchaseLine> lines,
-        IQueryable<BusinessProduct> products, OperationalReadScope scope)
+        IQueryable<BusinessProduct> products, OperationalReadScope scope, IQueryable<InventoryOpeningLine>? openings = null)
     {
         var horizon = scope.TodayLocal.AddDays(30);
-        return from lot in lots
-               where lot.TenantId == scope.TenantId && (!scope.BranchId.HasValue || lot.BranchId == scope.BranchId) && lot.QuantityAvailableBase > 0
-               join line in lines.Where(line => line.TenantId == scope.TenantId)
-                   on new { lot.TenantId, Id = lot.SourcePurchaseLineId, lot.BusinessProductId } equals new { line.TenantId, line.Id, line.BusinessProductId }
-               join product in products.Where(product => product.TenantId == scope.TenantId)
-                   on new { lot.TenantId, Id = lot.BusinessProductId } equals new { product.TenantId, product.Id }
-               select new OperationalCapitalLot
-               {
-                   BranchId = lot.BranchId,
-                   Value = OperationalReportMoney.LotCapital(lot.QuantityAvailableBase, line.UnitCost, line.ConversionToBaseSnapshot),
-                   IsExpired = product.ProductType == ProductType.Medicine && lot.ExpirationDate < scope.TodayLocal,
-                   IsExpiring = product.ProductType == ProductType.Medicine && lot.ExpirationDate >= scope.TodayLocal && lot.ExpirationDate <= horizon,
-               };
+        var purchasing = from lot in lots
+                         where lot.TenantId == scope.TenantId && (!scope.BranchId.HasValue || lot.BranchId == scope.BranchId) && lot.QuantityAvailableBase > 0
+                         join line in lines.Where(line => line.TenantId == scope.TenantId)
+                             on new { lot.TenantId, Id = lot.SourcePurchaseLineId, lot.BusinessProductId } equals new { line.TenantId, Id = (Guid?)line.Id, line.BusinessProductId }
+                         join product in products.Where(product => product.TenantId == scope.TenantId)
+                             on new { lot.TenantId, Id = lot.BusinessProductId } equals new { product.TenantId, product.Id }
+                         select new OperationalCapitalLot
+                         {
+                             BranchId = lot.BranchId,
+                             Value = OperationalReportMoney.LotCapital(lot.QuantityAvailableBase, line.UnitCost, line.ConversionToBaseSnapshot),
+                             IsExpired = product.ProductType == ProductType.Medicine && lot.ExpirationDate < scope.TodayLocal,
+                             IsExpiring = product.ProductType == ProductType.Medicine && lot.ExpirationDate >= scope.TodayLocal && lot.ExpirationDate <= horizon,
+                         };
+        if (openings is null) return purchasing;
+        var initial = from lot in lots
+                      where lot.TenantId == scope.TenantId && (!scope.BranchId.HasValue || lot.BranchId == scope.BranchId) && lot.QuantityAvailableBase > 0
+                      join line in openings on new { lot.TenantId, Id = lot.SourceOpeningLineId, lot.BusinessProductId }
+                          equals new { line.TenantId, Id = (Guid?)line.Id, line.BusinessProductId }
+                      join product in products on new { lot.TenantId, Id = lot.BusinessProductId } equals new { product.TenantId, Id = product.Id }
+                      select new OperationalCapitalLot
+                      {
+                          BranchId = lot.BranchId,
+                          Value = OperationalReportMoney.LotCapital(lot.QuantityAvailableBase, line.UnitCostBase, 1m),
+                          IsExpired = product.ProductType == ProductType.Medicine && lot.ExpirationDate < scope.TodayLocal,
+                          IsExpiring = product.ProductType == ProductType.Medicine && lot.ExpirationDate >= scope.TodayLocal && lot.ExpirationDate <= horizon,
+                      };
+        return purchasing.Concat(initial);
     }
 
     public static IQueryable<OwnerBranchInventoryCapital> CapitalBranches(IQueryable<OperationalCapitalLot> lots) => lots.GroupBy(lot => lot.BranchId)

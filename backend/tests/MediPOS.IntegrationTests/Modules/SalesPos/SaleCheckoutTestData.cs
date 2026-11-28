@@ -68,7 +68,7 @@ internal static class SaleCheckoutTestData
                 "L-" + index.ToString(System.Globalization.CultureInfo.InvariantCulture), receipt.Expiration)).ToArray(), tenant.ActorId, MediPOS.IntegrationTests.Modules.Purchasing.PurchaseTestData.Revision(source, tenant.TenantId, purchase.Id)), TestContext.Current.CancellationToken);
         await source.GetRequiredService<ConfirmPurchaseHandler>().HandleAsync(new(tenant.TenantId, purchase.Id, tenant.ActorId, MediPOS.IntegrationTests.Modules.Purchasing.PurchaseTestData.Revision(source, tenant.TenantId, purchase.Id)), TestContext.Current.CancellationToken);
         var ids = lines.Select(line => line.Id).ToArray();
-        return await source.GetRequiredService<MediPosDbContext>().InventoryLots.Where(lot => ids.Contains(lot.SourcePurchaseLineId))
+        return await source.GetRequiredService<MediPosDbContext>().InventoryLots.Where(lot => ids.Contains(lot.SourcePurchaseLineId!.Value))
             .OrderBy(lot => lot.ExpirationDate).ThenBy(lot => lot.CreatedAt).ThenBy(lot => lot.Id).Select(lot => lot.Id).ToArrayAsync(TestContext.Current.CancellationToken);
     }
 

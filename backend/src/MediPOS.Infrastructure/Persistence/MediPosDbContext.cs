@@ -117,6 +117,8 @@ public sealed partial class MediPosDbContext(DbContextOptions<MediPosDbContext> 
 
     public DbSet<PurchaseLine> PurchaseLines => Set<PurchaseLine>();
 
+    public DbSet<InventoryOpening> InventoryOpenings => Set<InventoryOpening>();
+    public DbSet<InventoryOpeningLine> InventoryOpeningLines => Set<InventoryOpeningLine>();
     public DbSet<InventoryLot> InventoryLots => Set<InventoryLot>();
     public DbSet<BranchProductStockThreshold> BranchProductStockThresholds => Set<BranchProductStockThreshold>();
 
@@ -194,6 +196,8 @@ public sealed partial class MediPosDbContext(DbContextOptions<MediPosDbContext> 
 
         modelBuilder.ApplyConfiguration(new PurchaseLineConfiguration());
 
+        modelBuilder.ApplyConfiguration<InventoryOpening>(new InventoryOpeningConfiguration());
+        modelBuilder.ApplyConfiguration<InventoryOpeningLine>(new InventoryOpeningConfiguration());
         modelBuilder.ApplyConfiguration(new InventoryLotConfiguration());
 
         modelBuilder.ApplyConfiguration(new StockMovementConfiguration());
@@ -238,6 +242,8 @@ public sealed partial class MediPosDbContext(DbContextOptions<MediPosDbContext> 
         modelBuilder.Entity<Supplier>().HasQueryFilter(value => SelectedTenantId.HasValue && value.TenantId == SelectedTenantId);
         modelBuilder.Entity<Purchase>().HasQueryFilter(value => SelectedTenantId.HasValue && value.TenantId == SelectedTenantId);
         modelBuilder.Entity<PurchaseLine>().HasQueryFilter(value => SelectedTenantId.HasValue && value.TenantId == SelectedTenantId);
+        modelBuilder.Entity<InventoryOpening>().HasQueryFilter(value => SelectedTenantId.HasValue && value.TenantId == SelectedTenantId);
+        modelBuilder.Entity<InventoryOpeningLine>().HasQueryFilter(value => SelectedTenantId.HasValue && value.TenantId == SelectedTenantId);
         modelBuilder.Entity<InventoryLot>().HasQueryFilter(value => SelectedTenantId.HasValue && value.TenantId == SelectedTenantId);
         modelBuilder.Entity<BranchProductStockThreshold>().HasQueryFilter(value => SelectedTenantId.HasValue && value.TenantId == SelectedTenantId);
         modelBuilder.Entity<StockMovement>().HasQueryFilter(value => SelectedTenantId.HasValue && value.TenantId == SelectedTenantId);
@@ -517,6 +523,9 @@ public sealed partial class MediPosDbContext(DbContextOptions<MediPosDbContext> 
 
     private void ValidateStockBalances()
     {
+        if (ChangeTracker.Entries<InventoryOpening>().Any(e => e.State is EntityState.Modified or EntityState.Deleted) ||
+            ChangeTracker.Entries<InventoryOpeningLine>().Any(e => e.State is EntityState.Modified or EntityState.Deleted))
+            throw new InvalidOperationException("Opening documents and lines are immutable.");
         if (ChangeTracker.Entries<InventoryLot>().Any(e => e.State == EntityState.Deleted || (e.State == EntityState.Modified &&
             e.Properties.Any(p => p.IsModified && p.Metadata.Name != nameof(InventoryLot.QuantityAvailableBase)))))
             throw new InvalidOperationException("Lot ownership, provenance and receipt snapshots are immutable.");
@@ -538,7 +547,8 @@ public sealed partial class MediPosDbContext(DbContextOptions<MediPosDbContext> 
             foreach (var movement in receipts)
             {
                 if (movement.TenantId != lot.TenantId || movement.BranchId != lot.BranchId || movement.BusinessProductId != lot.BusinessProductId ||
-                    (movement.MovementType == StockMovementType.PurchaseReceipt && movement.SourcePurchaseLineId != lot.SourcePurchaseLineId))
+                    (movement.MovementType == StockMovementType.PurchaseReceipt && movement.SourcePurchaseLineId != lot.SourcePurchaseLineId) ||
+                    (movement.MovementType == StockMovementType.Opening && (!lot.SourceOpeningLineId.HasValue || lot.SourceTransferLotAllocationId.HasValue || entry.State != EntityState.Added)))
                     throw new InvalidOperationException("Movement ownership must match the lot.");
                 expected = StockQuantity.Add(expected, movement.QuantityDeltaBase);
             }
@@ -650,6 +660,8 @@ public sealed partial class MediPosDbContext(DbContextOptions<MediPosDbContext> 
                 Supplier value => value.TenantId,
                 Purchase value => value.TenantId,
                 PurchaseLine value => value.TenantId,
+                InventoryOpening value => value.TenantId,
+                InventoryOpeningLine value => value.TenantId,
                 InventoryLot value => value.TenantId,
                 BranchProductStockThreshold value => value.TenantId,
                 StockMovement value => value.TenantId,

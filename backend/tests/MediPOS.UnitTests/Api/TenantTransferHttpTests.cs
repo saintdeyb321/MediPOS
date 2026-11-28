@@ -123,7 +123,7 @@ public sealed class TenantTransferHttpTests
         if (defect == "stock")
         {
             var original = state.Lots[0];
-            state.Lots[0] = MediPOS.Domain.Modules.Inventory.InventoryLot.Receive(original.TenantId, original.BranchId, original.BusinessProductId, original.SourcePurchaseLineId, 1m, original.BatchNumber, original.ExpirationDate, original.CreatedAt);
+            state.Lots[0] = MediPOS.Domain.Modules.Inventory.InventoryLot.Receive(original.TenantId, original.BranchId, original.BusinessProductId, original.SourcePurchaseLineId!.Value, 1m, original.BatchNumber, original.ExpirationDate, original.CreatedAt);
         }
         var input = new { allocations = new[] { new { transferLineId = request.RootElement.GetProperty("lines")[0].GetProperty("id").GetGuid(), inventoryLotId = state.Lots[0].Id, quantityBase = 2m } } };
         if (defect == "role") state.Member = Membership.Create(state.TenantId, state.User.Id, TenantRole.Cashier, DateTimeOffset.UtcNow);

@@ -52,7 +52,7 @@ internal sealed class BrowserHost : IAsyncDisposable
         }
     }
 
-    internal static (string Build, string Sha) ReadInputs()
+    internal static (string Build, string Sha, string Mode) ReadInputs()
     {
         RejectAmbientConfiguration(Environment.GetEnvironmentVariables().Keys.Cast<string>());
         // Testcontainers also reads per-user properties. Refuse rather than inheriting Docker overrides.
@@ -60,10 +60,13 @@ internal sealed class BrowserHost : IAsyncDisposable
             throw new InvalidOperationException("B-02 requires a clean Testcontainers profile.");
         var build = Environment.GetEnvironmentVariable("MEDIPOS_E2E_BUILD");
         var sha = Environment.GetEnvironmentVariable("MEDIPOS_E2E_SHA");
+        var mode = Environment.GetEnvironmentVariable("MEDIPOS_E2E_MODE");
+        if (mode is not ("legacy" or "direct"))
+            throw new InvalidOperationException("B-02 requires the legacy or direct build mode.");
         if (build is null || !Path.IsPathFullyQualified(build) || !File.Exists(Path.Combine(build, "index.html")) ||
             !Directory.Exists(Path.Combine(build, "assets")) || sha is null || sha.Length != 40 || !sha.All(Uri.IsHexDigit))
             throw new InvalidOperationException("B-02 requires an explicit frontend build directory and checkout SHA.");
-        return (build, sha);
+        return (build, sha, mode);
     }
 
     internal async Task StartAsync(PostgreSqlFixture database, string build, CancellationToken token)

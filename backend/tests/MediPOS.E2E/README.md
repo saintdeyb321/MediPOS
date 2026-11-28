@@ -4,7 +4,7 @@ Proyecto opt-in fuera de la solución principal. xUnit y Testcontainers reutiliz
 
 ## Ejecución del operador
 
-En GitHub, ejecutar manualmente **B-02 isolated browser pilot** una vez sobre el SHA del candidato revisado y comprobar el resumen. GitHub exige que el workflow de dispatch exista en la rama por defecto. Este archivo nuevo carece de registro en el baseline. Su disponibilidad en la rama por defecto queda por confirmar después de publicación. El workflow existente de backend y su gate son independientes. [Regla de dispatch](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow)
+En GitHub, ejecutar manualmente **B-02 isolated browser pilot** una vez sobre el SHA del candidato revisado y comprobar el resumen. GitHub exige que el workflow de dispatch exista en la rama por defecto. Si falta el registro en esa rama, usa el runner aislado descrito abajo. El workflow existente de backend y su gate son independientes. [Regla de dispatch](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow)
 
 Si el workflow aún no se puede despachar, usar el mismo proyecto desde un checkout limpio del SHA revisado en un runner Linux autorizado. Requiere Docker local operativo por socket Unix, Bash, PowerShell 7 para el instalador, SDK 10.0.402 activo y Node 24.18.1. Usar un perfil de runner sin credenciales privadas, overrides de ASP.NET/PostgreSQL/Docker ni archivo `.testcontainers.properties`. Descarga de herramientas e imagen oficial solo en ese runner.
 
@@ -17,23 +17,36 @@ test "$(node --version)" = 'v24.18.1'
 docker --host unix:///var/run/docker.sock info --format '{{.ServerVersion}}'
 export MEDIPOS_E2E_SHA="$(git rev-parse HEAD)"
 run_dir="$(mktemp -d)"
-export MEDIPOS_E2E_BUILD="$run_dir/frontend-build"
-(cd frontend && npm ci && npm run build -- --outDir "$MEDIPOS_E2E_BUILD")
-cd backend
-dotnet restore tests/MediPOS.E2E/MediPOS.E2E.csproj --locked-mode
-dotnet build tests/MediPOS.E2E/MediPOS.E2E.csproj --no-restore
-pwsh tests/MediPOS.E2E/bin/Debug/net10.0/playwright.ps1 install --with-deps chromium
-report="$run_dir/b02.log"
-trap 'rm -f -- "$report"' EXIT
-code=0
-dotnet tests/MediPOS.E2E/bin/Debug/net10.0/MediPOS.E2E.dll -showLiveOutput >"$report" 2>&1 || code=$?
-grep -Eo 'B02 (SHA [a-f0-9]{40} BUILD [a-f0-9]{64}|POSTGRES 18[0-9]{4} ORIGIN https://localhost:[0-9]{1,5} ROLE medipos_test_runtime|P[0-5] START|P[0-2] PASS|P3 PASS CASH_HISTORY_AND_RECOVERY|P4 PASS POS_PAY_TICKET_VOID|P5 PASS CATALOG_SEARCH_WRITE_IMPORT)$' "$report" || true
-test "$code" -eq 0
-for phase in 0 1 2; do grep -q "B02 P$phase PASS$" "$report"; done
-grep -q 'B02 P3 PASS CASH_HISTORY_AND_RECOVERY$' "$report"
-grep -q 'B02 P4 PASS POS_PAY_TICKET_VOID$' "$report"
-grep -q 'B02 P5 START$' "$report"
-grep -q 'B02 P5 PASS CATALOG_SEARCH_WRITE_IMPORT$' "$report"
+(cd frontend && npm ci)
+(cd backend &&
+  dotnet restore tests/MediPOS.E2E/MediPOS.E2E.csproj --locked-mode &&
+  dotnet build tests/MediPOS.E2E/MediPOS.E2E.csproj --no-restore &&
+  pwsh tests/MediPOS.E2E/bin/Debug/net10.0/playwright.ps1 install --with-deps chromium)
+for mode in legacy direct; do
+  export MEDIPOS_E2E_MODE="$mode"
+  export MEDIPOS_E2E_BUILD="$run_dir/frontend-$mode"
+  flag=false
+  if [[ "$mode" == direct ]]; then flag=true; fi
+  (cd frontend && VITE_MB02_DIRECT_POSTING="$flag" npm run build -- --outDir "$MEDIPOS_E2E_BUILD")
+  report="$run_dir/b02-$mode.log"
+  code=0
+  (cd backend && dotnet tests/MediPOS.E2E/bin/Debug/net10.0/MediPOS.E2E.dll -showLiveOutput) >"$report" 2>&1 || code=$?
+  grep -Eo 'B02 (SHA [a-f0-9]{40} BUILD [a-f0-9]{64} MODE (legacy|direct)|POSTGRES 18[0-9]{4} ORIGIN https://localhost:[0-9]{1,5} ROLE medipos_test_runtime|P[0-5] START|P[0-2] PASS|P3 PASS CASH_HISTORY_AND_RECOVERY|P4 PASS POS_PAY_TICKET_VOID|P5 PASS CATALOG_SEARCH_WRITE_IMPORT|DIRECT (RECEIPT|CHECKOUT) (START|PASS))$' "$report" >"$run_dir/$mode.summary" || true
+  rm -f -- "$report"
+  cat "$run_dir/$mode.summary"
+  test "$code" -eq 0
+  grep -Eq "^B02 SHA $MEDIPOS_E2E_SHA BUILD [a-f0-9]{64} MODE $mode$" "$run_dir/$mode.summary"
+  grep -Eq '^B02 POSTGRES 18[0-9]{4} ORIGIN https://localhost:[0-9]{1,5} ROLE medipos_test_runtime$' "$run_dir/$mode.summary"
+  if [[ "$mode" == legacy ]]; then
+    for phase in 0 1 2; do grep -Fxq "B02 P$phase PASS" "$run_dir/$mode.summary"; done
+    grep -Fxq 'B02 P3 PASS CASH_HISTORY_AND_RECOVERY' "$run_dir/$mode.summary"
+    grep -Fxq 'B02 P4 PASS POS_PAY_TICKET_VOID' "$run_dir/$mode.summary"
+    grep -Fxq 'B02 P5 PASS CATALOG_SEARCH_WRITE_IMPORT' "$run_dir/$mode.summary"
+  else
+    grep -Fxq 'B02 DIRECT RECEIPT PASS' "$run_dir/$mode.summary"
+    grep -Fxq 'B02 DIRECT CHECKOUT PASS' "$run_dir/$mode.summary"
+  fi
+done
 ```
 
 Los hitos identifican SHA, manifiesto SHA-256 (rutas ordenadas y hashes), versión PostgreSQL, origen y última fase completada. El workflow solo publica esos hitos. Al investigar localmente, mantener cualquier salida de fallo bajo control del operador. Borrar el build de la carpeta temporal una vez registrada la evidencia.

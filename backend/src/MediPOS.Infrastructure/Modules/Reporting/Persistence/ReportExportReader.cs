@@ -82,7 +82,7 @@ internal sealed class ReportExportReader(MediPosDbContext context) : IReportExpo
         var branches = await BoundedAsync(context.Branches.AsNoTracking().Where(branch => branch.TenantId == scope.TenantId &&
             (!scope.BranchId.HasValue || branch.Id == scope.BranchId)).OrderBy(branch => branch.Id).Select(branch => branch.Id), token).ConfigureAwait(false);
         var values = await OperationalInventoryQueries.CapitalBranches(OperationalInventoryQueries.CapitalLots(context.InventoryLots.AsNoTracking(),
-            context.PurchaseLines.AsNoTracking(), context.BusinessProducts.AsNoTracking(), scope)).ToDictionaryAsync(row => row.BranchId, token).ConfigureAwait(false);
+            context.PurchaseLines.AsNoTracking(), context.BusinessProducts.AsNoTracking(), scope, context.InventoryOpeningLines.AsNoTracking())).ToDictionaryAsync(row => row.BranchId, token).ConfigureAwait(false);
         var rows = branches.Select(id => values.GetValueOrDefault(id) ?? new OwnerBranchInventoryCapital { BranchId = id }).ToArray();
         // The existing capital reader's final branch sums: per-lot SQL ToEven4 values, no second rounding.
         return new CapitalExportData(new(Array.AsReadOnly(rows), new(rows.Sum(row => row.TotalInventoryCapital),

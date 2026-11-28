@@ -1,6 +1,8 @@
 # Estado actual de MediPOS
 
-**MB02 V2 · Núcleo comercial B3–B4.** Base local `0850958faf8ee9d3ae15c3c8943bfcf856f62506`. Recepción y checkout directos con recuperación por constancia están preparados como rutas candidatas del frontend. La configuración ordinaria del frontend sigue usando el flujo legacy. PostgreSQL/E4 del candidato y origen de inventario de apertura siguen pendientes. [Checkpoint](audit/rfa/CHECKPOINT.md) · [Evidencia](audit/rfa/VALIDATION.md#run-35)
+**MB02 · Cierre comercial.** Candidato sobre `9d5742d` con documento de apertura de inventario, plantilla separada y B-02 en modos legacy y directo. La validación PostgreSQL de la migración 41 y la aceptación E4 requieren runner aislado. [Checkpoint](audit/rfa/CHECKPOINT.md) · [RUN-36](audit/rfa/VALIDATION.md#run-36). Producción NO-GO.
+
+**Histórico MB02 · Primer candidato B3–B4.** Base `0850958faf8ee9d3ae15c3c8943bfcf856f62506`. Recepción y checkout directos con recuperación por constancia están preparados como rutas candidatas del frontend. La configuración ordinaria del frontend sigue usando el flujo legacy. PostgreSQL/E4 del candidato y origen de inventario de apertura siguen pendientes. [Checkpoint](audit/rfa/CHECKPOINT.md) · [Evidencia](audit/rfa/VALIDATION.md#run-35)
 
 **MB01 V2 · Control B.** Base `caa21a581ed61de34ddbba733dbced382fc5725b`. Backend y frontend de la base pasaron. B-02 quedó en 429 antes del PUT obsoleto de unidades. El candidato local prepara la corrección del arnés, licencias por plazo calendario y directorio de categorías. Invitación con reclamo directo, sesiones extendidas por rol y precios por presentación siguen pendientes. [Checkpoint](audit/rfa/CHECKPOINT.md) · [Evidencia](audit/rfa/VALIDATION.md#run-33). Producción NO-GO.
 

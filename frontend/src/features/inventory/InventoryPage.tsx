@@ -23,6 +23,7 @@ import { PageToolbar } from '../../shared/ui/PageToolbar'
 import { inventoryApi } from './api'
 import type { LotStock } from './api'
 import { useInventoryWrite } from './useInventoryWrite'
+import { InventoryOpeningPanel } from './InventoryOpeningPanel'
 import { AdjustmentForm, MinimumForm } from './InventoryForms'
 import '../../shared/styles/operations.css'
 
@@ -53,6 +54,7 @@ function InventoryWorkspace() {
   }
   const reception = w.base + '/compras?nueva=1&origen=inventario'
   return <div className="operations"><PageHeader icon={Boxes} eyebrow="" title="Inventario" action={<Link className="button primary" to={reception}>Registrar recepción</Link>} />
+    {w.access.role === 'owner' && <InventoryOpeningPanel blocked={write.busy || Boolean(write.pending)} />}
     {!http && <Notice tone="warning">Inventario requiere conexión HTTPS real.</Notice>}
     {write.error != null && <ApiErrorState error={write.error} title="No pudimos completar la operación de inventario" />}
     {write.pending && !write.recoverable && <p role="alert">Solicitud anterior sin constancia consultable. Conserva su referencia y concilia con soporte antes de otra escritura.</p>}

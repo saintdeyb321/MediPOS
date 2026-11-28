@@ -1,4 +1,4 @@
-import { recoverOperation } from '../../shared/api/operations'
+import { postDocument, postedDocument, recoverOperation } from '../../shared/api/operations'
 import type { OperationIntention } from '../../shared/api/operations'
 import { ApiError, HttpClient } from '../../shared/api/http'
 import { array, branchPath, dateOnly, decimal, nullable, object, requireScope, text, utc, uuid } from '../../shared/api/contracts'
@@ -10,6 +10,8 @@ export interface ProductStock { businessProductId: string; quantityAvailableBase
 const stock = array(object<ProductStock>({ businessProductId: uuid, quantityAvailableBase: decimal }))
 export interface LotStock { inventoryLotId: string; businessProductId: string; batchNumber: string | null; expirationDate: string | null; quantityAvailableBase: JsonNumber }
 export interface ExpiringLot { inventoryLotId: string; branchId: string; businessProductId: string; productName: string; quantityAvailableBase: JsonNumber; expirationDate: string; costValue: JsonNumber | null; potentialSaleValue: JsonNumber }
+export interface OpeningRow { productCode: string; quantityBase: JsonNumber; unitCostBase: JsonNumber; batchNumber: string | null; expirationDate: string | null }
+const openingRow = object<OpeningRow>({ productCode: text, quantityBase: decimal, unitCostBase: decimal, batchNumber: nullable(text), expirationDate: nullable(dateOnly) })
 export interface Adjustment { inventoryLotId: string; stockMovementId: string; before: JsonNumber; after: JsonNumber }
 export interface StockThreshold { id: string; tenantId: string; branchId: string; businessProductId: string; minimumStockBase: JsonNumber; updatedAt: string; updatedByActorId: string }
 const lots = array(object<LotStock>({ inventoryLotId: uuid, businessProductId: uuid, batchNumber: nullable(text), expirationDate: nullable(dateOnly), quantityAvailableBase: decimal }))
@@ -27,7 +29,21 @@ export function inventoryApi(http: HttpClient) {
     const data = await http.request(path, { method, body, signal, exactNumbers: true, intention })
     try { return decode(data) } catch { throw new ApiError(0, 'client.outcome_unknown', undefined, true) }
   }
+  const openings = (scope: BranchScope) => branchPath(scope) + '/inventory/openings'
   return {
+    async openingTemplate(scope: BranchScope, signal: AbortSignal) {
+      const data = await http.request(openings(scope) + '/template', { responseType: 'blob', signal })
+      if (!(data instanceof Blob)) throw new ApiError(0, 'client.unexpected_response')
+      return data
+    },
+    async previewOpening(scope: BranchScope, file: Blob, signal: AbortSignal) {
+      return array(openingRow)(await http.request(openings(scope) + '/preview', { method: 'POST', xlsxBody: file, exactNumbers: true, signal }))
+    },
+    receiveOpening: (scope: BranchScope, reference: string, rows: OpeningRow[], id: string, signal: AbortSignal) =>
+      postDocument(http, scope, '/inventory/openings', { reference, rows }, id, signal),
+    async recoverOpening(scope: BranchScope, id: string, signal: AbortSignal) {
+      return postedDocument(await recoverOperation(http, scope, id, 'inventory-opening-v1', signal))
+    },
     async recover(scope: BranchScope, id: string, kind: 'adjustment' | 'minimum', signal?: AbortSignal) {
       const data = await recoverOperation(http, scope, id, kind, signal)
       if (kind === 'adjustment') return adjustment(data)

@@ -9,7 +9,8 @@ public sealed record InventoryExpirationLot
     public Guid InventoryLotId { get; init; }
     public Guid BranchId { get; init; }
     public Guid BusinessProductId { get; init; }
-    public Guid SourcePurchaseLineId { get; init; }
+    public Guid? SourcePurchaseLineId { get; init; }
+    public Guid? SourceOpeningLineId { get; init; }
     public string ProductName { get; init; } = string.Empty;
     public string? BatchNumber { get; init; }
     public DateOnly ExpirationDate { get; init; }
@@ -35,6 +36,7 @@ public static class InventoryExpirationQueries
             BranchId = lot.BranchId,
             BusinessProductId = product.Id,
             SourcePurchaseLineId = lot.SourcePurchaseLineId,
+            SourceOpeningLineId = lot.SourceOpeningLineId,
             ProductName = product.Name,
             BatchNumber = lot.BatchNumber,
             ExpirationDate = lot.ExpirationDate!.Value,

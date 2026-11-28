@@ -84,7 +84,7 @@ namespace MediPOS.Infrastructure.Modules.TenancyLicensing.Persistence.Migrations
 
                             t.HasCheckConstraint("ck_audit_logs_before", "before_json IS NULL OR jsonb_typeof(before_json) = 'object'");
 
-                            t.HasCheckConstraint("ck_audit_logs_codes", "(entity_type = 'electronic_series' AND action = 'cpe.series_configured') OR\r\n(entity_type = 'electronic_document' AND action IN ('cpe.requested','cpe.reviewed','cpe.delivery_changed')) OR\r\n(entity_type = 'supplier_ubl_import' AND action IN ('supplier_ubl.imported','supplier_ubl.reviewed','supplier_ubl.rejected','supplier_ubl.converted','supplier_ubl.file_rejected')) OR\r\n(entity_type = 'tenant' AND action IN ('tenant.created', 'tenant.purge_requested')) OR\r\n(entity_type = 'initial_owner_invitation' AND action IN ('initial_owner.invited', 'initial_owner.claimed', 'initial_owner.revoked')) OR\r\n(entity_type = 'license' AND action IN ('license.renewed', 'license.suspended', 'license.reactivated')) OR\r\n(entity_type = 'legal_entity' AND action = 'legal_entity.created') OR\r\n(entity_type = 'branch' AND action IN ('branch.created', 'branch.main_hub_changed')) OR\r\n(entity_type = 'membership' AND action IN ('membership.created', 'membership.branches_replaced', 'membership.schedule_replaced', 'membership.deactivated')) OR\r\n(entity_type = 'employee_invitation' AND action IN ('employee_invitation.created','employee_invitation.accepted','employee_invitation.approved','employee_invitation.revoked')) OR\r\n(entity_type = 'business_product' AND action IN ('business_product.data_corrected', 'business_product.created', 'business_product.price_changed', 'business_product.status_changed', 'business_product.units_changed')) OR\r\n(entity_type = 'purchase' AND action = 'purchase.confirmed') OR\r\n(entity_type = 'inventory_lot' AND action = 'inventory.adjusted') OR\r\n(entity_type = 'import_job' AND action IN ('catalog.products_imported', 'catalog.product_import_interrupted')) OR\r\n(entity_type = 'cash_session' AND action IN ('cash_session.opened', 'cash_session.closed')) OR\r\n(entity_type = 'sale' AND action IN ('sale.confirmed', 'sale.voided')) OR\r\n(entity_type = 'transfer' AND action IN ('transfer.requested', 'transfer.approved', 'transfer.dispatched', 'transfer.received', 'transfer.cancelled')) OR\r\n(entity_type = 'cash_transfer' AND action IN ('cash_transfer.dispatched', 'cash_transfer.received')) OR\r\n(entity_type = 'tenant_commission_settings' AND action = 'commissions.settings_changed') OR\r\n(entity_type = 'commission_rule' AND action IN ('commission_rule.created', 'commission_rule.deactivated')) OR\r\n(entity_type = 'branch_stock_threshold' AND action = 'stock_threshold.changed') OR\r\n(entity_type = 'sync_device' AND action IN ('sync_device.registered', 'sync_device.revoked')) OR\r\n(entity_type = 'offline_sale_conflict' AND action = 'offline_sale_conflict.resolved')");
+                            t.HasCheckConstraint("ck_audit_logs_codes", "(entity_type = 'electronic_series' AND action = 'cpe.series_configured') OR\n(entity_type = 'electronic_document' AND action IN ('cpe.requested','cpe.reviewed','cpe.delivery_changed')) OR\n(entity_type = 'supplier_ubl_import' AND action IN ('supplier_ubl.imported','supplier_ubl.reviewed','supplier_ubl.rejected','supplier_ubl.converted','supplier_ubl.file_rejected')) OR\n(entity_type = 'tenant' AND action IN ('tenant.created', 'tenant.purge_requested')) OR\n(entity_type = 'initial_owner_invitation' AND action IN ('initial_owner.invited', 'initial_owner.claimed', 'initial_owner.revoked')) OR\n(entity_type = 'license' AND action IN ('license.renewed', 'license.suspended', 'license.reactivated')) OR\n(entity_type = 'legal_entity' AND action = 'legal_entity.created') OR\n(entity_type = 'branch' AND action IN ('branch.created', 'branch.main_hub_changed')) OR\n(entity_type = 'membership' AND action IN ('membership.created', 'membership.branches_replaced', 'membership.schedule_replaced', 'membership.deactivated')) OR\n(entity_type = 'employee_invitation' AND action IN ('employee_invitation.created','employee_invitation.accepted','employee_invitation.approved','employee_invitation.revoked')) OR\n(entity_type = 'business_product' AND action IN ('business_product.data_corrected', 'business_product.created', 'business_product.price_changed', 'business_product.status_changed', 'business_product.units_changed')) OR\n(entity_type = 'purchase' AND action = 'purchase.confirmed') OR\n(entity_type = 'inventory_lot' AND action = 'inventory.adjusted') OR\n(entity_type = 'inventory_opening' AND action = 'inventory.opened') OR\n(entity_type = 'import_job' AND action IN ('catalog.products_imported', 'catalog.product_import_interrupted')) OR\n(entity_type = 'cash_session' AND action IN ('cash_session.opened', 'cash_session.closed')) OR\n(entity_type = 'sale' AND action IN ('sale.confirmed', 'sale.voided')) OR\n(entity_type = 'transfer' AND action IN ('transfer.requested', 'transfer.approved', 'transfer.dispatched', 'transfer.received', 'transfer.cancelled')) OR\n(entity_type = 'cash_transfer' AND action IN ('cash_transfer.dispatched', 'cash_transfer.received')) OR\n(entity_type = 'tenant_commission_settings' AND action = 'commissions.settings_changed') OR\n(entity_type = 'commission_rule' AND action IN ('commission_rule.created', 'commission_rule.deactivated')) OR\n(entity_type = 'branch_stock_threshold' AND action = 'stock_threshold.changed') OR\n(entity_type = 'sync_device' AND action IN ('sync_device.registered', 'sync_device.revoked')) OR\n(entity_type = 'offline_sale_conflict' AND action = 'offline_sale_conflict.resolved')");
 
                             t.HasCheckConstraint("ck_audit_logs_correlation", "correlation_id ~ '^[0-9a-f]{32}$' AND correlation_id <> repeat('0', 32)");
 
@@ -2762,7 +2762,11 @@ namespace MediPOS.Infrastructure.Modules.TenancyLicensing.Persistence.Migrations
                         .HasColumnType("numeric")
                         .HasColumnName("quantity_available_base");
 
-                    b.Property<Guid>("SourcePurchaseLineId")
+                    b.Property<Guid?>("SourceOpeningLineId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("source_opening_line_id");
+
+                    b.Property<Guid?>("SourcePurchaseLineId")
                         .HasColumnType("uuid")
                         .HasColumnName("source_purchase_line_id");
 
@@ -2778,7 +2782,9 @@ namespace MediPOS.Infrastructure.Modules.TenancyLicensing.Persistence.Migrations
 
                     b.HasAlternateKey("TenantId", "Id");
 
-                    b.HasIndex("TenantId", "BusinessProductId");
+                    b.HasIndex("TenantId", "SourceOpeningLineId")
+                        .IsUnique()
+                        .HasFilter("source_opening_line_id IS NOT NULL AND source_transfer_lot_allocation_id IS NULL");
 
                     b.HasIndex("TenantId", "SourcePurchaseLineId");
 
@@ -2787,13 +2793,15 @@ namespace MediPOS.Infrastructure.Modules.TenancyLicensing.Persistence.Migrations
                         .HasDatabaseName("ux_inventory_lots_transfer_allocation")
                         .HasFilter("source_transfer_lot_allocation_id IS NOT NULL");
 
+                    b.HasIndex("TenantId", "BusinessProductId", "SourceOpeningLineId");
+
                     b.HasIndex("TenantId", "ExpirationDate", "BranchId")
                         .HasDatabaseName("ix_inventory_lots_expiring")
                         .HasFilter("quantity_available_base > 0 AND expiration_date IS NOT NULL");
 
                     b.HasIndex("TenantId", "SourcePurchaseLineId", "BusinessProductId");
 
-                    b.HasIndex("TenantId", "BranchId", "BusinessProductId", "SourcePurchaseLineId", "SourceTransferLotAllocationId");
+                    b.HasIndex("TenantId", "BranchId", "BusinessProductId", "SourceTransferLotAllocationId");
 
                     b.HasIndex("TenantId", "BranchId", "BusinessProductId", "ExpirationDate", "CreatedAt", "Id")
                         .HasDatabaseName("ix_inventory_lots_fefo")
@@ -2804,6 +2812,98 @@ namespace MediPOS.Infrastructure.Modules.TenancyLicensing.Persistence.Migrations
                             t.HasCheckConstraint("ck_inventory_lots_available", "quantity_available_base >= 0");
 
                             t.HasCheckConstraint("ck_inventory_lots_batch", "batch_number IS NULL OR batch_number ~ '[^[:space:]]'");
+
+                            t.HasCheckConstraint("ck_inventory_lots_origin", "num_nonnulls(source_purchase_line_id, source_opening_line_id) = 1");
+                        });
+                });
+
+            modelBuilder.Entity("MediPOS.Domain.Modules.Inventory.InventoryOpening", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("ActorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actor_id");
+
+                    b.Property<Guid>("BranchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("branch_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Reference")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("reference");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ActorId");
+
+                    b.HasIndex("TenantId", "BranchId", "Reference")
+                        .IsUnique();
+
+                    b.ToTable("inventory_openings", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_inventory_openings_reference", "reference ~ '[^[:space:]]' AND reference = btrim(reference)");
+                        });
+                });
+
+            modelBuilder.Entity("MediPOS.Domain.Modules.Inventory.InventoryOpeningLine", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("BatchNumber")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("batch_number");
+
+                    b.Property<Guid>("BranchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("branch_id");
+
+                    b.Property<Guid>("BusinessProductId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("business_product_id");
+
+                    b.Property<DateOnly?>("ExpirationDate")
+                        .HasColumnType("date")
+                        .HasColumnName("expiration_date");
+
+                    b.Property<Guid>("OpeningId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("opening_id");
+
+                    b.Property<decimal>("QuantityBase")
+                        .HasColumnType("numeric")
+                        .HasColumnName("quantity_base");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<decimal>("UnitCostBase")
+                        .HasColumnType("numeric")
+                        .HasColumnName("unit_cost_base");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "BranchId", "OpeningId");
+
+                    b.ToTable("inventory_opening_lines", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_inventory_opening_lines_exact", "quantity_base > 0 AND quantity_base < 10000000000000000 AND round(quantity_base, 12) = quantity_base AND unit_cost_base >= 0 AND unit_cost_base < 100000000000000 AND round(unit_cost_base, 4) = unit_cost_base AND (batch_number IS NULL OR batch_number ~ '[^[:space:]]')");
                         });
                 });
 
@@ -2872,6 +2972,11 @@ namespace MediPOS.Infrastructure.Modules.TenancyLicensing.Persistence.Migrations
 
                     b.HasIndex("TenantId", "BusinessProductId");
 
+                    b.HasIndex("TenantId", "InventoryLotId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_stock_movements_opening_lot")
+                        .HasFilter("movement_type = 'opening'");
+
                     b.HasIndex("TenantId", "ReversesStockMovementId")
                         .IsUnique()
                         .HasDatabaseName("ux_stock_movements_tenant_reverses")
@@ -2897,13 +3002,13 @@ namespace MediPOS.Infrastructure.Modules.TenancyLicensing.Persistence.Migrations
 
                     b.HasIndex("TenantId", "BranchId", "BusinessProductId", "OccurredAt");
 
-                    b.HasIndex("TenantId", "InventoryLotId", "BranchId", "BusinessProductId", "SourcePurchaseLineId");
+                    b.HasIndex("TenantId", "InventoryLotId", "BranchId", "BusinessProductId");
 
                     b.ToTable("stock_movements", null, t =>
                         {
                             t.HasCheckConstraint("ck_stock_movements_actor", "actor_id <> '00000000-0000-0000-0000-000000000000'::uuid");
 
-                            t.HasCheckConstraint("ck_stock_movements_delta", "(movement_type = 'purchase_receipt' AND quantity_delta_base > 0 AND source_purchase_line_id IS NOT NULL AND source_sale_line_id IS NULL AND source_transfer_lot_allocation_id IS NULL AND reverses_stock_movement_id IS NULL AND reason IS NULL) OR (movement_type = 'adjustment' AND quantity_delta_base <> 0 AND source_purchase_line_id IS NULL AND source_sale_line_id IS NULL AND source_transfer_lot_allocation_id IS NULL AND reverses_stock_movement_id IS NULL AND reason ~ '[^[:space:]]' AND reason = btrim(reason) AND reason IS NOT NULL) OR (movement_type = 'sale' AND quantity_delta_base < 0 AND source_sale_line_id IS NOT NULL AND source_purchase_line_id IS NULL AND source_transfer_lot_allocation_id IS NULL AND reverses_stock_movement_id IS NULL AND reason IS NULL) OR (movement_type = 'sale_reversal' AND quantity_delta_base > 0 AND source_sale_line_id IS NOT NULL AND source_transfer_lot_allocation_id IS NULL AND reverses_stock_movement_id IS NOT NULL AND reverses_stock_movement_id <> id AND source_purchase_line_id IS NULL AND reason IS NULL) OR (movement_type IN ('transfer_dispatch','transfer_receipt') AND source_transfer_lot_allocation_id IS NOT NULL AND source_purchase_line_id IS NULL AND source_sale_line_id IS NULL AND reverses_stock_movement_id IS NULL AND reason IS NULL AND ((movement_type = 'transfer_dispatch' AND quantity_delta_base < 0) OR (movement_type = 'transfer_receipt' AND quantity_delta_base > 0)))");
+                            t.HasCheckConstraint("ck_stock_movements_delta", "(movement_type = 'opening' AND quantity_delta_base > 0 AND source_purchase_line_id IS NULL AND source_sale_line_id IS NULL AND source_transfer_lot_allocation_id IS NULL AND reverses_stock_movement_id IS NULL AND reason IS NULL) OR (movement_type = 'purchase_receipt' AND quantity_delta_base > 0 AND source_purchase_line_id IS NOT NULL AND source_sale_line_id IS NULL AND source_transfer_lot_allocation_id IS NULL AND reverses_stock_movement_id IS NULL AND reason IS NULL) OR (movement_type = 'adjustment' AND quantity_delta_base <> 0 AND source_purchase_line_id IS NULL AND source_sale_line_id IS NULL AND source_transfer_lot_allocation_id IS NULL AND reverses_stock_movement_id IS NULL AND reason ~ '[^[:space:]]' AND reason = btrim(reason) AND reason IS NOT NULL) OR (movement_type = 'sale' AND quantity_delta_base < 0 AND source_sale_line_id IS NOT NULL AND source_purchase_line_id IS NULL AND source_transfer_lot_allocation_id IS NULL AND reverses_stock_movement_id IS NULL AND reason IS NULL) OR (movement_type = 'sale_reversal' AND quantity_delta_base > 0 AND source_sale_line_id IS NOT NULL AND source_transfer_lot_allocation_id IS NULL AND reverses_stock_movement_id IS NOT NULL AND reverses_stock_movement_id <> id AND source_purchase_line_id IS NULL AND reason IS NULL) OR (movement_type IN ('transfer_dispatch','transfer_receipt') AND source_transfer_lot_allocation_id IS NOT NULL AND source_purchase_line_id IS NULL AND source_sale_line_id IS NULL AND reverses_stock_movement_id IS NULL AND reason IS NULL AND ((movement_type = 'transfer_dispatch' AND quantity_delta_base < 0) OR (movement_type = 'transfer_receipt' AND quantity_delta_base > 0)))");
                         });
                 });
 
@@ -4459,7 +4564,11 @@ namespace MediPOS.Infrastructure.Modules.TenancyLicensing.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("source_inventory_lot_id");
 
-                    b.Property<Guid>("SourcePurchaseLineId")
+                    b.Property<Guid?>("SourceOpeningLineId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("source_opening_line_id");
+
+                    b.Property<Guid?>("SourcePurchaseLineId")
                         .HasColumnType("uuid")
                         .HasColumnName("source_purchase_line_id");
 
@@ -4477,6 +4586,8 @@ namespace MediPOS.Infrastructure.Modules.TenancyLicensing.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("TenantId", "SourceInventoryLotId", "SourceBranchId", "BusinessProductId");
+
                     b.HasIndex("TenantId", "TransferId", "BusinessProductId", "TransferLineId");
 
                     b.HasIndex("TenantId", "TransferId", "SourceBranchId", "DestinationBranchId");
@@ -4485,8 +4596,6 @@ namespace MediPOS.Infrastructure.Modules.TenancyLicensing.Persistence.Migrations
                         .IsUnique()
                         .HasDatabaseName("ux_transfer_allocations_line_lot");
 
-                    b.HasIndex("TenantId", "SourceInventoryLotId", "SourceBranchId", "BusinessProductId", "SourcePurchaseLineId");
-
                     b.ToTable("transfer_lot_allocations", null, t =>
                         {
                             t.HasCheckConstraint("ck_transfer_allocations_batch", "batch_number_snapshot IS NULL OR batch_number_snapshot ~ '[^[:space:]]'");
@@ -4494,6 +4603,8 @@ namespace MediPOS.Infrastructure.Modules.TenancyLicensing.Persistence.Migrations
                             t.HasCheckConstraint("ck_transfer_allocations_id", "id <> '00000000-0000-0000-0000-000000000000'::uuid");
 
                             t.HasCheckConstraint("ck_transfer_allocations_quantity", "dispatched_quantity_base > 0 AND dispatched_quantity_base <= 9999999999999999.999999999999 AND (received_quantity_base IS NULL OR (received_quantity_base >= 0 AND received_quantity_base <= dispatched_quantity_base))");
+
+                            t.HasCheckConstraint("ck_transfer_lot_allocations_origin", "num_nonnulls(source_purchase_line_id, source_opening_line_id) = 1");
                         });
                 });
 
@@ -5473,18 +5584,56 @@ namespace MediPOS.Infrastructure.Modules.TenancyLicensing.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("MediPOS.Domain.Modules.Inventory.InventoryOpeningLine", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "BusinessProductId", "SourceOpeningLineId")
+                        .HasPrincipalKey("TenantId", "BusinessProductId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("MediPOS.Domain.Modules.Purchasing.PurchaseLine", null)
                         .WithMany()
                         .HasForeignKey("TenantId", "SourcePurchaseLineId", "BusinessProductId")
                         .HasPrincipalKey("TenantId", "Id", "BusinessProductId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("MediPOS.Domain.Modules.Transfers.TransferLotAllocation", null)
                         .WithMany()
-                        .HasForeignKey("TenantId", "BranchId", "BusinessProductId", "SourcePurchaseLineId", "SourceTransferLotAllocationId")
-                        .HasPrincipalKey("TenantId", "DestinationBranchId", "BusinessProductId", "SourcePurchaseLineId", "Id")
+                        .HasForeignKey("TenantId", "BranchId", "BusinessProductId", "SourceTransferLotAllocationId")
+                        .HasPrincipalKey("TenantId", "DestinationBranchId", "BusinessProductId", "Id")
                         .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("MediPOS.Domain.Modules.Inventory.InventoryOpening", b =>
+                {
+                    b.HasOne("MediPOS.Domain.Modules.IdentityAccess.User", null)
+                        .WithMany()
+                        .HasForeignKey("ActorId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("MediPOS.Domain.Modules.Branches.Branch", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "BranchId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("MediPOS.Domain.Modules.Inventory.InventoryOpeningLine", b =>
+                {
+                    b.HasOne("MediPOS.Domain.Modules.Catalog.BusinessProduct", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "BusinessProductId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("MediPOS.Domain.Modules.Inventory.InventoryOpening", null)
+                        .WithMany("Lines")
+                        .HasForeignKey("TenantId", "BranchId", "OpeningId")
+                        .HasPrincipalKey("TenantId", "BranchId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("MediPOS.Domain.Modules.Inventory.StockMovement", b =>
@@ -5533,13 +5682,6 @@ namespace MediPOS.Infrastructure.Modules.TenancyLicensing.Persistence.Migrations
                         .HasPrincipalKey("TenantId", "Id", "BranchId", "BusinessProductId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
-
-                    b.HasOne("MediPOS.Domain.Modules.Inventory.InventoryLot", null)
-                        .WithMany()
-                        .HasForeignKey("TenantId", "InventoryLotId", "BranchId", "BusinessProductId", "SourcePurchaseLineId")
-                        .HasPrincipalKey("TenantId", "Id", "BranchId", "BusinessProductId", "SourcePurchaseLineId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .HasConstraintName("FK_stock_movements_inventory_lots_tenant_id_inventory_lot_id_~1");
                 });
 
             modelBuilder.Entity("MediPOS.Domain.Modules.Notifications.Notification", b =>
@@ -5958,6 +6100,13 @@ namespace MediPOS.Infrastructure.Modules.TenancyLicensing.Persistence.Migrations
 
             modelBuilder.Entity("MediPOS.Domain.Modules.Transfers.TransferLotAllocation", b =>
                 {
+                    b.HasOne("MediPOS.Domain.Modules.Inventory.InventoryLot", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "SourceInventoryLotId", "SourceBranchId", "BusinessProductId")
+                        .HasPrincipalKey("TenantId", "Id", "BranchId", "BusinessProductId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
                     b.HasOne("MediPOS.Domain.Modules.Transfers.TransferLine", null)
                         .WithMany()
                         .HasForeignKey("TenantId", "TransferId", "BusinessProductId", "TransferLineId")
@@ -5969,13 +6118,6 @@ namespace MediPOS.Infrastructure.Modules.TenancyLicensing.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("TenantId", "TransferId", "SourceBranchId", "DestinationBranchId")
                         .HasPrincipalKey("TenantId", "Id", "SourceBranchId", "DestinationBranchId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
-                    b.HasOne("MediPOS.Domain.Modules.Inventory.InventoryLot", null)
-                        .WithMany()
-                        .HasForeignKey("TenantId", "SourceInventoryLotId", "SourceBranchId", "BusinessProductId", "SourcePurchaseLineId")
-                        .HasPrincipalKey("TenantId", "Id", "BranchId", "BusinessProductId", "SourcePurchaseLineId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
@@ -6028,6 +6170,11 @@ namespace MediPOS.Infrastructure.Modules.TenancyLicensing.Persistence.Migrations
             modelBuilder.Entity("MediPOS.Domain.Modules.Catalog.GlobalProduct", b =>
                 {
                     b.Navigation("MedicineProfile");
+                });
+
+            modelBuilder.Entity("MediPOS.Domain.Modules.Inventory.InventoryOpening", b =>
+                {
+                    b.Navigation("Lines");
                 });
 
             modelBuilder.Entity("MediPOS.Domain.Modules.SalesPos.Sale", b =>

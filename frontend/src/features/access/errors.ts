@@ -54,6 +54,8 @@ const messages: Record<string, string> = {
   'sale.invalid_payments': 'Usa importes positivos y exactos en los medios de pago admitidos.',
   'sale.duplicate_payment_method': 'Cada medio de pago debe aparecer una sola vez.',
   'sale.payment_total_mismatch': 'Los pagos deben sumar exactamente el total guardado de la venta.',
+  'inventory.opening_invalid_rows': 'Revisa la plantilla, los códigos activos, la cantidad y costo en texto y los datos de lote y vencimiento de los medicamentos.',
+  'inventory.opening_reference_used': 'Esta sede ya tiene una apertura con esa referencia. Verifica el documento original.',
   'inventory.insufficient_stock': 'El stock disponible ya no alcanza. Revisa las cantidades antes de confirmar.',
   'sale.inconsistent_draft': 'El borrador no es consistente. Consulta su estado antes de continuar.',
   'sale.checkout_window_changed': 'Cambió la fecha operacional durante el envío. Consulta y revisa el resultado antes de confirmar otra vez.',

@@ -14,6 +14,7 @@ using MediPOS.Application.Modules.IdentityAccess.Authentication;
 using MediPOS.Application.Modules.IdentityAccess.CreateMembership;
 using MediPOS.Application.Modules.IdentityAccess.DeactivateMembership;
 using MediPOS.Application.Modules.IdentityAccess.OperationalAccess;
+using MediPOS.Application.Modules.Inventory;
 using MediPOS.Application.Modules.Inventory.AdjustStock;
 using MediPOS.Application.Modules.Inventory.SetBranchProductStockThreshold;
 using MediPOS.Application.Modules.Purchasing;
@@ -26,6 +27,9 @@ using MediPOS.Application.Modules.SalesPos.ConfirmSale;
 using MediPOS.Application.Modules.SalesPos.CreateSaleDraft;
 using MediPOS.Application.Modules.SalesPos.GetInternalTicket;
 using MediPOS.Application.Modules.SalesPos.VoidSale;
+using MediPOS.Application.Modules.Transfers.ApproveTransfer;
+using MediPOS.Application.Modules.Transfers.DispatchTransfer;
+using MediPOS.Application.Modules.Transfers.ReceiveTransfer;
 using MediPOS.Application.Modules.Transfers.RequestTransfer;
 using MediPOS.Domain.Modules.AuditSupport;
 using MediPOS.Domain.Modules.Catalog;
@@ -35,6 +39,7 @@ using MediPOS.Domain.Modules.Inventory;
 using MediPOS.Domain.Modules.SalesPos;
 using MediPOS.Infrastructure;
 using MediPOS.Infrastructure.Persistence;
+using MediPOS.IntegrationTests.Modules.Cash;
 using MediPOS.IntegrationTests.Modules.Catalog;
 using MediPOS.IntegrationTests.Modules.IdentityAccess;
 using MediPOS.IntegrationTests.Modules.TenancyLicensing;
@@ -520,30 +525,84 @@ public sealed class RecoverableOperationPostgreSqlTests(PostgreSqlFixture fixtur
     }
 
     [Fact]
-    public async Task ConcurrentDirectCheckoutsCannotOversellOrLeaveAnUnconfirmedSale()
+    public async Task OpeningCreatesOneDocumentAndLedgerEntryWithoutCreatingAPurchase()
+    {
+        var data = await Prepare();
+        var owner = data.Owner;
+        await using var services = Runtime();
+        await using var scope = services.CreateAsyncScope();
+        var source = Authenticate(scope.ServiceProvider, owner.UserId);
+        await using var db = fixture.CreateContext(owner.TenantId);
+        var code = await db.BusinessProducts.Where(row => row.Id == data.ProductId).Select(row => row.InternalCode).SingleAsync(Token);
+        var count = await db.Purchases.CountAsync(Token);
+        var input = new InventoryOpeningInput("Conteo de apertura sintético", [new(code, 12.125m, 0.4321m, "APERTURA", null)]);
+        var handler = source.GetRequiredService<InventoryOpeningHandler>();
+        var key = Guid.NewGuid();
+        await handler.PreviewAsync(owner.TenantId, owner.BranchId, owner.UserId, input.Rows, Token);
+        Assert.Empty(await db.InventoryOpenings.ToListAsync(Token));
+        var posted = await handler.ReceiveAsync(owner.TenantId, owner.BranchId, owner.UserId, key, input, Token);
+        Assert.Equal(posted, await handler.ReceiveAsync(owner.TenantId, owner.BranchId, owner.UserId, key, input, Token));
+        var duplicate = await Assert.ThrowsAsync<ApplicationErrorException>(() =>
+            handler.ReceiveAsync(owner.TenantId, owner.BranchId, owner.UserId, Guid.NewGuid(), input, Token));
+        Assert.Equal("inventory.opening_reference_used", duplicate.Error.Code);
+        Assert.Equal(count, await db.Purchases.CountAsync(Token));
+        var original = await db.InventoryOpenings.SingleAsync(Token);
+        Assert.Equal((posted.Id, owner.UserId), (original.Id, original.ActorId));
+        var line = await db.InventoryOpeningLines.SingleAsync(row => row.OpeningId == original.Id, Token);
+        Assert.Equal(0.4321m, line.UnitCostBase);
+        var lot = await db.InventoryLots.SingleAsync(row => row.SourceOpeningLineId == line.Id, Token);
+        Assert.Null(lot.SourcePurchaseLineId);
+        Assert.Equal(12.125m, lot.QuantityAvailableBase);
+        var movement = await db.StockMovements.SingleAsync(row => row.InventoryLotId == lot.Id, Token);
+        Assert.Equal((StockMovementType.Opening, owner.UserId, 12.125m), (movement.MovementType, movement.ActorId, movement.QuantityDeltaBase));
+        Assert.Equal(1, await db.AuditLogs.CountAsync(row => row.EntityId == original.Id && row.Action == AuditAction.InventoryOpened, Token));
+
+        var command = await TransferCommand(source, data, db);
+        var transfer = await source.GetRequiredService<RequestTransferHandler>().HandleAsync(command, Token);
+        await source.GetRequiredService<ApproveTransferHandler>().HandleAsync(new(owner.TenantId, transfer.Id), Token);
+        var sent = await source.GetRequiredService<DispatchTransferHandler>().HandleAsync(
+            new(owner.TenantId, transfer.Id, [new(Assert.Single(transfer.Lines).Id, lot.Id, 1m)]), Token);
+        var allocation = Assert.Single(sent.Allocations);
+        Assert.Equal(line.Id, allocation.SourceOpeningLineId);
+        await source.GetRequiredService<ReceiveTransferHandler>().HandleAsync(new(owner.TenantId, transfer.Id, [new(allocation.Id, 1m)]), Token);
+        var destination = await db.InventoryLots.AsNoTracking().SingleAsync(row => row.SourceTransferLotAllocationId == allocation.Id, Token);
+        Assert.Equal((line.Id, command.DestinationBranchId, 1m), (destination.SourceOpeningLineId!.Value, destination.BranchId, destination.QuantityAvailableBase));
+        Assert.Null(destination.SourcePurchaseLineId);
+        Assert.Equal("APERTURA", destination.BatchNumber);
+    }
+
+    [Fact]
+    public async Task DirectCheckoutsInDifferentDrawersCannotOversellOrLeaveAnUnconfirmedSale()
     {
         var data = await Prepare();
         var owner = data.Owner;
         await using var services = Runtime();
         await using var openedScope = services.CreateAsyncScope();
         var source = Authenticate(openedScope.ServiceProvider, owner.UserId);
+        await using var seeding = IdentityAccessTestSetup.CreateServices(fixture);
+        await using var seed = seeding.CreateAsyncScope();
+        var cashier = await CashTransferTestData.AddCashierAsync(seed.ServiceProvider, owner, owner.BranchId);
+        await using var otherScope = services.CreateAsyncScope();
+        var other = Authenticate(otherScope.ServiceProvider, cashier.UserId);
+        var otherCash = await other.GetRequiredService<OpenCashSessionHandler>().HandleAsync(new(owner.TenantId, owner.BranchId, 0m), Token);
         var cash = await source.GetRequiredService<OpenCashSessionHandler>().HandleAsync(new(owner.TenantId, owner.BranchId, 0m), Token);
+        Assert.NotEqual(cash.CashSessionId, otherCash.CashSessionId);
         await using var db = fixture.CreateContext(owner.TenantId);
         var unit = await db.ProductUnits.AsNoTracking().SingleAsync(x => x.BusinessProductId == data.ProductId, Token);
         var input = new DirectCheckoutInput(cash.CashSessionId,
             [new(new(data.ProductId, unit.Id, 3m, PriceKind.Retail), 1m, 1m)], [new(PaymentMethod.Cash, 3m)]);
         var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        async Task<(Guid Key, PostedDocument? Posted, string? Error)> SendAsync()
+        async Task<(Guid Actor, Guid Key, PostedDocument? Posted, string? Error)> SendAsync(Guid actor, Guid drawer)
         {
             var key = Guid.NewGuid();
             await using var scope = services.CreateAsyncScope();
-            var handler = Authenticate(scope.ServiceProvider, owner.UserId).GetRequiredService<DirectCheckoutHandler>();
+            var handler = Authenticate(scope.ServiceProvider, actor).GetRequiredService<DirectCheckoutHandler>();
             await start.Task.WaitAsync(Token);
-            try { return (key, await handler.HandleAsync(owner.TenantId, owner.BranchId, key, input, Token), null); }
-            catch (ApplicationErrorException error) { return (key, null, error.Error.Code); }
+            try { return (actor, key, await handler.HandleAsync(owner.TenantId, owner.BranchId, key, input with { ExpectedCashSessionId = drawer }, Token), null); }
+            catch (ApplicationErrorException error) { return (actor, key, null, error.Error.Code); }
         }
-        var first = SendAsync();
-        var second = SendAsync();
+        var first = SendAsync(owner.UserId, cash.CashSessionId);
+        var second = SendAsync(cashier.UserId, otherCash.CashSessionId);
         start.SetResult();
         var attempts = await Task.WhenAll(first, second);
         var confirmed = Assert.Single(attempts, attempt => attempt.Posted is not null);
@@ -554,9 +613,10 @@ public sealed class RecoverableOperationPostgreSqlTests(PostgreSqlFixture fixtur
         Assert.Equal(SaleStatus.Confirmed, sale.Status);
         Assert.Equal(2m, await db.InventoryLots.Where(x => x.Id == data.LotId).Select(x => x.QuantityAvailableBase).SingleAsync(Token));
         Assert.Equal(3m, await db.SalePayments.Select(x => x.Amount).SingleAsync(Token));
-        var receipts = source.GetRequiredService<IRecoverableOperations>();
-        var absent = await Assert.ThrowsAsync<ApplicationErrorException>(() => receipts.ReadAsync(owner.TenantId, owner.BranchId, rejected.Key, Token));
+        var rejectedReceipts = Authenticate(source, rejected.Actor).GetRequiredService<IRecoverableOperations>();
+        var absent = await Assert.ThrowsAsync<ApplicationErrorException>(() => rejectedReceipts.ReadAsync(owner.TenantId, owner.BranchId, rejected.Key, Token));
         Assert.Equal("operation.not_observed", absent.Error.Code);
+        var receipts = Authenticate(source, confirmed.Actor).GetRequiredService<IRecoverableOperations>();
         Assert.Equal(confirmed.Posted, JsonSerializer.Deserialize<PostedDocument>((await receipts.ReadAsync(owner.TenantId, owner.BranchId, confirmed.Key, Token)).ResultJson, Json));
     }
 

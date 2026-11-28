@@ -30,12 +30,15 @@ internal sealed class InventoryReadStore(MediPosDbContext context) : IInventoryR
             from lot in InventoryExpirationQueries.InRange(context.InventoryLots.AsNoTracking(), context.BusinessProducts.AsNoTracking(),
                 tenantId, branchId, today, through)
             join original in context.PurchaseLines.AsNoTracking()
-                on new { lot.TenantId, Id = lot.SourcePurchaseLineId } equals new { original.TenantId, original.Id } into sources
+                on new { lot.TenantId, Id = lot.SourcePurchaseLineId } equals new { original.TenantId, Id = (Guid?)original.Id } into sources
             from source in sources.DefaultIfEmpty()
+            join opening in context.InventoryOpeningLines.AsNoTracking()
+                on new { lot.TenantId, Id = lot.SourceOpeningLineId } equals new { opening.TenantId, Id = (Guid?)opening.Id } into openings
+            from opening in openings.DefaultIfEmpty()
             orderby lot.ExpirationDate, lot.CreatedAt, lot.InventoryLotId
             select new ExpiringLotSource(lot.TenantId, lot.InventoryLotId, lot.BranchId, lot.BusinessProductId, lot.ProductName, lot.QuantityAvailableBase,
-                lot.ExpirationDate, source == null ? null : source.UnitCost,
-                source == null ? null : source.ConversionToBaseSnapshot, lot.RetailPrice))
+                lot.ExpirationDate, source != null ? source.UnitCost : opening == null ? null : opening.UnitCostBase,
+                source != null ? source.ConversionToBaseSnapshot : opening == null ? null : 1m, lot.RetailPrice))
             .ToListAsync(cancellationToken).ConfigureAwait(false);
     }
 }

@@ -85,7 +85,7 @@ internal sealed class OwnerInventoryRiskReader(MediPosDbContext context) : IOwne
                 (!scope.BranchId.HasValue || branch.Id == scope.BranchId)).OrderBy(branch => branch.Id).Select(branch => branch.Id)
                 .ToArrayAsync(token).ConfigureAwait(false);
             var values = await OperationalInventoryQueries.CapitalBranches(OperationalInventoryQueries.CapitalLots(context.InventoryLots.AsNoTracking(),
-                context.PurchaseLines.AsNoTracking(), context.BusinessProducts.AsNoTracking(), scope)).ToDictionaryAsync(row => row.BranchId, token).ConfigureAwait(false);
+                context.PurchaseLines.AsNoTracking(), context.BusinessProducts.AsNoTracking(), scope, context.InventoryOpeningLines.AsNoTracking())).ToDictionaryAsync(row => row.BranchId, token).ConfigureAwait(false);
             var rows = branches.Select(id => values.GetValueOrDefault(id) ?? new OwnerBranchInventoryCapital { BranchId = id }).ToArray();
             return new InventoryCapitalSnapshot(Array.AsReadOnly(rows), new(rows.Sum(row => row.TotalInventoryCapital),
                 rows.Sum(row => row.ExpiredInventoryCapital), rows.Sum(row => row.ExpiringInventoryCapital)));
@@ -122,7 +122,7 @@ internal sealed class OwnerOperationalDashboardReader(MediPosDbContext context) 
                 { Expired = group.LongCount(row => row.State == OwnerExpirationState.Expired), Expiring = group.LongCount(row => row.State == OwnerExpirationState.Expiring) })
                 .SingleOrDefaultAsync(token).ConfigureAwait(false);
             var capital = await OperationalInventoryQueries.CapitalLots(context.InventoryLots.AsNoTracking(), context.PurchaseLines.AsNoTracking(),
-                context.BusinessProducts.AsNoTracking(), scope).GroupBy(_ => 1).Select(group => new
+                context.BusinessProducts.AsNoTracking(), scope, context.InventoryOpeningLines.AsNoTracking()).GroupBy(_ => 1).Select(group => new
                 { Total = group.Sum(lot => lot.Value), Expired = group.Sum(lot => lot.IsExpired ? lot.Value : 0m), Expiring = group.Sum(lot => lot.IsExpiring ? lot.Value : 0m) })
                 .SingleOrDefaultAsync(token).ConfigureAwait(false);
             return new DashboardMetrics(sales?.NetSalesAmount ?? 0m, sales?.ConfirmedSaleCount ?? 0, sales?.VoidedSaleCount ?? 0, openCash,

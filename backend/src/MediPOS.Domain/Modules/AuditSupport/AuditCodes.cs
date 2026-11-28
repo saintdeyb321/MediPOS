@@ -16,10 +16,10 @@ public enum AuditAction
     SupplierUblImported, SupplierUblReviewed, SupplierUblRejected, SupplierUblConverted, SupplierUblFileRejected,
     BusinessProductDataCorrected,
     InitialOwnerInvited, InitialOwnerClaimed, InitialOwnerRevoked,
-    CatalogProductImportInterrupted,
+    CatalogProductImportInterrupted, InventoryOpened,
 }
 
-public enum AuditEntityType { ElectronicSeries, ElectronicDocument, Tenant, License, LegalEntity, Branch, Membership, BusinessProduct, Purchase, InventoryLot, ImportJob, CashSession, Sale, Transfer, CashTransfer, TenantCommissionSettings, CommissionRule, BranchStockThreshold, SyncDevice, OfflineSaleConflict, SupplierUblImport, EmployeeInvitation, InitialOwnerInvitation }
+public enum AuditEntityType { ElectronicSeries, ElectronicDocument, Tenant, License, LegalEntity, Branch, Membership, BusinessProduct, Purchase, InventoryLot, ImportJob, CashSession, Sale, Transfer, CashTransfer, TenantCommissionSettings, CommissionRule, BranchStockThreshold, SyncDevice, OfflineSaleConflict, SupplierUblImport, EmployeeInvitation, InitialOwnerInvitation, InventoryOpening }
 
 public static class AuditCodes
 {
@@ -61,6 +61,7 @@ public static class AuditCodes
         AuditAction.BusinessProductUnitsChanged => "business_product.units_changed",
         AuditAction.PurchaseConfirmed => "purchase.confirmed",
         AuditAction.InventoryAdjusted => "inventory.adjusted",
+        AuditAction.InventoryOpened => "inventory.opened",
         AuditAction.CatalogProductsImported => "catalog.products_imported",
         AuditAction.CatalogProductImportInterrupted => "catalog.product_import_interrupted",
         AuditAction.CashSessionOpened => "cash_session.opened",
@@ -122,6 +123,7 @@ public static class AuditCodes
         "business_product.units_changed" => AuditAction.BusinessProductUnitsChanged,
         "purchase.confirmed" => AuditAction.PurchaseConfirmed,
         "inventory.adjusted" => AuditAction.InventoryAdjusted,
+        "inventory.opened" => AuditAction.InventoryOpened,
         "catalog.products_imported" => AuditAction.CatalogProductsImported,
         "catalog.product_import_interrupted" => AuditAction.CatalogProductImportInterrupted,
         "cash_session.opened" => AuditAction.CashSessionOpened,
@@ -163,6 +165,7 @@ public static class AuditCodes
             AuditAction.BusinessProductDataCorrected or AuditAction.BusinessProductStatusChanged or AuditAction.BusinessProductUnitsChanged => AuditEntityType.BusinessProduct,
         AuditAction.PurchaseConfirmed => AuditEntityType.Purchase,
         AuditAction.InventoryAdjusted => AuditEntityType.InventoryLot,
+        AuditAction.InventoryOpened => AuditEntityType.InventoryOpening,
         AuditAction.CatalogProductsImported or AuditAction.CatalogProductImportInterrupted => AuditEntityType.ImportJob,
         AuditAction.CashSessionOpened or AuditAction.CashSessionClosed => AuditEntityType.CashSession,
         AuditAction.SaleConfirmed or AuditAction.SaleVoided => AuditEntityType.Sale,
@@ -191,6 +194,7 @@ public static class AuditCodes
         AuditEntityType.BusinessProduct => "business_product",
         AuditEntityType.Purchase => "purchase",
         AuditEntityType.InventoryLot => "inventory_lot",
+        AuditEntityType.InventoryOpening => "inventory_opening",
         AuditEntityType.ImportJob => "import_job",
         AuditEntityType.CashSession => "cash_session",
         AuditEntityType.Sale => "sale",
@@ -220,6 +224,7 @@ public static class AuditCodes
         "business_product" => AuditEntityType.BusinessProduct,
         "purchase" => AuditEntityType.Purchase,
         "inventory_lot" => AuditEntityType.InventoryLot,
+        "inventory_opening" => AuditEntityType.InventoryOpening,
         "import_job" => AuditEntityType.ImportJob,
         "cash_session" => AuditEntityType.CashSession,
         "sale" => AuditEntityType.Sale,

@@ -12,6 +12,17 @@ COM-08–11 y los UC de caja/POS relacionados conservan sus veredictos RFA. Vite
 
 En PostgreSQL quedaron preparados el rechazo fuera de sede, inexistencia de constancia tras rechazo, competencia por stock y la reversión de la venta directa. La prueba contrasta lotes, movimientos originales, pagos mixtos, comisión, reporte neto, ticket, caja y auditoría. PG18/E4 **NOT_RUN** por ausencia de Docker. La lectura local de código confirma que la constancia y los efectos comerciales comparten el commit exterior. Recepción toma licencia y productos ordenados. Checkout toma caja, productos ordenados, venta y lotes. Los resultados de contención y revocación requieren ejecución aislada. B-02 P0–P5 histórico cubre caminos existentes. La aceptación real del candidato requiere también un frontend compilado con `VITE_MB02_DIRECT_POSTING=true` en un destino aislado.
 
+<a id="run-36"></a>
+## RUN-36 · Apertura de inventario y B-02 en dos builds
+
+Base `9d5742df5837c8a8f3ba19062f64a4f3fabaf4da`. Apertura Owner por referencia documental de sede y clave de intención. La plantilla acepta códigos, cantidades y costos en texto, lote y fecha. La previsualización valida el archivo completo y la confirmación registra todas las filas, lotes, movimientos, auditoría y constancia en un commit. La migración 41 agrega tablas FORCE RLS y claves de procedencia para ambos orígenes. Conserva el formato de las filas de movimientos históricos. El downgrade rechaza aperturas persistidas. Los GRANT previstos sobre las dos tablas son SELECT e INSERT.
+
+B-02 prepara dos jobs con SHA, hash de build y modo en la salida saneada. Legacy conserva P0–P5. Directo compara filas y movimientos tras recepción y cobro con acuse perdido, conserva el carrito al navegar, lo descarta tras recargar sin enviar y verifica la reversión. El fixture PostgreSQL incluye apertura, traslado con origen original y checkout concurrente en dos cajas. PostgreSQL y E4 **NOT_RUN** local por falta de Docker. [Operación B-02](../../../backend/tests/MediPOS.E2E/README.md)
+
+**Gate local:** 136/136 pruebas .NET focalizadas, 1/1 contrato HTTP local, 9/9 preflight del arnés y 28/28 Vitest. Build solución, arnés y frontend en ambos modos, formato C# focalizado, lint, YAML y diff PASS. El primer ensayo del XLSX rechazó el propio archivo por el nombre fijo de hoja en el validador compartido. GREEN después de parametrizar el nombre esperado por cada plantilla y conservar los límites del analizador.
+
+EF offline sin cambios pendientes. Scripts 40→41 y 41→40 generados bajo `backend/obj/`. Up SHA-256 `82852619d29751d6746dc803639159f0f52b3c24e7670d20ec5ff39b2f649857`. Down SHA-256 `12125a3d2d574ffc1232ddfba64fe1904bc6355ef5ac6f862558205ac33cb717`. Up emite solo DDL y la fila de historial EF. Down aborta si existe una apertura.
+
 <a id="run-33"></a>
 ## RUN-33 · MB01 v1.1 · candidato local
 

@@ -98,7 +98,7 @@ public sealed class PostgreSqlFixture : IAsyncLifetime
             GRANT SELECT, INSERT, UPDATE, DELETE ON tenants, users, licenses, license_changes,
                 legal_entities, branches, memberships, membership_branches, work_schedules TO medipos_test_runtime;
             GRANT SELECT ON "__EFMigrationsHistory" TO medipos_test_runtime;
-            GRANT SELECT, INSERT ON audit_logs, tenant_operation_receipts TO medipos_test_runtime;
+            GRANT SELECT, INSERT ON audit_logs, tenant_operation_receipts, inventory_openings, inventory_opening_lines TO medipos_test_runtime;
             GRANT SELECT, INSERT, UPDATE (status, claimed_user_id, membership_id, claimed_at, revoked_by, revoked_at)
                 ON initial_owner_invitations TO medipos_test_runtime;
             GRANT SELECT ON platform_tenant_creation_requests TO medipos_test_runtime;

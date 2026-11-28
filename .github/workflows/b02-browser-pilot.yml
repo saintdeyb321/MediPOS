@@ -2,18 +2,17 @@ name: B-02 isolated browser pilot
 
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - ci/postgres-diagnostics-8bc6b4c
-    paths:
-      - .github/workflows/b02-browser-pilot.yml
-      - 'backend/tests/MediPOS.E2E/**'
 
 permissions:
   contents: read
 
 jobs:
   browser:
+    name: Browser pilot (${{ matrix.mode }})
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [legacy, direct]
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
@@ -50,6 +49,8 @@ jobs:
           docker --host unix:///var/run/docker.sock info --format '{{.ServerVersion}}'
       - name: Build React from locked dependencies
         working-directory: frontend
+        env:
+          VITE_MB02_DIRECT_POSTING: ${{ matrix.mode == 'direct' && 'true' || 'false' }}
         run: |
           npm ci
           npm run build -- --outDir "$RUNNER_TEMP/medipos-b02-build"
@@ -59,8 +60,10 @@ jobs:
           dotnet restore tests/MediPOS.E2E/MediPOS.E2E.csproj --locked-mode
           dotnet build tests/MediPOS.E2E/MediPOS.E2E.csproj --no-restore
           pwsh tests/MediPOS.E2E/bin/Debug/net10.0/playwright.ps1 install --with-deps chromium
-      - name: Run preflight and P0–P5
+      - name: Run isolated browser scenarios
         working-directory: backend
+        env:
+          MEDIPOS_E2E_MODE: ${{ matrix.mode }}
         run: |
           export MEDIPOS_E2E_SHA="$GITHUB_SHA"
           export MEDIPOS_E2E_BUILD="$RUNNER_TEMP/medipos-b02-build"
@@ -69,8 +72,9 @@ jobs:
           code=0
           dotnet tests/MediPOS.E2E/bin/Debug/net10.0/MediPOS.E2E.dll -showLiveOutput >"$report" 2>&1 || code=$?
           awk '
-            match($0, /B02 SHA [a-fA-F0-9]{40} BUILD [a-f0-9]{64}$/) ||
+            match($0, /B02 SHA [a-fA-F0-9]{40} BUILD [a-f0-9]{64} MODE (legacy|direct)$/) ||
             match($0, /B02 POSTGRES 18[0-9]{4} ORIGIN https:\/\/localhost:[0-9]{1,5} ROLE medipos_test_runtime$/) ||
+            match($0, /B02 DIRECT (RECEIPT|CHECKOUT) (START|PASS)$/) ||
             match($0, /B02 P[0-5] START$/) ||
             match($0, /B02 P[0-2] PASS$/) ||
             match($0, /B02 P3 PASS CASH_HISTORY_AND_RECOVERY$/) ||
@@ -100,8 +104,15 @@ jobs:
             printf '%s\n' 'B-02 failed or was incomplete. Unreported phases are unverified.' | tee -a "$GITHUB_STEP_SUMMARY"
             exit "$code"
           fi
-          grep -Eq "^B02 SHA $GITHUB_SHA BUILD [a-f0-9]{64}$" "$GITHUB_STEP_SUMMARY"
+          grep -Eq "^B02 SHA $GITHUB_SHA BUILD [a-f0-9]{64} MODE $MEDIPOS_E2E_MODE$" "$GITHUB_STEP_SUMMARY"
           grep -Eq '^B02 POSTGRES 18[0-9]{4} ORIGIN https://localhost:[0-9]{1,5} ROLE medipos_test_runtime$' "$GITHUB_STEP_SUMMARY"
+          if [[ "$MEDIPOS_E2E_MODE" == direct ]]; then
+            for scenario in RECEIPT CHECKOUT; do
+              grep -Fxq "B02 DIRECT $scenario START" "$GITHUB_STEP_SUMMARY"
+              grep -Fxq "B02 DIRECT $scenario PASS" "$GITHUB_STEP_SUMMARY"
+            done
+            exit 0
+          fi
           for phase in 0 1 2; do
             grep -Fxq "B02 P$phase PASS" "$GITHUB_STEP_SUMMARY"
           done
