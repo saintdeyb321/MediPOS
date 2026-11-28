@@ -1,5 +1,17 @@
 # RFA2 · Validación conductual y persistencia
 
+<a id="run-34"></a>
+## RUN-34 · Control B de MB01
+
+SHA `a435500cc5f0c0c5911010335317b9a4da891237`, intento 1. Backend validation aprobó 2709 unitarias, 8 de arquitectura, 908 PostgreSQL 18.7 y 654 frontend, con cero fallos u omitidas. B-02 aprobó P0–P5. En CAT-21 el GET y el primer PUT de unidades devolvieron 200. El PUT obsoleto, con el CSRF original, devolvió 409. La relectura mantuvo versión, filas y conteos de auditoría y efectos. RUN-34 revalida F-009, F-010 y las regresiones de Compras ejercitadas en ese SHA. Los endpoints directos corresponden a candidatos posteriores. [Backend validation](https://github.com/saintdeyb321/MediPOS/actions/runs/46155460035) · [B-02](https://github.com/saintdeyb321/MediPOS/actions/runs/46155266263)
+
+<a id="run-35"></a>
+## RUN-35 · MB02 B3–B4 sobre 0850958
+
+COM-08–11 y los UC de caja/POS relacionados conservan sus veredictos RFA. Vitest focal final obtuvo 91/91 con un worker. RED de recuperación al remontar antes del cambio y GREEN posterior. Incluye flag activo, recepción con revisión 17, número exacto de POST, 404 que conserva la intención y dos remitentes coordinados. El primer lote concurrente registró tres esperas fallidas de POS, una espera de Compras y un fallo de precisión offline. El redondeo legacy para snapshots fraccionarios se restauró. Una segunda ejecución en paralelo con compilación y formato registró tres esperas fallidas de POS. La ejecución aislada final pasó con los mismos límites y aserciones. .NET focal 192/192, build de la solución y del fixture final, formato del fixture, lint, ambos builds frontend y git diff --check PASS. En Vitest se ejercitó el flag activo en las pruebas nuevas y el flujo legacy en las existentes. UI validada con dobles de transporte y HTTP local con el host de pruebas.
+
+En PostgreSQL quedaron preparados el rechazo fuera de sede, inexistencia de constancia tras rechazo, competencia por stock y la reversión de la venta directa. La prueba contrasta lotes, movimientos originales, pagos mixtos, comisión, reporte neto, ticket, caja y auditoría. PG18/E4 **NOT_RUN** por ausencia de Docker. La lectura local de código confirma que la constancia y los efectos comerciales comparten el commit exterior. Recepción toma licencia y productos ordenados. Checkout toma caja, productos ordenados, venta y lotes. Los resultados de contención y revocación requieren ejecución aislada. B-02 P0–P5 histórico cubre caminos existentes. La aceptación real del candidato requiere también un frontend compilado con `VITE_MB02_DIRECT_POSTING=true` en un destino aislado.
+
 <a id="run-33"></a>
 ## RUN-33 · MB01 v1.1 · candidato local
 

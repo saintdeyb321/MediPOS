@@ -56,7 +56,7 @@ export function fits(input: JsonNumber, maximum: JsonNumber, scale: number, allo
 export function basePriceLine(quantity: JsonNumber, conversion: JsonNumber, basePrice: JsonNumber) {
   const base = multiply(quantity, conversion)
   const total = roundEven4(multiply(base, basePrice))
-  if (!fits(base, maximumQuantity, 12) || !fits(basePrice, maximumMoney, 4, true) || !fits(total, maximumMoney, 4, true)) return null
+  if (!fits(base, maximumQuantity, 12) || !fits(total, maximumMoney, 4, true)) return null
   return { quantity, base, total, unitPrice: multiply(conversion, basePrice) }
 }
 

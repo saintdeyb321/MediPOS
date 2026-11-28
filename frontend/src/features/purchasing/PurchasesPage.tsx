@@ -33,10 +33,10 @@ export function PurchasesPage() {
 }
 function PurchasesWorkspace() {
   const w = useWorkspace(); const receipt = usePurchaseReceipt()
-  const [parameters, setParameters] = useSearchParams()
+  const [parameters] = useSearchParams()
   const { http } = useRuntime()
   const direct = usePostedDocument(`medipos-receipt-v1/${w.session.userId}/${w.access.membershipId}/${w.tenantId}/${w.branchId}`,
-    (id, signal) => purchasingApi(http!).recoverReceipt(w, id, signal))
+    (id, signal) => purchasingApi(http!).recoverReceipt(w, id, signal), Boolean(http))
   const directLocked = direct.busy || Boolean(direct.pending)
   useNavigationProtection({ busy: direct.busy, pending: Boolean(direct.pending) })
   const [supplier, setSupplier] = useState<Supplier | null>(null); const [reference, setReference] = useState('')
@@ -50,7 +50,7 @@ function PurchasesWorkspace() {
   const supplierPending = parameters.has('supplierPending')
   const editor = Boolean(receipt.pending || supplierPending || (!directory && hasEditor))
   const revisit = useEffectEvent(() => {
-    if (receipt.id && receipt.error == null && !receipt.busy && !receipt.pending && !edit && view?.lines.length) void receipt.consult()
+    if (receipt.id && receipt.error == null && !receipt.busy && !receipt.pending && !directLocked && !edit && view?.lines.length) void receipt.consult()
   })
   useEffect(() => {
     const onVisible = () => { if (document.visibilityState === 'visible') revisit() }
@@ -69,6 +69,12 @@ function PurchasesWorkspace() {
     const reviewed = lines.map(row => ({ line: row.input, expectedProductVersion: Number(row.revision) }))
     void direct.submit((id, signal) => purchasingApi(http).receive(w, supplier?.id ?? null, reference.trim() || null, reviewed, id, signal))
   }
+  function showReceipt(id: string) {
+    setStarting(false)
+    setEdit(false)
+    setDirectory(false)
+    void receipt.consult(id)
+  }
   const legacySearch = Boolean(receipt.pending && !receipt.creationPending && !receipt.id)
   return <div className="operations">
     {editor && !receipt.pending && !supplierPending && <Button variant="quiet" disabled={!canLeave} onClick={() => setDirectory(true)}><ArrowLeft size={16} aria-hidden="true" />Volver a compras</Button>}
@@ -77,11 +83,11 @@ function PurchasesWorkspace() {
         {parameters.get('origen') === 'inventario' && canLeave && !unsaved && <Link className="button secondary" to={w.base + '/inventario'}>Volver a inventario</Link>}
         <Button disabled={receipt.locked || supplierBusy || directLocked} onClick={() => { if (unsaved || (receipt.id && !view)) setNewRequested(true); else startNew() }}>Nueva recepción</Button>
       </>} />
-    <ConfirmDialog open={newRequested} title="Preparar otra recepción" confirmLabel="Continuar con otra recepción" disabled={receipt.locked || supplierBusy} onClose={() => setNewRequested(false)} onConfirm={startNew}><p>Las líneas que aún no guardaste se descartarán. La recepción ya persistida conserva su estado y no se elimina ni se confirma.</p></ConfirmDialog>
+    <ConfirmDialog open={newRequested} title="Preparar otra recepción" confirmLabel="Continuar con otra recepción" disabled={receipt.locked || supplierBusy || directLocked} onClose={() => setNewRequested(false)} onConfirm={startNew}><p>Las líneas que aún no guardaste se descartarán. La recepción ya persistida conserva su estado y no se elimina ni se confirma.</p></ConfirmDialog>
     {receipt.error != null && <ApiErrorState error={receipt.error} title="No pudimos completar la operación de compra" retry={receipt.id && !receipt.pending && !edit ? () => void receipt.consult() : undefined} />}
     {direct.error != null && <ApiErrorState error={direct.error} title="No pudimos verificar la recepción directa" />}
     {direct.pending && <Panel><h2>{direct.verified ? 'Recepción confirmada' : 'Recepción por conciliar'}</h2>
-      {direct.verified ? <Button onClick={() => direct.open(id => { setStarting(false); setEdit(false); setDirectory(false); setParameters({ purchase: id }, { replace: true }); void receipt.consult(id) })}>Ver recepción confirmada</Button>
+      {direct.verified ? <Button disabled={Boolean(receipt.pending) || receipt.busy} onClick={() => void direct.open(showReceipt)}>Ver recepción confirmada</Button>
         : <Button disabled={!http || direct.busy} onClick={() => void direct.recover()}>Consultar constancia de la recepción</Button>}</Panel>}
     {receipt.notice && <p role="status">{receipt.notice}</p>}
     {receipt.creationPending && <Panel><div className="operation-body"><h2>Recepción pendiente de conciliación</h2>
@@ -96,7 +102,7 @@ function PurchasesWorkspace() {
     </div></Panel>}
     <div hidden={editor && !legacySearch}>
       <DataSection toolbar={directory && hasEditor && <div className="operation-actions"><Button variant="secondary" onClick={() => setDirectory(false)}>Retomar recepción</Button></div>}>
-        <PurchaseLookup busy={receipt.busy || unsaved} fixedId={receipt.pending ? receipt.id : ''} consult={id => {
+        <PurchaseLookup busy={receipt.busy || directLocked || unsaved} fixedId={receipt.pending ? receipt.id : ''} consult={id => {
           setDirectory(false); setEdit(false); setReconciled(false); void receipt.consult(id)
         }} />
       </DataSection>
@@ -117,9 +123,9 @@ function PurchasesWorkspace() {
         <HelpPopover label="Sobre el borrador"><p>El stock ingresa al confirmar la recepción. Preparar el borrador no registra existencias.</p></HelpPopover>
       </div>
     </form></Panel>}
-    {view && <Panel><div className="operation-body"><div hidden={view.purchase.status === 'draft' && (edit || !view.lines.length)}><PurchaseReview key={view.purchase.id} view={view} disabled={receipt.locked || edit} confirm={() => void receipt.confirm()} /></div>
-      {view.purchase.status === 'draft' && view.lines.length > 0 && !edit && <Button variant="secondary" disabled={receipt.locked} onClick={() => setEdit(true)}>Editar conjunto de líneas del borrador</Button>}
-      {view.purchase.status === 'draft' && (view.lines.length === 0 || edit) && <ReceiptEditor key={view.purchase.id} disabled={receipt.locked} replacing={view.lines.length > 0} save={lines => { void receipt.save(lines)?.then(saved => { if (saved) setEdit(false) }) }} />}
+    {view && <Panel><div className="operation-body"><div hidden={view.purchase.status === 'draft' && (edit || !view.lines.length)}><PurchaseReview key={view.purchase.id} view={view} disabled={receipt.locked || directLocked || edit} confirm={() => void receipt.confirm()} /></div>
+      {view.purchase.status === 'draft' && view.lines.length > 0 && !edit && <Button variant="secondary" disabled={receipt.locked || directLocked} onClick={() => setEdit(true)}>Editar conjunto de líneas del borrador</Button>}
+      {view.purchase.status === 'draft' && (view.lines.length === 0 || edit) && <ReceiptEditor key={view.purchase.id} disabled={receipt.locked || directLocked} replacing={view.lines.length > 0} save={lines => { void receipt.save(lines)?.then(saved => { if (saved) setEdit(false) }) }} />}
     </div></Panel>}
       </EditorLayout>
     </div>

@@ -90,6 +90,10 @@ flowchart LR
     Confirmar -->|Incierto| Lectura["Consultar compra original"]
 ```
 
+### Variante candidata MB02 · recepción directa
+
+UC-COM-08–11 mantienen el circuito histórico. Con el flag de pruebas, Owner o Pharmacist prepara referencia, presentación, costo y datos de lote, y confirma en un solo POST a `/branches/{branchId}/purchase-receipts`. El servidor verifica las revisiones bajo bloqueo y confirma compra, lotes, movimiento, auditoría y constancia en una transacción. Tras recargar se consulta la constancia por su clave y se conserva el bloqueo si falta el resultado. FEFO y FIFO siguen usando los lotes persistidos. El saldo de apertura sin compra y la plantilla de inventario tienen un origen pendiente de implementar. [RUN-35](../VALIDATION.md#run-35)
+
 ## Fuentes
 
 - [PurchasesPage.tsx](../../../../frontend/src/features/purchasing/PurchasesPage.tsx)

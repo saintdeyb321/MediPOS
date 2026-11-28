@@ -11,7 +11,7 @@ import { emptyPayments, paymentInputs, paymentMethods } from './payments'
 import { salesApi } from './sales.api'
 
 export function DirectPaymentPanel({ direct, lines, cashId, open }: {
-  direct: ReturnType<typeof usePostedDocument>; lines: CartLine[]; cashId: string | null; open: (id: string) => void
+  direct: ReturnType<typeof usePostedDocument>; lines: CartLine[]; cashId: string | null; open?: (id: string) => void
 }) {
   const { http } = useRuntime(); const workspace = useWorkspace()
   const [fields, setFields] = useState(emptyPayments)
@@ -27,10 +27,12 @@ export function DirectPaymentPanel({ direct, lines, cashId, open }: {
   }
   return <section aria-label="Cobro directo">
     {direct.error != null && <ApiErrorState error={direct.error} title="Revisa el resultado del cobro" />}
-    {direct.pending ? direct.verified
-      ? <Button onClick={() => direct.open(open)}>Ver venta confirmada y ticket</Button>
-      : <Button pending={direct.busy} disabled={!http || direct.busy} onClick={() => void direct.recover()}>Consultar constancia del cobro original</Button>
-      : lines.length > 0 && cashId && <fieldset disabled={direct.busy}><legend>Pagos por S/ {decimalLabel(total, 2)}</legend>
+    {direct.pending && !direct.verified && <Button pending={direct.busy} disabled={!http || direct.busy}
+      onClick={() => void direct.recover()}>Consultar constancia del cobro original</Button>}
+    {direct.verified && (open
+      ? <Button onClick={() => void direct.open(open)}>Ver venta confirmada y ticket</Button>
+      : <p>Abre el POS sin parámetros en otra pestaña para ver esta venta confirmada. Conserva esta dirección para retomar la operación anterior.</p>)}
+    {!direct.pending && lines.length > 0 && cashId && <fieldset disabled={direct.busy}><legend>Pagos por S/ {decimalLabel(total, 2)}</legend>
         {paymentMethods.map(({ method, label }) => <TextField key={method} label={label + ' (S/)'} inputMode="decimal" maxLength={32}
           value={fields[method]} onChange={event => setFields({ ...fields, [method]: event.target.value })} />)}
         {validation.error && <p>{validation.error}</p>}

@@ -1,9 +1,10 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { refocus } from '../../test/refocus'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { focusManager } from '@tanstack/react-query'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter, useLocation } from 'react-router'
+import { useState } from 'react'
+import { Link, MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import { RuntimeProvider } from '../../app/providers/runtime'
 import { AppRoutes } from '../../app/router/routes'
 import { WorkspaceContext } from '../access'
@@ -18,6 +19,7 @@ import type { OpenCashSession } from '../cash'
 import type { SaleLineInput, SaleState, SalePaymentInput } from './sales.api'
 import type { InternalTicket } from './tickets.api'
 import { PosPage } from './PosPage'
+import { emptyCart, VolatileCartContext } from './volatileCart'
 import { NavigationRegistry } from '../../shared/ui/NavigationProtection'
 
 // Synthetic component/transport tests only; real PostgreSQL/Google acceptance is separate.
@@ -122,6 +124,72 @@ function mount(fake: ReturnType<typeof server>, search = '') {
   const view = render(tree())
   return { ...view, changeContext: (workspace: Workspace) => view.rerender(tree(workspace)) }
 }
+afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); localStorage.clear() })
+
+it('uses direct checkout with the reviewed mixed payment and restores its original sale on reload', async () => {
+  vi.stubEnv('VITE_MB02_DIRECT_POSTING', 'true')
+  vi.stubGlobal('navigator', Object.assign(Object.create(navigator), {
+    locks: { request: async (_key: string, _options: unknown, work: (lock: object) => Promise<void>) => work({}) },
+  }))
+  const fake = server()
+  const fallback = fake.fetcher.getMockImplementation()!
+  let intention: string | null = null
+  fake.fetcher.mockImplementation(async (input, init) => {
+    const path = String(input)
+    if (path.endsWith('/checkout')) {
+      intention = new Headers(init?.headers).get('Idempotency-Key')
+      fake.state.sale = { ...withLines(), status: 'confirmed' }
+      throw new TypeError('Lost acknowledgement')
+    }
+    if (path.endsWith('/operations/' + intention)) return json({ requestId: intention, kind: 'sale-checkout-v1', resultJson: JSON.stringify({ id: saleId }) })
+    return fallback(input, init)
+  })
+  const first = mount(fake)
+  await waitFor(() => expect(screen.getByText('Caja abierta')).toBeVisible())
+  await select()
+  fireEvent.change(await screen.findByRole('textbox', { name: 'Efectivo (S/)' }), { target: { value: '0.10' } })
+  fireEvent.change(screen.getByRole('textbox', { name: 'Yape (S/)' }), { target: { value: '0.10' } })
+  const submit = screen.getByRole('button', { name: 'Confirmar venta y registrar pagos' })
+  expect(submit).toBeEnabled()
+  fireEvent.click(submit)
+  await waitFor(() => expect(intention).toBeTruthy())
+  const writes = () => fake.fetcher.mock.calls.filter(([, init]) => init?.method === 'POST')
+  expect(writes()).toHaveLength(1)
+  expect(String(writes()[0]?.[1]?.body)).toContain('"method":"yape","amount":0.10')
+  first.unmount()
+
+  mount(fake)
+  fireEvent.click(await screen.findByRole('button', { name: 'Ver venta confirmada y ticket' }))
+  await screen.findByText(/VENTA REALIZADA/)
+  expect(writes()).toHaveLength(1)
+})
+
+it('keeps unsent direct cart lines across SPA navigation and drops them on a fresh mount', async () => {
+  vi.stubEnv('VITE_MB02_DIRECT_POSTING', 'true')
+  const fake = server()
+  const runtime = { service: createPreviewService('owner'), http: new HttpClient(fake.fetcher), preview: false }
+  function WorkspaceRoutes() {
+    const memory = useState(emptyCart)
+    return <WorkspaceContext.Provider value={context()}><VolatileCartContext.Provider value={memory}>
+      <Link to="/caja">Ir a caja</Link><Link to="/ventas">Volver al POS</Link>
+      <Routes><Route path="/ventas" element={<PosPage />} /><Route path="/caja" element={<h1>Caja de prueba</h1>} /></Routes>
+    </VolatileCartContext.Provider></WorkspaceContext.Provider>
+  }
+  const open = () => render(<RuntimeProvider runtime={runtime}><MemoryRouter initialEntries={['/ventas']}><WorkspaceRoutes /></MemoryRouter></RuntimeProvider>)
+  const first = open()
+  await screen.findByText('Caja abierta')
+  await select()
+  expect(await screen.findByText('Ver carrito · 1 líneas')).toBeVisible()
+  fireEvent.click(screen.getByRole('link', { name: 'Ir a caja' }))
+  expect(screen.getByRole('heading', { name: 'Caja de prueba' })).toBeVisible()
+  fireEvent.click(screen.getByRole('link', { name: 'Volver al POS' }))
+  expect(await screen.findByText('Ver carrito · 1 líneas')).toBeVisible()
+  first.unmount()
+  open()
+  expect(await screen.findByText('Ver carrito · 0 líneas')).toBeVisible()
+  expect(fake.fetcher.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(0)
+})
+
 async function select(quantity = '2', unitId?: string) {
   fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'producto' } })
   fireEvent.click(await screen.findByRole('button', { name: 'Elegir presentación' }))

@@ -123,6 +123,10 @@ Relocalizar caja cerrada tras recarga. **E4 · IMPLEMENTADO · PASS**. 1. Con la
 Elegir vendedor y preparar cobro mixto. **E4 · IMPLEMENTADO · BLOCKED**. Seleccionar vendedor en preparación y registrar uno o varios medios en la pantalla Pagos. SaleCheckoutPanel.tsx:83–90 entrega pagos validados al hook, y la regla autoritativa corresponde al POST de UC-CAJ-11. Efectivo esperado solo incluye cash neto. Requisito FR-POS-005;FR-POS-006;FR-POS-009. [RUN-17](../VALIDATION.md#run-17): P4 vendedor autorizado por defecto y cobro mixto. Falta elección de otro vendedor.
 
 
+### Variante candidata MB02 · venta directa
+
+Para UC-CAJ-07–15 y 18, el build con el flag de pruebas conserva el carrito en memoria mientras dura el workspace de la misma caja. Enviar cobra con un POST a `/branches/{branchId}/checkout`. El servidor valida caja, presentación y precio base revisados antes del posting compartido. Una recarga borra líneas locales sin enviar y reconsulta la constancia del cobro enviado. Un resultado confirmado abre la venta original y deja disponible su ticket y el flujo existente de anulación. Las compensaciones y totales del checkout directo tienen fixture PostgreSQL compilado, pendiente de ejecución. [RUN-35](../VALIDATION.md#run-35)
+
 ## Fuentes
 
 - [CashPage.tsx](../../../../frontend/src/features/cash/CashPage.tsx)

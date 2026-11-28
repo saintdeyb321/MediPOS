@@ -1,4 +1,6 @@
 import { useContext, useEffect, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
+import { scopedKey } from '../../shared/api/contracts'
 import { ShoppingBasket } from 'lucide-react'
 import { decimalLabel } from '../../shared/api/decimal'
 import { useRuntime, useWorkspace } from '../access'
@@ -27,11 +29,13 @@ export function PosPage() {
 
 function PosWorkspace() {
   const w = useWorkspace(); const { http } = useRuntime()
+  const queries = useQueryClient()
   const [parameters, setParameters] = useSearchParams()
   const direct = usePostedDocument(`medipos-checkout-v1/${w.session.userId}/${w.access.membershipId}/${w.tenantId}/${w.branchId}`,
-    (id, signal) => salesApi(http!).recoverCheckout(w, id, signal))
+    (id, signal) => salesApi(http!).recoverCheckout(w, id, signal), Boolean(http))
   const legacy = ['sale', 'draftPending', 'savingDraft', 'confirmPending', 'voidPending'].some(key => parameters.has(key))
-  const useDirect = !legacy && (import.meta.env.VITE_MB02_DIRECT_POSTING === 'true' || Boolean(direct.pending))
+  const useDirect = Boolean(direct.pending) || (!legacy && import.meta.env.VITE_MB02_DIRECT_POSTING === 'true')
+  const legacyWrite = ['draftPending', 'savingDraft', 'confirmPending', 'voidPending'].some(key => parameters.has(key))
   const [localLines, setLocalLines] = useState<CartLine[]>([])
   const memory = useContext(VolatileCartContext)
   const isolated = useState(emptyCart)
@@ -50,6 +54,13 @@ function PosWorkspace() {
   const closingCash = parameters.has('closingCash')
   const draft = useSaleDraft(localLines, setLocalLines, cash.query.isFetching || cash.pending || cash.uncertain || closingCash ? null : cash.session)
   const locked = useDirect ? Boolean(direct.pending) || direct.busy || !drawerKnown || !http : draft.locked
+  function openConfirmedSale(id: string) {
+    setCart(emptyCart)
+    setParameters({ sale: id }, { replace: true })
+    for (const resource of ['stock', 'inventory-lots', 'inventory-expiring', 'product-search', 'current-cash']) {
+      void queries.invalidateQueries({ queryKey: scopedKey(w, resource) })
+    }
+  }
   function changeCart(next: CartLine[]) {
     if (new Set(next.map(lineKey)).size !== next.length) { setMessage('Esta presentación ya está en el carrito. Ajusta su cantidad sin duplicar la línea.'); return }
     setLines(next); setMessage('Carrito actualizado.')
@@ -65,7 +76,7 @@ function PosWorkspace() {
       <a href="#carrito" className="button secondary mobile-cart-link"><ShoppingBasket size={17} aria-hidden="true" /><span>Ver carrito · {lines.length} líneas</span>
         {lines.length > 0 && total && <strong>Estimado S/ {decimalLabel(total, 2)}</strong>}</a>
       <div className="pos-layout"><div id="buscador-pos"><ProductSearchPanel onSelect={select} disabled={locked} /></div>
-        <div className="pos-sale"><SaleCartPanel lines={lines} total={total} error={cartIssue} change={changeCart} disabled={locked} message={message} /><div className="ticket-actions"><CashManagement cash={cash} embedded blocked={Boolean(direct.pending) || direct.busy || draft.checkoutPending || draft.preparing} />{useDirect ? <DirectPaymentPanel key={drawer ?? 'closed'} direct={direct} lines={lines} cashId={drawerKnown && !cash.query.isFetching ? drawer : null} open={id => { setCart(emptyCart); setParameters({ sale: id }, { replace: true }) }} /> : <><SaleCheckoutPanel draft={draft} canStartPayment={Boolean(cash.session && !cash.uncertain && !closingCash)} /><SaleDraftPanel draft={draft} /></>}</div></div></div>
+        <div className="pos-sale"><SaleCartPanel lines={lines} total={total} error={cartIssue} change={changeCart} disabled={locked} message={message} /><div className="ticket-actions"><CashManagement cash={cash} embedded blocked={Boolean(direct.pending) || direct.busy || draft.checkoutPending || draft.preparing} />{useDirect ? <DirectPaymentPanel key={drawer ?? 'closed'} direct={direct} lines={lines} cashId={drawerKnown && !cash.query.isFetching ? drawer : null} open={legacyWrite ? undefined : openConfirmedSale} /> : <><SaleCheckoutPanel draft={draft} canStartPayment={Boolean(cash.session && !cash.uncertain && !closingCash)} /><SaleDraftPanel draft={draft} /></>}</div></div></div>
     </section>
   )
 }

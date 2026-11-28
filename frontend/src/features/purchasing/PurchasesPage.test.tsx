@@ -2,12 +2,55 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { useEffect } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import type { QueryClient } from '@tanstack/react-query'
-import { beforeEach, expect, it } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { scopedKey } from '../../shared/api/contracts'
 import { id, json, mountOperation, operationServer, purchase, receiptRevision, storedLine, time, workspace } from '../../test/operations'
 import { PurchasesPage } from './PurchasesPage'
 
 beforeEach(() => sessionStorage.clear())
+afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); localStorage.clear() })
+
+it('receives reviewed lots with one POST and recovers a lost acknowledgement on reload', async () => {
+  vi.stubEnv('VITE_MB02_DIRECT_POSTING', 'true')
+  vi.stubGlobal('navigator', Object.assign(Object.create(navigator), {
+    locks: { request: async (_key: string, _options: unknown, work: (lock: object) => Promise<void>) => work({}) },
+  }))
+  const fake = operationServer()
+  fake.state.detail = { ...fake.state.detail, revision: '17' }
+  const fallback = fake.fetcher.getMockImplementation()!
+  let intention: string | null = null
+  fake.fetcher.mockImplementation(async (input, init) => {
+    const path = String(input)
+    if (path.endsWith('/purchase-receipts')) {
+      intention = new Headers(init?.headers).get('Idempotency-Key')
+      fake.state.purchases = [{ ...purchase, status: 'confirmed', confirmedAt: time, confirmedByActorId: workspace.session.userId }]
+      fake.state.lines = [storedLine]
+      throw new TypeError('Lost acknowledgement')
+    }
+    if (path.endsWith('/operations/' + intention)) return json({ requestId: intention, kind: 'purchase-receipt-v1', resultJson: JSON.stringify({ id: purchase.id }) })
+    return fallback(input, init)
+  })
+  const before = mountOperation(fake, <PurchasesPage />)
+  fireEvent.click(screen.getByRole('button', { name: 'Nueva recepción' }))
+  await pickProduct()
+  fireEvent.change(screen.getByRole('combobox', { name: 'Presentación de compra' }), { target: { value: id(12) } })
+  fireEvent.change(screen.getByRole('textbox', { name: 'Cantidad de presentaciones' }), { target: { value: '2' } })
+  fireEvent.change(screen.getByRole('textbox', { name: 'Costo por presentación (S/)' }), { target: { value: '0.125' } })
+  fireEvent.change(screen.getByRole('textbox', { name: 'Número de lote' }), { target: { value: 'BATCH-UNIT' } })
+  fireEvent.change(screen.getByLabelText('Vencimiento del lote'), { target: { value: '2027-12-31' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Agregar línea a la recepción' }))
+  expect(fake.writes()).toHaveLength(0)
+  fireEvent.click(screen.getByRole('button', { name: 'Confirmar recepción e ingresar stock' }))
+  await screen.findByText('Recepción por conciliar')
+  await waitFor(() => expect(fake.writes()).toHaveLength(1))
+  expect(String(fake.writes()[0]?.[1]?.body)).toContain('"expectedProductVersion":17')
+  expect(String(fake.writes()[0]?.[1]?.body)).toContain('"unitCost":0.125')
+  before.unmount()
+  mountOperation(fake, <PurchasesPage />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Ver recepción confirmada' }))
+  await waitFor(() => expect(screen.getByTestId('location').textContent).toContain('purchase=' + purchase.id))
+  expect(fake.writes()).toHaveLength(1)
+})
 
 async function begin(fake: ReturnType<typeof operationServer>) {
   fireEvent.click(screen.getByRole('button', { name: 'Nueva recepción' }))

@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from 'react'
 import { ApiError } from './http'
 import { uuid } from './contracts'
 
 type Submit = (requestId: string, signal: AbortSignal) => Promise<{ id: string }>
 
 // Only the original request key survives reload. Web Locks serialize reservation across same-origin tabs.
-export function usePostedDocument(storageKey: string, recover: Submit) {
+export function usePostedDocument(storageKey: string, recover: Submit, connected: boolean) {
   const subscribe = useCallback((notify: () => void) => {
     const changed = (event: StorageEvent) => { if (!event.key || event.key === storageKey) notify() }
     window.addEventListener('storage', changed)
@@ -19,7 +19,10 @@ export function usePostedDocument(storageKey: string, recover: Submit) {
   const [error, setError] = useState<unknown>(null)
   const [busy, setBusy] = useState(false)
   const active = useRef<AbortController | null>(null)
-  useEffect(() => () => { active.current?.abort() }, [storageKey])
+  useEffect(() => () => {
+    active.current?.abort()
+    active.current = null
+  }, [storageKey])
 
   function update(value: string | null) {
     if (value === null) localStorage.removeItem(storageKey)
@@ -50,18 +53,39 @@ export function usePostedDocument(storageKey: string, recover: Submit) {
         }
       })
     } catch (failure) { if (!controller.signal.aborted) setError(failure) }
-    finally { active.current = null; if (!controller.signal.aborted) setBusy(false) }
+    finally {
+      if (active.current === controller) {
+        active.current = null
+        if (!controller.signal.aborted) setBusy(false)
+      }
+    }
   }
+  const recoverOnEntry = useEffectEvent(() => {
+    const request = snapshot()
+    if (request && request !== 'storage-unavailable') void run()
+  })
+  useEffect(() => {
+    if (!connected) return
+    let current = true
+    // Defer the read until the committed mount survives StrictMode's setup/cleanup cycle.
+    queueMicrotask(() => { if (current) recoverOnEntry() })
+    return () => { current = false }
+  }, [connected, storageKey])
+
   const verified = pending && result?.requestId === pending ? result.id : null
   async function open(visit: (id: string) => void) {
     if (!verified || active.current) return
+    const controller = new AbortController()
+    active.current = controller
     try {
       await navigator.locks.request(storageKey, { ifAvailable: true }, lock => {
-        if (!lock || snapshot() !== pending) return
+        if (!lock || controller.signal.aborted || snapshot() !== pending) return
         visit(verified)
-        update(null); setResult(null)
+        update(null)
+        setResult(null)
       })
-    } catch (failure) { setError(failure) }
+    } catch (failure) { if (!controller.signal.aborted) setError(failure) }
+    finally { if (active.current === controller) active.current = null }
   }
   return { busy, pending, verified, error, submit: (write: Submit) => run(write), recover: () => run(), open }
 }

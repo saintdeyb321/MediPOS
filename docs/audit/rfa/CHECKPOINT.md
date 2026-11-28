@@ -17,6 +17,18 @@ B2: carrito y offline_sale.v1 utilizan la misma multiplicación exacta y redonde
 
 B3: PurchasesPage/ReceiptEditor y purchasingApi preparan líneas con la revisión observada y envían una sola recepción. El marcador solo guarda el UUID de intención; Web Locks coordina pestañas, GET de constancia recupera tras F5. Compilación candidata con VITE_MB02_DIRECT_POSTING=true; el flujo ordinario conserva legacy. Falta ejecutar contrato PG/recepción concurrente, origen independiente de saldos de apertura y plantilla de carga inicial.
 
+**0850958 · B3.** Recepción directa conserva la revisión de catálogo del momento de preparación. La recarga consulta automáticamente la constancia original por GET. Si no aparece, conserva el marcador y bloquea otra escritura. Consultar después abre la recepción real y actualiza existencias. Prueba DOM de recepción y pérdida de respuesta añadida. Stock de apertura sin compra documentada y plantilla de inventario independientes pendientes: lote, transferencia y valorización dependen de la línea de compra original. Una recepción real sí puede registrar las existencias iniciales. No usar una compra ficticia.
+
+**0850958 · B4.** POS reconsulta una vez la operación original al entrar y conserva el bloqueo cuando el GET no acredita el resultado. El carrito sigue limitado al workspace y al identificador de caja. El ticket se abre por ID confirmado, con actualización de caché de stock y caja. El escenario PostgreSQL directo ahora compara movimientos originales/reversos, pagos mixtos, cierre de caja, comisiones, reporte, ticket y auditoría. Su ejecución aislada sigue pendiente.
+
+### Control comercial MB02
+
+**MB02_COMERCIAL_PARCIAL_CON_BLOQUEOS.** [RUN-34](VALIDATION.md#run-34) acredita MB01. [RUN-35](VALIDATION.md#run-35) registra los escenarios directos con dobles y los tests PostgreSQL preparados. El flujo directo en React se habilita en el artefacto de pruebas con `VITE_MB02_DIRECT_POSTING=true`. El build ordinario usa legacy. El operador despacha una vez Backend validation y B-02 sobre el mismo SHA publicado. Las rutas de este cambio no activan B-02 por push. En el navegador aislado y con el build directo, repetir recepción y checkout con pérdida de acuse, recarga, una sola escritura y anulación. La evidencia P0–P5 previa corresponde al build legacy.
+
+En el runner PostgreSQL efímero, los escenarios nuevos se localizan con `dotnet test tests/MediPOS.IntegrationTests --filter "FullyQualifiedName~RecoverableOperationPostgreSqlTests"` desde `backend/`. El CI integral ya incluye este fixture. La aceptación directa en navegador requiere un artefacto separado compilado con el flag.
+
+Siguiente tarea de B3: diseñar el documento de apertura y referencias de origen mutuamente excluyentes, preservar el origen en transferencias y exponer costo y fecha en valorización/vencimientos. Incorporar plantilla distinta de catálogo con validación por lote, confirmación explícita y constancia por unidad de trabajo. Verificar el upgrade y el aislamiento con PostgreSQL antes de habilitar una entrada sin compra documentada. B1/B2 quedan para la entrega del mismo MB02. Producción NO-GO.
+
 ## MB01 v1.1 · Control B
 
 **MB01_B_PARCIAL_CON_BLOQUEOS** sobre `caa21a581ed61de34ddbba733dbced382fc5725b`, rama `ci/postgres-diagnostics-8bc6b4c`. RUN-32 acredita F-010 y Compras en la base. B-02 quedó en 429 al adquirir CSRF. El candidato reutiliza CSRF en el arnés, incorpora los periodos de licencia y añade el directorio Owner de categorías. El reclamo preautorizado, la política de sesiones por rol y los precios por presentación siguen pendientes. Sin migraciones nuevas. [RUN-33](VALIDATION.md#run-33)
