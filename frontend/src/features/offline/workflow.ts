@@ -1,5 +1,5 @@
 import { ApiError, HttpClient } from '../../shared/api/http'
-import { add, compare, decimalInput, fits, maximumMoney, maximumQuantity, multiply, roundEven4, zero } from '../../shared/api/decimal'
+import { add, compare, decimalInput, fits, maximumMoney, maximumQuantity, basePriceLine, zero } from '../../shared/api/decimal'
 import type { MediPosService, Workspace } from '../access'
 import { cashApi } from '../cash'
 import { canonicalJson, payloadHash } from './canonical'
@@ -7,6 +7,14 @@ import { offlineApi } from './api'
 import type { CatalogItem, EventEnvelope, SalePayloadLine } from './api'
 import { leaseValid, offlineStorage, scopeKey } from './storage'
 import type { OfflineLease, OfflineScope } from './storage'
+
+export function offlineLeaseExpiry(requestStarted: number, serverTime: number, sessionEnd: string, access: Workspace['access']): number {
+  const licenseEnd = Date.parse(access.licenseExpiresAt ?? '')
+  const shiftEnd = access.role === 'owner' ? Infinity : Date.parse(access.scheduleEndsAtUtc ?? '')
+  const lifetime = Math.min(30 * 60_000, Date.parse(sessionEnd) - serverTime, licenseEnd - serverTime, shiftEnd - serverTime)
+  if (!Number.isFinite(lifetime) || lifetime <= 0) throw new Error('No hay una vigencia verificada para la contingencia.')
+  return requestStarted + lifetime
+}
 
 export async function prepareOffline(w: Workspace, service: MediPosService, http: HttpClient, signal: AbortSignal): Promise<OfflineLease> {
   if (await offlineStorage.revocation({ ...w, userId: w.session.userId, membershipId: w.access.membershipId })) throw new Error('Concilia primero la revocación original. Una lectura aún activa no demuestra que la revocación falló.')
@@ -49,13 +57,13 @@ export async function prepareOffline(w: Workspace, service: MediPosService, http
   }
   if (!complete || !cursor || signal.aborted) throw new Error('La descarga no terminó. No se sustituyó el catálogo anterior.')
   // Fresh session/access/cash after all pages; cached membership never authorizes a new lease.
+  const requestStarted = Date.now()
   const session = await service.session(signal); const access = await service.access(w.tenantId, w.branchId, signal)
   const cash = (await cashApi(http).current(w, signal)).session
   if (!session?.expiresAtUtc || !session.serverTimeUtc || session.userId !== w.session.userId || !access.isAllowed || access.context?.membershipId !== w.access.membershipId || access.context.userId !== session.userId || !cash || cash.membershipId !== w.access.membershipId) throw new Error('Se requieren sesión vigente, acceso real y caja propia abierta para preparar la contingencia.')
   const now = Date.now(); const server = Date.parse(session.serverTimeUtc)
   if (Math.abs(now - server) > 60_000) throw new Error('Corrige la hora del equipo antes de preparar la contingencia.')
-  const remaining = Date.parse(session.expiresAtUtc) - server
-  const expiresAt = Math.min(now + remaining, now + 30 * 60_000, access.context.licenseExpiresAt ? now + Date.parse(access.context.licenseExpiresAt) - server : Infinity)
+  const expiresAt = offlineLeaseExpiry(requestStarted, server, session.expiresAtUtc, access.context)
   if (expiresAt <= now || signal.aborted) throw new Error('La sesión/licencia ya no permite preparar contingencia.')
   const lease: OfflineLease = { userId: session.userId, tenantId: w.tenantId, branchId: w.branchId, membershipId: w.access.membershipId,
     device, tenantName: w.tenantName, branchName: w.branch.name, cashSessionId: cash.cashSessionId, expiresAt, preparedAt: now, lastObservedAt: now, nonce: crypto.randomUUID(), cursor }
@@ -72,9 +80,10 @@ export function offlineAmounts(lines: OfflineCartLine[]) {
     const quantity = decimalInput(line.quantity, maximumQuantity, 12)
     const key = line.item.businessProductId + '/' + line.unitId
     if (!product?.isActive || !unit || !quantity || keys.has(key)) throw new Error('Revisa producto, presentación y cantidad; no dupliques una línea.')
-    keys.add(key); const base = multiply(quantity, unit.conversionToBase)
-    if (!fits(base, maximumQuantity, 12)) throw new Error('La conversión de cantidad excede la precisión admitida.')
-    total = add(total, roundEven4(multiply(base, product.retailPrice)))
+    keys.add(key)
+    const amounts = basePriceLine(quantity, unit.conversionToBase, product.retailPrice)
+    if (!amounts) throw new Error('La conversión de cantidad o importe excede la precisión admitida.')
+    total = add(total, amounts.total)
     return { businessProductId: product.businessProductId, productUnitId: unit.productUnitId, quantity, conversionToBaseSnapshot: unit.conversionToBase, unitPriceSnapshot: product.retailPrice, priceKind: 'retail' }
   })
   if (!fits(total, maximumMoney, 4, true)) throw new Error('Total fuera del rango admitido.')

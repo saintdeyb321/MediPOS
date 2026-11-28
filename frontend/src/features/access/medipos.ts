@@ -42,10 +42,12 @@ export function parseAccess(data: unknown, tenantId: string, branchId: string | 
     const v = object(value.context)
     assert(v.tenantId === tenantId && v.branchId === branchId && isUuid(v.userId) && isUuid(v.membershipId) && role(v.role) &&
       typeof v.membershipIsActive === 'boolean' && typeof v.branchAssigned === 'boolean' && typeof v.withinSchedule === 'boolean' &&
-      (v.licenseStatus === null || typeof v.licenseStatus === 'string') && optionalDate(v.licenseStartsAt) && optionalDate(v.licenseExpiresAt) && date(v.evaluatedAtUtc))
+      (v.licenseStatus === null || typeof v.licenseStatus === 'string') && optionalDate(v.licenseStartsAt) && optionalDate(v.licenseExpiresAt) && date(v.evaluatedAtUtc) &&
+      (v.scheduleEndsAtUtc === undefined || optionalDate(v.scheduleEndsAtUtc)))
     context = {
       userId: v.userId, tenantId, branchId, membershipId: v.membershipId, role: v.role,
       membershipIsActive: v.membershipIsActive, branchAssigned: v.branchAssigned, withinSchedule: v.withinSchedule,
+      scheduleEndsAtUtc: v.scheduleEndsAtUtc as string | null | undefined,
       licenseStatus: v.licenseStatus as string | null, licenseStartsAt: v.licenseStartsAt as string | null,
       licenseExpiresAt: v.licenseExpiresAt as string | null, evaluatedAtUtc: v.evaluatedAtUtc as string,
     }

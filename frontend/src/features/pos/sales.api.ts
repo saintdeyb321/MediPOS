@@ -1,4 +1,4 @@
-import { recoverOperation } from '../../shared/api/operations'
+import { postDocument, postedDocument, recoverOperation } from '../../shared/api/operations'
 import type { OperationIntention } from '../../shared/api/operations'
 import { ApiError, HttpClient } from '../../shared/api/http'
 import { array, branchPath, decimal, object, oneOf, requireScope, uint, utc, uuid } from '../../shared/api/contracts'
@@ -35,6 +35,11 @@ export function salesApi(http: HttpClient) {
     return result
   }
   return {
+    checkout: (scope: BranchScope, expectedCashSessionId: string, lines: { line: SaleLineInput; expectedBasePrice: JsonNumber; expectedConversion: JsonNumber }[], payments: SalePaymentInput[], id: string, signal: AbortSignal) =>
+      postDocument(http, scope, '/checkout', { expectedCashSessionId: uuid(expectedCashSessionId), lines, payments }, id, signal),
+    async recoverCheckout(scope: BranchScope, id: string, signal: AbortSignal) {
+      return postedDocument(await recoverOperation(http, scope, id, 'sale-checkout-v1', signal))
+    },
     async void(scope: BranchScope, saleId: string, expectedVersion: number, reason: string, signal?: AbortSignal) {
       const data = await http.request(`${branchPath(scope)}/sales/${uuid(saleId)}/void`, { method: 'POST', body: { expectedVersion, reason }, signal, exactNumbers: true })
       try {

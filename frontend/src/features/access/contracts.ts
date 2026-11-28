@@ -11,7 +11,7 @@ export interface AccessContext {
   userId: string; tenantId: string; membershipId: string; role: TenantRole; branchId: string | null
   membershipIsActive: boolean; branchAssigned: boolean; licenseStatus: string | null
   licenseStartsAt: string | null; licenseExpiresAt: string | null; withinSchedule: boolean
-  evaluatedAtUtc: string
+  scheduleEndsAtUtc?: string | null; evaluatedAtUtc: string
 }
 export interface OperationalAccess { isAllowed: boolean; code: string; context: AccessContext | null }
 export interface MediPosService {

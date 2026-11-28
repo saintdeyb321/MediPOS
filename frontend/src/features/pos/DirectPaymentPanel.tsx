@@ -1,0 +1,40 @@
+import { useState } from 'react'
+import { ApiErrorState, useRuntime, useWorkspace } from '../access'
+import { Button } from '../../shared/ui/Button'
+import { TextField } from '../../shared/ui/TextField'
+import { useNavigationProtection } from '../../shared/ui/NavigationProtection'
+import { decimalLabel } from '../../shared/api/decimal'
+import type { usePostedDocument } from '../../shared/api/usePostedDocument'
+import { cartError, estimateTotal, saleInputs } from './cart'
+import type { CartLine } from './cart'
+import { emptyPayments, paymentInputs, paymentMethods } from './payments'
+import { salesApi } from './sales.api'
+
+export function DirectPaymentPanel({ direct, lines, cashId, open }: {
+  direct: ReturnType<typeof usePostedDocument>; lines: CartLine[]; cashId: string | null; open: (id: string) => void
+}) {
+  const { http } = useRuntime(); const workspace = useWorkspace()
+  const [fields, setFields] = useState(emptyPayments)
+  const total = estimateTotal(lines); const validation = paymentInputs(fields, total)
+  useNavigationProtection({ busy: direct.busy, pending: Boolean(direct.pending) })
+  function pay() {
+    if (!http || !cashId || !lines.length || cartError(lines) || validation.error || direct.pending || direct.busy) return
+    const reviewed = saleInputs(lines).map((line, index) => ({
+      line, expectedBasePrice: lines[index]!.basePrice,
+      expectedConversion: lines[index]!.units.find(unit => unit.id === line.productUnitId && unit.isActive)!.conversionToBase,
+    }))
+    void direct.submit((id, signal) => salesApi(http).checkout(workspace, cashId, reviewed, validation.payments, id, signal))
+  }
+  return <section aria-label="Cobro directo">
+    {direct.error != null && <ApiErrorState error={direct.error} title="Revisa el resultado del cobro" />}
+    {direct.pending ? direct.verified
+      ? <Button onClick={() => direct.open(open)}>Ver venta confirmada y ticket</Button>
+      : <Button pending={direct.busy} disabled={!http || direct.busy} onClick={() => void direct.recover()}>Consultar constancia del cobro original</Button>
+      : lines.length > 0 && cashId && <fieldset disabled={direct.busy}><legend>Pagos por S/ {decimalLabel(total, 2)}</legend>
+        {paymentMethods.map(({ method, label }) => <TextField key={method} label={label + ' (S/)'} inputMode="decimal" maxLength={32}
+          value={fields[method]} onChange={event => setFields({ ...fields, [method]: event.target.value })} />)}
+        {validation.error && <p>{validation.error}</p>}
+        <Button disabled={!http || Boolean(cartError(lines) || validation.error)} onClick={pay}>Confirmar venta y registrar pagos</Button>
+      </fieldset>}
+  </section>
+}

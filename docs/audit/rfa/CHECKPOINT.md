@@ -11,6 +11,12 @@ Base `a435500cc5f0c0c5911010335317b9a4da891237`. RUN-34 acredita los gates del c
 | B3 | PurchasingStore, ConfirmPurchaseHandler, InventoryLot y FefoAllocation | Comprobar transacción, procedencia y orden de lotes. |
 | B4 | PosPage, SaleConfirmationPosting y VoidSaleHandler | Preservar aislamiento de carrito, conciliación durable y reversiones originales. |
 
+**Reanudación sobre 3c16feb.** B1: EvaluateOperationalAccess comunica el fin exclusivo de la ventana vigente en Lima. prepareOffline limita la autorización local por sesión, turno, licencia y 30 minutos. Falta la política de sesión 10h/4h y la modalidad de designación Gmail: la RLS legacy permite al destinatario aceptar, y requiere un Owner activo para aprobar. Preservar esa modalidad. Próximo paso de identidad: tabla/políticas aditivas para designación y reclamo verificado, con revalidación y pruebas de concurrencia bajo runtime.
+
+B2: carrito y offline_sale.v1 utilizan la misma multiplicación exacta y redondeo ToEven final de línea (basePriceLine). La configuración de precios independientes permanece pendiente. SaleLine.ValidateSnapshots y el payload v1 reconstruyen el total a partir del precio base: una caja de 3 a S/1 no admite un precio base exacto con escala 4. Introducir snapshot de precio por presentación y payload offline versionado antes de habilitar edición; conservar eventos v1 pendientes.
+
+B3: PurchasesPage/ReceiptEditor y purchasingApi preparan líneas con la revisión observada y envían una sola recepción. El marcador solo guarda el UUID de intención; Web Locks coordina pestañas, GET de constancia recupera tras F5. Compilación candidata con VITE_MB02_DIRECT_POSTING=true; el flujo ordinario conserva legacy. Falta ejecutar contrato PG/recepción concurrente, origen independiente de saldos de apertura y plantilla de carga inicial.
+
 ## MB01 v1.1 · Control B
 
 **MB01_B_PARCIAL_CON_BLOQUEOS** sobre `caa21a581ed61de34ddbba733dbced382fc5725b`, rama `ci/postgres-diagnostics-8bc6b4c`. RUN-32 acredita F-010 y Compras en la base. B-02 quedó en 429 al adquirir CSRF. El candidato reutiliza CSRF en el arnés, incorpora los periodos de licencia y añade el directorio Owner de categorías. El reclamo preautorizado, la política de sesiones por rol y los precios por presentación siguen pendientes. Sin migraciones nuevas. [RUN-33](VALIDATION.md#run-33)

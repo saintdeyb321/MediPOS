@@ -29,31 +29,35 @@ public sealed class DirectCheckoutHandler(IRecoverableOperations receipts, Resol
             var access = await SaleDraftAccess.ResolveAsync(resolver, tenantId, branchId, now, ct).ConfigureAwait(false);
             var cash = await SaleDraftAccess.RequireOpenCashAsync(sessions, access, input.ExpectedCashSessionId, ct).ConfigureAwait(false);
             var draft = Sale.CreateDraft(tenantId, branchId, access.MembershipId, cash.CashSessionId, now);
-            var lines = new List<SaleLine>(input.Lines.Count);
-            foreach (var group in input.Lines.GroupBy(row => row.Line.BusinessProductId).OrderBy(group => group.Key))
-            {
-                var state = await catalog.LockAsync(tenantId, group.Key, ct).ConfigureAwait(false);
-                var product = await products.FindAsync(tenantId, group.Key, ct).ConfigureAwait(false);
-                if (state is null || product is null || !product.IsActive || product.TenantId != tenantId)
-                    throw new ApplicationErrorException(SalesPosErrors.ProductUnavailable);
-                foreach (var row in group)
-                {
-                    var unit = state.Units.SingleOrDefault(value => value.Id == row.Line.ProductUnitId && value.IsActive)
-                        ?? throw new ApplicationErrorException(SalesPosErrors.UnitUnavailable);
-                    SaleLine line;
-                    try { line = SaleLine.Create(draft, product, unit, row.Line.Quantity, row.Line.PriceKind); }
-                    catch (Exception error) when (error is ArgumentException or ArithmeticException)
-                    { throw new ApplicationErrorException(SalesPosErrors.InvalidLine); }
-                    if (line.UnitPriceSnapshot != row.ExpectedBasePrice || line.ConversionToBaseSnapshot != row.ExpectedConversion)
-                        throw new ApplicationErrorException(CatalogErrors.ConcurrentChange);
-                    lines.Add(line);
-                }
-            }
-            try { draft.ReplaceLines(lines, now); }
-            catch (Exception error) when (error is ArgumentException or ArithmeticException)
-            { throw new ApplicationErrorException(SalesPosErrors.InvalidLine); }
-            await using var scope = await checkout.BeginDirectAsync(draft, ct).ConfigureAwait(false);
+            await using var scope = await checkout.BeginDirectAsync(draft, PrepareLinesAsync, ct).ConfigureAwait(false);
             return (await posting.ExecuteAsync(scope, input.Payments, ct).ConfigureAwait(false)).SaleId;
+
+            async Task PrepareLinesAsync(CancellationToken lockedToken)
+            {
+                var lines = new List<SaleLine>(input.Lines.Count);
+                foreach (var group in input.Lines.GroupBy(row => row.Line.BusinessProductId).OrderBy(group => group.Key))
+                {
+                    var state = await catalog.LockAsync(tenantId, group.Key, lockedToken).ConfigureAwait(false);
+                    var product = await products.FindAsync(tenantId, group.Key, lockedToken).ConfigureAwait(false);
+                    if (state is null || product is null || !product.IsActive || product.TenantId != tenantId)
+                        throw new ApplicationErrorException(SalesPosErrors.ProductUnavailable);
+                    foreach (var row in group)
+                    {
+                        var unit = state.Units.SingleOrDefault(value => value.Id == row.Line.ProductUnitId && value.IsActive)
+                            ?? throw new ApplicationErrorException(SalesPosErrors.UnitUnavailable);
+                        SaleLine line;
+                        try { line = SaleLine.Create(draft, product, unit, row.Line.Quantity, row.Line.PriceKind); }
+                        catch (Exception error) when (error is ArgumentException or ArithmeticException)
+                        { throw new ApplicationErrorException(SalesPosErrors.InvalidLine); }
+                        if (line.UnitPriceSnapshot != row.ExpectedBasePrice || line.ConversionToBaseSnapshot != row.ExpectedConversion)
+                            throw new ApplicationErrorException(CatalogErrors.ConcurrentChange);
+                        lines.Add(line);
+                    }
+                }
+                try { draft.ReplaceLines(lines, now); }
+                catch (Exception error) when (error is ArgumentException or ArithmeticException)
+                { throw new ApplicationErrorException(SalesPosErrors.InvalidLine); }
+            }
         }, token);
     }
 }

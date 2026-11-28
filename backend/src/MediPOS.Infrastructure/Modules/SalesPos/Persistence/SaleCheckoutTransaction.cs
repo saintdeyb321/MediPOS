@@ -29,16 +29,16 @@ internal sealed class SaleCheckoutTransaction(MediPosDbContext context) : ISaleC
         return EnlistAsync(draft, transaction, "offline_checkout", cancellationToken);
     }
 
-    public Task<ISaleCheckoutScope> BeginDirectAsync(Sale draft, CancellationToken cancellationToken)
+    public Task<ISaleCheckoutScope> BeginDirectAsync(Sale draft, Func<CancellationToken, Task> prepareLines, CancellationToken cancellationToken)
     {
         context.SelectTenant(draft.TenantId);
         if (context.RecoverableWriteKind != DirectCheckoutHandler.ReceiptKind || draft.OfflineSyncEventId is not null ||
             context.Database.CurrentTransaction is not { } transaction)
             throw new InvalidOperationException("Direct checkout requires its own pending receipt transaction.");
-        return EnlistAsync(draft, transaction, "direct_checkout", cancellationToken);
+        return EnlistAsync(draft, transaction, "direct_checkout", cancellationToken, prepareLines);
     }
 
-    private async Task<ISaleCheckoutScope> EnlistAsync(Sale draft, IDbContextTransaction transaction, string savepoint, CancellationToken cancellationToken)
+    private async Task<ISaleCheckoutScope> EnlistAsync(Sale draft, IDbContextTransaction transaction, string savepoint, CancellationToken cancellationToken, Func<CancellationToken, Task>? prepareLines = null)
     {
         await transaction.CreateSavepointAsync(savepoint, cancellationToken).ConfigureAwait(false);
         var retained = context.ChangeTracker.Entries().Select(entry => entry.Entity).ToHashSet(ReferenceEqualityComparer.Instance);
@@ -50,6 +50,8 @@ internal sealed class SaleCheckoutTransaction(MediPosDbContext context) : ISaleC
                 """).AsNoTracking().SingleOrDefaultAsync(cancellationToken).ConfigureAwait(false)
                 ?? throw new ApplicationErrorException(SalesPosErrors.CashSessionRequired);
             if (cash.Status != CashSessionStatus.Open) throw new ApplicationErrorException(SalesPosErrors.CashSessionRequired);
+            // Offline checkout also takes the drawer before inserting lines (including FK locks on products).
+            if (prepareLines is not null) await prepareLines(cancellationToken).ConfigureAwait(false);
             // Insert draft and lines inside the ambient transaction, respecting existing draft-only line policies.
             context.Sales.Add(draft);
             await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);

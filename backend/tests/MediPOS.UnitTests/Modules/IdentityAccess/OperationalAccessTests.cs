@@ -23,6 +23,7 @@ public sealed class OperationalAccessTests
         var result = Evaluate(setup, setup.BranchId);
         Assert.True(result.IsAllowed);
         Assert.True(result.Context!.WithinSchedule);
+        Assert.Equal(Now.AddHours(9), result.Context.ScheduleEndsAtUtc);
         Assert.Equal(setup.Membership.Id, result.Context.MembershipId);
         Assert.Equal(setup.Membership.UserId, result.Context.UserId);
     }

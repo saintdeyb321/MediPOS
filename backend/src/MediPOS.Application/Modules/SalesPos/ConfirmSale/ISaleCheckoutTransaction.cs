@@ -16,7 +16,7 @@ public interface IOfflineSaleCheckoutTransaction
 
 public interface IDirectSaleCheckoutTransaction
 {
-    Task<ISaleCheckoutScope> BeginDirectAsync(Sale draft, CancellationToken cancellationToken);
+    Task<ISaleCheckoutScope> BeginDirectAsync(Sale draft, Func<CancellationToken, Task> prepareLines, CancellationToken cancellationToken);
 }
 
 // Infrastructure owns one transaction and the CashSession -> Sale -> ordered InventoryLots locks.

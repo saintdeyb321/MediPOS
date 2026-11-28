@@ -20,6 +20,7 @@ using MediPOS.Application.Modules.Purchasing.CreateSupplier;
 using MediPOS.Application.Modules.Purchasing.ReplacePurchaseLines;
 using MediPOS.Application.Modules.SalesPos.ConfirmSale;
 using MediPOS.Application.Modules.SalesPos.CreateSaleDraft;
+using MediPOS.Application.Modules.SalesPos.VoidSale;
 using MediPOS.Domain.Modules.SalesPos;
 using MediPOS.Application.Modules.Transfers.RequestTransfer;
 using MediPOS.Domain.Modules.AuditSupport;
@@ -448,6 +449,26 @@ public sealed class RecoverableOperationPostgreSqlTests(PostgreSqlFixture fixtur
         Assert.Equal(2, await db.SalePayments.CountAsync(x => x.SaleId == sale.Id && x.Amount == 1m, Token));
         Assert.Equal(3m, await db.InventoryLots.Select(x => x.QuantityAvailableBase).SingleAsync(Token));
         Assert.Equal(1, await db.AuditLogs.CountAsync(x => x.EntityId == sale.Id && x.Action == AuditAction.SaleConfirmed, Token));
+
+        var version = db.Entry(sale).Property<uint>("Version").CurrentValue;
+        var voiding = new VoidSaleCommand(owner.TenantId, owner.BranchId, sale.Id, version, "Synthetic reversal");
+        var handler = source.GetRequiredService<VoidSaleHandler>();
+        var reversal = await handler.HandleAsync(voiding, Token);
+        Assert.Equal(2, reversal.PaymentReversalCount);
+        var originalPayments = await db.SalePayments.AsNoTracking().Where(x => x.SaleId == sale.Id).ToListAsync(Token);
+        var reversals = await db.SalePaymentReversals.AsNoTracking().Where(x => x.SaleId == sale.Id).ToListAsync(Token);
+        foreach (var payment in originalPayments)
+        {
+            var reversed = Assert.Single(reversals, x => x.SalePaymentId == payment.Id);
+            Assert.Equal(payment.Amount, reversed.Amount);
+            Assert.Equal(payment.Method, reversed.Method);
+            Assert.Equal(owner.UserId, reversed.ActorId);
+        }
+        Assert.Equal(5m, await db.InventoryLots.Select(x => x.QuantityAvailableBase).SingleAsync(Token));
+        await Assert.ThrowsAsync<ApplicationErrorException>(() => handler.HandleAsync(voiding, Token));
+        Assert.Equal(result, await Post(input));
+        Assert.Equal(SaleStatus.Voided, await db.Sales.Where(x => x.Id == sale.Id).Select(x => x.Status).SingleAsync(Token));
+        Assert.Equal(2, await db.SalePaymentReversals.CountAsync(x => x.SaleId == sale.Id, Token));
     }
 
     private static IServiceProvider Authenticate(IServiceProvider source, Guid userId)

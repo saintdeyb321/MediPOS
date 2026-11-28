@@ -1,12 +1,22 @@
 import { IDBFactory } from 'fake-indexeddb'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { JsonNumber, parseExactJson } from '../../shared/api/exactJson'
-import { offlineAmounts, queueOfflineSale, synchronizeOutbox } from './workflow'
+import { offlineLeaseExpiry, offlineAmounts, queueOfflineSale, synchronizeOutbox } from './workflow'
 import { offlineStorage } from './storage'
 import { envelope, id, item, lease } from './offline.test.support'
 import { HttpClient } from '../../shared/api/http'
 import { createMediPosService } from '../access'
 import { workspace } from '../../test/operations'
+
+it('bounds offline authority by the verified shift, license, session and elapsed verification time', () => {
+  const start = Date.parse('2026-10-06T12:00:00Z')
+  const after = (minutes: number) => new Date(start + minutes * 60_000).toISOString()
+  const access = { ...workspace.access, role: 'cashier' as const, scheduleEndsAtUtc: after(2), licenseExpiresAt: after(20) }
+  expect(offlineLeaseExpiry(start, start, after(30), access)).toBe(start + 120_000)
+  expect(() => offlineLeaseExpiry(start, start, after(30), { ...access, scheduleEndsAtUtc: undefined })).toThrow()
+  expect(offlineLeaseExpiry(start, start, after(30), { ...access, role: 'owner' })).toBe(start + 20 * 60_000)
+  expect(offlineLeaseExpiry(start, start, after(1), access)).toBe(start + 60_000)
+})
 
 beforeEach(() => vi.stubGlobal('indexedDB', new IDBFactory()))
 it('uses exact conversion and ToEven line rounding while treating stock as advisory', async () => {

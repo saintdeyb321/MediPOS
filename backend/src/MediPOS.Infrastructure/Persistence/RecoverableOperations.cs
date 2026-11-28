@@ -89,7 +89,7 @@ internal sealed class RecoverableOperations(MediPosDbContext db, ITenantOperatio
                 if (row.ResultJson.Length == 0) throw new InvalidOperationException("Import did not register its original job.");
                 return new(requestId, kind, row.ResultJson);
             }
-            await using var transaction = cashDispatch
+            await using var transaction = cashDispatch || kind is DirectCheckoutHandler.ReceiptKind or DirectPurchaseHandler.ReceiptKind
                 ? await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, token)
                 : await db.Database.BeginTransactionAsync(token);
             db.RecoverableWriteKind = kind;

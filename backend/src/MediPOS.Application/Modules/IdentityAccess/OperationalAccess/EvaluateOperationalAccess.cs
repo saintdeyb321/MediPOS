@@ -7,7 +7,7 @@ public sealed record AccessContext(
     Guid UserId, Guid TenantId, Guid MembershipId, TenantRole Role, Guid? BranchId,
     bool MembershipIsActive, bool BranchAssigned, LicenseStatus? LicenseStatus,
     DateTimeOffset? LicenseStartsAt, DateTimeOffset? LicenseExpiresAt, bool WithinSchedule,
-    DateTimeOffset EvaluatedAtUtc);
+    DateTimeOffset EvaluatedAtUtc, DateTimeOffset? ScheduleEndsAtUtc = null);
 
 public sealed record OperationalAccessResult(bool IsAllowed, string Code, AccessContext? Context)
 {
@@ -33,11 +33,15 @@ public static class EvaluateOperationalAccess
 
         var local = TimeZoneInfo.ConvertTime(at, Lima);
         var time = TimeOnly.FromDateTime(local.DateTime);
-        var withinSchedule = snapshot.Schedule.Any(window =>
-            window.TenantId == tenantId && window.MembershipId == membership.Id && window.Contains(local.DayOfWeek, time));
+        var end = snapshot.Schedule
+            .Where(window => window.TenantId == tenantId && window.MembershipId == membership.Id && window.Contains(local.DayOfWeek, time))
+            .Select(window => (TimeOnly?)window.EndTime).Max();
+        var withinSchedule = end.HasValue;
+        DateTimeOffset? shiftEnd = end is { } until && membership.Role != TenantRole.Owner
+            ? new DateTimeOffset(local.Date.Add(until.ToTimeSpan()), local.Offset).ToUniversalTime() : null;
         var license = snapshot.License;
         var context = new AccessContext(userId, tenantId, membership.Id, membership.Role, branchId, membership.IsActive,
-            snapshot.BranchAssigned, license?.Status, license?.StartsAt, license?.ExpiresAt, withinSchedule, at.ToUniversalTime());
+            snapshot.BranchAssigned, license?.Status, license?.StartsAt, license?.ExpiresAt, withinSchedule, at.ToUniversalTime(), shiftEnd);
         if (!membership.IsActive)
             return OperationalAccessResult.Denied("access.membership_inactive", context);
         if (license is null || license.TenantId != tenantId || !license.AllowsOperation(at))

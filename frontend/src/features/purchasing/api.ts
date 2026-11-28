@@ -1,4 +1,4 @@
-import { recoverOperation } from '../../shared/api/operations'
+import { postDocument, postedDocument, recoverOperation } from '../../shared/api/operations'
 import type { OperationIntention } from '../../shared/api/operations'
 import { ApiError, HttpClient } from '../../shared/api/http'
 import { array, boolean, branchPath, dateOnly, decimal, nullable, object, oneOf, text, utc, uuid } from '../../shared/api/contracts'
@@ -31,6 +31,11 @@ async function write<T>(http: HttpClient, path: string, method: 'POST' | 'PUT', 
 export function purchasingApi(http: HttpClient) {
   const root = (scope: BranchScope) => `/api/tenants/${uuid(scope.tenantId)}`
   return {
+    receive: (scope: BranchScope, supplierId: string | null, documentReference: string | null, lines: { line: PurchaseLineInput; expectedProductVersion: number }[], id: string, signal: AbortSignal) =>
+      postDocument(http, scope, '/purchase-receipts', { supplierId, documentReference, lines }, id, signal),
+    async recoverReceipt(scope: BranchScope, id: string, signal: AbortSignal) {
+      return postedDocument(await recoverOperation(http, scope, id, 'purchase-receipt-v1', signal))
+    },
     async recoverSupplier(scope: BranchScope, id: string, signal?: AbortSignal) { return supplier(await recoverOperation(http, scope, id, 'supplier', signal)) },
     async recoverCreation(scope: BranchScope, id: string, signal?: AbortSignal) { return scoped(await recoverOperation(http, scope, id, 'purchase-draft', signal), scope) },
     async suppliers(scope: BranchScope, offset = 0, limit = 20, signal?: AbortSignal) {

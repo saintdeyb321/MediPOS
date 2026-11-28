@@ -1,6 +1,6 @@
 import type { ProductUnit } from '../catalog'
 import { JsonNumber } from '../../shared/api/exactJson'
-import { add, compare, decimalInput, decimalLabel, fits, maximumMoney, maximumQuantity, multiply, roundEven4, zero } from '../../shared/api/decimal'
+import { add, compare, decimalInput, decimalLabel, fits, maximumMoney, maximumQuantity, basePriceLine, zero } from '../../shared/api/decimal'
 import type { ProductSelection } from './productSelection'
 import type { SaleLineInput, SaleState } from './sales.api'
 
@@ -13,11 +13,7 @@ export const quantityValue = (line: CartLine) => decimalInput(line.quantity, max
 export function lineAmounts(line: CartLine) {
   const quantity = quantityValue(line); const unit = line.units.find(item => item.id === line.unitId && item.isActive)
   if (!quantity || !unit) return null
-  const base = multiply(quantity, unit.conversionToBase)
-  const unitPrice = multiply(line.basePrice, unit.conversionToBase)
-  const total = roundEven4(multiply(base, line.basePrice))
-  if (!fits(base, maximumQuantity, 12) || !fits(total, maximumMoney, 4, true)) return null
-  return { quantity, base, unitPrice, total }
+  return basePriceLine(quantity, unit.conversionToBase, line.basePrice)
 }
 export function cartError(lines: CartLine[]): string | null {
   if (lines.length > 200) return 'El borrador admite hasta 200 líneas.'

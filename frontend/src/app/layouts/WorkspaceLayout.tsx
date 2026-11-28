@@ -1,3 +1,5 @@
+import { useState } from 'react'
+import { VolatileCartContext, emptyCart } from '../../features/pos'
 import { ShieldCheck } from 'lucide-react'
 import { WorkspaceContext, useOperationalWorkspace, accessMessage, ApiErrorState, verifiedAccess } from '../../features/access'
 import type { Workspace } from '../../features/access'
@@ -7,6 +9,11 @@ import { Button } from '../../shared/ui/Button'
 import { Panel } from '../../shared/ui/Panel'
 import { SelectionLayout } from './SelectionLayout'
 import { WorkspaceShell } from './WorkspaceShell'
+
+function AuthorizedWorkspace({ workspace }: { workspace: Workspace }) {
+  const memory = useState(emptyCart)
+  return <WorkspaceContext.Provider value={workspace}><VolatileCartContext.Provider value={memory}><WorkspaceShell workspace={workspace} /></VolatileCartContext.Provider></WorkspaceContext.Provider>
+}
 
 export function WorkspaceLayout() {
   const { tenantId, branchId, valid, tenants, branches, access, session } = useOperationalWorkspace()
@@ -42,5 +49,5 @@ export function WorkspaceLayout() {
     tenantId, branchId, tenantName: tenant?.tradingName ?? 'Botica seleccionada',
     branch, access: context, session: session.data!, base: `/boticas/${tenantId}/sucursales/${branchId}`,
   }
-  return <WorkspaceContext.Provider key={`${workspace.session.userId}/${workspace.session.expiresAtUtc ?? ''}/${context.membershipId}/${context.role}/${tenantId}/${branchId}`} value={workspace}><WorkspaceShell workspace={workspace} /></WorkspaceContext.Provider>
+  return <AuthorizedWorkspace key={`${workspace.session.userId}/${workspace.session.expiresAtUtc ?? ''}/${context.membershipId}/${context.role}/${tenantId}/${branchId}`} workspace={workspace} />
 }
