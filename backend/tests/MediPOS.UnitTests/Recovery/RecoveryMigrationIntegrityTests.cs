@@ -84,16 +84,16 @@ public sealed class RecoveryMigrationIntegrityTests
     }
 
     [Fact]
-    public void CurrentOfflinePlanPreservesTheHistoricalReviewedPrefixAndIncludesTheAdditiveMigrationsThrough44()
+    public void CurrentOfflinePlanPreservesTheHistoricalReviewedPrefixAndIncludesTheAdditiveMigrationsThrough45()
     {
         var (before, _) = Snapshots();
         var manifest = new BackupManifest(new string('a', 32), DateTimeOffset.UtcNow, "RecoveryLab", "operator", "protected",
             new string('B', 64), 18, "postgresql18-custom-full", 1, new string('C', 64), before);
         using var model = RecoveryInspection.ModelContext();
         var script = RecoveryWorkflow.MigrationPlan(manifest);
-        Assert.Equal(model.GetService<IMigrator>().GenerateScript(RecoveryMigrationIntegrity.Source34, "20261129050340_AddPresentationPriceSnapshots"), script);
+        Assert.Equal(model.GetService<IMigrator>().GenerateScript(RecoveryMigrationIntegrity.Source34, "20261129053314_AddOfflinePresentationPricing"), script);
         Assert.StartsWith(model.GetService<IMigrator>().GenerateScript(RecoveryMigrationIntegrity.Source34, RecoveryMigrationIntegrity.Target37), script, StringComparison.Ordinal);
-        Assert.Equal(10, script.Split("INSERT INTO \"__EFMigrationsHistory\"", StringSplitOptions.None).Length - 1);
+        Assert.Equal(11, script.Split("INSERT INTO \"__EFMigrationsHistory\"", StringSplitOptions.None).Length - 1);
         Assert.Contains("CREATE TABLE employee_invitations", script, StringComparison.Ordinal);
         Assert.Contains("CREATE OR REPLACE FUNCTION official_refresh_global_guard", script, StringComparison.Ordinal);
         Assert.Contains("CREATE OR REPLACE FUNCTION official_refresh_guard", script, StringComparison.Ordinal);
@@ -106,6 +106,8 @@ public sealed class RecoveryMigrationIntegrityTests
         Assert.Contains("start_time <> end_time", script, StringComparison.Ordinal);
         Assert.Contains("CREATE POLICY gmail_designation_redeem", script, StringComparison.Ordinal);
         Assert.Contains("presentation_price_version", script, StringComparison.Ordinal);
+        Assert.Contains("offline_sale.v2", script, StringComparison.Ordinal);
+        Assert.Contains("p.xmin::text::bigint AS price_version", script, StringComparison.Ordinal);
         Assert.DoesNotContain("DROP TABLE", script, StringComparison.OrdinalIgnoreCase);
         Assert.Equal(RecoveryWorkflow.PlanHash(script), RecoveryWorkflow.PlanHash(RecoveryWorkflow.MigrationPlan(manifest)));
     }

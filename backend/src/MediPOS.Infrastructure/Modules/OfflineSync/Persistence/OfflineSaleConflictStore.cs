@@ -40,7 +40,7 @@ internal sealed class OfflineSaleConflictStore(MediPosDbContext context) : IOffl
             row.Conflict.Status, row.Receipt.ClientOccurredAtUtc, row.Receipt.ClientLocalDate, row.Receipt.ClientTimeZoneId,
             row.Receipt.ReceivedAtUtc, row.Conflict.DetectedAtUtc, row.Receipt.ProcessedAtUtc, row.Conflict.ResolvedAtUtc,
             row.Conflict.ResolvedByMembershipId, row.Conflict.ResolutionCode, row.Conflict.ResolutionNote,
-            OfflineSalePayloadPolicy.Read(row.Receipt.Payload).Lines)).ToArray();
+            OfflineSalePayloadPolicy.Read(row.Receipt.Payload, row.Receipt.SchemaVersion).Lines)).ToArray();
         return new(details, filter.Offset, filter.Limit, rows.Length > filter.Limit);
     }
     public async Task<IOfflineSaleConflictResolution> BeginResolutionAsync(Guid tenantId, Guid id, CancellationToken token)

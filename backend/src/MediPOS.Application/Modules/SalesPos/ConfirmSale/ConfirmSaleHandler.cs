@@ -4,6 +4,7 @@ using MediPOS.Application.Errors;
 using MediPOS.Application.Modules.AuditSupport;
 using MediPOS.Application.Modules.Cash;
 using MediPOS.Application.Modules.Catalog;
+using MediPOS.Application.Modules.Catalog.ReplaceProductUnits;
 using MediPOS.Application.Modules.Commissions;
 using MediPOS.Application.Modules.IdentityAccess.OperationalAccess;
 using MediPOS.Application.Modules.Inventory;
@@ -22,7 +23,7 @@ public sealed record SalePaymentDetails(Guid SalePaymentId, PaymentMethod Method
 public sealed record ConfirmSaleResult(Guid SaleId, decimal TotalAmount, DateTimeOffset ConfirmedAt, uint Version, IReadOnlyList<SalePaymentDetails> Payments);
 
 public sealed class ConfirmSaleHandler(ResolveAccessContextHandler resolver, ISaleDraftStore drafts,
-    IFindOpenCashSession cashSessions, ISaleCheckoutTransaction transactions, IBusinessProductStore products, TimeProvider clock)
+    IFindOpenCashSession cashSessions, ISaleCheckoutTransaction transactions, IBusinessProductStore products, TimeProvider clock, IProductUnitConfigurationStore? catalog = null, PresentationPricingOptions? pricing = null)
 {
     private static readonly ActivitySource Activities = new("MediPOS.Performance.Sale");
 
@@ -49,6 +50,23 @@ public sealed class ConfirmSaleHandler(ResolveAccessContextHandler resolver, ISa
             draft.Sale.CashSessionId, draft.Sale.Id, cancellationToken).ConfigureAwait(false);
         locks?.Stop();
         if (scope.Version != command.ExpectedVersion) throw new ApplicationErrorException(SalesPosErrors.ConcurrentEdit);
+        if (pricing?.Enabled == true || scope.Sale.Lines.Any(line => line.PresentationPriceVersion.HasValue))
+        {
+            if (pricing?.Enabled != true || catalog is null) throw new ApplicationErrorException(CatalogErrors.ConcurrentChange);
+            foreach (var group in scope.Sale.Lines.GroupBy(line => line.BusinessProductId).OrderBy(group => group.Key))
+            {
+                var state = await catalog.LockAsync(access.TenantId, group.Key, cancellationToken).ConfigureAwait(false)
+                    ?? throw new ApplicationErrorException(CatalogErrors.ConcurrentChange);
+                var product = await products.FindAsync(access.TenantId, group.Key, cancellationToken).ConfigureAwait(false)
+                    ?? throw new ApplicationErrorException(CatalogErrors.ConcurrentChange);
+                foreach (var line in group)
+                {
+                    var unit = state.Units.SingleOrDefault(value => value.Id == line.ProductUnitIdSnapshot)
+                        ?? throw new ApplicationErrorException(CatalogErrors.ConcurrentChange);
+                    PresentationSaleReview.Revalidate(line, product, unit, true, state.Version);
+                }
+            }
+        }
         return await new SaleConfirmationPosting(resolver, products, clock).ExecuteAsync(scope, inputs, cancellationToken).ConfigureAwait(false);
     }
 

@@ -72,7 +72,21 @@ public static partial class TenantEndpoints
         tenants.MapPut("/products/{productId}/unit-configuration", async (HttpContext c, ProductUnitConfigurationHandler handler) =>
         {
             var input = await TenantHttp.Read<UnitConfigurationRequest>(c);
-            return TenantHttp.Response(await handler.HandleAsync(new(TenantHttp.Tenant(c), TenantHttp.Id(c, "productId"), input.ExpectedVersion, input.Units, TenantHttp.Actor(c)), c.RequestAborted));
+            var enabled = c.RequestServices.GetService<PresentationPricingOptions>()?.Enabled == true;
+            if (input.PresentationPrices is { Count: > 0 } && !enabled)
+                throw new MediPOS.Application.Errors.ApplicationErrorException(MediPOS.Application.Errors.ApplicationErrors.InvalidRequest);
+            IReadOnlyList<ProductUnitPriceChange>? prices;
+            try
+            {
+                prices = input.PresentationPrices?.Select(row => row?.Prices is { } value
+                    ? new ProductUnitPriceChange(row.UnitId, new(value.Retail, value.WholesaleMode, value.Wholesale))
+                    : throw new ArgumentException("A complete presentation price is required.")).ToArray();
+            }
+            catch (ArgumentException)
+            {
+                throw new MediPOS.Application.Errors.ApplicationErrorException(MediPOS.Application.Errors.ApplicationErrors.InvalidRequest);
+            }
+            return TenantHttp.Response(await handler.HandleAsync(new(TenantHttp.Tenant(c), TenantHttp.Id(c, "productId"), input.ExpectedVersion, input.Units, TenantHttp.Actor(c), prices), c.RequestAborted));
         }).Accepts<UnitConfigurationRequest>("application/json").Produces<ProductUnitConfigurationDetails>().WithName("tenant.products.unit_configuration.write");
         tenants.MapPut("/products/{productId}/units", async (HttpContext c, ReplaceProductUnitsHandler handler) =>
         {
@@ -92,7 +106,10 @@ public static partial class TenantEndpoints
     public sealed record PricesRequest([property: JsonRequired] decimal RetailPrice, decimal? WholesalePrice = null);
     public sealed record ProductStatusRequest([property: JsonRequired] bool IsActive);
     public sealed record UnitsRequest([property: JsonRequired] IReadOnlyList<ProductUnitDefinition> Units);
-    public sealed record UnitConfigurationRequest([property: JsonRequired] uint ExpectedVersion, [property: JsonRequired] IReadOnlyList<ProductUnitChange> Units);
+    public sealed record UnitConfigurationRequest([property: JsonRequired] uint ExpectedVersion, [property: JsonRequired] IReadOnlyList<ProductUnitChange> Units, IReadOnlyList<UnitPriceRequest>? PresentationPrices = null);
+    public sealed record UnitPriceRequest([property: JsonRequired] Guid UnitId, [property: JsonRequired] PresentationPricesRequest Prices);
+    public sealed record PresentationPricesRequest([property: JsonRequired] decimal? Retail,
+        [property: JsonRequired] WholesalePresentationPrice WholesaleMode, [property: JsonRequired] decimal? Wholesale);
     public sealed record MedicineResponse(IReadOnlyList<string> ActiveIngredients, string NormalizedStrength, string DosageForm, string? Route, string? SanitaryRegistration,
         IReadOnlyList<MedicineComponentInput> Components)
     {

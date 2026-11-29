@@ -7,7 +7,7 @@ import { TextField } from '../../shared/ui/TextField'
 import { Notice } from '../../shared/ui/Notice'
 import { decimalLabel } from '../../shared/api/decimal'
 import type { JsonNumber } from '../../shared/api/exactJson'
-import { lineAmounts, lineKey } from './cart'
+import { changeCartUnit, lineAmounts, lineKey } from './cart'
 import type { CartLine } from './cart'
 
 function CartItem({ line, disabled, change, remove }: { line: CartLine; disabled: boolean; change: (line: CartLine) => void; remove: () => void }) {
@@ -16,12 +16,12 @@ function CartItem({ line, disabled, change, remove }: { line: CartLine; disabled
   return <li className="cart-item">
     <div className="cart-item-title"><h3>{line.name}</h3><Button variant="quiet" disabled={disabled} onClick={remove} aria-label={`Quitar ${line.name}, ${unit?.name ?? 'presentación'}`}><Trash2 size={16} aria-hidden="true" /></Button></div>
     <div className="cart-item-inputs"><div className="form-field"><label>Presentación
-      <select aria-label={`Presentación de ${line.name}`} value={line.unitId} disabled={disabled} onChange={event => change({ ...line, unitId: event.target.value })}>
+      <select aria-label={`Presentación de ${line.name}`} value={line.unitId} disabled={disabled} onChange={event => change(changeCartUnit(line, event.target.value))}>
         {line.units.filter(item => item.isActive).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
       </select></label></div>
     <TextField label="Cantidad" aria-label={`Cantidad en carrito de ${line.name}, ${unit?.name ?? 'presentación'}`} inputMode="decimal" value={line.quantity}
       maxLength={32} disabled={disabled} onChange={event => change({ ...line, quantity: event.target.value })}
-      error={!amounts ? 'Revisa la cantidad y su conversión exacta.' : undefined} /></div>
+      error={line.priceUnavailable ? 'Esta presentación no tiene el precio elegido.' : !amounts ? 'Revisa la cantidad y su conversión exacta.' : undefined} /></div>
     <p className="cart-item-subtotal">Subtotal estimado <strong>{amounts ? `S/ ${decimalLabel(amounts.total, 2)}` : '—'}</strong></p>
     <details className="cart-line-details"><summary>Precio y conversión</summary><dl className="cart-line-facts">
       <div><dt>Unidades base</dt><dd>{amounts ? decimalLabel(amounts.base) : '—'}</dd></div>

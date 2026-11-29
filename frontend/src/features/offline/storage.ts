@@ -6,7 +6,7 @@ export interface OfflineScope { userId: string; tenantId: string; branchId: stri
 export const scopeKey = (s: OfflineScope) => [s.userId, s.tenantId, s.branchId, s.membershipId].join('/')
 export interface OfflineLease extends OfflineScope {
   device: Device; tenantName: string; branchName: string; cashSessionId: string
-  expiresAt: number; preparedAt: number; lastObservedAt: number; nonce: string; cursor: string
+  expiresAt: number; preparedAt: number; lastObservedAt: number; nonce: string; cursor: string; catalogVersion?: 1 | 2
 }
 export interface OutboxRow { id: string; scope: string; envelope: EventEnvelope; status: 'pending' | 'accepted' | 'conflict' | 'rejected'; result: Receipt | null; attempts: number; nextAttemptAt: number }
 interface CatalogRow { id: string; scope: string; version: string; wire: string }
@@ -49,7 +49,7 @@ export const offlineStorage = {
   async prepare(lease: OfflineLease, items: CatalogItem[], reset: boolean) {
     return transaction(['meta', 'catalog'], 'readwrite', async tx => {
       const old = await active(tx); const catalog = tx.objectStore('catalog'); const key = scopeKey(lease)
-      if (reset || !old || scopeKey(old) !== key) await request(catalog.clear())
+      if (reset || !old || scopeKey(old) !== key || (old.catalogVersion ?? 1) !== (lease.catalogVersion ?? 1)) await request(catalog.clear())
       for (const item of items) {
         const id = key + '/' + item.businessProductId; const previous = await request(catalog.get(id)) as CatalogRow | undefined
         if (previous && BigInt(previous.version) >= BigInt(item.version.literal)) continue

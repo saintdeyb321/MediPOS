@@ -19,14 +19,14 @@ namespace MediPOS.Infrastructure.Modules.SalesPos.Persistence;
 
 internal sealed class SaleCheckoutTransaction(MediPosDbContext context) : ISaleCheckoutTransaction, IOfflineSaleCheckoutTransaction, IDirectSaleCheckoutTransaction
 {
-    public Task<ISaleCheckoutScope> BeginAsync(Sale draft, CancellationToken cancellationToken)
+    public Task<ISaleCheckoutScope> BeginAsync(Sale draft, CancellationToken cancellationToken, Func<CancellationToken, Task>? prepareLines = null)
     {
         context.SelectTenant(draft.TenantId);
         var transaction = context.Database.CurrentTransaction ?? throw new InvalidOperationException("Offline checkout requires its sync transaction.");
         if (!draft.OfflineSyncEventId.HasValue || !context.ChangeTracker.Entries<Domain.Modules.OfflineSync.SyncEvent>().Any(entry =>
             entry.Entity.Id == draft.OfflineSyncEventId && entry.Entity.TenantId == draft.TenantId && entry.Entity.ProcessingStatus == "pending"))
             throw new InvalidOperationException("Offline checkout requires its reserved pending receipt.");
-        return EnlistAsync(draft, transaction, "offline_checkout", cancellationToken);
+        return EnlistAsync(draft, transaction, "offline_checkout", cancellationToken, prepareLines);
     }
 
     public Task<ISaleCheckoutScope> BeginDirectAsync(Sale draft, Func<CancellationToken, Task> prepareLines, CancellationToken cancellationToken)

@@ -13,7 +13,10 @@ public interface ISaleDraftStore
     Task<uint> ReplaceLinesAsync(Sale sale, uint expectedVersion, CancellationToken cancellationToken);
 }
 
-public sealed record SaleLineInput(Guid BusinessProductId, Guid ProductUnitId, decimal Quantity, PriceKind PriceKind);
+public sealed record PresentationPriceReview(uint Version, decimal Amount, decimal Conversion);
+
+public sealed record SaleLineInput(Guid BusinessProductId, Guid ProductUnitId, decimal Quantity, PriceKind PriceKind,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PresentationPriceReview? PresentationPrice = null);
 
 public sealed record SaleLineDetails(Guid SaleLineId, Guid BusinessProductId, Guid ProductUnitIdSnapshot,
     string ProductNameSnapshot, decimal Quantity, decimal BaseQuantity, string UnitNameSnapshot,

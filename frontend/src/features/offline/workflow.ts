@@ -1,10 +1,11 @@
 import { ApiError, HttpClient } from '../../shared/api/http'
-import { add, compare, decimalInput, fits, maximumMoney, maximumQuantity, basePriceLine, zero } from '../../shared/api/decimal'
+import { add, compare, decimalInput, fits, maximumMoney, maximumQuantity, pricedLine, zero } from '../../shared/api/decimal'
 import type { MediPosService, Workspace } from '../access'
 import { cashApi } from '../cash'
 import { canonicalJson, payloadHash } from './canonical'
 import { offlineApi } from './api'
 import type { CatalogItem, EventEnvelope, SalePayloadLine } from './api'
+import { priceFor } from '../../shared/api/presentationPricing'
 import { leaseValid, offlineStorage, scopeKey } from './storage'
 import type { OfflineLease, OfflineScope } from './storage'
 
@@ -44,14 +45,18 @@ export async function prepareOffline(w: Workspace, service: MediPosService, http
   }
   if (device.status !== 'active') throw new Error('Este dispositivo fue revocado. No puede volver a operar offline.')
   let kind: 'snapshot' | 'changes' = same ? 'changes' : 'snapshot'; let cursor: string | null = same ? old.cursor : null
-  let reset = !same; let items: CatalogItem[] = []; let resynced = false; let complete = false
+  let reset = !same; let catalogVersion: 1 | 2 | undefined; let items: CatalogItem[] = []; let resynced = false; let complete = false
   for (let pages = 0; pages < 200; pages++) {
     const page = await api.catalog(w, device.deviceId, kind, cursor, signal)
     if (page.requiresFullResync) {
       if (resynced) throw new Error('El servidor requiere resincronización. No se renovó la contingencia.')
-      resynced = true; reset = true; kind = 'snapshot'; cursor = null; items = []; continue
+      resynced = true; reset = true; kind = 'snapshot'; cursor = null; items = []; catalogVersion = undefined; continue
     }
     if (page.isFullSnapshot !== (kind === 'snapshot')) throw new ApiError(0, 'client.unexpected_response')
+    if (page.schemaVersion !== 1 && page.schemaVersion !== 2 ||
+      catalogVersion !== undefined && catalogVersion !== page.schemaVersion ||
+      !reset && same && (old.catalogVersion ?? 1) !== page.schemaVersion) throw new ApiError(0, 'client.unexpected_response')
+    catalogVersion = page.schemaVersion
     items.push(...page.items); cursor = page.nextCursor
     if (!page.hasMore) { complete = true; break }
   }
@@ -66,25 +71,29 @@ export async function prepareOffline(w: Workspace, service: MediPosService, http
   const expiresAt = offlineLeaseExpiry(requestStarted, server, session.activityExpiresAtUtc ?? session.expiresAtUtc, access.context)
   if (expiresAt <= now || signal.aborted) throw new Error('La sesión/licencia ya no permite preparar contingencia.')
   const lease: OfflineLease = { userId: session.userId, tenantId: w.tenantId, branchId: w.branchId, membershipId: w.access.membershipId,
-    device, tenantName: w.tenantName, branchName: w.branch.name, cashSessionId: cash.cashSessionId, expiresAt, preparedAt: now, lastObservedAt: now, nonce: crypto.randomUUID(), cursor }
+    device, tenantName: w.tenantName, branchName: w.branch.name, cashSessionId: cash.cashSessionId, expiresAt, preparedAt: now, lastObservedAt: now, nonce: crypto.randomUUID(), cursor, catalogVersion }
   await offlineStorage.prepare(lease, items, reset)
   return lease
 }
 
-export interface OfflineCartLine { item: CatalogItem; unitId: string; quantity: string }
-export function offlineAmounts(lines: OfflineCartLine[]) {
+export interface OfflineCartLine { item: CatalogItem; unitId: string; quantity: string; priceKind?: SalePayloadLine['priceKind'] }
+export function offlineAmounts(lines: OfflineCartLine[], catalogVersion: 1 | 2 = 1) {
   if (!lines.length || lines.length > 200) throw new Error('Agrega de 1 a 200 líneas.')
   const keys = new Set<string>(); let total = zero
   const payloadLines: SalePayloadLine[] = lines.map(line => {
     const product = line.item.product; const unit = product?.units.find(unit => unit.productUnitId === line.unitId && unit.isActive)
     const quantity = decimalInput(line.quantity, maximumQuantity, 12)
-    const key = line.item.businessProductId + '/' + line.unitId
+    const priceKind = line.priceKind ?? 'retail'
+    const key = line.item.businessProductId + '/' + line.unitId + '/' + priceKind
     if (!product?.isActive || !unit || !quantity || keys.has(key)) throw new Error('Revisa producto, presentación y cantidad; no dupliques una línea.')
     keys.add(key)
-    const amounts = basePriceLine(quantity, unit.conversionToBase, product.retailPrice)
+    const price = priceFor(priceKind, catalogVersion === 2 ? unit.presentationPrice : undefined, unit.conversionToBase,
+      priceKind === 'retail' ? product.retailPrice : product.wholesalePrice)
+    if (!price) throw new Error('No hay precio para la presentación y modalidad elegidas.')
+    const amounts = pricedLine(quantity, unit.conversionToBase, price.amount, Boolean(price.review))
     if (!amounts) throw new Error('La conversión de cantidad o importe excede la precisión admitida.')
     total = add(total, amounts.total)
-    return { businessProductId: product.businessProductId, productUnitId: unit.productUnitId, quantity, conversionToBaseSnapshot: unit.conversionToBase, unitPriceSnapshot: product.retailPrice, priceKind: 'retail' }
+    return { businessProductId: product.businessProductId, productUnitId: unit.productUnitId, quantity, conversionToBaseSnapshot: unit.conversionToBase, unitPriceSnapshot: price.amount, priceKind, ...(price.review ? { presentationPriceVersion: price.review.version } : {}) }
   })
   if (!fits(total, maximumMoney, 4, true)) throw new Error('Total fuera del rango admitido.')
   return { lines: payloadLines, total }
@@ -92,11 +101,12 @@ export function offlineAmounts(lines: OfflineCartLine[]) {
 export async function queueOfflineSale(lease: OfflineLease, lines: OfflineCartLine[], method: string, payment: string, now = Date.now()): Promise<EventEnvelope> {
   if (!leaseValid(lease, now)) throw new Error('La contingencia venció. Reconecta antes de continuar.')
   if (!['cash', 'yape', 'plin', 'card', 'transfer'].includes(method)) throw new Error('Medio de pago inválido.')
-  const amounts = offlineAmounts(lines); const amount = decimalInput(payment, maximumMoney, 4)
+  const amounts = offlineAmounts(lines, lease.catalogVersion ?? 1); const amount = decimalInput(payment, maximumMoney, 4)
   if (!amount || compare(amount, amounts.total) !== 0) throw new Error('El pago debe ser positivo y coincidir exactamente con el total provisional. No se procesa un cobro externo.')
   const payload = canonicalJson({ branchId: lease.branchId, cashSessionId: lease.cashSessionId, lines: amounts.lines, payments: [{ method, amount }], totalAmountSnapshot: amounts.total })
   const at = new Date(now); const lima = new Date(now - 5 * 60 * 60_000).toISOString().slice(0, 10)
-  const envelope: EventEnvelope = { eventId: crypto.randomUUID(), deviceId: lease.device.deviceId, eventType: 'offline_sale.v1', schemaVersion: 1,
+  const envelope: EventEnvelope = { eventId: crypto.randomUUID(), deviceId: lease.device.deviceId,
+    ...(lease.catalogVersion === 2 ? { eventType: 'offline_sale.v2', schemaVersion: 2 } as const : { eventType: 'offline_sale.v1', schemaVersion: 1 } as const),
     clientOccurredAtUtc: at.toISOString(), clientLocalDate: lima, clientTimeZoneId: 'America/Lima', payload, payloadHash: await payloadHash(payload) }
   await offlineStorage.enqueue(lease, envelope, now)
   return envelope

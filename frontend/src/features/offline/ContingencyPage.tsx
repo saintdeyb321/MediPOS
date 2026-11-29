@@ -10,6 +10,7 @@ import { Button } from '../../shared/ui/Button'
 import { Panel } from '../../shared/ui/Panel'
 import { Notice } from '../../shared/ui/Notice'
 import { TextField } from '../../shared/ui/TextField'
+import { priceFor } from '../../shared/api/presentationPricing'
 import { decimalLabel } from '../../shared/api/decimal'
 import type { CatalogItem } from './api'
 import { leaseValid, offlineStorage } from './storage'
@@ -66,7 +67,7 @@ export function ContingencyPage() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lease?.nonce, http, service])
   let total = ''; let invalid = ''
-  try { if (lines.length) total = decimalLabel(offlineAmounts(lines).total, 2) } catch (failure) { invalid = failure instanceof Error ? failure.message : 'Carrito inválido.' }
+  try { if (lines.length) total = decimalLabel(offlineAmounts(lines, lease?.catalogVersion ?? 1).total, 2) } catch (failure) { invalid = failure instanceof Error ? failure.message : 'Carrito inválido.' }
   const matches = items.filter(item => {
     const p = item.product; if (!p?.isActive) return false
     const text = [p.name, p.internalCode, p.barcode, p.brandOrLaboratory, p.medicine?.normalizedStrength, p.medicine?.dosageForm, ...(p.medicine?.activeIngredients ?? [])].join(' ').toLocaleLowerCase('es-PE')
@@ -92,9 +93,18 @@ export function ContingencyPage() {
       <Panel><div className="operation-body"><TextField label="Buscar en catálogo descargado" value={query} onChange={event => setQuery(event.target.value)} />
         {query.trim().length >= 2 && !matches.length && <p>No hay coincidencias en el catálogo descargado.</p>}
         {matches.map(item => <section key={item.businessProductId}><h3>{item.product?.name}</h3><p>{item.product?.medicine?.activeIngredients.join(' + ')} · {item.product?.medicine?.normalizedStrength} · {item.product?.medicine?.dosageForm}</p><p>Precio por unidad base: S/ {decimalLabel(item.product!.retailPrice, 2)} · stock orientativo base: {item.stock && decimalLabel(item.stock.sellableStockBase)}</p>
-          {item.product?.units.filter(unit => unit.isActive).map(unit => <Button key={unit.productUnitId} variant="secondary" disabled={busy || lines.some(line => line.item.businessProductId === item.businessProductId && line.unitId === unit.productUnitId)} onClick={() => { setReviewed(false); setLines(current => [...current, { item, unitId: unit.productUnitId, quantity: '1' }]) }}>{unit.name}</Button>)}</section>)}
+          {item.product?.units.filter(unit => unit.isActive).flatMap(unit => (lease.catalogVersion === 2 ? ['retail', 'wholesale'] as const : ['retail'] as const).flatMap(priceKind => {
+            const price = priceFor(priceKind, lease.catalogVersion === 2 ? unit.presentationPrice : undefined, unit.conversionToBase,
+              priceKind === 'retail' ? item.product!.retailPrice : item.product!.wholesalePrice)
+            if (!price) return []
+            return <Button key={unit.productUnitId + '/' + priceKind} variant="secondary"
+              disabled={busy || lines.some(line => line.item.businessProductId === item.businessProductId && line.unitId === unit.productUnitId && (line.priceKind ?? 'retail') === priceKind)}
+              onClick={() => { setReviewed(false); setLines(current => [...current, { item, unitId: unit.productUnitId, quantity: '1', priceKind }]) }}>
+              {unit.name}{lease.catalogVersion === 2 && ` · ${priceKind === 'retail' ? 'minorista' : 'mayorista'} · S/ ${decimalLabel(price.amount)} / ${price.review ? 'presentación' : 'base'}`}
+            </Button>
+          }))}</section>)}
       </div></Panel>
-      <Panel><div className="operation-body"><h2>Carrito local de contingencia</h2>{lines.map((line, index) => <section key={line.item.businessProductId + '/' + line.unitId}><p>{line.item.product?.name} · {line.item.product?.units.find(unit => unit.productUnitId === line.unitId)?.name}</p><TextField label={`Cantidad ${index + 1}`} value={line.quantity} inputMode="decimal" disabled={busy} onChange={event => { setReviewed(false); setLines(current => current.map((row, i) => i === index ? { ...row, quantity: event.target.value } : row)) }} /><Button variant="quiet" disabled={busy} onClick={() => { setReviewed(false); setLines(current => current.filter((_, i) => i !== index)) }}>Quitar línea {index + 1}</Button></section>)}
+      <Panel><div className="operation-body"><h2>Carrito local de contingencia</h2>{lines.map((line, index) => <section key={line.item.businessProductId + '/' + line.unitId + '/' + (line.priceKind ?? 'retail')}><p>{line.item.product?.name} · {line.item.product?.units.find(unit => unit.productUnitId === line.unitId)?.name}</p><TextField label={`Cantidad ${index + 1}`} value={line.quantity} inputMode="decimal" disabled={busy} onChange={event => { setReviewed(false); setLines(current => current.map((row, i) => i === index ? { ...row, quantity: event.target.value } : row)) }} /><Button variant="quiet" disabled={busy} onClick={() => { setReviewed(false); setLines(current => current.filter((_, i) => i !== index)) }}>Quitar línea {index + 1}</Button></section>)}
         {invalid && <p role="alert">{invalid}</p>}{total && <p>Total provisional: S/ {total}</p>}<label>Medio declarado<select value={method} disabled={busy} onChange={event => { setMethod(event.target.value); setReviewed(false) }}>{[['cash', 'Efectivo'], ['yape', 'Yape'], ['plin', 'Plin'], ['card', 'Tarjeta'], ['transfer', 'Transferencia']].map(([v, label]) => <option key={v} value={v}>{label}</option>)}</select></label>
         <TextField label="Importe declarado, sin procesamiento externo" value={payment} disabled={busy} inputMode="decimal" onChange={event => { setPayment(event.target.value); setReviewed(false) }} /><label><input type="checkbox" disabled={busy} checked={reviewed} onChange={event => setReviewed(event.target.checked)} /> Revisé el importe y autorizo guardar este evento pendiente y sincronizarlo al recuperar conexión con esta misma cuenta verificada. No es una confirmación del servidor.</label><Button disabled={busy || !reviewed || !total || Boolean(invalid)} onClick={() => void queue()}>Guardar una vez en outbox local</Button>
       </div></Panel><Panel><OutboxTable rows={rows} /></Panel></>}

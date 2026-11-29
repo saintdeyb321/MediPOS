@@ -6,6 +6,7 @@ using MediPOS.Domain.Modules.AuditSupport;
 using MediPOS.Domain.Modules.Catalog;
 using MediPOS.Domain.Modules.Commissions;
 using MediPOS.Domain.Modules.IdentityAccess;
+using MediPOS.Domain.Modules.OfflineSync;
 using MediPOS.Domain.Modules.SalesPos;
 
 namespace MediPOS.UnitTests.Modules.OfflineSync;
@@ -49,6 +50,39 @@ public sealed class OfflineSaleTests
         Assert.Equal(4m, line.LineTotal);
         Assert.Equal(4m, Assert.Single(setup.Data.Payments).Amount);
         Assert.Equal(result, Assert.Single((await setup.Execute(envelope)).Results));
+        Assert.Single(setup.Data.Sales);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task OptInV2UsesPresentationPriceAndDetectsStaleVersionWithoutPosting(bool stale)
+    {
+        var setup = new OfflineSaleTestSetup(pricingEnabled: true);
+        setup.Unit = SaleDomainTests.Unit(setup.Product, 0.125m).WithSalePrices(new(3.25m, WholesalePresentationPrice.Unavailable, null));
+        var payload = setup.Payload with
+        {
+            Lines = [new(setup.Product.Id, setup.Unit.Id, 2m, .125m, 3.25m, "retail", stale ? 16u : 17u)],
+            TotalAmountSnapshot = 6.5m,
+            Payments = [new("cash", 6.5m)],
+        };
+        var envelope = setup.Envelope(payload) with { EventType = SyncEvent.OfflineSaleV2, SchemaVersion = 2 };
+        Assert.Throws<ApplicationErrorException>(() => OfflineSalePayloadPolicy.Read(envelope.Payload, 1));
+        var result = Assert.Single((await setup.Execute(envelope)).Results);
+        if (stale)
+        {
+            Assert.Equal("sync.sale_unit_or_price_changed", result.ResultCode);
+            Assert.Single(setup.Data.Conflicts);
+            Assert.Empty(setup.Data.Sales);
+            Assert.Empty(setup.Data.Payments);
+            return;
+        }
+        Assert.Equal("accepted", result.Status);
+        var saved = Assert.Single(Assert.Single(setup.Data.Sales).Lines);
+        Assert.Equal(.25m, saved.BaseQuantity);
+        Assert.Equal(6.5m, saved.LineTotal);
+        Assert.Equal(17L, saved.PresentationPriceVersion);
+        Assert.Equal(result.ResultReferenceId, Assert.Single((await setup.Execute(envelope)).Results).ResultReferenceId);
         Assert.Single(setup.Data.Sales);
     }
 

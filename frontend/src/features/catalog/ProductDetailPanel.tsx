@@ -8,10 +8,11 @@ import { FormFooter } from '../../shared/ui/FormLayout'
 import { ApiErrorState, useRuntime, useWorkspace } from '../access'
 import { scopedKey } from '../../shared/api/contracts'
 import { ApiError } from '../../shared/api/http'
-import { decimalLabel, multiply } from '../../shared/api/decimal'
+import { decimalInput, decimalLabel, maximumMoney, multiply } from '../../shared/api/decimal'
 import { catalogApi } from './api'
-import type { ProductDetail, UnitConfiguration } from './api'
+import type { ProductDetail, UnitConfiguration, UnitPriceChange } from './api'
 import { prices, unitInputs } from './forms'
+import type { WholesalePriceMode } from '../../shared/api/presentationPricing'
 import type { UnitFields } from './forms'
 import { MedicineView, PriceInputs } from './ProductFields'
 import type { CatalogWrite } from './useCatalogWrite'
@@ -76,23 +77,58 @@ export function UnitEditor({ detail, write, onDirty }: { detail: ProductDetail; 
     {dirty && <p className="data-caption">Para descartar esta edición y revisar otra versión, cierra el formulario y vuelve a abrirlo.</p>}
   </section>
 }
+interface PriceFields { retail: string; mode: WholesalePriceMode; wholesale: string }
 function UnitConfigurationForm({ productId, configuration, write, onDirty }: { productId: string; configuration: UnitConfiguration; write: CatalogWrite; onDirty?: (dirty: boolean) => void }) {
   const w = useWorkspace(); const { http } = useRuntime()
   const [rows, setRows] = useState<UnitFields[]>(() => configuration.units.length ? configuration.units.map(unit => ({ id: unit.id, name: unit.name, conversion: decimalLabel(unit.conversionToBase), base: unit.isBaseUnit, active: unit.isActive })) : [{ name: '', conversion: '1', base: true, active: true }])
-  const [baseline] = useState(() => JSON.stringify(rows))
-  useEffect(() => { onDirty?.(JSON.stringify(rows) !== baseline) }, [rows, baseline, onDirty])
+  const [originalPrices] = useState(() => Object.fromEntries(configuration.units.map(unit => [unit.id, {
+    retail: unit.presentationPrice?.retail ? decimalLabel(unit.presentationPrice.retail) : '',
+    mode: unit.presentationPrice?.wholesaleMode ?? 'legacy',
+    wholesale: unit.presentationPrice?.wholesale ? decimalLabel(unit.presentationPrice.wholesale) : '',
+  } satisfies PriceFields])))
+  const [unitPrices, setUnitPrices] = useState(originalPrices)
+  const [baseline] = useState(() => JSON.stringify([rows, originalPrices]))
+  useEffect(() => { onDirty?.(JSON.stringify([rows, unitPrices]) !== baseline) }, [rows, unitPrices, baseline, onDirty])
   const input = unitInputs(rows)
+  const presentationPrices: UnitPriceChange[] = []
+  let pricesValid = true
+  if (configuration.presentationPricingEnabled) for (const row of rows) {
+    if (!row.id) continue
+    const value = unitPrices[row.id]!
+    if (JSON.stringify(value) === JSON.stringify(originalPrices[row.id])) continue
+    const retail = value.retail.trim() ? decimalInput(value.retail, maximumMoney, 4, true) : null
+    const wholesale = value.mode === 'override' ? decimalInput(value.wholesale, maximumMoney, 4, true) : null
+    if (!row.active || (value.retail.trim() && !retail) || (value.mode === 'override' && !wholesale)) { pricesValid = false; continue }
+    presentationPrices.push({ unitId: row.id, prices: { retail, wholesaleMode: value.mode, wholesale } })
+  }
+  function changePrice(id: string, patch: Partial<PriceFields>) {
+    setUnitPrices(current => ({ ...current, [id]: { ...current[id]!, ...patch } }))
+  }
   function change(index: number, patch: Partial<UnitFields>) { setRows(rows.map((row, position) => position === index ? { ...row, ...patch } : patch.base ? { ...row, base: false } : row)) }
-  return <form aria-label="Guardar configuración de presentaciones" onSubmit={event => { event.preventDefault(); if (http && input && !write.locked) void write.run('units', productId, async signal => { await catalogApi(http).configureUnits(w, productId, configuration.version, input.map((unit, index) => ({ ...unit, id: rows[index]?.id ?? null })), signal); return productId }) }}>
+  return <form aria-label="Guardar configuración de presentaciones" onSubmit={event => { event.preventDefault(); if (http && input && pricesValid && !write.locked) void write.run('units', productId, async signal => { await catalogApi(http).configureUnits(w, productId, configuration.version, input.map((unit, index) => ({ ...unit, id: rows[index]?.id ?? null })), signal, presentationPrices); return productId }) }}>
     <Notice tone="info">Se guarda el conjunto completo revisado en la versión {configuration.version}. Un conflicto requiere recargar y revisar; nunca se reenvía automáticamente.</Notice>
     <fieldset disabled={write.locked}>{rows.map((row, index) => <div key={index}>
       <TextField label={`Nombre de presentación ${index + 1}`} value={row.name} required maxLength={128} onChange={event => change(index, { name: event.target.value })} />
       <TextField label={`Conversión a base ${index + 1}`} value={row.conversion} inputMode="decimal" required maxLength={40} disabled={Boolean(row.id) || row.base} onChange={event => change(index, { conversion: event.target.value })} />
       <label><input type="radio" name="base-unit" checked={row.base} disabled={configuration.units.length > 0} onChange={() => change(index, { base: true, conversion: '1' })} /> Unidad base {index + 1}</label>
       <label><input type="checkbox" checked={row.active} onChange={event => change(index, { active: event.target.checked })} /> Presentación activa {index + 1}</label>
+      {configuration.presentationPricingEnabled && row.id && row.active && <fieldset>
+        <legend>Precios de {row.name}</legend>
+        <TextField label={`Precio minorista por presentación ${index + 1}`} inputMode="decimal"
+          hint="Vacío aplica el precio base por factor." value={unitPrices[row.id]!.retail}
+          onChange={event => changePrice(row.id!, { retail: event.target.value })} />
+        <label>Precio mayorista<select aria-label={`Modalidad mayorista ${index + 1}`} value={unitPrices[row.id]!.mode}
+          onChange={event => changePrice(row.id!, { mode: event.target.value === 'override' ? 'override' : event.target.value === 'unavailable' ? 'unavailable' : 'legacy', wholesale: '' })}>
+          <option value="legacy">Usar precio base</option><option value="override">Precio por presentación</option>
+          <option value="unavailable">Mayorista no disponible</option>
+        </select></label>
+        {unitPrices[row.id]!.mode === 'override' && <TextField label={`Precio mayorista por presentación ${index + 1}`} inputMode="decimal"
+          value={unitPrices[row.id]!.wholesale} onChange={event => changePrice(row.id!, { wholesale: event.target.value })} />}
+      </fieldset>}
       <Button variant="quiet" disabled={Boolean(row.id) || row.base} onClick={() => { setRows(rows.filter((_, position) => position !== index)) }}>Quitar presentación nueva {index + 1}</Button>
     </div>)}<Button variant="secondary" disabled={rows.length >= 100} onClick={() => { setRows([...rows, { name: '', conversion: '', base: false, active: true }]) }}>Agregar presentación</Button></fieldset>
     {!input && <p role="status">Revisa nombres únicos, exactamente una base con factor uno y conversiones positivas de hasta doce decimales.</p>}
-    <FormFooter><Button type="submit" disabled={write.locked || !input}>Guardar presentaciones</Button></FormFooter>
+    {!pricesValid && <p role="status">Revisa los precios exactos de hasta cuatro decimales. Guarda los precios antes de desactivar una presentación.</p>}
+    <FormFooter><Button type="submit" disabled={write.locked || !input || !pricesValid}>Guardar presentaciones</Button></FormFooter>
   </form>
 }

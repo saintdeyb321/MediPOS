@@ -5,18 +5,19 @@ import { array, branchPath, decimal, object, oneOf, requireScope, uint, utc, uui
 import { text } from '../../shared/api/contracts'
 import type { BranchScope } from '../../shared/api/contracts'
 import type { JsonNumber } from '../../shared/api/exactJson'
+import type { PriceReview } from '../../shared/api/presentationPricing'
 
 // Backend: SalesPos/SaleDraftContracts.cs; read persisted state for response-loss reconciliation.
 export interface SaleLine {
   saleLineId: string; businessProductId: string; productUnitIdSnapshot: string; productNameSnapshot: string
   quantity: JsonNumber; baseQuantity: JsonNumber; unitNameSnapshot: string; conversionToBaseSnapshot: JsonNumber
-  priceKind: 'retail' | 'wholesale'; unitPriceSnapshot: JsonNumber; lineTotal: JsonNumber
+  priceKind: 'retail' | 'wholesale'; unitPriceSnapshot: JsonNumber; lineTotal: JsonNumber; presentationPriceVersion?: number
 }
 export interface SaleState {
   saleId: string; tenantId: string; branchId: string; sellerMembershipId: string; cashSessionId: string
   status: 'draft' | 'confirmed' | 'voided'; totalAmount: JsonNumber; createdAt: string; updatedAt: string; version: number; lines: SaleLine[]
 }
-export interface SaleLineInput { businessProductId: string; productUnitId: string; quantity: JsonNumber; priceKind: 'retail' | 'wholesale' }
+export interface SaleLineInput { businessProductId: string; productUnitId: string; quantity: JsonNumber; priceKind: 'retail' | 'wholesale'; presentationPrice?: PriceReview }
 export type PaymentMethod = 'cash' | 'yape' | 'plin' | 'card' | 'transfer'
 export interface SalePaymentInput { method: PaymentMethod; amount: JsonNumber }
 export interface ConfirmSaleResult { saleId: string; totalAmount: JsonNumber; confirmedAt: string; version: number; payments: (SalePaymentInput & { salePaymentId: string })[] }
@@ -26,7 +27,7 @@ export const saleState = object<SaleState>({ saleId: uuid, tenantId: uuid, branc
   status: oneOf('draft', 'confirmed', 'voided'), totalAmount: decimal, createdAt: utc, updatedAt: utc, version: uint,
   lines: array(object<SaleLine>({ saleLineId: uuid, businessProductId: uuid, productUnitIdSnapshot: uuid, productNameSnapshot: text,
     quantity: decimal, baseQuantity: decimal, unitNameSnapshot: text, conversionToBaseSnapshot: decimal,
-    priceKind: oneOf('retail', 'wholesale'), unitPriceSnapshot: decimal, lineTotal: decimal })) })
+    priceKind: oneOf('retail', 'wholesale'), unitPriceSnapshot: decimal, lineTotal: decimal, presentationPriceVersion: value => value === undefined || value === null ? undefined : uint(value) })) })
 export function salesApi(http: HttpClient) {
   function decode(data: unknown, scope: BranchScope, saleId?: string) {
     const result = saleState(data)

@@ -12,7 +12,7 @@ public sealed record DirectCheckoutInput(Guid ExpectedCashSessionId, IReadOnlyLi
 
 public sealed class DirectCheckoutHandler(IRecoverableOperations receipts, ResolveAccessContextHandler resolver, IFindOpenCashSession sessions,
     IBusinessProductStore products, IProductUnitConfigurationStore catalog, IDirectSaleCheckoutTransaction checkout,
-    SaleConfirmationPosting posting, TimeProvider clock)
+    SaleConfirmationPosting posting, TimeProvider clock, PresentationPricingOptions? pricing = null)
 {
     public const string ReceiptKind = "sale-checkout-v1";
 
@@ -46,10 +46,17 @@ public sealed class DirectCheckoutHandler(IRecoverableOperations receipts, Resol
                         var unit = state.Units.SingleOrDefault(value => value.Id == row.Line.ProductUnitId && value.IsActive)
                             ?? throw new ApplicationErrorException(SalesPosErrors.UnitUnavailable);
                         SaleLine line;
-                        try { line = SaleLine.Create(draft, product, unit, row.Line.Quantity, row.Line.PriceKind); }
+                        try
+                        {
+                            line = pricing?.Enabled == true || row.Line.PresentationPrice is not null
+                                ? PresentationSaleReview.Create(draft, product, unit, row.Line.Quantity, row.Line.PriceKind,
+                                    pricing?.Enabled == true, state.Version, row.Line.PresentationPrice)
+                                : SaleLine.Create(draft, product, unit, row.Line.Quantity, row.Line.PriceKind);
+                        }
                         catch (Exception error) when (error is ArgumentException or ArithmeticException)
                         { throw new ApplicationErrorException(SalesPosErrors.InvalidLine); }
-                        if (line.UnitPriceSnapshot != row.ExpectedBasePrice || line.ConversionToBaseSnapshot != row.ExpectedConversion)
+                        if ((row.Line.PresentationPrice is null && line.UnitPriceSnapshot != row.ExpectedBasePrice) ||
+                            line.ConversionToBaseSnapshot != row.ExpectedConversion)
                             throw new ApplicationErrorException(CatalogErrors.ConcurrentChange);
                         lines.Add(line);
                     }

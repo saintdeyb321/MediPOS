@@ -11,7 +11,7 @@ namespace MediPOS.Application.Modules.SalesPos.ReplaceSaleLines;
 public sealed record ReplaceSaleLinesCommand(Guid TenantId, Guid BranchId, Guid SaleId, uint ExpectedVersion, IReadOnlyList<SaleLineInput> Lines);
 
 public sealed class ReplaceSaleLinesHandler(ResolveAccessContextHandler resolver, IFindOpenCashSession cashSessions,
-    ISaleDraftStore store, IBusinessProductStore products, IProductUnitStore units, TimeProvider clock)
+    ISaleDraftStore store, IBusinessProductStore products, IProductUnitStore units, TimeProvider clock, IProductUnitConfigurationStore? catalog = null, PresentationPricingOptions? pricing = null)
 {
     public async Task<SaleDraftDetails> HandleAsync(ReplaceSaleLinesCommand command, CancellationToken cancellationToken)
     {
@@ -32,7 +32,7 @@ public sealed class ReplaceSaleLinesHandler(ResolveAccessContextHandler resolver
         if (snapshot.Version != command.ExpectedVersion) throw new ApplicationErrorException(SalesPosErrors.ConcurrentEdit);
         await SaleDraftAccess.RequireOpenCashAsync(cashSessions, access, sale.CashSessionId, cancellationToken).ConfigureAwait(false);
         var lines = new List<SaleLine>(inputs.Length);
-        var selections = new Dictionary<Guid, (BusinessProduct Product, IReadOnlyList<ProductUnit> Units)>();
+        var selections = new Dictionary<Guid, (BusinessProduct Product, IReadOnlyList<ProductUnit> Units, uint Version)>();
         foreach (var input in inputs)
         {
             if (!selections.TryGetValue(input.BusinessProductId, out var selection))
@@ -40,16 +40,18 @@ public sealed class ReplaceSaleLinesHandler(ResolveAccessContextHandler resolver
                 var current = await products.FindAsync(access.TenantId, input.BusinessProductId, cancellationToken).ConfigureAwait(false);
                 if (current is null || current.Id != input.BusinessProductId || current.TenantId != access.TenantId || !current.IsActive)
                     throw new ApplicationErrorException(SalesPosErrors.ProductUnavailable);
-                selection = (current, await units.FindAsync(access.TenantId, current.Id, cancellationToken).ConfigureAwait(false));
+                var state = pricing?.Enabled == true && catalog is not null
+                    ? await catalog.ReadAsync(access.TenantId, current.Id, cancellationToken).ConfigureAwait(false) : null;
+                if (pricing?.Enabled == true && state is null) throw new ApplicationErrorException(CatalogErrors.ConcurrentChange);
+                selection = (current, state?.Units ?? await units.FindAsync(access.TenantId, current.Id, cancellationToken).ConfigureAwait(false), state?.Version ?? 0);
                 selections.Add(current.Id, selection);
             }
             var product = selection.Product;
             var unit = selection.Units.SingleOrDefault(value => value.Id == input.ProductUnitId);
             if (unit is null || unit.TenantId != access.TenantId || unit.BusinessProductId != product.Id || !unit.IsActive)
                 throw new ApplicationErrorException(SalesPosErrors.UnitUnavailable);
-            if (input.PriceKind == PriceKind.Wholesale && !product.WholesalePrice.HasValue)
-                throw new ApplicationErrorException(SalesPosErrors.WholesaleUnavailable);
-            try { lines.Add(SaleLine.Create(sale, product, unit, input.Quantity, input.PriceKind)); }
+            try { lines.Add(PresentationSaleReview.Create(sale, product, unit, input.Quantity, input.PriceKind,
+                pricing?.Enabled == true, selection.Version, input.PresentationPrice)); }
             catch (Exception error) when (error is ArgumentException or ArithmeticException or InvalidOperationException)
             { throw new ApplicationErrorException(SalesPosErrors.InvalidLine); }
         }

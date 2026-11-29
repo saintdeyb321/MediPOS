@@ -2,11 +2,14 @@ import { ApiError, HttpClient } from '../../shared/api/http'
 import { array, boolean, branchPath, decimal, nullable, object, oneOf, text, uint, utc, uuid } from '../../shared/api/contracts'
 import type { BranchScope } from '../../shared/api/contracts'
 import type { JsonNumber } from '../../shared/api/exactJson'
+import { optionalPresentationPrice } from '../../shared/api/presentationPricing'
+import type { PresentationPrice } from '../../shared/api/presentationPricing'
 
 const count = uint
 const device = object({ deviceId: uuid, branchId: uuid, deviceLabel: text, status: oneOf('active', 'revoked'), registeredAtUtc: utc, revokedAtUtc: nullable(utc) })
 export type Device = ReturnType<typeof device>
-const unit = object({ productUnitId: uuid, name: text, conversionToBase: decimal, isBaseUnit: boolean, isActive: boolean })
+interface OfflineUnit { productUnitId: string; name: string; conversionToBase: JsonNumber; isBaseUnit: boolean; isActive: boolean; presentationPrice?: PresentationPrice }
+const unit = object<OfflineUnit>({ productUnitId: uuid, name: text, conversionToBase: decimal, isBaseUnit: boolean, isActive: boolean, presentationPrice: optionalPresentationPrice })
 const medicine = object({ activeIngredients: array(text), normalizedStrength: text, dosageForm: text, route: nullable(text), sanitaryRegistration: nullable(text), canonicalDosageForm: nullable(text), canonicalRoute: nullable(text), equivalenceKey: nullable(text), components: array(object({ ingredient: text, strengthNormalized: text })) })
 const product = object({ businessProductId: uuid, internalCode: text, name: text, productType: oneOf('medicine', 'retail'), categoryId: uuid, categoryName: text, brandOrLaboratory: text, barcode: nullable(text), retailPrice: decimal, wholesalePrice: nullable(decimal), isActive: boolean, globalProductId: nullable(uuid), medicine: nullable(medicine), units: array(unit) })
 const stock = object({ physicalStockBase: decimal, sellableStockBase: decimal, expiredStockBase: decimal, stockAsOfUtc: utc })
@@ -14,11 +17,12 @@ export const catalogItem = object({ businessProductId: uuid, version: decimal, o
 export type CatalogItem = ReturnType<typeof catalogItem>
 const catalogPage = object({ schemaVersion: uint, branchId: uuid, serverGeneratedAtUtc: utc, items: array(catalogItem), nextCursor: nullable(text), hasMore: boolean, isFullSnapshot: boolean, requiresFullResync: boolean, stockAsOfUtc: utc, resultCode: nullable(text), stockIsAdvisory: boolean })
 export type CatalogPage = ReturnType<typeof catalogPage>
-export interface EventEnvelope { eventId: string; deviceId: string; eventType: 'offline_sale.v1'; schemaVersion: 1; clientOccurredAtUtc: string; clientLocalDate: string; clientTimeZoneId: 'America/Lima'; payload: string; payloadHash: string }
+export type EventEnvelope = ({ eventType: 'offline_sale.v1'; schemaVersion: 1 } | { eventType: 'offline_sale.v2'; schemaVersion: 2 }) & {
+  eventId: string; deviceId: string; clientOccurredAtUtc: string; clientLocalDate: string; clientTimeZoneId: 'America/Lima'; payload: string; payloadHash: string }
 const receipt = object({ eventId: uuid, status: oneOf('pending', 'accepted', 'conflict', 'rejected'), resultCode: text, receiptId: nullable(uuid), resultReferenceId: nullable(uuid), receivedAtUtc: nullable(utc), processedAtUtc: nullable(utc), isReplay: boolean, retryable: boolean })
 export type Receipt = ReturnType<typeof receipt>
 const batch = object({ protocolVersion: uint, deviceId: uuid, serverReceivedAtUtc: utc, results: array(receipt), pendingCount: count, acceptedCount: count, conflictCount: count, rejectedCount: count })
-const conflictLine = object({ businessProductId: uuid, productUnitId: uuid, quantity: decimal, conversionToBaseSnapshot: decimal, unitPriceSnapshot: decimal, priceKind: oneOf('retail', 'wholesale') })
+const conflictLine = object({ businessProductId: uuid, productUnitId: uuid, quantity: decimal, conversionToBaseSnapshot: decimal, unitPriceSnapshot: decimal, priceKind: oneOf('retail', 'wholesale'), presentationPriceVersion: value => value == null ? undefined : uint(value) })
 const conflict = object({ id: uuid, syncEventId: uuid, clientEventId: uuid, deviceId: uuid, branchId: uuid, conflictType: text, conflictCode: text, status: oneOf('open', 'resolved'), clientOccurredAtUtc: utc, clientLocalDate: text, clientTimeZoneId: text, receivedAtUtc: utc, detectedAtUtc: utc, processedAtUtc: nullable(utc), resolvedAtUtc: nullable(utc), resolvedByMembershipId: nullable(uuid), resolutionCode: nullable(text), resolutionNote: nullable(text), lines: array(conflictLine) })
 export type SyncConflict = ReturnType<typeof conflict>
 export function offlineApi(http: HttpClient) {
@@ -40,9 +44,9 @@ export function offlineApi(http: HttpClient) {
       catch { throw new ApiError(0, 'client.outcome_unknown', undefined, true) }
     },
     async catalog(w: BranchScope, id: string, kind: 'snapshot' | 'changes', cursor: string | null, signal?: AbortSignal) {
-      const q = new URLSearchParams({ branchId: uuid(w.branchId), pageSize: '100' }); if (cursor) q.set('cursor', cursor)
+      const q = new URLSearchParams({ branchId: uuid(w.branchId), pageSize: '100', catalogVersion: '2' }); if (cursor) q.set('cursor', cursor)
       const page = catalogPage(await http.request(root(w) + '/devices/' + uuid(id) + '/catalog/' + kind + '?' + q, { signal, exactNumbers: true }))
-      if (page.schemaVersion !== 1 || page.branchId !== w.branchId || !page.stockIsAdvisory || page.hasMore && !page.nextCursor) throw new ApiError(0, 'client.unexpected_response')
+      if ((page.schemaVersion !== 1 && page.schemaVersion !== 2) || page.branchId !== w.branchId || !page.stockIsAdvisory || page.hasMore && !page.nextCursor) throw new ApiError(0, 'client.unexpected_response')
       for (const item of page.items) if (!/^\d+$/.test(item.version.literal) || item.operation === 'upsert' && (!item.product || !item.stock || item.product.businessProductId !== item.businessProductId) || item.operation === 'tombstone' && (item.product || item.stock)) throw new ApiError(0, 'client.unexpected_response')
       return page
     },
@@ -69,4 +73,4 @@ export function offlineApi(http: HttpClient) {
     },
   }
 }
-export interface SalePayloadLine { businessProductId: string; productUnitId: string; quantity: JsonNumber; conversionToBaseSnapshot: JsonNumber; unitPriceSnapshot: JsonNumber; priceKind: 'retail' | 'wholesale' }
+export interface SalePayloadLine { businessProductId: string; productUnitId: string; quantity: JsonNumber; conversionToBaseSnapshot: JsonNumber; unitPriceSnapshot: JsonNumber; priceKind: 'retail' | 'wholesale'; presentationPriceVersion?: number }

@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using MediPOS.Application.Errors;
 using MediPOS.Application.Modules.AuditSupport;
 using MediPOS.Application.Modules.IdentityAccess.OperationalAccess;
@@ -21,6 +22,9 @@ public sealed record ReplaceProductUnitsCommand(Guid TenantId, Guid BusinessProd
 
 public sealed record ProductUnitDetails(Guid Id, string Name, decimal ConversionToBase, bool IsBaseUnit, bool IsActive)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PresentationPriceView? PresentationPrice { get; init; }
+
     public static ProductUnitDetails From(ProductUnit unit) => new(unit.Id, unit.Name, unit.ConversionToBase, unit.IsBaseUnit, unit.IsActive);
 }
 

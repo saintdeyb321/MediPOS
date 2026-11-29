@@ -49,7 +49,7 @@ internal sealed class SyncEventConfiguration : IEntityTypeConfiguration<SyncEven
         builder.ToTable("sync_events", table =>
         {
             table.HasCheckConstraint("ck_sync_events_ids", "id <> '00000000-0000-0000-0000-000000000000'::uuid AND event_id <> '00000000-0000-0000-0000-000000000000'::uuid");
-            table.HasCheckConstraint("ck_sync_events_version", "event_type = 'offline_sale.v1' AND schema_version = 1");
+            table.HasCheckConstraint("ck_sync_events_version", "(event_type = 'offline_sale.v1' AND schema_version = 1) OR (event_type = 'offline_sale.v2' AND schema_version = 2)");
             // Canonical JSON text preserves exact decimal spelling/hash across persistence (jsonb rewrites numbers).
             table.HasCheckConstraint("ck_sync_events_payload", "octet_length(payload) BETWEEN 2 AND 65536 AND jsonb_typeof(payload::jsonb) = 'object' AND payload::jsonb <> '{}'::jsonb");
             table.HasCheckConstraint("ck_sync_events_hash", "payload_hash ~ '^[0-9a-f]{64}$' AND payload_hash = encode(sha256(convert_to(payload, 'UTF8')), 'hex')");

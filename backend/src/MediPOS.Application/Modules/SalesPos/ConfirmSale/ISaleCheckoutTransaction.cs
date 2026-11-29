@@ -11,7 +11,7 @@ namespace MediPOS.Application.Modules.SalesPos.ConfirmSale;
 // Enlists in the already locked sync receipt transaction. Completion saves without committing it.
 public interface IOfflineSaleCheckoutTransaction
 {
-    Task<ISaleCheckoutScope> BeginAsync(Sale draft, CancellationToken cancellationToken);
+    Task<ISaleCheckoutScope> BeginAsync(Sale draft, CancellationToken cancellationToken, Func<CancellationToken, Task>? prepareLines = null);
 }
 
 public interface IDirectSaleCheckoutTransaction

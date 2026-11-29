@@ -126,6 +126,8 @@ public static class DependencyInjection
         services.AddDbContext<MediPosDbContext>(options => options.UseNpgsql(connectionString)
             .AddInterceptors(new RuntimeDatabaseRoleInterceptor()));
         services.AddScoped<ITenantDataContext, TenantDataContext>();
+        services.AddSingleton(new MediPOS.Application.Modules.Catalog.PresentationPricingOptions(
+            bool.TryParse(configuration["Commerce:PresentationPricing:Enabled"], out var presentationPricing) && presentationPricing));
         services.AddScoped<MediPOS.Application.Modules.Catalog.UpdateLocalProductHandler>();
         services.AddScoped<MediPOS.Application.Modules.Catalog.OperationalCatalogQueries>();
         services.AddScoped<MediPOS.Application.Modules.Catalog.IOperationalCatalogReader, MediPOS.Infrastructure.Modules.Catalog.Persistence.OperationalCatalogReader>();

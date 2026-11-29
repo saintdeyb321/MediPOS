@@ -1,9 +1,13 @@
+using System.Text.Json.Serialization;
+using MediPOS.Application.Modules.Catalog;
+
 namespace MediPOS.Application.Modules.OfflineSync;
 
-public sealed record GetBranchCatalogSnapshotCommand(Guid TenantId, Guid DeviceId, string? Cursor = null, int PageSize = 100, Guid? BranchId = null);
-public sealed record GetBranchCatalogChangesCommand(Guid TenantId, Guid DeviceId, string? Cursor, int PageSize = 100, Guid? BranchId = null);
+public sealed record GetBranchCatalogSnapshotCommand(Guid TenantId, Guid DeviceId, string? Cursor = null, int PageSize = 100, Guid? BranchId = null, int CatalogVersion = 1);
+public sealed record GetBranchCatalogChangesCommand(Guid TenantId, Guid DeviceId, string? Cursor, int PageSize = 100, Guid? BranchId = null, int CatalogVersion = 1);
 
-public sealed record BranchCatalogUnit(Guid ProductUnitId, string Name, decimal ConversionToBase, bool IsBaseUnit, bool IsActive);
+public sealed record BranchCatalogUnit(Guid ProductUnitId, string Name, decimal ConversionToBase, bool IsBaseUnit, bool IsActive,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PresentationPriceView? PresentationPrice = null);
 public sealed record BranchCatalogMedicineComponent(string Ingredient, string StrengthNormalized);
 public sealed record BranchCatalogMedicine(IReadOnlyList<string> ActiveIngredients, string NormalizedStrength, string DosageForm,
     string? Route, string? SanitaryRegistration, string? CanonicalDosageForm, string? CanonicalRoute, string? EquivalenceKey,

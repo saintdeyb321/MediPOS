@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using MediPOS.Application.Errors;
 using MediPOS.Application.Modules.AuditSupport;
 using MediPOS.Application.Modules.IdentityAccess.OperationalAccess;
@@ -11,7 +12,13 @@ namespace MediPOS.Application.Modules.Catalog.ReplaceProductUnits;
 public sealed record ProductUnitState(uint Version, IReadOnlyList<ProductUnit> Units);
 public sealed record ProductUnitConfigurationDetails(uint Version, IReadOnlyList<ProductUnitDetails> Units)
 {
-    public static ProductUnitConfigurationDetails From(ProductUnitState value) => new(value.Version, value.Units.Select(ProductUnitDetails.From).ToArray());
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool PresentationPricingEnabled { get; init; }
+
+    public static ProductUnitConfigurationDetails From(ProductUnitState value, bool enablePricing = false) =>
+        new(value.Version, value.Units.Select(unit => enablePricing
+            ? ProductUnitDetails.From(unit) with { PresentationPrice = PresentationPriceView.From(unit, value.Version) }
+            : ProductUnitDetails.From(unit)).ToArray()) { PresentationPricingEnabled = enablePricing };
 }
 public sealed record ProductUnitPriceChange(Guid UnitId, PresentationSalePrices Prices);
 public sealed record ConfigureProductUnitsCommand(Guid TenantId, Guid ProductId, uint ExpectedVersion, IReadOnlyList<ProductUnitChange> Units,
@@ -24,7 +31,7 @@ public interface IProductUnitConfigurationStore
 }
 
 public sealed class ProductUnitConfigurationHandler(IProductUnitConfigurationStore store, ITenantLicenseProvisioning provisioning,
-    ITenantOperationAuthorizer authorization, TimeProvider clock)
+    ITenantOperationAuthorizer authorization, TimeProvider clock, PresentationPricingOptions? pricing = null)
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     public async Task<ProductUnitConfigurationDetails> ReadAsync(Guid tenantId, Guid productId, CancellationToken token)
@@ -34,7 +41,7 @@ public sealed class ProductUnitConfigurationHandler(IProductUnitConfigurationSto
         var state = await store.ReadAsync(tenantId, productId, token).ConfigureAwait(false)
             ?? throw new ApplicationErrorException(CatalogErrors.BusinessProductNotFound);
         await authorization.RequireAsync(tenantId, null, null, TenantOperation.Administration, token).ConfigureAwait(false);
-        return ProductUnitConfigurationDetails.From(state);
+        return ProductUnitConfigurationDetails.From(state, pricing?.Enabled == true);
     }
 
     public async Task<ProductUnitConfigurationDetails> HandleAsync(ConfigureProductUnitsCommand command, CancellationToken token)
@@ -78,7 +85,7 @@ public sealed class ProductUnitConfigurationHandler(IProductUnitConfigurationSto
         await authorization.RequireAsync(command.TenantId, null, command.ActorId, TenantOperation.Administration, token).ConfigureAwait(false);
         if (!scope.AllowsOperation(clock.GetUtcNow())) throw new ApplicationErrorException(ApplicationErrors.LicenseDenied);
         await scope.CompleteAsync(token).ConfigureAwait(false);
-        return ProductUnitConfigurationDetails.From(result);
+        return ProductUnitConfigurationDetails.From(result, pricing?.Enabled == true);
     }
 
     private static string Snapshot(IEnumerable<ProductUnit> units)

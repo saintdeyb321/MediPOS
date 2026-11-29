@@ -46,17 +46,17 @@ public static partial class TenantEndpoints
         {
             selection.SelectTenant(TenantHttp.Tenant(c));
             var input = new BranchCatalogRequest(TenantHttp.Id(c, "deviceId"), TenantHttp.Query(c, "cursor"), TenantHttp.BoundedCount(c, "pageSize", 100, 1, BranchCatalogPolicy.MaximumPageSize));
-            return TenantHttp.Response(await handler.HandleAsync(BranchCatalogHttpMapping.Snapshot(input, selection) with { BranchId = TenantHttp.OptionalId(c, "branchId") }, c.RequestAborted));
+            return TenantHttp.Response(await handler.HandleAsync(BranchCatalogHttpMapping.Snapshot(input, selection) with { BranchId = TenantHttp.OptionalId(c, "branchId"), CatalogVersion = TenantHttp.BoundedCount(c, "catalogVersion", 1, 1, 2) }, c.RequestAborted));
         }).Produces<BranchCatalogPage>().WithName("tenant.sync.catalog_snapshot").WithQuery<SyncCatalogQuery>();
         tenants.MapGet("/sync/devices/{deviceId}/catalog/changes", async (HttpContext c, GetBranchCatalogChangesHandler handler, ITenantDataContext selection) =>
         {
             selection.SelectTenant(TenantHttp.Tenant(c));
             var input = new BranchCatalogRequest(TenantHttp.Id(c, "deviceId"), TenantHttp.Query(c, "cursor"), TenantHttp.BoundedCount(c, "pageSize", 100, 1, BranchCatalogPolicy.MaximumPageSize));
-            return TenantHttp.Response(await handler.HandleAsync(BranchCatalogHttpMapping.Changes(input, selection) with { BranchId = TenantHttp.OptionalId(c, "branchId") }, c.RequestAborted));
+            return TenantHttp.Response(await handler.HandleAsync(BranchCatalogHttpMapping.Changes(input, selection) with { BranchId = TenantHttp.OptionalId(c, "branchId"), CatalogVersion = TenantHttp.BoundedCount(c, "catalogVersion", 1, 1, 2) }, c.RequestAborted));
         }).Produces<BranchCatalogPage>().WithName("tenant.sync.catalog_changes").WithQuery<SyncCatalogQuery>();
     }
     public sealed record RegisterDeviceRequest([property: JsonRequired] string DeviceLabel);
     public sealed record ConflictResolutionResponse(Guid ConflictId, string Status, string? ResolutionCode, DateTimeOffset? ResolvedAtUtc, Guid? ResolvedByMembershipId);
-    public sealed class SyncCatalogQuery { public string? Cursor { get; init; } [Range(1, BranchCatalogPolicy.MaximumPageSize)] public int? PageSize { get; init; } public Guid? BranchId { get; init; } }
+    public sealed class SyncCatalogQuery { public string? Cursor { get; init; } [Range(1, BranchCatalogPolicy.MaximumPageSize)] public int? PageSize { get; init; } public Guid? BranchId { get; init; } [Range(1, 2)] public int? CatalogVersion { get; init; } }
     public sealed class SyncConflictQuery : TenantOpenApi.Page { public Guid? BranchId { get; init; } public string? Status { get; init; } public string? Type { get; init; } public DateTimeOffset? FromUtc { get; init; } public DateTimeOffset? ToUtc { get; init; } }
 }

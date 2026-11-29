@@ -2,6 +2,7 @@ using System.Data;
 using System.Diagnostics;
 using System.Text;
 using MediPOS.Application.Errors;
+using MediPOS.Application.Modules.Catalog;
 using MediPOS.Application.Modules.Catalog.ReplaceProductUnits;
 using MediPOS.Application.Modules.Catalog.SearchProducts;
 using MediPOS.Domain.Modules.Catalog;
@@ -14,7 +15,7 @@ using NpgsqlTypes;
 
 namespace MediPOS.Infrastructure.Modules.Catalog.Persistence;
 
-internal sealed class ProductSearchStore(MediPosDbContext context) : IProductSearchStore
+internal sealed class ProductSearchStore(MediPosDbContext context, PresentationPricingOptions? pricing = null) : IProductSearchStore
 {
     private static readonly ActivitySource Activities = new("MediPOS.Performance.Search");
     public async Task<License?> FindLicenseAsync(Guid tenantId, CancellationToken cancellationToken)
@@ -103,8 +104,15 @@ internal sealed class ProductSearchStore(MediPosDbContext context) : IProductSea
         var units = await context.ProductUnits.AsNoTracking().Where(value => productIds.Contains(value.BusinessProductId) && value.IsActive)
             .OrderByDescending(value => value.IsBaseUnit).ThenBy(value => value.Name).ThenBy(value => value.Id)
             .ToListAsync(cancellationToken).ConfigureAwait(false);
+        var versions = pricing?.Enabled == true
+            ? await context.BusinessProducts.AsNoTracking().Where(product => productIds.Contains(product.Id))
+                .Select(product => new { product.Id, Version = EF.Property<uint>(product, "Version") })
+                .ToDictionaryAsync(product => product.Id, product => product.Version, cancellationToken).ConfigureAwait(false)
+            : [];
         var options = units.GroupBy(value => value.BusinessProductId).ToDictionary(group => group.Key,
-            group => (IReadOnlyList<ProductUnitDetails>)group.Select(ProductUnitDetails.From).ToArray());
+            group => (IReadOnlyList<ProductUnitDetails>)group.Select(unit => versions.TryGetValue(group.Key, out var version)
+                ? ProductUnitDetails.From(unit) with { PresentationPrice = PresentationPriceView.From(unit, version) }
+                : ProductUnitDetails.From(unit)).ToArray());
         ProductSearchCandidate AddUnits(ProductSearchCandidate candidate) => candidate with
         { Units = options.TryGetValue(candidate.BusinessProductId, out var values) ? values : [] };
         presentations?.Stop();

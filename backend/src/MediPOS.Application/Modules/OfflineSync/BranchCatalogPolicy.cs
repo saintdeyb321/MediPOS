@@ -11,8 +11,8 @@ public static class BranchCatalogPolicy
     private static readonly TimeZoneInfo Lima = TimeZoneInfo.FindSystemTimeZoneById("America/Lima");
     public static DateOnly BusinessDate(DateTimeOffset now) => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, Lima).DateTime);
     public static bool IsValid(BranchCatalogCursor cursor, Guid tenant, Guid branch, Guid device, int pageSize,
-        long currentVersion, long minimumRetained, DateTimeOffset now) =>
-        cursor.SchemaVersion == SchemaVersion && cursor.TenantId == tenant && cursor.BranchId == branch && cursor.DeviceId == device &&
+        long currentVersion, long minimumRetained, DateTimeOffset now, int schemaVersion = SchemaVersion) =>
+        cursor.SchemaVersion == schemaVersion && cursor.TenantId == tenant && cursor.BranchId == branch && cursor.DeviceId == device &&
         cursor.PageSize == pageSize && cursor.Kind is "snapshot" or "checkpoint" or "delta" &&
         cursor.AfterVersion >= minimumRetained && cursor.AfterVersion >= 0 && cursor.ThroughVersion >= cursor.AfterVersion && cursor.ThroughVersion <= currentVersion &&
         cursor.BusinessDate == BusinessDate(now) && cursor.WindowAtUtc.Offset == TimeSpan.Zero && cursor.WindowAtUtc != default && cursor.WindowAtUtc <= now &&
@@ -21,7 +21,7 @@ public static class BranchCatalogPolicy
         (cursor.Kind == "snapshot" ? cursor.AfterVersion == 0 && cursor.AfterProductId.HasValue && cursor.AfterProductId != Guid.Empty : !cursor.AfterProductId.HasValue) &&
         (cursor.Kind != "checkpoint" || cursor.AfterVersion == cursor.ThroughVersion);
 
-    public static BranchCatalogItem Project(BranchCatalogStoredItem item, DateOnly today, DateTimeOffset asOf)
+    public static BranchCatalogItem Project(BranchCatalogStoredItem item, DateOnly today, DateTimeOffset asOf, int schemaVersion = SchemaVersion)
     {
         if (item.EntityId == Guid.Empty || item.Version < 0 || item.Operation is not ("upsert" or "tombstone")) throw new InvalidOperationException("Invalid catalog history.");
         if (item.Operation == "tombstone") return new(item.EntityId, item.Version, item.Operation, null, null);
@@ -36,6 +36,9 @@ public static class BranchCatalogPolicy
             if (projection.Product.ProductType == "retail" || bucket.ExpirationDate >= today) sellable = StockQuantity.Add(sellable, bucket.QuantityBase);
             else if (bucket.ExpirationDate < today) expired = StockQuantity.Add(expired, bucket.QuantityBase);
         }
-        return new(item.EntityId, item.Version, item.Operation, projection.Product, new(physical, sellable, expired, asOf));
+        var product = schemaVersion == 1 && projection.Product.Units.Any(unit => unit.PresentationPrice is not null)
+            ? projection.Product with { Units = projection.Product.Units.Select(unit => unit with { PresentationPrice = null }).ToArray() }
+            : projection.Product;
+        return new(item.EntityId, item.Version, item.Operation, product, new(physical, sellable, expired, asOf));
     }
 }

@@ -64,6 +64,14 @@ Licencia por reloj servidor y categorías se conservan de la base. La migración
 
 Siguiente comprobación operativa: CI integral y B-02 sobre un único SHA publicado por el operador. Priorizar regresiones históricas y los fixtures `GmailDesignationPostgreSqlTests` y `Upgrade43To44KeepsLegacySaleAndCatalogPriceSemantics`. Para B2, conectar el editor al mismo `ProductUnitConfigurationHandler` y su versión, luego las proyecciones de POS y de catálogo offline y un evento versionado. Habilitar únicamente tras equivalencia de estos consumidores. No hay migraciones aplicadas en destinos operativos. Producción NO-GO.
 
+### MB02 · Integración B2 sobre 2655004
+
+| Circuito | Implementación local | Evidencia pendiente |
+|---|---|---|
+| Catálogo y venta en línea | Editor de precios en la configuración versionada, proyección de precio efectivo, revisión de importe, factor y versión. Checkout y confirmación validan con el producto bloqueado. Ticket y borrador conservan la base del snapshot. | Acreditar conflicto real sin cobro ni movimiento y anulación con pagos/stock persistidos en PostgreSQL y navegador aislados. |
+| Contingencia | Catálogo negociado v1/v2, cursores por versión y proyección de cambios con precio observado. V2 conserva UUID/hash en outbox y valida el precio tras bloquear caja y productos. V1 preserva su payload y cálculo. | Compilar migración aditiva, ejecutar regresiones y observar sincronización/replay reales en runner aislado. |
+| Remates | Entrada manual se prepara en la misma apertura documental y usa el cliente de constancias existente. | Aceptación aislada de Gmail/sesiones separada del gate comercial de B-02. |
+
 ## MB01 v1.1 · Control B
 
 **MB01_B_PARCIAL_CON_BLOQUEOS** sobre `caa21a581ed61de34ddbba733dbced382fc5725b`, rama `ci/postgres-diagnostics-8bc6b4c`. RUN-32 acredita F-010 y Compras en la base. B-02 quedó en 429 al adquirir CSRF. El candidato reutiliza CSRF en el arnés, incorpora los periodos de licencia y añade el directorio Owner de categorías. El reclamo preautorizado, la política de sesiones por rol y los precios por presentación siguen pendientes. Sin migraciones nuevas. [RUN-33](VALIDATION.md#run-33)

@@ -21,7 +21,7 @@ namespace MediPOS.UnitTests.Modules.OfflineSync;
 internal sealed class OfflineSaleTestSetup
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
-    internal OfflineSaleTestSetup(TenantRole role = TenantRole.Owner)
+    internal OfflineSaleTestSetup(TenantRole role = TenantRole.Owner, bool pricingEnabled = false)
     {
         Sync = new(role);
         Resolver = new(Sync.Identity, Sync.Access, new TenantDataContext());
@@ -29,7 +29,7 @@ internal sealed class OfflineSaleTestSetup
         Unit = SaleDomainTests.Unit(Product, 1m);
         Cash = CashSession.Open(Sync.Member.TenantId, Sync.Device.BranchId, Sync.Member.Id, 0m, Sync.Clock.Now, Sync.Member.UserId);
         Data = new(this);
-        Processor = new(Resolver, Sync.Data, Data, Data, Data, new(Resolver, Data, Sync.Clock), Data, Sync.Clock);
+        Processor = new(Resolver, Sync.Data, Data, Data, Data, new(Resolver, Data, Sync.Clock), Data, Sync.Clock, Data, new(pricingEnabled));
         Batch = new(Resolver, Sync.Data, Sync.ReceiptHandler, Sync.Clock, Processor);
     }
     internal OfflineSyncBatchTestSetup Sync { get; }
@@ -45,8 +45,13 @@ internal sealed class OfflineSaleTestSetup
     internal SyncEventEnvelope Envelope(OfflineSalePayload? payload = null) => Sync.Envelope(json: JsonSerializer.Serialize(payload ?? Payload, JsonOptions));
     internal Task<OfflineSyncBatchResult> Execute(SyncEventEnvelope envelope) => Batch.HandleAsync(new(Sync.Member.TenantId, envelope.DeviceId, 1, [envelope]), TestContext.Current.CancellationToken);
 
-    internal sealed class Ports(OfflineSaleTestSetup setup) : IBusinessProductStore, IProductUnitStore, IOfflineSaleCheckoutTransaction, IOfflineSaleConflictStore
+    internal sealed class Ports(OfflineSaleTestSetup setup) : IBusinessProductStore, IProductUnitStore, IProductUnitConfigurationStore, IOfflineSaleCheckoutTransaction, IOfflineSaleConflictStore
     {
+        internal uint PriceVersion { get; set; } = 17;
+        public Task<ProductUnitState?> ReadAsync(Guid tenantId, Guid productId, CancellationToken token) =>
+            Task.FromResult<ProductUnitState?>(new(PriceVersion, [setup.Unit]));
+        public Task<ProductUnitState?> LockAsync(Guid tenantId, Guid productId, CancellationToken token) => ReadAsync(tenantId, productId, token);
+        public Task<ProductUnitState> SaveAsync(Guid tenantId, Guid productId, uint expectedVersion, IReadOnlyList<ProductUnit> units, AuditLog audit, CancellationToken token) => throw new NotSupportedException();
         internal bool MissingProduct { get; set; }
         internal bool CashUnavailable { get; set; }
         internal bool Expired { get; set; }
@@ -72,11 +77,12 @@ internal sealed class OfflineSaleTestSetup
         public Task AddAsync(BusinessProduct product, AuditLog audit, CancellationToken token) => throw new NotSupportedException();
         public Task SaveAsync(BusinessProduct product, AuditLog audit, CancellationToken token) => throw new NotSupportedException();
         public Task ReplaceAsync(Guid tenantId, Guid productId, IReadOnlyList<ProductUnit> units, AuditLog audit, CancellationToken token) => throw new NotSupportedException();
-        public Task<ISaleCheckoutScope> BeginAsync(Sale draft, CancellationToken token)
+        public async Task<ISaleCheckoutScope> BeginAsync(Sale draft, CancellationToken token, Func<CancellationToken, Task>? prepareLines = null)
         {
             Begins++;
             if (CashUnavailable || draft.CashSessionId != setup.Cash.Id) throw new MediPOS.Application.Errors.ApplicationErrorException(MediPOS.Application.Modules.SalesPos.SalesPosErrors.CashSessionRequired);
-            return Task.FromResult<ISaleCheckoutScope>(new Checkout(this, setup, draft));
+            if (prepareLines is not null) await prepareLines(token);
+            return new Checkout(this, setup, draft);
         }
         public Task AddAsync(OfflineSaleConflict conflict, CancellationToken token) { Conflicts.Add(conflict); return Task.CompletedTask; }
         Task<OfflineSaleConflict?> IOfflineSaleConflictStore.FindAsync(Guid tenantId, Guid id, CancellationToken token) => Task.FromResult(Conflicts.SingleOrDefault(value => value.TenantId == tenantId && value.Id == id));

@@ -20,7 +20,8 @@ public sealed record OfflineSalePayload(
 public sealed record OfflineSaleLine(
     [property: JsonRequired] Guid BusinessProductId, [property: JsonRequired] Guid ProductUnitId,
     [property: JsonRequired] decimal Quantity, [property: JsonRequired] decimal ConversionToBaseSnapshot,
-    [property: JsonRequired] decimal UnitPriceSnapshot, [property: JsonRequired] string PriceKind);
+    [property: JsonRequired] decimal UnitPriceSnapshot, [property: JsonRequired] string PriceKind,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] uint? PresentationPriceVersion = null);
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record OfflineSalePayment([property: JsonRequired] string Method, [property: JsonRequired] decimal Amount);
@@ -29,13 +30,16 @@ public static class OfflineSalePayloadPolicy
 {
     private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web)
     { PropertyNameCaseInsensitive = false, NumberHandling = JsonNumberHandling.Strict };
-    public static OfflineSalePayload Read(string canonicalPayload)
+    public static OfflineSalePayload Read(string canonicalPayload, int schemaVersion = 1)
     {
         try
         {
             using var json = JsonDocument.Parse(canonicalPayload);
             RequireExactNumbers(json.RootElement);
             var payload = JsonSerializer.Deserialize<OfflineSalePayload>(canonicalPayload, Options) ?? throw new ArgumentException("Offline sale payload is inconsistent.");
+            if (schemaVersion is not (1 or 2) || schemaVersion == 1 && json.RootElement.GetProperty("lines").EnumerateArray()
+                .Any(line => line.ValueKind == JsonValueKind.Object && line.TryGetProperty("presentationPriceVersion", out _)))
+                throw new ArgumentException("Offline sale pricing version is inconsistent.");
             Validate(payload);
             return payload;
         }
@@ -61,12 +65,12 @@ public static class OfflineSalePayloadPolicy
                 !keys.Add((line.BusinessProductId, line.ProductUnitId, line.PriceKind)) ||
                 line.Quantity <= 0 || line.Quantity > SaleLine.MaximumQuantity || decimal.Round(line.Quantity, 12) != line.Quantity ||
                 line.ConversionToBaseSnapshot <= 0 || line.ConversionToBaseSnapshot > SaleLine.MaximumQuantity || decimal.Round(line.ConversionToBaseSnapshot, 12) != line.ConversionToBaseSnapshot ||
-                line.UnitPriceSnapshot < 0 || line.UnitPriceSnapshot > Sale.MaximumAmount || decimal.Round(line.UnitPriceSnapshot, 4) != line.UnitPriceSnapshot)
+                line.PresentationPriceVersion == 0 || line.UnitPriceSnapshot < 0 || line.UnitPriceSnapshot > Sale.MaximumAmount || decimal.Round(line.UnitPriceSnapshot, 4) != line.UnitPriceSnapshot)
                 throw new ArgumentException("Offline sale payload is inconsistent.");
             _ = Price(line.PriceKind);
             var quantity = ProductUnit.ConvertExactly(line.Quantity, line.ConversionToBaseSnapshot);
             if (quantity <= 0 || quantity > SaleLine.MaximumQuantity || decimal.Round(quantity, 12) != quantity) throw new ArgumentException("Offline sale payload is inconsistent.");
-            total = checked(total + ExactMoney.MultiplyAndRoundToEven4(quantity, line.UnitPriceSnapshot));
+            total = checked(total + ExactMoney.MultiplyAndRoundToEven4(line.PresentationPriceVersion.HasValue ? line.Quantity : quantity, line.UnitPriceSnapshot));
         }
         var inputs = PaymentInputs(payload);
         if (inputs.Any(payment => !SalePayment.IsValidAmount(payment.Amount)) || inputs.Select(payment => payment.Method).Distinct().Count() != inputs.Count ||

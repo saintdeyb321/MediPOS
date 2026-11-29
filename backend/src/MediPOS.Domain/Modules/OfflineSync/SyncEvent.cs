@@ -5,6 +5,7 @@ namespace MediPOS.Domain.Modules.OfflineSync;
 public sealed class SyncEvent
 {
     public const string OfflineSaleV1 = "offline_sale.v1";
+    public const string OfflineSaleV2 = "offline_sale.v2";
     private SyncEvent() { }
     public Guid Id { get; private set; }
     public Guid TenantId { get; private set; }
@@ -27,8 +28,8 @@ public sealed class SyncEvent
         string payload, string hash, DateTimeOffset clientTime, DateOnly localDate, string timeZoneId, DateTimeOffset received)
     {
         if (tenantId == Guid.Empty || deviceId == Guid.Empty || eventId == Guid.Empty) throw new ArgumentException("sync.identity_invalid");
-        if (type != OfflineSaleV1) throw new ArgumentException("sync.type_unsupported");
-        if (version != 1) throw new ArgumentException("sync.version_unsupported");
+        if (type is not (OfflineSaleV1 or OfflineSaleV2)) throw new ArgumentException("sync.type_unsupported");
+        if (version != (type == OfflineSaleV1 ? 1 : 2)) throw new ArgumentException("sync.version_unsupported");
         if (clientTime == default || clientTime.Offset != TimeSpan.Zero || clientTime.Ticks % 10 != 0 || localDate == default)
             throw new ArgumentException("sync.time_invalid");
         if (string.IsNullOrWhiteSpace(timeZoneId) || timeZoneId.Length > 100) throw new ArgumentException("sync.time_invalid");

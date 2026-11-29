@@ -54,10 +54,14 @@ export function fits(input: JsonNumber, maximum: JsonNumber, scale: number, allo
 }
 // Legacy sale snapshots store the base price. Round the extended line once, as ExactMoney does on the server.
 export function basePriceLine(quantity: JsonNumber, conversion: JsonNumber, basePrice: JsonNumber) {
+  return pricedLine(quantity, conversion, basePrice, false)
+}
+
+export function pricedLine(quantity: JsonNumber, conversion: JsonNumber, price: JsonNumber, perPresentation: boolean) {
   const base = multiply(quantity, conversion)
-  const total = roundEven4(multiply(base, basePrice))
+  const total = roundEven4(multiply(perPresentation ? quantity : base, price))
   if (!fits(base, maximumQuantity, 12) || !fits(total, maximumMoney, 4, true)) return null
-  return { quantity, base, total, unitPrice: multiply(conversion, basePrice) }
+  return { quantity, base, total, unitPrice: perPresentation ? price : multiply(conversion, price) }
 }
 
 export function decimalInput(text: string, maximum: JsonNumber, scale: number, allowZero = false): JsonNumber | null {

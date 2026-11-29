@@ -11,7 +11,7 @@ export interface TicketDisplay {
 export interface InternalTicket {
   saleId: string; cashSessionId: string; ticketNumber: string; currentDisplayData: TicketDisplay
   saleDateTime: string; status: 'confirmed' | 'voided'; statusLabel: string; isVoided: boolean; voidedAt: string | null; voidReason: string | null
-  lines: { productName: string; unitName: string; quantity: JsonNumber; baseQuantity: JsonNumber; conversionToBase: JsonNumber; unitPrice: JsonNumber; priceKind: string; lineTotal: JsonNumber; unitPriceBasis: 'BASE_UNIT' }[]
+  lines: { productName: string; unitName: string; quantity: JsonNumber; baseQuantity: JsonNumber; conversionToBase: JsonNumber; unitPrice: JsonNumber; priceKind: string; lineTotal: JsonNumber; unitPriceBasis: 'BASE_UNIT' | 'PRESENTATION' }[]
   payments: { method: string; amount: JsonNumber }[]; totalAmount: JsonNumber
   documentType: 'INTERNAL_TICKET'; footer: string; supportedPrintWidthsMm: number[]
 }
@@ -20,7 +20,7 @@ export const internalTicket = object<InternalTicket>({ saleId: uuid, cashSession
     branchId: uuid, branchName: text, sellerMembershipId: uuid, sellerUserId: uuid, sellerDisplayName: text }),
   saleDateTime: utc, status: oneOf('confirmed', 'voided'), statusLabel: text, isVoided: boolean, voidedAt: nullable(utc), voidReason: nullable(text),
   lines: array(object({ productName: text, unitName: text, quantity: decimal, baseQuantity: decimal, conversionToBase: decimal, unitPrice: decimal,
-    priceKind: text, lineTotal: decimal, unitPriceBasis: oneOf('BASE_UNIT') })),
+    priceKind: text, lineTotal: decimal, unitPriceBasis: oneOf('BASE_UNIT', 'PRESENTATION') })),
   payments: array(object({ method: text, amount: decimal })), totalAmount: decimal, documentType: oneOf('INTERNAL_TICKET'), footer: text, supportedPrintWidthsMm: array(uint) })
 export function ticketsApi(http: HttpClient) {
   return { async read(scope: BranchScope, saleId: string, signal?: AbortSignal) {

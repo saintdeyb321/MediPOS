@@ -3389,7 +3389,7 @@ namespace MediPOS.Infrastructure.Modules.TenancyLicensing.Persistence.Migrations
 
                             t.HasCheckConstraint("ck_sync_events_time", "isfinite(client_occurred_at_utc) AND isfinite(received_at_utc) AND isfinite(client_local_date) AND client_local_date <> '0001-01-01'::date AND length(client_time_zone_id) BETWEEN 1 AND 100 AND (processed_at_utc IS NULL OR (isfinite(processed_at_utc) AND processed_at_utc >= received_at_utc))");
 
-                            t.HasCheckConstraint("ck_sync_events_version", "event_type = 'offline_sale.v1' AND schema_version = 1");
+                            t.HasCheckConstraint("ck_sync_events_version", "(event_type = 'offline_sale.v1' AND schema_version = 1) OR (event_type = 'offline_sale.v2' AND schema_version = 2)");
                         });
                 });
 

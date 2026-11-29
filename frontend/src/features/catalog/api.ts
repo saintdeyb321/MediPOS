@@ -2,10 +2,12 @@ import { ApiError, HttpClient } from '../../shared/api/http'
 import { array, boolean, branchPath, decimal, nullable, object, oneOf, requireScope, text, uint, utc, uuid } from '../../shared/api/contracts'
 import type { BranchScope } from '../../shared/api/contracts'
 import type { JsonNumber } from '../../shared/api/exactJson'
+import { optionalPresentationPrice } from '../../shared/api/presentationPricing'
+import type { PresentationPrice, PresentationPrices } from '../../shared/api/presentationPricing'
 
 // Backend: SearchProducts/IProductSearchStore.cs, ReplaceProductUnits/ProductUnitDetails.
-export interface ProductUnit { id: string; name: string; conversionToBase: JsonNumber; isBaseUnit: boolean; isActive: boolean }
-export const productUnit = object<ProductUnit>({ id: uuid, name: text, conversionToBase: decimal, isBaseUnit: boolean, isActive: boolean })
+export interface ProductUnit { id: string; name: string; conversionToBase: JsonNumber; isBaseUnit: boolean; isActive: boolean; presentationPrice?: PresentationPrice }
+export const productUnit = object<ProductUnit>({ id: uuid, name: text, conversionToBase: decimal, isBaseUnit: boolean, isActive: boolean, presentationPrice: optionalPresentationPrice })
 export interface ProductMatch {
   businessProductId: string; name: string; productType: 'medicine' | 'retail'; brandOrLaboratory: string
   internalCode: string; barcode: string | null; retailPrice: JsonNumber; wholesalePrice: JsonNumber | null
@@ -31,10 +33,11 @@ export interface ProductDetail { product: BusinessProduct; units: ProductUnit[];
 export interface PricesInput { retailPrice: JsonNumber; wholesalePrice: JsonNumber | null }
 export interface LocalProductInput extends PricesInput { internalCode: string; productType: 'medicine' | 'retail'; name: string; categoryId: string; brandOrLaboratory: string; barcode: string | null; medicine: MedicineInput | null; isActive: boolean }
 export interface FromGlobalInput extends PricesInput { globalProductId: string; internalCode: string; isActive: boolean }
-export type UnitInput = Omit<ProductUnit, 'id'>
-export interface UnitConfiguration { version: number; units: ProductUnit[] }
+export type UnitInput = Omit<ProductUnit, 'id' | 'presentationPrice'>
+export interface UnitConfiguration { version: number; units: ProductUnit[]; presentationPricingEnabled?: boolean }
+export interface UnitPriceChange { unitId: string; prices: PresentationPrices }
 export type UnitChange = UnitInput & { id: string | null }
-const unitConfiguration = object<UnitConfiguration>({ version: uint, units: array(productUnit) })
+const unitConfiguration = object<UnitConfiguration>({ version: uint, units: array(productUnit), presentationPricingEnabled: value => value === undefined ? undefined : boolean(value) })
 const medicine = nullable(object<Medicine>({ components: array(object({ ingredient: text, strengthNormalized: text })), dosageForm: text,
   route: nullable(text), sanitaryRegistration: nullable(text), activeIngredients: array(text), normalizedStrength: text }))
 const globalShape = { id: uuid, productType: oneOf('medicine', 'retail'), name: text, categoryId: uuid, brandOrLaboratory: text, barcode: nullable(text), medicine }
@@ -97,9 +100,9 @@ export function catalogApi(http: HttpClient) {
     async unitConfiguration(scope: BranchScope, id: string, signal?: AbortSignal) {
       return unitConfiguration(await http.request(`${root(scope)}/products/${uuid(id)}/unit-configuration`, { signal, exactNumbers: true }))
     },
-    async configureUnits(scope: BranchScope, id: string, expectedVersion: number, units: UnitChange[], signal?: AbortSignal) {
+    async configureUnits(scope: BranchScope, id: string, expectedVersion: number, units: UnitChange[], signal?: AbortSignal, presentationPrices?: UnitPriceChange[]) {
       if (!Number.isInteger(expectedVersion) || expectedVersion <= 0 || expectedVersion > 4294967295) throw new ApiError(400, 'request.invalid')
-      const data = await http.request(`${root(scope)}/products/${uuid(id)}/unit-configuration`, { method: 'PUT', body: { expectedVersion, units }, signal, exactNumbers: true })
+      const data = await http.request(`${root(scope)}/products/${uuid(id)}/unit-configuration`, { method: 'PUT', body: { expectedVersion, units, ...(presentationPrices?.length ? { presentationPrices } : {}) }, signal, exactNumbers: true })
       try { return unitConfiguration(data) } catch { throw new ApiError(0, 'client.outcome_unknown', undefined, true) }
     },
     async initializeUnits(_scope: BranchScope, _id: string, _units: UnitInput[], _signal?: AbortSignal): Promise<ProductUnit[]> {

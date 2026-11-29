@@ -13,7 +13,7 @@ export function InternalTicketPanel({ ticket }: { ticket: InternalTicket }) {
     {ticket.isVoided && <p>Anulada: {ticket.voidReason}</p>}
     <ul>{ticket.lines.map((line, index) => <li key={index}>
       <strong>{line.productName}</strong> · {line.unitName} × {decimalLabel(line.quantity)}
-      <p>Precio por unidad base: S/ {decimalLabel(line.unitPrice, 2)} · Unidades base: {decimalLabel(line.baseQuantity)}</p>
+      <p>{line.unitPriceBasis === 'PRESENTATION' ? 'Precio por presentación' : 'Precio por unidad base'}: S/ {decimalLabel(line.unitPrice)} · Unidades base: {decimalLabel(line.baseQuantity)}</p>
       <p>Subtotal: S/ {decimalLabel(line.lineTotal, 2)}</p>
     </li>)}</ul>
     <p><strong>Total registrado: S/ {decimalLabel(ticket.totalAmount, 2)}</strong></p>
