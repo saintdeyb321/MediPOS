@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using MediPOS.Application.Errors;
 using MediPOS.Application.Modules.OfflineSync;
 using MediPOS.Domain.Modules.AuditSupport;
+using MediPOS.Domain.Modules.Catalog;
 using MediPOS.Domain.Modules.Commissions;
 using MediPOS.Domain.Modules.IdentityAccess;
 using MediPOS.Domain.Modules.SalesPos;
@@ -31,6 +32,24 @@ public sealed class OfflineSaleTests
         Assert.Equal(receipt.ReceivedAtUtc, audit.RootElement.GetProperty("offlineOrigin").GetProperty("ReceivedAtUtc").GetDateTimeOffset());
         Assert.Equal(result, Assert.Single((await setup.Execute(envelope)).Results));
         Assert.Equal(1, setup.Data.Saves); Assert.Equal(1, setup.Data.Begins); Assert.Single(setup.Data.Sales); Assert.Single(setup.Data.Audits);
+    }
+
+    [Fact]
+    public async Task PendingV1KeepsBasePriceWhenPresentationPricingIsConfigured()
+    {
+        var setup = new OfflineSaleTestSetup();
+        var envelope = setup.Envelope();
+        setup.Sync.Seed(envelope);
+        setup.Unit = setup.Unit.WithSalePrices(new(9.99m, WholesalePresentationPrice.Unavailable, null));
+        var result = Assert.Single((await setup.Execute(envelope)).Results);
+        Assert.Equal("accepted", result.Status);
+        var line = Assert.Single(Assert.Single(setup.Data.Sales).Lines);
+        Assert.Null(line.PresentationPriceVersion);
+        Assert.Equal(2m, line.UnitPriceSnapshot);
+        Assert.Equal(4m, line.LineTotal);
+        Assert.Equal(4m, Assert.Single(setup.Data.Payments).Amount);
+        Assert.Equal(result, Assert.Single((await setup.Execute(envelope)).Results));
+        Assert.Single(setup.Data.Sales);
     }
 
     [Fact]

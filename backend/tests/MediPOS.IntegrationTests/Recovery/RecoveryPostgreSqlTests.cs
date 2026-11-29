@@ -15,6 +15,7 @@ using MediPOS.Performance;
 using MediPOS.Recovery;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 
@@ -32,7 +33,7 @@ public sealed class RecoveryPostgreSqlTests(PostgreSqlFixture fixture)
     public async Task Historical34To37UpgradePreservesTwoTenantCommercialDataAndAddsEmptyInvitationStorage()
     {
         // Real migration regression, not a pg_dump/pg_restore or TLS/two-cluster rehearsal.
-        await using var harness = await CreateAsync(throughMigration: RecoveryMigrationIntegrity.Source34, branches: 2);
+        await using var harness = await CreateAsync(branches: 2);
         await harness.Dataset.SetCommissionsAsync(true, Token);
         var runner = new PerformanceRunner(harness.Options, harness.Dataset);
         foreach (var tenant in harness.Dataset.Tenants)
@@ -49,6 +50,14 @@ public sealed class RecoveryPostgreSqlTests(PostgreSqlFixture fixture)
                 target.Version, "Synthetic historical recovery reversal"), Token);
         }
         await using var owner = new NpgsqlConnection(harness.OwnerConnection); await owner.OpenAsync(Token);
+        // Seed with the matching current model, then use official Down steps on the disposable database.
+        // No application EF writes target the historical commercial tables after this point.
+        await MigrateFixtureAsync(harness, RecoveryMigrationIntegrity.Source34);
+        await using (var incompatible = new NpgsqlCommand("SELECT source_opening_line_id FROM public.inventory_lots LIMIT 0", owner))
+        {
+            var missing = await Assert.ThrowsAsync<PostgresException>(() => incompatible.ExecuteScalarAsync(Token));
+            Assert.Equal(PostgresErrorCodes.UndefinedColumn, missing.SqlState);
+        }
         var before = await RecoveryWorkflow.InspectAsync(owner, false, Token);
         Assert.Equal(34, before.Migrations.Length);
         Assert.Equal(2, before.Tables["tenants"].Rows); Assert.Equal(4, before.Tables["branches"].Rows);
@@ -56,11 +65,7 @@ public sealed class RecoveryPostgreSqlTests(PostgreSqlFixture fixture)
         Assert.True(before.Tables["sale_payment_reversals"].Rows > 0);
         Assert.True(before.Tables["commission_entries"].Rows > 0); Assert.True(before.Tables["purchases"].Rows > 0);
         Assert.False(before.Tables.ContainsKey("employee_invitations"));
-        await using (var context = RecoveryInspection.ModelContext(harness.OwnerConnection))
-        {
-            // Exercise exactly the historical 34 -> 37 contract even after later migrations exist.
-            await context.GetService<Microsoft.EntityFrameworkCore.Migrations.IMigrator>().MigrateAsync(RecoveryMigrationIntegrity.Target37, Token);
-        }
+        await MigrateFixtureAsync(harness, RecoveryMigrationIntegrity.Target37);
         // 37 is an intentional historical prefix; current-schema validation belongs to the latest-schema tests.
         var after = await RecoveryWorkflow.InspectAsync(owner, false, Token);
         Assert.Equal(37, after.Migrations.Length);
@@ -74,6 +79,90 @@ public sealed class RecoveryPostgreSqlTests(PostgreSqlFixture fixture)
         await using (var invitations = new NpgsqlCommand(PostgreSqlFixture.EmployeeInvitationRuntimeGrant, owner))
             await invitations.ExecuteNonQueryAsync(Token);
         await CheckUpgradedInvitationAccessAsync(harness);
+    }
+
+    [Fact]
+    public async Task Upgrade40To41PreservesPurchaseOriginsAndCommercialHistory()
+    {
+        const string schema40 = "20261124011936_AddInterruptedProductImportAudit";
+        const string schema41 = "20261128213636_AddInventoryOpeningDocuments";
+        await using var harness = await CreateAsync(branches: 2);
+        var runner = new PerformanceRunner(harness.Options, harness.Dataset);
+        foreach (var tenant in harness.Dataset.Tenants)
+        {
+            await using var sale = await runner.PrepareSaleAsync(tenant.Operators[0], new("opening-upgrade", Mixed: true), Token);
+            await sale.ExecuteAsync(Token);
+            await sale.VerifyAsync(Token);
+        }
+
+        await MigrateFixtureAsync(harness, schema40);
+        await using var owner = new NpgsqlConnection(harness.OwnerConnection);
+        await owner.OpenAsync(Token);
+        var before = await RecoveryWorkflow.InspectAsync(owner, false, Token);
+        Assert.Equal(schema40, before.Migrations[^1]);
+        Assert.Equal(2, before.Tables["tenants"].Rows);
+        Assert.True(before.Tables["purchases"].Rows > 0);
+        Assert.True(before.Tables["sales"].Rows > 0);
+        Assert.True(before.Tables["stock_movements"].Rows > 0);
+        var lotOrigins = await ReadLotOriginsAsync(owner, upgraded: false);
+        Assert.NotEmpty(lotOrigins);
+
+        await MigrateFixtureAsync(harness, schema41);
+        var after = await RecoveryWorkflow.InspectAsync(owner, false, Token);
+        Assert.Equal(schema41, after.Migrations[^1]);
+        foreach (var table in before.Tables.Keys.Except(["__EFMigrationsHistory", "inventory_lots", "transfer_lot_allocations"]))
+            Assert.Equal(before.Tables[table], after.Tables[table]);
+        Assert.Equal(lotOrigins, await ReadLotOriginsAsync(owner, upgraded: true));
+        Assert.Equal(0, after.Tables["inventory_openings"].Rows);
+        Assert.Equal(0, after.Tables["inventory_opening_lines"].Rows);
+        Assert.Equal(before.Tables["transfer_lot_allocations"].Rows, after.Tables["transfer_lot_allocations"].Rows);
+    }
+
+    [Fact]
+    public async Task Upgrade43To44KeepsLegacySaleAndCatalogPriceSemantics()
+    {
+        const string schema43 = "20261129050000_AddGmailEmployeeDesignations";
+        const string schema44 = "20261129050340_AddPresentationPriceSnapshots";
+        await using var harness = await CreateAsync();
+        var runner = new PerformanceRunner(harness.Options, harness.Dataset);
+        foreach (var tenant in harness.Dataset.Tenants)
+        {
+            await using var sale = await runner.PrepareSaleAsync(tenant.Operators[0], new("price-basis-upgrade", Mixed: true), Token);
+            await sale.ExecuteAsync(Token);
+            await sale.VerifyAsync(Token);
+        }
+        await MigrateFixtureAsync(harness, schema43);
+        await using var owner = new NpgsqlConnection(harness.OwnerConnection);
+        await owner.OpenAsync(Token);
+        const string saleColumns = "SELECT (to_jsonb(r) - 'presentation_price_version')::text FROM public.sale_lines r ORDER BY id";
+        const string unitColumns = """
+            SELECT (to_jsonb(r) - 'retail_price_per_presentation' - 'wholesale_price_per_presentation' - 'wholesale_price_mode')::text
+            FROM public.product_units r ORDER BY id
+            """;
+        var sales = await RecoveryInspection.StringsAsync(owner, null, saleColumns, Token);
+        var units = await RecoveryInspection.StringsAsync(owner, null, unitColumns, Token);
+        Assert.NotEmpty(sales);
+        Assert.NotEmpty(units);
+        await MigrateFixtureAsync(harness, schema44);
+        Assert.Equal(sales, await RecoveryInspection.StringsAsync(owner, null, saleColumns, Token));
+        Assert.Equal(units, await RecoveryInspection.StringsAsync(owner, null, unitColumns, Token));
+        await using var check = new NpgsqlCommand("""
+            SELECT NOT EXISTS (SELECT 1 FROM public.sale_lines WHERE presentation_price_version IS NOT NULL) AND
+                   NOT EXISTS (SELECT 1 FROM public.product_units WHERE wholesale_price_mode <> 0
+                       OR retail_price_per_presentation IS NOT NULL OR wholesale_price_per_presentation IS NOT NULL)
+            """, owner);
+        Assert.Equal(true, await check.ExecuteScalarAsync(Token));
+    }
+
+    private static Task<string[]> ReadLotOriginsAsync(NpgsqlConnection owner, bool upgraded) =>
+        RecoveryInspection.StringsAsync(owner, null, upgraded
+            ? "SELECT (to_jsonb(l) - 'source_opening_line_id')::text FROM public.inventory_lots l ORDER BY l.id"
+            : "SELECT to_jsonb(l)::text FROM public.inventory_lots l ORDER BY l.id", Token);
+
+    private static async Task MigrateFixtureAsync(Harness harness, string migration)
+    {
+        await using var context = RecoveryInspection.ModelContext(harness.OwnerConnection);
+        await context.GetService<IMigrator>().MigrateAsync(migration, Token);
     }
 
     private static async Task CheckUpgradedInvitationAccessAsync(Harness harness)
@@ -354,7 +443,7 @@ public sealed class RecoveryPostgreSqlTests(PostgreSqlFixture fixture)
         await grant.ExecuteNonQueryAsync(Token);
     }
 
-    private async Task<Harness> CreateAsync(int tenants = 2, string? throughMigration = null, int branches = 1)
+    private async Task<Harness> CreateAsync(int tenants = 2, int branches = 1)
     {
         var options = new PerformanceOptions
         {
@@ -383,7 +472,7 @@ public sealed class RecoveryPostgreSqlTests(PostgreSqlFixture fixture)
         var previous = values.Keys.ToDictionary(key => key, Environment.GetEnvironmentVariable, StringComparer.Ordinal);
         DisposablePerformanceDatabase database;
         try
-        { foreach (var pair in values) Environment.SetEnvironmentVariable(pair.Key, pair.Value); database = await DisposablePerformanceDatabase.CreateAsync(options, Token, throughMigration); }
+        { foreach (var pair in values) Environment.SetEnvironmentVariable(pair.Key, pair.Value); database = await DisposablePerformanceDatabase.CreateAsync(options, Token); }
         finally { foreach (var pair in previous) Environment.SetEnvironmentVariable(pair.Key, pair.Value); }
         var observation = new PerformanceObservation(); var dataset = new PerformanceDataset(options, database, observation);
         try

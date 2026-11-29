@@ -48,6 +48,8 @@ public static partial class TenantEndpoints
         MapInventory(tenants);
         MapEmployees(tenants);
         MapEmployeeInvitations(api, tenants);
+        if (app.Services.GetService<MediPOS.Api.Authentication.GoogleAuthenticationSettings>()?.PreauthorizedEmployeeInvitations == true)
+            MapGmailDesignations(tenants);
         MapReports(tenants);
         MapImports(tenants);
         MapTransfers(tenants);

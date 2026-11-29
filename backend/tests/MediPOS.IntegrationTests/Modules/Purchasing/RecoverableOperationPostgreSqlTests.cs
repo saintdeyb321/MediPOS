@@ -512,7 +512,7 @@ public sealed class RecoverableOperationPostgreSqlTests(PostgreSqlFixture fixtur
         var stockReversal = await db.StockMovements.AsNoTracking().SingleAsync(x => x.ReversesStockMovementId == stock.Id, Token);
         stockReversal.ValidateSaleReversal(stock);
         var commissionReversal = await db.CommissionEntries.AsNoTracking().SingleAsync(x => x.ReversesCommissionEntryId == postedCommission.Id, Token);
-        Assert.Equal(postedCommission.Amount, commissionReversal.Amount);
+        Assert.Equal(-postedCommission.Amount, commissionReversal.Amount);
         Assert.Equal(new CommissionReportTotals(1, .2m, .2m, 0m), (await report.HandleAsync(reportQuery, Token)).Totals);
         Assert.Equal(1, await db.AuditLogs.CountAsync(x => x.EntityId == sale.Id && x.Action == AuditAction.SaleVoided && x.ActorId == owner.UserId, Token));
 

@@ -13,7 +13,9 @@ public sealed record ProductUnitConfigurationDetails(uint Version, IReadOnlyList
 {
     public static ProductUnitConfigurationDetails From(ProductUnitState value) => new(value.Version, value.Units.Select(ProductUnitDetails.From).ToArray());
 }
-public sealed record ConfigureProductUnitsCommand(Guid TenantId, Guid ProductId, uint ExpectedVersion, IReadOnlyList<ProductUnitChange> Units, Guid ActorId);
+public sealed record ProductUnitPriceChange(Guid UnitId, PresentationSalePrices Prices);
+public sealed record ConfigureProductUnitsCommand(Guid TenantId, Guid ProductId, uint ExpectedVersion, IReadOnlyList<ProductUnitChange> Units,
+    Guid ActorId, IReadOnlyList<ProductUnitPriceChange>? PresentationPrices = null);
 public interface IProductUnitConfigurationStore
 {
     Task<ProductUnitState?> ReadAsync(Guid tenantId, Guid productId, CancellationToken token);
@@ -51,7 +53,18 @@ public sealed class ProductUnitConfigurationHandler(IProductUnitConfigurationSto
             ?? throw new ApplicationErrorException(CatalogErrors.BusinessProductNotFound);
         if (before.Version != command.ExpectedVersion) throw new ApplicationErrorException(CatalogErrors.ConcurrentChange);
         IReadOnlyList<ProductUnit> desired;
-        try { desired = ProductUnitConfiguration.Edit(command.TenantId, command.ProductId, before.Units, command.Units); }
+        try
+        {
+            desired = ProductUnitConfiguration.Edit(command.TenantId, command.ProductId, before.Units, command.Units);
+            if (command.PresentationPrices is { Count: > 0 } prices)
+            {
+                if (prices.Count > desired.Count || prices.Any(price => price is null || price.Prices is null ||
+                    !desired.Any(unit => unit.Id == price.UnitId && unit.IsActive)))
+                    throw new ArgumentException("Price changes must refer to active presentations of the selected item.");
+                var priceById = prices.ToDictionary(price => price.UnitId);
+                desired = desired.Select(unit => priceById.TryGetValue(unit.Id, out var price) ? unit.WithSalePrices(price.Prices) : unit).ToArray();
+            }
+        }
         catch (ArgumentException) { throw new ApplicationErrorException(ApplicationErrors.InvalidRequest); }
         var beforeJson = Snapshot(before.Units);
         var afterJson = Snapshot(desired);
@@ -68,5 +81,13 @@ public sealed class ProductUnitConfigurationHandler(IProductUnitConfigurationSto
         return ProductUnitConfigurationDetails.From(result);
     }
 
-    private static string Snapshot(IEnumerable<ProductUnit> units) => JsonSerializer.Serialize(new { units = units.OrderBy(value => value.Id).Select(ProductUnitDetails.From) }, Json);
+    private static string Snapshot(IEnumerable<ProductUnit> units)
+    {
+        var ordered = units.OrderBy(value => value.Id).ToArray();
+        var details = ordered.Select(ProductUnitDetails.From);
+        var prices = ordered.Where(unit => unit.RetailPricePerPresentation.HasValue || unit.WholesalePriceMode != WholesalePresentationPrice.Legacy)
+            .Select(unit => new { unit.Id, Prices = unit.SalePrices() }).ToArray();
+        return prices.Length == 0 ? JsonSerializer.Serialize(new { units = details }, Json) :
+            JsonSerializer.Serialize(new { units = details, presentationPrices = prices }, Json);
+    }
 }

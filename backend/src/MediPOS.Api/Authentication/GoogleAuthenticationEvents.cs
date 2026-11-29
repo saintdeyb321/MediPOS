@@ -1,3 +1,4 @@
+using MediPOS.Application.Modules.IdentityAccess.Invitations;
 using MediPOS.Application.Modules.IdentityAccess.UpsertGoogleUser;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 
@@ -20,14 +21,31 @@ public sealed class GoogleAuthenticationEvents(VerifiedGoogleIdentitySource sour
         // TokenValidated is too early: nonce/protocol checks still follow it. TicketReceived runs after all checks.
         source.AcceptValidatedTicket(context.Principal ?? throw new InvalidOperationException("Verified identity is absent."));
         var user = await users.HandleAsync(context.HttpContext.RequestAborted).ConfigureAwait(false);
+        if (settings.PreauthorizedEmployeeInvitations)
+        {
+            var token = context.HttpContext.RequestAborted;
+            var identity = await source.GetVerifiedIdentityAsync(token).ConfigureAwait(false)
+                ?? throw new InvalidOperationException("Verified identity is absent.");
+            await using var discovery = context.HttpContext.RequestServices.CreateAsyncScope();
+            var tenants = await discovery.ServiceProvider.GetRequiredService<GmailDesignation>().DiscoverAsync(user.Id, identity, token).ConfigureAwait(false);
+            foreach (var tenant in tenants)
+            {
+                await using var scope = context.HttpContext.RequestServices.CreateAsyncScope();
+                await scope.ServiceProvider.GetRequiredService<GmailDesignation>().ClaimAsync(tenant, user.Id, identity, token).ConfigureAwait(false);
+            }
+        }
         context.Principal = SessionIdentity.Create(user.Id);
         var properties = context.Properties ?? throw new InvalidOperationException("Validated authentication properties are absent.");
         properties.Items.Clear();
         properties.Parameters.Clear();
         properties.IsPersistent = false;
         properties.AllowRefresh = false;
-        properties.IssuedUtc = clock.GetUtcNow();
-        properties.ExpiresUtc = clock.GetUtcNow().AddMinutes(settings.SessionMinutes);
+        var privileged = settings.ExtendedPrivilegedSessions &&
+            await PrivilegedSessionAccess.AllowsAsync(context.HttpContext, user.Id, context.HttpContext.RequestAborted).ConfigureAwait(false);
+        var now = clock.GetUtcNow();
+        properties.IssuedUtc = now;
+        properties.ExpiresUtc = now.AddMinutes(settings.SessionMinutes);
+        if (privileged) ServerSessionTicketStore.ConfigurePrivileged(properties, now);
         context.ReturnUri = "/";
     }
     public override Task RedirectToIdentityProvider(RedirectContext context)

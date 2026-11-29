@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using MediPOS.Domain.Modules.SalesPos;
 
 namespace MediPOS.Application.Modules.SalesPos;
@@ -16,7 +17,8 @@ public sealed record SaleLineInput(Guid BusinessProductId, Guid ProductUnitId, d
 
 public sealed record SaleLineDetails(Guid SaleLineId, Guid BusinessProductId, Guid ProductUnitIdSnapshot,
     string ProductNameSnapshot, decimal Quantity, decimal BaseQuantity, string UnitNameSnapshot,
-    decimal ConversionToBaseSnapshot, PriceKind PriceKind, decimal UnitPriceSnapshot, decimal LineTotal);
+    decimal ConversionToBaseSnapshot, PriceKind PriceKind, decimal UnitPriceSnapshot, decimal LineTotal,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? PresentationPriceVersion = null);
 
 public sealed record SaleDraftDetails(Guid SaleId, Guid TenantId, Guid BranchId, Guid SellerMembershipId, Guid CashSessionId,
     SaleStatus Status, decimal TotalAmount, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, uint Version,
@@ -29,6 +31,6 @@ public sealed record SaleDraftDetails(Guid SaleId, Guid TenantId, Guid BranchId,
             sale.Status, sale.TotalAmount, sale.CreatedAt, sale.UpdatedAt, version,
             sale.Lines.OrderBy(value => value.Id).Select(value => new SaleLineDetails(value.Id, value.BusinessProductId,
                 value.ProductUnitIdSnapshot, value.ProductNameSnapshot, value.Quantity, value.BaseQuantity,
-                value.UnitNameSnapshot, value.ConversionToBaseSnapshot, value.PriceKind, value.UnitPriceSnapshot, value.LineTotal)).ToArray());
+                value.UnitNameSnapshot, value.ConversionToBaseSnapshot, value.PriceKind, value.UnitPriceSnapshot, value.LineTotal, value.PresentationPriceVersion)).ToArray());
     }
 }

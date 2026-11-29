@@ -10,7 +10,7 @@ export interface Employee { membershipId: string; userId: string; displayName: s
 export interface Membership { id: string; tenantId: string; userId: string; role: TenantRole; isActive: boolean; createdAt: string; deactivatedAt: string | null }
 export interface CreateEmployeeInput { userId: string; role: TenantRole }
 const role = oneOf('owner', 'pharmacist', 'cashier')
-const window = object<WorkWindow>({ dayOfWeek: weekday, startTime: wireTime, endTime: wireTime })
+const window = object<WorkWindow>({ dayOfWeek: weekday, startTime: wireTime, endTime: wireTime, endsNextDay: value => value === undefined ? undefined : boolean(value) })
 const summary = object<Employee>({ membershipId: uuid, userId: uuid, displayName: text, role, isActive: boolean, createdAt: utc, branchIds: array(uuid), schedule: array(window) })
 const membership = object<Membership>({ id: uuid, tenantId: uuid, userId: uuid, role, isActive: boolean, createdAt: utc, deactivatedAt: nullable(utc) })
 export const sameId = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
@@ -42,7 +42,7 @@ export function employeesApi(http: HttpClient) {
     },
     async schedule(scope: BranchScope, employee: Employee, windows: WorkWindow[], signal?: AbortSignal) {
       if (!employee.isActive || !validSchedule(windows)) throw new ApiError(400, 'employees.invalid_schedule')
-      const data = await http.request(`${root(scope)}/${uuid(employee.membershipId)}/schedule`, { method: 'PUT', body: { windows: windows.map(row => ({ dayOfWeek: row.dayOfWeek, startTime: timeInput(row.startTime)!, endTime: timeInput(row.endTime)! })) }, signal })
+      const data = await http.request(`${root(scope)}/${uuid(employee.membershipId)}/schedule`, { method: 'PUT', body: { windows: windows.map(row => ({ dayOfWeek: row.dayOfWeek, startTime: timeInput(row.startTime)!, endTime: timeInput(row.endTime)!, ...(row.endsNextDay ? { endsNextDay: true } : {}) })) }, signal })
       if (data !== undefined) throw new ApiError(0, 'client.outcome_unknown', undefined, true)
     },
     async deactivate(scope: BranchScope, employee: Employee, signal?: AbortSignal) {

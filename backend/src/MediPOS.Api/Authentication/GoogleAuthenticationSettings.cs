@@ -4,7 +4,7 @@ using System.Security.Cryptography.X509Certificates;
 namespace MediPOS.Api.Authentication;
 
 public sealed record GoogleAuthenticationSettings(string ClientId, string ClientSecret, Uri Origin, int SessionMinutes,
-    string KeyRingPath, string CertificatePath, string CertificatePassword, bool BehindProxy, IReadOnlyList<IPAddress> TrustedProxies)
+    string KeyRingPath, string CertificatePath, string CertificatePassword, bool BehindProxy, IReadOnlyList<IPAddress> TrustedProxies, bool ExtendedPrivilegedSessions = false, bool PreauthorizedEmployeeInvitations = false)
 {
     public const string CallbackPath = "/auth/google/callback";
     public override string ToString() => "Google authentication settings (secrets redacted).";
@@ -27,6 +27,8 @@ public sealed record GoogleAuthenticationSettings(string ClientId, string Client
             origin.HostNameType != UriHostNameType.Dns || origin.AbsolutePath != "/" || origin.Query.Length != 0 ||
             origin.Fragment.Length != 0 || origin.UserInfo.Length != 0) throw Invalid();
         if (!int.TryParse(section["SessionMinutes"] ?? "30", out var minutes) || minutes is < 5 or > 60) throw Invalid();
+        if (!bool.TryParse(section["ExtendedPrivilegedSessions"] ?? "false", out var extended)) throw Invalid();
+        if (!bool.TryParse(section["PreauthorizedEmployeeInvitations"] ?? "false", out var preauthorized)) throw Invalid();
         var mode = section["HttpsMode"];
         if (mode is not ("Direct" or "TrustedProxy")) throw Invalid();
         var proxies = section.GetSection("TrustedProxyAddresses").GetChildren().Select(value =>
@@ -39,7 +41,7 @@ public sealed record GoogleAuthenticationSettings(string ClientId, string Client
         var password = section["DataProtection:CertificatePassword"];
         if (!ExternalPath(keys, contentRoot) || !Directory.Exists(keys) || !ExternalPath(certificate, contentRoot) ||
             !File.Exists(certificate) || string.IsNullOrWhiteSpace(password) || password.Length < 12) throw Invalid();
-        return new(client, secret, origin, minutes, keys!, certificate!, password, mode == "TrustedProxy", proxies);
+        return new(client, secret, origin, minutes, keys!, certificate!, password, mode == "TrustedProxy", proxies, extended, preauthorized);
     }
 
     public X509Certificate2 LoadKeyEncryptionCertificate()

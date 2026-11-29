@@ -11,7 +11,7 @@ internal sealed class WorkScheduleConfiguration : IEntityTypeConfiguration<WorkS
         builder.ToTable("work_schedules", table =>
         {
             table.HasCheckConstraint("ck_work_schedules_day", "day_of_week IN ('mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun')");
-            table.HasCheckConstraint("ck_work_schedules_window", "start_time < end_time AND end_time < TIME '24:00:00'");
+            table.HasCheckConstraint("ck_work_schedules_window", "start_time < TIME '24:00:00' AND end_time < TIME '24:00:00' AND start_time <> end_time");
         });
         builder.HasKey(value => value.Id);
         builder.Property(value => value.Id).HasColumnName("id").ValueGeneratedNever();
@@ -20,6 +20,7 @@ internal sealed class WorkScheduleConfiguration : IEntityTypeConfiguration<WorkS
         builder.Property(value => value.DayOfWeek).HasColumnName("day_of_week").HasConversion(
             day => WorkDayCodes.ToCode(day), code => WorkDayCodes.FromCode(code)).IsRequired();
         builder.Property(value => value.StartTime).HasColumnName("start_time").HasColumnType("time without time zone");
+        builder.Ignore(value => value.EndsNextDay);
         builder.Property(value => value.EndTime).HasColumnName("end_time").HasColumnType("time without time zone");
         builder.HasOne<Membership>().WithMany()
             .HasForeignKey(value => new { value.TenantId, value.MembershipId })

@@ -18,6 +18,6 @@ internal sealed class EmployeeDirectoryReader(MediPosDbContext context) : IEmplo
         return members.Select(value => new EmployeeSummary(value.Id, value.UserId, names[value.UserId], value.Role, value.IsActive, value.CreatedAt,
             branches.Where(branch => branch.MembershipId == value.Id).Select(branch => branch.BranchId).Order().ToArray(),
             schedules.Where(window => window.MembershipId == value.Id).OrderBy(window => window.DayOfWeek).ThenBy(window => window.StartTime)
-                .Select(window => new WorkWindow(window.DayOfWeek, window.StartTime, window.EndTime)).ToArray())).ToArray();
+                .Select(window => new WorkWindow(window.DayOfWeek, window.StartTime, window.EndTime, window.StartTime > window.EndTime)).ToArray())).ToArray();
     }
 }

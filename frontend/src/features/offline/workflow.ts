@@ -63,7 +63,7 @@ export async function prepareOffline(w: Workspace, service: MediPosService, http
   if (!session?.expiresAtUtc || !session.serverTimeUtc || session.userId !== w.session.userId || !access.isAllowed || access.context?.membershipId !== w.access.membershipId || access.context.userId !== session.userId || !cash || cash.membershipId !== w.access.membershipId) throw new Error('Se requieren sesión vigente, acceso real y caja propia abierta para preparar la contingencia.')
   const now = Date.now(); const server = Date.parse(session.serverTimeUtc)
   if (Math.abs(now - server) > 60_000) throw new Error('Corrige la hora del equipo antes de preparar la contingencia.')
-  const expiresAt = offlineLeaseExpiry(requestStarted, server, session.expiresAtUtc, access.context)
+  const expiresAt = offlineLeaseExpiry(requestStarted, server, session.activityExpiresAtUtc ?? session.expiresAtUtc, access.context)
   if (expiresAt <= now || signal.aborted) throw new Error('La sesión/licencia ya no permite preparar contingencia.')
   const lease: OfflineLease = { userId: session.userId, tenantId: w.tenantId, branchId: w.branchId, membershipId: w.access.membershipId,
     device, tenantName: w.tenantName, branchName: w.branch.name, cashSessionId: cash.cashSessionId, expiresAt, preparedAt: now, lastObservedAt: now, nonce: crypto.randomUUID(), cursor }

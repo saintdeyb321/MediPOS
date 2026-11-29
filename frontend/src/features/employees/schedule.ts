@@ -6,7 +6,7 @@ export const days = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'fr
 export type Weekday = typeof days[number]
 export const weekday = oneOf(...days)
 export const dayLabels: Record<Weekday, string> = { sunday: 'Domingo', monday: 'Lunes', tuesday: 'Martes', wednesday: 'Miércoles', thursday: 'Jueves', friday: 'Viernes', saturday: 'Sábado' }
-export interface WorkWindow { dayOfWeek: Weekday; startTime: string; endTime: string }
+export interface WorkWindow { dayOfWeek: Weekday; startTime: string; endTime: string; endsNextDay?: boolean }
 
 // PostgreSQL time and WorkSchedule permit microseconds. A seventh zero emitted by TimeOnly is lossless.
 export function timeInput(value: string): string | null {
@@ -26,11 +26,12 @@ export function validSchedule(windows: readonly WorkWindow[]): boolean {
   for (const window of windows) {
     if (!days.includes(window.dayOfWeek)) return false
     const start = timeInput(window.startTime); const end = timeInput(window.endTime)
-    if (!start || !end || timeKey(start) >= timeKey(end)) return false
+    if (!start || !end) return false
+    if (window.endsNextDay ? timeKey(start) <= timeKey(end) : timeKey(start) >= timeKey(end)) return false
     const key = window.dayOfWeek + '/' + timeKey(start) + '/' + timeKey(end)
     if (keys.has(key)) return false
     keys.add(key)
   }
   return true // Empty is representable; it does not grant permanent operational access.
 }
-export const windowLabel = (window: WorkWindow) => `${dayLabels[window.dayOfWeek]} ${window.startTime}–${window.endTime}`
+export const windowLabel = (window: WorkWindow) => `${dayLabels[window.dayOfWeek]} ${window.startTime}–${window.endTime}${window.endsNextDay ? ' del día siguiente' : ''}`

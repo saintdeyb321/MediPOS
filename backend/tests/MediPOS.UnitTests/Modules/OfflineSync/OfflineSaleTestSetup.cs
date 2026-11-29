@@ -35,7 +35,7 @@ internal sealed class OfflineSaleTestSetup
     internal OfflineSyncBatchTestSetup Sync { get; }
     internal ResolveAccessContextHandler Resolver { get; }
     internal BusinessProduct Product { get; }
-    internal ProductUnit Unit { get; }
+    internal ProductUnit Unit { get; set; }
     internal CashSession Cash { get; }
     internal Ports Data { get; }
     internal OfflineSaleProcessor Processor { get; }

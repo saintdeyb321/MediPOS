@@ -28,11 +28,12 @@ export function EmployeeBranchesForm({ employee, branches, complete, write, onDi
 export function EmployeeScheduleForm({ employee, write, onDirty, onSaved }: { employee: Employee; write: EmployeeWrite; onDirty?: (dirty: boolean) => void; onSaved?: () => void }) {
   const [windows, setWindows] = useState<WorkWindow[]>(employee.schedule.map(row => ({ ...row })))
   const [day, setDay] = useState<Weekday>('monday'); const [start, setStart] = useState(''); const [end, setEnd] = useState('')
+  const [endsNextDay, setEndsNextDay] = useState(false)
   const id = useId(); const from = timeInput(start); const to = timeInput(end)
-  const candidate: WorkWindow | null = from && to ? { dayOfWeek: day!, startTime: from, endTime: to } : null
+  const candidate: WorkWindow | null = from && to ? { dayOfWeek: day!, startTime: from, endTime: to, endsNextDay } : null
   const canAdd = candidate && validSchedule([...windows, candidate])
   const key = (rows: readonly WorkWindow[]) => rows.map(row => `${row.dayOfWeek}/${row.startTime}/${row.endTime}`).sort().join('|')
-  const editing = Boolean(start.trim() || end.trim())
+  const editing = Boolean(start.trim() || end.trim() || endsNextDay)
   const changed = key(windows) !== key(employee.schedule)
   const canSave = changed && !editing && validSchedule(windows) && !write.locked
   useEffect(() => { onDirty?.(editing || changed) }, [editing, changed, onDirty])
@@ -42,11 +43,12 @@ export function EmployeeScheduleForm({ employee, write, onDirty, onSaved }: { em
       <label htmlFor={id}>Día de la semana</label><select id={id} value={day} onChange={event => setDay(weekday(event.target.value))}>{days.map(value => <option key={value} value={value}>{dayLabels[value]}</option>)}</select>
       <TextField label="Hora de inicio" value={start} placeholder="09:00" onChange={event => setStart(event.target.value)} hint="HH:mm o HH:mm:ss, opcionalmente hasta seis decimales de segundo." />
       <TextField label="Hora de fin" value={end} placeholder="18:00" onChange={event => setEnd(event.target.value)} />
-      <p>No se permiten ventanas duplicadas, inicio igual o posterior al fin ni cruces de medianoche. No se redondea la precisión horaria.</p>
-      <Button variant="secondary" disabled={!canAdd} onClick={() => { if (candidate && canAdd) { setWindows(current => [...current, candidate]); setStart(''); setEnd('') } }}>Agregar ventana al horario</Button>
+      <label><input type="checkbox" checked={endsNextDay} onChange={event => setEndsNextDay(event.target.checked)} /> El turno termina al día siguiente</label>
+      <p>El turno dura menos de 24 horas. El día seleccionado indica cuándo empieza.</p>
+      <Button variant="secondary" disabled={!canAdd} onClick={() => { if (candidate && canAdd) { setWindows(current => [...current, candidate]); setStart(''); setEnd(''); setEndsNextDay(false) } }}>Agregar ventana al horario</Button>
       {windows.length ? <ul>{windows.map((window, index) => <li key={`${window.dayOfWeek}/${window.startTime}/${window.endTime}`}>{windowLabel(window)} <Button variant="quiet" onClick={() => { setWindows(current => current.filter((_, position) => position !== index)) }}>Quitar ventana {windowLabel(window)}</Button></li>)}</ul> : <p>Horario preparado vacío: no es acceso permanente para trabajadores.</p>}
       <FormFooter><Button type="submit" disabled={!canSave} pending={write.busy}>Guardar horario</Button></FormFooter>
-      {(start.trim() || end.trim()) && <p>Agrega la ventana en edición o vacía sus campos antes de guardar; no se descarta silenciosamente.</p>}
+      {editing && <p>Agrega la ventana en edición o vacía sus campos antes de guardar; no se descarta silenciosamente.</p>}
     </fieldset>
   </form>
 }

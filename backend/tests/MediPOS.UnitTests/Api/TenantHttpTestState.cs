@@ -162,7 +162,7 @@ public sealed partial class TenantHttpTestState
                 _ => throw new NotSupportedException(method)
             };
         if (type == typeof(IEmployeeDirectoryReader)) return Task.FromResult<IReadOnlyList<EmployeeSummary>>(Employees.Select(value => new EmployeeSummary(value.Id, value.UserId, "Empleado", value.Role, value.IsActive, value.CreatedAt,
-            Assignments.Where(b => b.MembershipId == value.Id).Select(b => b.BranchId).ToArray(), Schedules.Where(w => w.MembershipId == value.Id).Select(w => new WorkWindow(w.DayOfWeek, w.StartTime, w.EndTime)).ToArray())).ToArray());
+            Assignments.Where(b => b.MembershipId == value.Id).Select(b => b.BranchId).ToArray(), Schedules.Where(w => w.MembershipId == value.Id).Select(w => new WorkWindow(w.DayOfWeek, w.StartTime, w.EndTime, w.EndsNextDay)).ToArray())).ToArray());
         if (type == typeof(IOperationalAccessReader))
         {
             var user = (Guid)a[0]!; var tenant = (Guid)a[1]!; var branch = (Guid?)a[2];

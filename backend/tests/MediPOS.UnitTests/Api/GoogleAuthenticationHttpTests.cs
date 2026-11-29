@@ -8,6 +8,7 @@ using System.Text.Json;
 using MediPOS.Api.Authentication;
 using MediPOS.Application.Modules.IdentityAccess;
 using MediPOS.Application.Modules.IdentityAccess.Authentication;
+using MediPOS.Application.Modules.IdentityAccess.Directory;
 using MediPOS.Application.Modules.IdentityAccess.OperationalAccess;
 using MediPOS.Application.Modules.IdentityAccess.UpsertGoogleUser;
 using MediPOS.Application.Tenancy;
@@ -39,7 +40,7 @@ namespace MediPOS.UnitTests.Api;
 [Collection("Observability")]
 public sealed class GoogleAuthenticationHttpTests
 {
-    private static readonly string[] AuthRoutes = ["/auth/csrf", "/auth/google/callback", "/auth/login", "/auth/logout", "/auth/me", "/health", "/health/ready"];
+    private static readonly string[] AuthRoutes = ["/auth/activity", "/auth/csrf", "/auth/google/callback", "/auth/login", "/auth/logout", "/auth/me", "/health", "/health/ready"];
     private static readonly string[] SessionFields = ["expiresAtUtc", "serverTimeUtc", "userId"];
     private static readonly Action<ILogger, string, string, string, Exception?> SensitiveLogProbe = LoggerMessage.Define<string, string, string>(
         LogLevel.Warning, new EventId(999901), "Token {Token}; cookie {Cookie}; secret {Secret}");
@@ -120,6 +121,53 @@ public sealed class GoogleAuthenticationHttpTests
         replay.Headers.Add("Cookie", GoogleAuthenticationRegistration.SessionCookie + "=" + cookieValue);
         using var result = await host.Client.SendAsync(replay, Token);
         Assert.Equal(HttpStatusCode.Unauthorized, result.StatusCode);
+    }
+
+    [Fact]
+    public async Task PrivilegedSessionActivityRequiresAnExactOriginCsrfAndCurrentOwnership()
+    {
+        var ownership = new ActiveOwnership();
+        await using var host = await Host.CreateAsync(
+            configure: config => config["Authentication:Google:ExtendedPrivilegedSessions"] = "true",
+            configureServices: services => services.AddSingleton<IActiveOwnerDirectory>(ownership));
+        using var callback = await host.Callback(await host.StartLogin());
+        Assert.Equal(HttpStatusCode.Redirect, callback.StatusCode);
+        using var anonymousOrigin = await host.Client.PostAsync("/auth/activity", null, Token);
+        Assert.Equal(HttpStatusCode.Forbidden, anonymousOrigin.StatusCode);
+        Assert.Equal("auth.origin_denied", await Code(anonymousOrigin));
+        using var csrfDenied = await host.Post("/auth/activity", "invalid");
+        Assert.Equal(HttpStatusCode.BadRequest, csrfDenied.StatusCode);
+        Assert.Equal("auth.csrf_invalid", await Code(csrfDenied));
+
+        using var me = await host.Client.GetAsync("/auth/me", Token);
+        Assert.Equal(HttpStatusCode.OK, me.StatusCode);
+        using var json = JsonDocument.Parse(await me.Content.ReadAsStringAsync(Token));
+        var absolute = json.RootElement.GetProperty("expiresAtUtc").GetDateTimeOffset();
+        var idle = json.RootElement.GetProperty("activityExpiresAtUtc").GetDateTimeOffset();
+        Assert.Equal(TimeSpan.FromHours(6), absolute - idle);
+        Assert.Equal(host.Users.BySubject["subject-one"].Id, ownership.LastChecked);
+
+        var csrf = await host.Csrf();
+        using var active = await host.Post("/auth/activity", csrf);
+        Assert.Equal(HttpStatusCode.NoContent, active.StatusCode);
+        ownership.Allowed = false;
+        using var revoked = await host.Post("/auth/activity", csrf);
+        Assert.Equal(HttpStatusCode.Forbidden, revoked.StatusCode);
+        Assert.Equal("auth.activity_denied", await Code(revoked));
+        using var session = await host.Client.GetAsync("/auth/me", Token);
+        Assert.Equal(HttpStatusCode.OK, session.StatusCode); // loss of one role is not global logout
+    }
+
+    private sealed class ActiveOwnership : IActiveOwnerDirectory
+    {
+        public Guid? LastChecked { get; private set; }
+        public bool Allowed { get; set; } = true;
+
+        public Task<bool> HasActiveOwnershipAsync(Guid userId, CancellationToken token)
+        {
+            LastChecked = userId;
+            return Task.FromResult(Allowed);
+        }
     }
 
     [Theory]

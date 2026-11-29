@@ -65,10 +65,11 @@ public sealed class OfflineSaleProcessor(ResolveAccessContextHandler resolver, I
             if (product is null || product.TenantId != draft.TenantId || !product.IsActive) throw SyncAccess.Error("sync.sale_product_unavailable");
             var unit = (await units.FindAsync(draft.TenantId, product.Id, token).ConfigureAwait(false))
                 .SingleOrDefault(unit => unit.Id == input.ProductUnitId && unit.TenantId == draft.TenantId && unit.BusinessProductId == product.Id && unit.IsActive);
-            var price = OfflineSalePayloadPolicy.Price(input.PriceKind) == PriceKind.Retail ? product.RetailPrice : product.WholesalePrice;
+            var kind = OfflineSalePayloadPolicy.Price(input.PriceKind);
+            var price = SalePrice.Resolve(product, kind)?.Amount;
             if (unit is null || unit.ConversionToBase != input.ConversionToBaseSnapshot || price != input.UnitPriceSnapshot)
                 throw SyncAccess.Error("sync.sale_unit_or_price_changed");
-            try { result.Add(SaleLine.Create(draft, product, unit, input.Quantity, OfflineSalePayloadPolicy.Price(input.PriceKind))); }
+            try { result.Add(SaleLine.Create(draft, product, unit, input.Quantity, kind)); }
             catch (Exception error) when (error is ArgumentException or ArithmeticException) { throw SyncAccess.Error("sync.sale_inconsistent_payload"); }
         }
         return result;

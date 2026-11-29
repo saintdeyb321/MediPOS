@@ -23,6 +23,23 @@ B-02 prepara dos jobs con SHA, hash de build y modo en la salida saneada. Legacy
 
 EF offline sin cambios pendientes. Scripts 40→41 y 41→40 generados bajo `backend/obj/`. Up SHA-256 `82852619d29751d6746dc803639159f0f52b3c24e7670d20ec5ff39b2f649857`. Down SHA-256 `12125a3d2d574ffc1232ddfba64fe1904bc6355ef5ac6f862558205ac33cb717`. Up emite solo DDL y la fila de historial EF. Down aborta si existe una apertura.
 
+<a id="run-37"></a>
+## RUN-39 · Fundamentos MB02, segunda reanudación
+
+- Base `1f63e74e3848f9e2c05f9b70efaa33b342f3a2ad` más el candidato local. Build backend/frontend, 245 .NET focalizadas y 8 arquitectura PASS, sin fallos ni omitidas en esos lotes. Incluye un replay offline v1 que conserva precio base, importe, pago y resultado con un precio por presentación configurado. HTTPS de autenticación usa proveedor sintético y loopback. GitHub CI y Chrome real no se ejecutaron desde la sesión.
+- Vitest acceso, personal y offline, 107 PASS y 2 tiempos agotados en pruebas existentes de Personal durante compilaciones concurrentes. Reejecutadas aisladamente, ambas PASS. El lote final de Personal pasó 27/27 sin modificar las pruebas tardías. Lint y formato focalizados, YAML, diff, EF sin cambios de modelo pendientes y generación 41→44 offline aprobados.
+- Se agregaron casos PostgreSQL para reclamo concurrente, identidad/correo/tenant equivocados, revocación y expiración en commit con rollback. También se preparó 43→44 con ventas legacy. Las pruebas PostgreSQL y E4 siguen NOT_RUN porque Docker no está disponible. Las funciones nuevas de acceso requieren aceptación aislada antes de habilitar sus flags.
+
+## RUN-38 · Fundamentos MB02, validación local
+
+- Base `1f63e74e3848f9e2c05f9b70efaa33b342f3a2ad` más cambios locales. Backend y frontend compilaron. 238 pruebas .NET focalizadas, 44 de autenticación y 8 de arquitectura PASS. El host HTTPS de autenticación usa identidad y persistencia sintéticas, con origen exacto, CSRF y pérdida de elegibilidad comprobados. El primer intento dentro del sandbox no pudo conectar a loopback. La repetición autorizada verificó las aserciones.
+- Vitest focalizado, 107/107 PASS en 13 archivos de acceso, empleados, offline y proveedores. ESLint focalizado, formato .NET focalizado, YAML, EF offline y git diff --check PASS. EF generó 41→42 sin conexión y confirmó equivalencia del snapshot con el modelo. La prueba de plan offline preserva el prefijo 34→37.
+- La resolución de dominio prueba factor 10.125, precio minorista y mayorista independientes, ausencia explícita de mayorista, fallback y escala exacta. Las ventas persistidas y el offline v1 siguen con snapshot de precio base. PG y E4 del candidato NOT_RUN, Docker ausente. El caso de elegibilidad Owner queda preparado para el rol runtime junto a los upgrades y el turno nocturno. No se promueven niveles RFA por estas comprobaciones locales.
+
+## RUN-37 · CI comercial sobre 1f63e74
+
+CI 46221714296, job PostgreSQL/backend 141217672019. 2714/2714 unitarias, 8/8 arquitectura, 910/912 PostgreSQL 18.7 y 663/663 frontend, cero omitidas. El reporte saneado confirma `42703` desde ConfirmPurchase en la preparación histórica y la aserción de reversión en la línea 515. B-02 46155266263 corresponde a `a435500`. E4 para este candidato queda NOT_RUN. [CI](https://github.com/saintdeyb321/MediPOS/actions/runs/46221714296)
+
 <a id="run-33"></a>
 ## RUN-33 · MB01 v1.1 · candidato local
 

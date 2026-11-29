@@ -95,6 +95,30 @@ public sealed class ProductUnitConfigurationTests
         Assert.True(provisioning.Committed);
     }
 
+    [Fact]
+    public async Task PresentationPriceChangesUpdateVersionAndArePreservedByLegacyEdits()
+    {
+        var store = new Store(new(21, Existing()));
+        var handler = new ProductUnitConfigurationHandler(store, new Provisioning(), new BusinessRuleAuthorizationStub(), TimeProvider.System);
+        var actor = Guid.NewGuid();
+        var config = new ConfigureProductUnitsCommand(_tenant, _product, 21, Changes(store.State.Units), actor,
+            [new(store.State.Units[1].Id, new(4.25m, WholesalePresentationPrice.Unavailable, null))]);
+        var updated = await handler.HandleAsync(config, TestContext.Current.CancellationToken);
+        Assert.Equal(22u, updated.Version);
+        Assert.Single(store.State.Units, unit => unit.RetailPricePerPresentation == 4.25m);
+        Assert.Contains("presentationPrices", store.Audit!.AfterJson, StringComparison.Ordinal);
+        await Assert.ThrowsAsync<ApplicationErrorException>(() => handler.HandleAsync(config, TestContext.Current.CancellationToken));
+        await handler.HandleAsync(config with
+        {
+            ExpectedVersion = 22,
+            Units = [config.Units[0], config.Units[1] with { Name = "Caja pequeña" }],
+            PresentationPrices = null,
+        }, TestContext.Current.CancellationToken);
+        Assert.Equal(4.25m, store.State.Units[1].RetailPricePerPresentation);
+        Assert.Equal(WholesalePresentationPrice.Unavailable, store.State.Units[1].WholesalePriceMode);
+        Assert.Equal(2, store.Writes);
+    }
+
     private ProductUnit[] Existing() => [ProductUnit.Create(_tenant, _product, _tenant, "Base", 1m, true), ProductUnit.Create(_tenant, _product, _tenant, "Caja", 10m, false)];
     private static ProductUnitChange[] Changes(IReadOnlyList<ProductUnit> units) => units.Select(value => new ProductUnitChange(value.Id, value.Name, value.ConversionToBase, value.IsBaseUnit, value.IsActive)).ToArray();
     private sealed class Store(ProductUnitState state) : IProductUnitConfigurationStore

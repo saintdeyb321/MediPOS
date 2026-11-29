@@ -167,7 +167,7 @@ public sealed class IdentityPersistenceTests(PostgreSqlFixture fixture)
     }
 
     [Theory]
-    [InlineData("tue", "18:00", "09:00", "ck_work_schedules_window")]
+    [InlineData("tue", "24:00", "09:00", "ck_work_schedules_window")]
     [InlineData("tue", "09:00", "09:00", "ck_work_schedules_window")]
     [InlineData("tue", "09:00", "24:00", "ck_work_schedules_window")]
     [InlineData("invalid", "09:00", "18:00", "ck_work_schedules_day")]
@@ -183,6 +183,23 @@ public sealed class IdentityPersistenceTests(PostgreSqlFixture fixture)
             """, TestContext.Current.CancellationToken));
         Assert.Equal(PostgresErrorCodes.CheckViolation, error.SqlState);
         Assert.Equal(constraint, error.ConstraintName);
+    }
+
+    [Fact]
+    public async Task ExplicitOvernightWorkWindowPersistsInItsStartingDay()
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var services = IdentityAccessTestSetup.CreateServices(fixture);
+        await using var scope = services.CreateAsyncScope();
+        var setup = await IdentityAccessTestSetup.CreateAsync(scope.ServiceProvider, TenantRole.Pharmacist);
+        await scope.ServiceProvider.GetRequiredService<ReplaceWorkScheduleHandler>().HandleAsync(
+            new(setup.TenantId, setup.MembershipId, [new(DayOfWeek.Tuesday, new(22, 0), new(2, 0), true)], Guid.NewGuid()), token);
+        await using var context = fixture.CreateContext(setup.TenantId);
+        var window = await context.Set<WorkSchedule>().SingleAsync(w => w.MembershipId == setup.MembershipId, token);
+        Assert.Equal(DayOfWeek.Tuesday, window.DayOfWeek);
+        Assert.True(window.EndsNextDay);
+        Assert.True(window.Contains(DayOfWeek.Wednesday, new(1, 59)));
+        Assert.False(window.Contains(DayOfWeek.Wednesday, new(2, 0)));
     }
 
     [Fact]

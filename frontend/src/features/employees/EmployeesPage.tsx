@@ -22,6 +22,7 @@ import { windowLabel } from './schedule'
 import { useEmployeeWrite } from './useEmployeeWrite'
 import { EmployeeBranchesForm, EmployeeDeactivation, EmployeeScheduleForm } from './EmployeeForms'
 import { EmployeeInvitationsPanel } from './EmployeeInvitationsPanel'
+import { GmailDesignationsPanel } from './GmailDesignationsPanel'
 import '../../shared/styles/operations.css'
 
 export function EmployeesPage() {
@@ -35,7 +36,7 @@ function EmployeesWorkspace() {
   const offset = /^\d{1,5}$/.test(rawOffset) && Number(rawOffset) <= 10000 && Number(rawOffset) % 20 === 0 ? Number(rawOffset) : 0
   const selected = params.get('employee') ?? ''; const write = useEmployeeWrite(offset)
   const [reviewed, setReviewed] = useState(false)
-  const [section, setSection] = useState<'team' | 'invitations'>(params.has('invitationRequest') || params.has('invitationTarget') ? 'invitations' : 'team')
+  const [section, setSection] = useState<'team' | 'invitations' | 'gmail'>(params.has('invitationRequest') || params.has('invitationTarget') ? 'invitations' : 'team')
   const [invitationOpen, setInvitationOpen] = useState(false); const [drawerOpen, setDrawerOpen] = useState(false)
   const [tab, setTab] = useState<'profile' | 'branches' | 'schedule' | 'status'>('profile')
   const [task, setTask] = useState<'branches' | 'schedule' | 'status' | null>(null); const [dirty, setDirty] = useState(false)
@@ -55,7 +56,10 @@ function EmployeesWorkspace() {
   const taskEmployee = editSnapshot ?? employee
   const deactivationVerified = task === 'status' && editSnapshot?.isActive && write.observed?.isActive === false && sameId(write.observed.membershipId, editSnapshot.membershipId) && !write.pending && !write.busy
   const visibleEmployees = employees.data?.filter(row => row.displayName.toLocaleLowerCase('es-PE').includes(filter.toLocaleLowerCase('es-PE')))
-  return <div className="operations"><PageHeader icon={UsersRound} eyebrow="" title="Personal" action={<Button disabled={!http || write.locked} onClick={() => { setSection('invitations'); setInvitationOpen(true) }}>Invitar integrante</Button>} />
+  return <div className="operations"><PageHeader icon={UsersRound} eyebrow="" title="Personal" action={<Button disabled={!http || write.locked} onClick={() => {
+    if (w.session.preauthorizedEmployeeInvitations) setSection('gmail')
+    else { setSection('invitations'); setInvitationOpen(true) }
+  }}>Invitar integrante</Button>} />
     {!http && <Notice tone="warning">Esta pantalla requiere conexión HTTPS real.</Notice>}
     {write.error != null && <ApiErrorState error={write.error} title="No pudimos completar el cambio de acceso" />}
     {write.notice && <p role="status">{write.notice}</p>}
@@ -71,11 +75,13 @@ function EmployeesWorkspace() {
     {branches.isError && <ApiErrorState error={branches.error} retry={() => void branches.refetch()} title="No pudimos consultar las sucursales" />}
     <DataSection className="team-directory" tabs={<nav className="task-tabs" aria-label="Secciones de personal">
       <Button variant="quiet" aria-pressed={section === 'team'} onClick={() => setSection('team')}>Integrantes</Button>
+      {w.session.preauthorizedEmployeeInvitations && <Button variant="quiet" aria-pressed={section === 'gmail'} onClick={() => setSection('gmail')}>Acceso por Gmail</Button>}
       <Button variant="quiet" aria-pressed={section === 'invitations'} onClick={() => setSection('invitations')}>Invitaciones</Button>
     </nav>}
     toolbar={section === 'team' && <PageToolbar actions={<div className="segmented-control" role="group" aria-label="Vista de personal"><Button variant="quiet" aria-pressed={viewMode === 'cards'} onClick={() => setViewMode('cards')}><LayoutGrid size={18} aria-hidden="true" />Tarjetas</Button><Button variant="quiet" aria-pressed={viewMode === 'list'} onClick={() => setViewMode('list')}><List size={18} aria-hidden="true" />Lista</Button></div>}><SearchField label="Filtrar nombres de esta página" value={filter} onChange={event => setFilter(event.target.value)} /></PageToolbar>}
     footer={section === 'team' && <PageControls offset={offset} count={employees.isError ? undefined : employees.data?.length} busy={employees.isFetching || write.busy || Boolean(write.pending)} change={page} />}>
       <EmployeeInvitationsPanel active={section === 'invitations'} createOpen={invitationOpen} onCreateClose={() => setInvitationOpen(false)} onCreateOpen={() => { setSection('invitations'); setInvitationOpen(true) }} />
+      {w.session.preauthorizedEmployeeInvitations && section === 'gmail' && <GmailDesignationsPanel branches={complete ? branches.data : []} />}
       <div hidden={section !== 'team'}>
       {employees.isFetching && <p role="status">Consultando empleados…</p>}
       {employees.isError && <ApiErrorState error={employees.error} title="No pudimos consultar empleados" retry={() => void employees.refetch()} />}

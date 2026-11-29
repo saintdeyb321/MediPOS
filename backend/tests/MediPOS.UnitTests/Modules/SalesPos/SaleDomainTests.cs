@@ -57,6 +57,43 @@ public sealed class SaleDomainTests
         Assert.Equal(Parse(total), sale.TotalAmount);
     }
 
+    [Fact]
+    public void PresentationQuoteKeepsAnIndependentPriceBasisAndExplicitWholesaleAvailability()
+    {
+        var product = Product(Draft().TenantId, 2.125m, 1.75m);
+        var soldQuantity = 2m;
+        var baseQuantity = ProductUnit.ConvertExactly(soldQuantity, 10.125m);
+        var prices = new PresentationSalePrices(18m, WholesalePresentationPrice.Unavailable, null);
+        Assert.Equal(36m, SalePrice.Resolve(product, PriceKind.Retail, prices)!.Value.Total(soldQuantity, baseQuantity));
+        Assert.Null(SalePrice.Resolve(product, PriceKind.Wholesale, prices));
+        Assert.Equal(35.4375m, SalePrice.Resolve(product, PriceKind.Wholesale)!.Value.Total(soldQuantity, baseQuantity));
+        var wholesale = new PresentationSalePrices(null, WholesalePresentationPrice.Override, 14.5m);
+        Assert.Equal(29m, SalePrice.Resolve(product, PriceKind.Wholesale, wholesale)!.Value.Total(soldQuantity, baseQuantity));
+        Assert.Equal(43.0312m, SalePrice.Resolve(product, PriceKind.Retail, wholesale)!.Value.Total(soldQuantity, baseQuantity));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new PresentationSalePrices(1.00001m, WholesalePresentationPrice.Legacy, null));
+        Assert.Throws<ArgumentException>(() => new PresentationSalePrices(null, WholesalePresentationPrice.Unavailable, 14m));
+    }
+
+    [Fact]
+    public void ReviewedPresentationSnapshotKeepsItsBasisAndVersionWhenCatalogChanges()
+    {
+        var sale = Draft();
+        var product = Product(sale.TenantId, 2m);
+        var unit = Unit(product, 3m).WithSalePrices(new(1m, WholesalePresentationPrice.Override, .8m));
+        var line = SaleLine.CreateWithPresentationPrice(sale, product, unit, 2m, PriceKind.Retail, 37);
+        Assert.Equal(6m, line.BaseQuantity);
+        Assert.Equal(2m, line.LineTotal);
+        Assert.Equal(1m, line.UnitPriceSnapshot);
+        Assert.Equal(37L, line.PresentationPriceVersion);
+        var legacy = SaleLine.Create(sale, product, unit, 2m, PriceKind.Retail);
+        Assert.Null(legacy.PresentationPriceVersion);
+        Assert.Equal(12m, legacy.LineTotal);
+        product.UpdatePrices(4m, null);
+        line.ValidateSnapshots(sale);
+        Assert.Equal(2m, line.LineTotal);
+        Assert.Throws<ArgumentOutOfRangeException>(() => SaleLine.CreateWithPresentationPrice(sale, product, unit, 1m, PriceKind.Retail, 0));
+    }
+
     [Theory]
     [InlineData("0.5", "0.0001", "0")]
     [InlineData("1.5", "0.0001", "0.0002")]

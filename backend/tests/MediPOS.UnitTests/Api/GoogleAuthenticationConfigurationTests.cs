@@ -108,6 +108,59 @@ public sealed class GoogleAuthenticationConfigurationTests
         Assert.Null(await restarted.RetrieveAsync(fresh));
         await store.RemoveAsync(fresh); Assert.Null(await store.RetrieveAsync(fresh));
     }
+    [Fact]
+    public async Task PrivilegedTicketPollingDoesNotExtendIdleDeadline()
+    {
+        var clock = new Clock();
+        using var store = new ServerSessionTicketStore(clock);
+        var key = await store.StoreAsync(PrivilegedTicket(Guid.NewGuid(), clock.Now));
+        var idle = DateTimeOffset.FromUnixTimeSeconds(clock.Now.ToUnixTimeSeconds()).AddHours(4);
+        clock.Now = idle.AddTicks(-1);
+        var context = new Microsoft.AspNetCore.Http.DefaultHttpContext();
+        Assert.NotNull(await store.RetrieveAsync(key, context, TestContext.Current.CancellationToken));
+        Assert.Equal(idle, store.PrivilegedExpiry(context));
+        clock.Now = idle;
+        Assert.Null(await store.RetrieveAsync(key));
+    }
+
+    [Fact]
+    public async Task TrustedActivityIsIdentityScopedAndNeverExtendsAbsoluteLifetimeOrRestoresLogout()
+    {
+        var clock = new Clock();
+        using var store = new ServerSessionTicketStore(clock);
+        var user = Guid.NewGuid();
+        var absolute = DateTimeOffset.FromUnixTimeSeconds(clock.Now.ToUnixTimeSeconds()).AddHours(10);
+        var key = await store.StoreAsync(PrivilegedTicket(user, clock.Now));
+        var context = new Microsoft.AspNetCore.Http.DefaultHttpContext();
+        Assert.NotNull(await store.RetrieveAsync(key, context, TestContext.Current.CancellationToken));
+        for (var i = 0; i < 3; i++)
+        {
+            clock.Now = clock.Now.AddHours(3);
+            Assert.False(store.RegisterActivity(context, Guid.NewGuid()));
+            Assert.True(store.RegisterActivity(context, user));
+        }
+        Assert.Equal(absolute, store.PrivilegedExpiry(context));
+        clock.Now = absolute;
+        Assert.False(store.RegisterActivity(context, user));
+        Assert.Null(await store.RetrieveAsync(key));
+
+        key = await store.StoreAsync(PrivilegedTicket(user, clock.Now));
+        Assert.NotNull(await store.RetrieveAsync(key, context, TestContext.Current.CancellationToken));
+        await store.RemoveAsync(key);
+        Assert.False(store.RegisterActivity(context, user));
+        Assert.Null(await store.RetrieveAsync(key));
+    }
+
+    private static AuthenticationTicket PrivilegedTicket(Guid userId, DateTimeOffset issued)
+    {
+        var properties = new AuthenticationProperties();
+        ServerSessionTicketStore.ConfigurePrivileged(properties, issued);
+        var principal = new ClaimsPrincipal(new ClaimsIdentity([
+            new Claim(ClaimTypes.NameIdentifier, userId.ToString("D"), ClaimValueTypes.String, "MediPOS")],
+            GoogleAuthenticationRegistration.SessionScheme));
+        return new AuthenticationTicket(principal, properties, GoogleAuthenticationRegistration.SessionScheme);
+    }
+
     private sealed class Clock : TimeProvider
     { internal DateTimeOffset Now = DateTimeOffset.UtcNow; public override DateTimeOffset GetUtcNow() => Now; }
 }

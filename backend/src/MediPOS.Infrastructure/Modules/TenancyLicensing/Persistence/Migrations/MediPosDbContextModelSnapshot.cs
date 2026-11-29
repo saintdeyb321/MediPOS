@@ -1770,9 +1770,25 @@ namespace MediPOS.Infrastructure.Modules.TenancyLicensing.Persistence.Migrations
                         .HasColumnType("character varying(128)")
                         .HasColumnName("name");
 
+                    b.Property<decimal?>("RetailPricePerPresentation")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)")
+                        .HasColumnName("retail_price_per_presentation");
+
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid")
                         .HasColumnName("tenant_id");
+
+                    b.Property<int>("WholesalePriceMode")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("wholesale_price_mode");
+
+                    b.Property<decimal?>("WholesalePricePerPresentation")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)")
+                        .HasColumnName("wholesale_price_per_presentation");
 
                     b.HasKey("Id");
 
@@ -1791,6 +1807,8 @@ namespace MediPOS.Infrastructure.Modules.TenancyLicensing.Persistence.Migrations
                             t.HasCheckConstraint("ck_product_units_factor", "conversion_to_base > 0");
 
                             t.HasCheckConstraint("ck_product_units_name", "name ~ '[^[:space:]]' AND name = btrim(name)");
+
+                            t.HasCheckConstraint("ck_product_units_presentation_price", "(retail_price_per_presentation IS NULL OR retail_price_per_presentation BETWEEN 0 AND 99999999999999.9999) AND\n(wholesale_price_per_presentation IS NULL OR wholesale_price_per_presentation BETWEEN 0 AND 99999999999999.9999) AND\nwholesale_price_mode IN (0, 1, 2) AND\n(wholesale_price_mode = 1) = (wholesale_price_per_presentation IS NOT NULL)");
                         });
                 });
 
@@ -2672,7 +2690,7 @@ namespace MediPOS.Infrastructure.Modules.TenancyLicensing.Persistence.Migrations
                         {
                             t.HasCheckConstraint("ck_work_schedules_day", "day_of_week IN ('mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun')");
 
-                            t.HasCheckConstraint("ck_work_schedules_window", "start_time < end_time AND end_time < TIME '24:00:00'");
+                            t.HasCheckConstraint("ck_work_schedules_window", "start_time < TIME '24:00:00' AND end_time < TIME '24:00:00' AND start_time <> end_time");
                         });
                 });
 
@@ -4042,6 +4060,10 @@ namespace MediPOS.Infrastructure.Modules.TenancyLicensing.Persistence.Migrations
                         .HasColumnType("numeric(18,4)")
                         .HasColumnName("line_total");
 
+                    b.Property<long?>("PresentationPriceVersion")
+                        .HasColumnType("bigint")
+                        .HasColumnName("presentation_price_version");
+
                     b.Property<string>("PriceKind")
                         .IsRequired()
                         .HasMaxLength(16)
@@ -4095,6 +4117,8 @@ namespace MediPOS.Infrastructure.Modules.TenancyLicensing.Persistence.Migrations
                             t.HasCheckConstraint("ck_sale_lines_amounts", "unit_price_snapshot >= 0 AND unit_price_snapshot <= 99999999999999.9999 AND\nline_total >= 0 AND line_total <= 99999999999999.9999");
 
                             t.HasCheckConstraint("ck_sale_lines_identifiers", "id <> '00000000-0000-0000-0000-000000000000'::uuid AND product_unit_id_snapshot <> '00000000-0000-0000-0000-000000000000'::uuid");
+
+                            t.HasCheckConstraint("ck_sale_lines_presentation_price_version", "presentation_price_version IS NULL OR presentation_price_version BETWEEN 1 AND 4294967295");
 
                             t.HasCheckConstraint("ck_sale_lines_price_kind", "price_kind IN ('retail', 'wholesale')");
 

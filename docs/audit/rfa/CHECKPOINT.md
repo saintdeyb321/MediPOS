@@ -37,6 +37,33 @@ B4: B-02 ejecuta builds legacy y directo en jobs aislados. P0–P5 permanecen en
 
 Próxima acción: publicar un único SHA y despachar una vez B-02 y Backend validation sobre ese SHA. B-02 queda manual. Si falta su registro en la rama por defecto, usar el runner Linux aislado con el procedimiento de dos modos. Exigir P0–P5 en legacy, RECEIPT/CHECKOUT en directo y el gate PostgreSQL de apertura, transferencias y contención. Mantener el checkout directo opt-in hasta esa evidencia.
 
+### MB02 fundamentos sobre 1f63e74
+
+RUN-37 confirmó SQLSTATE 42703 durante ConfirmPurchase sobre esquema 34. El fixture ahora prepara los datos con el modelo EF correspondiente y usa las migraciones oficiales para llevar únicamente su base desechable a 34 antes de comparar el upgrade 34→37. Añadido 40→41 con comparación de filas y procedencia. La reversión de una comisión exige el importe opuesto. B-02 recupera el push limitado y conserva ambos modos. PG/E4 del candidato pendientes.
+
+| Frente | Operación y archivos | Dependencia pendiente |
+|---|---|---|
+| B1 | MODIFY autenticación Google y `ServerSessionTicketStore`, directorio de titularidad y proveedor React. ADD POST `/auth/activity` y migración 42 de turnos nocturnos. `ExtendedPrivilegedSessions` es opt-in, sin valor nuevo en configuración. | Reclamo Gmail preautorizado sin implementar. El ticket actual acota su UPDATE RLS al paso pendiente de aprobación. Hace falta un flujo aditivo con autorización persistida, acceso por identidad verificada (id/subject y correo), verificación vigente del emisor bajo lock de licencia, y un único commit de membresía, sedes, horario, auditoría y consumo. Probar rollback, revocación y carrera en PG como runtime. |
+| B2 | ADD resolución decimal en `SalePrice`. MODIFY selección de precio base común en `SaleLine` y `OfflineSaleProcessor`. La cotización de dominio distingue override, fallback legacy y mayorista indisponible. | Persistencia versionada, escritura de catálogo, snapshot con base del precio explícita en venta y offline v2 pendientes. Mantener API, cola v1 y precio base actuales mientras dichos consumidores no estén implementados y certificados. |
+
+Licencia por reloj servidor y categorías se conservan de la base. La migración 42 cambia exclusivamente el CHECK horario y admite solo ventanas positivas inferiores a 24 h. Su Down fallará al validar el CHECK anterior si existen turnos nocturnos. Sin cambios de GRANT ni migraciones aplicadas.
+
+**Estado MB02_FUNDAMENTOS_PARCIAL_CON_BLOQUEOS.** [RUN-38](VALIDATION.md#run-38--fundamentos-mb02-validación-local) acredita los checks locales. Publicar el candidato en la rama diagnóstica y comprobar el B-02 de push para ese SHA en ambos modos. Ejecutar una vez `Backend validation - PostgreSQL 18` por dispatch para el mismo SHA. Revisar primero `Historical34To37UpgradePreservesTwoTenantCommercialDataAndAddsEmptyInvitationStorage`, `Upgrade40To41PreservesPurchaseOriginsAndCommercialHistory`, la reversión de comisión del checkout directo, `ExplicitOvernightWorkWindowPersistsInItsStartingDay` y `PrivilegedEligibilityFindsOnlyOwnActiveOwnershipAndLeavesNoDiscoveryScope`. El siguiente cambio de B1 es caracterizar claim/revoke con los candados de `EmployeeInvitationHandler` y el rol runtime de `EmployeeInvitationStore`, antes de añadir la nueva modalidad. Sin activaciones ni MB03. Producción NO-GO.
+
+### MB02 · Segunda reanudación sobre 1f63e74
+
+**MB02_FUNDAMENTOS_PARCIAL_CON_BLOQUEOS.** GO para publicar como candidato de CI. Producción NO-GO.
+
+| Frente | Cambio candidato | Frontera pendiente |
+|---|---|---|
+| Prioridad 1 | Se preservan la expectativa de signo, la preparación histórica y el trigger B-02 de RUN-38. | Nueva ejecución aislada de ambas regresiones y B-02 legacy/direct. |
+| B1 | Gmail verificado preautorizado, diseño aditivo en migración 43, política específica de Owner y reclamante, revocación y replay de emisión. El callback OIDC abre ámbitos separados y la transacción de licencia coordina membresía, sucursales, turnos, auditoría y estado. El panel Owner recupera por GET con la intención original. | `Authentication:Google:PreauthorizedEmployeeInvitations` desactivado. Exigir la suite PostgreSQL aislada para concurrencia, expiración/rollback, alcance y revocación, y aceptación del callback con identidad verificada. Requiere `SELECT, INSERT, UPDATE (status, membership_id, completed_at)` sobre la tabla nueva al preparar el rol runtime de un destino autorizado. El fixture aislado ya concede esos permisos. |
+| B2 | Migración 44 añade precios opcionales de catálogo y versión del snapshot por presentación. `SaleLine` separa cantidad vendida de cantidad base y preserva snapshot y ticket. La edición interna tiene versión y auditoría con el lock de catálogo existente. La migración deja los registros existentes en modo legacy y bloquea Down si existe estado V2. | Quedan por conectar edición versionada de catálogo, revisión/checkout y eventos offline v2 junto al v1. Los contratos de venta actuales, el outbox y el flujo directo conservan comportamiento legacy. |
+
+[RUN-39](VALIDATION.md#run-39--fundamentos-mb02-segunda-reanudación) conserva los resultados locales y las fronteras sin ejecutar.
+
+Siguiente comprobación operativa: CI integral y B-02 sobre un único SHA publicado por el operador. Priorizar regresiones históricas y los fixtures `GmailDesignationPostgreSqlTests` y `Upgrade43To44KeepsLegacySaleAndCatalogPriceSemantics`. Para B2, conectar el editor al mismo `ProductUnitConfigurationHandler` y su versión, luego las proyecciones de POS y de catálogo offline y un evento versionado. Habilitar únicamente tras equivalencia de estos consumidores. No hay migraciones aplicadas en destinos operativos. Producción NO-GO.
+
 ## MB01 v1.1 · Control B
 
 **MB01_B_PARCIAL_CON_BLOQUEOS** sobre `caa21a581ed61de34ddbba733dbced382fc5725b`, rama `ci/postgres-diagnostics-8bc6b4c`. RUN-32 acredita F-010 y Compras en la base. B-02 quedó en 429 al adquirir CSRF. El candidato reutiliza CSRF en el arnés, incorpora los periodos de licencia y añade el directorio Owner de categorías. El reclamo preautorizado, la política de sesiones por rol y los precios por presentación siguen pendientes. Sin migraciones nuevas. [RUN-33](VALIDATION.md#run-33)

@@ -4,7 +4,7 @@ Proyecto opt-in fuera de la solución principal. xUnit y Testcontainers reutiliz
 
 ## Ejecución del operador
 
-En GitHub, ejecutar manualmente **B-02 isolated browser pilot** una vez sobre el SHA del candidato revisado y comprobar el resumen. GitHub exige que el workflow de dispatch exista en la rama por defecto. Si falta el registro en esa rama, usa el runner aislado descrito abajo. El workflow existente de backend y su gate son independientes. [Regla de dispatch](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow)
+En `ci/postgres-diagnostics-8bc6b4c`, GitHub inicia **B-02 isolated browser pilot** si el push cambia el workflow o `backend/tests/MediPOS.E2E/**`. Comprueba el resumen del SHA revisado y evita un segundo dispatch si ya se inició por push. Para otros cambios, ejecuta el dispatch una sola vez si está disponible. Si falta el registro en la rama por defecto, usa el runner aislado descrito abajo. El workflow existente de backend y su gate son independientes. [Regla de dispatch](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow)
 
 Si el workflow aún no se puede despachar, usar el mismo proyecto desde un checkout limpio del SHA revisado en un runner Linux autorizado. Requiere Docker local operativo por socket Unix, Bash, PowerShell 7 para el instalador, SDK 10.0.402 activo y Node 24.18.1. Usar un perfil de runner sin credenciales privadas, overrides de ASP.NET/PostgreSQL/Docker ni archivo `.testcontainers.properties`. Descarga de herramientas e imagen oficial solo en ese runner.
 

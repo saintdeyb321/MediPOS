@@ -33,12 +33,13 @@ public static class EvaluateOperationalAccess
 
         var local = TimeZoneInfo.ConvertTime(at, Lima);
         var time = TimeOnly.FromDateTime(local.DateTime);
+        var date = DateOnly.FromDateTime(local.DateTime);
         var end = snapshot.Schedule
             .Where(window => window.TenantId == tenantId && window.MembershipId == membership.Id && window.Contains(local.DayOfWeek, time))
-            .Select(window => (TimeOnly?)window.EndTime).Max();
+            .Select(window => (DateTime?)window.EndDate(date).ToDateTime(window.EndTime)).Max();
         var withinSchedule = end.HasValue;
         DateTimeOffset? shiftEnd = end is { } until && membership.Role != TenantRole.Owner
-            ? new DateTimeOffset(local.Date.Add(until.ToTimeSpan()), local.Offset).ToUniversalTime() : null;
+            ? new DateTimeOffset(until, local.Offset).ToUniversalTime() : null;
         var license = snapshot.License;
         var context = new AccessContext(userId, tenantId, membership.Id, membership.Role, branchId, membership.IsActive,
             snapshot.BranchAssigned, license?.Status, license?.StartsAt, license?.ExpiresAt, withinSchedule, at.ToUniversalTime(), shiftEnd);

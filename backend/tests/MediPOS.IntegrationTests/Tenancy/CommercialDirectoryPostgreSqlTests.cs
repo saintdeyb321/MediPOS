@@ -83,6 +83,28 @@ public sealed class CommercialDirectoryPostgreSqlTests(PostgreSqlFixture fixture
     }
 
     [Fact]
+    public async Task PrivilegedEligibilityFindsOnlyOwnActiveOwnershipAndLeavesNoDiscoveryScope()
+    {
+        await using var services = IdentityAccessTestSetup.CreateServices(fixture);
+        await using var ownerSeed = services.CreateAsyncScope();
+        var owner = await IdentityAccessTestSetup.CreateAsync(ownerSeed.ServiceProvider, TenantRole.Owner);
+        await using var staffSeed = services.CreateAsyncScope();
+        var staff = await IdentityAccessTestSetup.CreateAsync(staffSeed.ServiceProvider, TenantRole.Cashier);
+
+        await using var scope = services.CreateAsyncScope();
+        var reader = scope.ServiceProvider.GetRequiredService<IActiveOwnerDirectory>();
+        var context = scope.ServiceProvider.GetRequiredService<MediPosDbContext>();
+        await context.Database.OpenConnectionAsync(Token);
+        Assert.True(await reader.HasActiveOwnershipAsync(owner.UserId, Token));
+        Assert.False(await reader.HasActiveOwnershipAsync(staff.UserId, Token));
+        Assert.False(await reader.HasActiveOwnershipAsync(Guid.NewGuid(), Token));
+        Assert.Null(context.SelectedTenantId);
+        await using var command = context.Database.GetDbConnection().CreateCommand();
+        command.CommandText = "SELECT COALESCE(current_setting('medipos.discovery_user_id', true), '')";
+        Assert.Equal("", await command.ExecuteScalarAsync(Token));
+    }
+
+    [Fact]
     public async Task SelfDiscoveryPolicyDoesNotAuthorizePrivateReadsOrWritesAndLocalIdentityExpires()
     {
         var (a, _) = await TenantIsolationTestData.CreatePairAsync(fixture);

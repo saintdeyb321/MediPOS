@@ -39,8 +39,21 @@ public sealed class SaleLine
     public PriceKind PriceKind { get; private set; }
     public decimal UnitPriceSnapshot { get; private set; }
     public decimal LineTotal { get; private set; }
+    // Null identifies a v1 price per base unit. A value captures the locked catalog
+    // configuration version for an independently priced presentation.
+    public long? PresentationPriceVersion { get; private set; }
 
-    public static SaleLine Create(Sale sale, BusinessProduct product, ProductUnit unit, decimal quantity, PriceKind priceKind)
+    public static SaleLine Create(Sale sale, BusinessProduct product, ProductUnit unit, decimal quantity, PriceKind priceKind) =>
+        CreateCore(sale, product, unit, quantity, priceKind, null);
+
+    // Existing HTTP and offline_v1 callers deliberately select Create().
+    public static SaleLine CreateWithPresentationPrice(Sale sale, BusinessProduct product, ProductUnit unit, decimal quantity, PriceKind priceKind, uint configurationVersion)
+    {
+        ArgumentOutOfRangeException.ThrowIfZero(configurationVersion);
+        return CreateCore(sale, product, unit, quantity, priceKind, configurationVersion);
+    }
+
+    private static SaleLine CreateCore(Sale sale, BusinessProduct product, ProductUnit unit, decimal quantity, PriceKind priceKind, uint? configurationVersion)
     {
         ArgumentNullException.ThrowIfNull(sale);
         ArgumentNullException.ThrowIfNull(product);
@@ -50,12 +63,8 @@ public sealed class SaleLine
             throw new ArgumentException("Sale, product and presentation ownership must match.");
         if (!product.IsActive || !unit.IsActive) throw new ArgumentException("Product and presentation must be active.");
         ValidateQuantity(quantity);
-        var price = priceKind switch
-        {
-            PriceKind.Retail => product.RetailPrice,
-            PriceKind.Wholesale => product.WholesalePrice ?? throw new ArgumentException("Wholesale price is unavailable."),
-            _ => throw new ArgumentOutOfRangeException(nameof(priceKind)),
-        };
+        var price = SalePrice.Resolve(product, priceKind, configurationVersion.HasValue ? unit.SalePrices() : null)
+            ?? throw new ArgumentException("Wholesale price is unavailable.");
         var baseQuantity = unit.ToBaseQuantity(quantity);
         ValidateQuantity(baseQuantity); // Reject values that PostgreSQL would round; never round stock quantities.
         return new SaleLine
@@ -71,8 +80,9 @@ public sealed class SaleLine
             UnitNameSnapshot = unit.Name,
             ConversionToBaseSnapshot = unit.ConversionToBase,
             PriceKind = priceKind,
-            UnitPriceSnapshot = price,
-            LineTotal = CalculateTotal(baseQuantity, price),
+            UnitPriceSnapshot = price.Amount,
+            PresentationPriceVersion = price.PerPresentation ? configurationVersion : null,
+            LineTotal = CalculateTotal(price.PerPresentation ? quantity : baseQuantity, price.Amount),
         };
     }
 
@@ -83,13 +93,14 @@ public sealed class SaleLine
             ProductUnitIdSnapshot == Guid.Empty || !Enum.IsDefined(PriceKind) ||
             string.IsNullOrWhiteSpace(ProductNameSnapshot) || ProductNameSnapshot.Length > 256 ||
             string.IsNullOrWhiteSpace(UnitNameSnapshot) || UnitNameSnapshot.Length > 128 ||
+            PresentationPriceVersion is <= 0 or > uint.MaxValue ||
             UnitPriceSnapshot < 0 || UnitPriceSnapshot > Sale.MaximumAmount || decimal.Round(UnitPriceSnapshot, 4) != UnitPriceSnapshot)
             throw new ArgumentException("Invalid sale line snapshots.");
         ValidateQuantity(Quantity);
         ValidateQuantity(BaseQuantity);
         ValidateQuantity(ConversionToBaseSnapshot);
         if (ProductUnit.ConvertExactly(Quantity, ConversionToBaseSnapshot) != BaseQuantity ||
-            CalculateTotal(BaseQuantity, UnitPriceSnapshot) != LineTotal)
+            CalculateTotal(PresentationPriceVersion.HasValue ? Quantity : BaseQuantity, UnitPriceSnapshot) != LineTotal)
             throw new ArgumentException("Sale line quantities and amount must match their exact snapshots.");
     }
 

@@ -139,6 +139,11 @@ public sealed class PostgreSqlFixture : IAsyncLifetime
             GRANT UPDATE (status, destination_cash_session_id, received_at, received_by_actor_id) ON cash_transfers TO medipos_test_runtime;
             """;
         await command.ExecuteNonQueryAsync(timeout.Token);
+        command.CommandText = """
+            GRANT SELECT, INSERT, UPDATE (status, membership_id, completed_at)
+            ON public.gmail_employee_designations TO medipos_test_runtime;
+            """;
+        await command.ExecuteNonQueryAsync(timeout.Token);
         command.CommandText = EmployeeInvitationRuntimeGrant;
         await command.ExecuteNonQueryAsync(timeout.Token);
         _runtimeConnectionString = new NpgsqlConnectionStringBuilder(_container.GetConnectionString())

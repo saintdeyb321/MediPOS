@@ -52,6 +52,9 @@ internal sealed class ProductUnitConfigurationStore(MediPosDbContext context) : 
                 if (original.ConversionToBase != desired.ConversionToBase || original.IsBaseUnit != desired.IsBaseUnit) throw new InvalidOperationException("Existing conversion is immutable.");
                 context.Entry(original).Property(value => value.Name).CurrentValue = desired.Name;
                 context.Entry(original).Property(value => value.IsActive).CurrentValue = desired.IsActive;
+                context.Entry(original).Property(value => value.RetailPricePerPresentation).CurrentValue = desired.RetailPricePerPresentation;
+                context.Entry(original).Property(value => value.WholesalePricePerPresentation).CurrentValue = desired.WholesalePricePerPresentation;
+                context.Entry(original).Property(value => value.WholesalePriceMode).CurrentValue = desired.WholesalePriceMode;
             }
         }
         context.AddAudit(audit, tenantId, AuditAction.BusinessProductUnitsChanged, productId);

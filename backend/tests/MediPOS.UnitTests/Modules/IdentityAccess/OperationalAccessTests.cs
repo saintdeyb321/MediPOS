@@ -52,6 +52,22 @@ public sealed class OperationalAccessTests
     }
 
     [Fact]
+    public void OvernightShiftCarriesIntoNextLimaDayAndEndsExclusively()
+    {
+        var setup = Create();
+        var window = WorkSchedule.Create(setup.Membership.TenantId, setup.Membership.Id, setup.Membership.TenantId,
+            DayOfWeek.Monday, new(22, 0), new(2, 0), endsNextDay: true);
+        var snapshot = setup.Snapshot with { Schedule = [window] };
+        var end = new DateTimeOffset(2026, 10, 6, 7, 0, 0, TimeSpan.Zero);
+        OperationalAccessResult At(DateTimeOffset instant) => EvaluateOperationalAccess.Evaluate(setup.Membership.UserId,
+            setup.Membership.TenantId, setup.BranchId, instant, snapshot);
+        Assert.False(At(end.AddHours(-4).AddTicks(-1)).IsAllowed);
+        Assert.Equal(end, At(end.AddHours(-4)).Context!.ScheduleEndsAtUtc);
+        Assert.Equal(end, At(end.AddTicks(-1)).Context!.ScheduleEndsAtUtc);
+        Assert.False(At(end).IsAllowed);
+    }
+
+    [Fact]
     public void LimaDayCanDifferFromUtcDay()
     {
         var setup = Create();

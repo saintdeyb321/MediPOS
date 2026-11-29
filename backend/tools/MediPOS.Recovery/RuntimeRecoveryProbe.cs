@@ -72,7 +72,7 @@ public static class RuntimeRecoveryProbe
     {
         ArgumentOutOfRangeException.ThrowIfNegative(storedTenantRows);
         // Snapshot comparison verifies stored rows. This probe never fabricates an Owner or ticket scope.
-        return table == "employee_invitations" ? 0 : storedTenantRows;
+        return table is "employee_invitations" or "gmail_employee_designations" ? 0 : storedTenantRows;
     }
 }
 
@@ -80,7 +80,7 @@ public static class RuntimeRecoveryProbe
 public sealed record RuntimeVisibility(int? TenantOrdinal, long ExpectedRows, long VisibleRows, long ForeignRows);
 public sealed record RuntimeTableEvidence(string Table, RuntimeVisibility[] Checks)
 {
-    public string ReadScope => Table == "employee_invitations" ? "ACTORLESS_DENIAL_ONLY" : "TENANT_ROWS";
+    public string ReadScope => Table is "employee_invitations" or "gmail_employee_designations" ? "ACTORLESS_DENIAL_ONLY" : "TENANT_ROWS";
     public string CrossTenantCoverage => ReadScope == "ACTORLESS_DENIAL_ONLY" ? "ACTOR_CONTEXT_NOT_EXERCISED" : Checks.Length == 2 ?
         (Checks.All(check => check.ExpectedRows > 0) ? "SELECTED_PAIR_ROWS_PRESENT" : "SELECTED_PAIR_ROWS_INCOMPLETE") :
         (Checks[0].TenantOrdinal is null ? "NO_TENANTS" : "SINGLE_TENANT_ONLY");

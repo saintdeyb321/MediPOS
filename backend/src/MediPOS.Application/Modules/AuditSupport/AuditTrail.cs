@@ -76,6 +76,6 @@ public static class AuditTrail
     {
         windows = windows.OrderBy(value => WorkDayCodes.ToCode(value.DayOfWeek), StringComparer.Ordinal)
             .ThenBy(value => value.StartTime).ThenBy(value => value.EndTime)
-            .Select(value => new { day = WorkDayCodes.ToCode(value.DayOfWeek), startTime = value.StartTime, endTime = value.EndTime }).ToArray(),
+            .Select(value => new { day = WorkDayCodes.ToCode(value.DayOfWeek), startTime = value.StartTime, endTime = value.EndTime, endsNextDay = value.EndsNextDay }).ToArray(),
     }, JsonOptions);
 }

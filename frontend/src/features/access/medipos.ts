@@ -17,6 +17,15 @@ export function parseSession(data: unknown): Session {
     assert(optionalDate(value.expiresAtUtc) && date(value.serverTimeUtc))
     result.expiresAtUtc = value.expiresAtUtc as string | null; result.serverTimeUtc = value.serverTimeUtc as string
   }
+  if (value.activityExpiresAtUtc !== undefined) {
+    assert(typeof result.expiresAtUtc === 'string' && date(value.activityExpiresAtUtc) &&
+      Date.parse(value.activityExpiresAtUtc as string) <= Date.parse(result.expiresAtUtc))
+    result.activityExpiresAtUtc = value.activityExpiresAtUtc as string
+  }
+  if (value.preauthorizedEmployeeInvitations !== undefined) {
+    assert(typeof value.preauthorizedEmployeeInvitations === 'boolean')
+    result.preauthorizedEmployeeInvitations = value.preauthorizedEmployeeInvitations
+  }
   return result
 }
 export function parseTenants(data: unknown): TenantPage {

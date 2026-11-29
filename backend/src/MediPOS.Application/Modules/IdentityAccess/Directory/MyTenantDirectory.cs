@@ -11,6 +11,11 @@ public interface IMyTenantDirectoryReader
 {
     Task<MyTenantPage> ReadAsync(Guid userId, Guid? afterTenantId, int limit, CancellationToken token);
 }
+public interface IActiveOwnerDirectory
+{
+    Task<bool> HasActiveOwnershipAsync(Guid userId, CancellationToken token);
+}
+
 public sealed class ListMyTenantsHandler(IAuthenticatedMediPosUser user, IMyTenantDirectoryReader reader)
 {
     public async Task<MyTenantPage> HandleAsync(Guid? afterTenantId, int limit, CancellationToken token)

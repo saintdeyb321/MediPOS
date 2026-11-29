@@ -13,6 +13,21 @@ public sealed class ProductUnit
     public decimal ConversionToBase { get; private set; }
     public bool IsBaseUnit { get; private set; }
     public bool IsActive { get; private set; }
+    public decimal? RetailPricePerPresentation { get; private set; }
+    public decimal? WholesalePricePerPresentation { get; private set; }
+    public WholesalePresentationPrice WholesalePriceMode { get; private set; }
+
+    public PresentationSalePrices SalePrices() => new(RetailPricePerPresentation, WholesalePriceMode, WholesalePricePerPresentation);
+
+    public ProductUnit WithSalePrices(PresentationSalePrices prices)
+    {
+        ArgumentNullException.ThrowIfNull(prices);
+        var unit = WithPresentation(Name, IsActive);
+        unit.RetailPricePerPresentation = prices.Retail;
+        unit.WholesalePricePerPresentation = prices.Wholesale;
+        unit.WholesalePriceMode = prices.WholesaleMode;
+        return unit;
+    }
 
     public static ProductUnit Create(Guid tenantId, Guid businessProductId, Guid productTenantId,
         string name, decimal conversionToBase, bool isBaseUnit, bool isActive = true)
@@ -53,6 +68,9 @@ public sealed class ProductUnit
         ConversionToBase = ConversionToBase,
         IsBaseUnit = IsBaseUnit,
         IsActive = isActive,
+        RetailPricePerPresentation = RetailPricePerPresentation,
+        WholesalePricePerPresentation = WholesalePricePerPresentation,
+        WholesalePriceMode = WholesalePriceMode,
     };
 
     // Also validates historical presentation snapshots without requiring a surviving ProductUnit entity.

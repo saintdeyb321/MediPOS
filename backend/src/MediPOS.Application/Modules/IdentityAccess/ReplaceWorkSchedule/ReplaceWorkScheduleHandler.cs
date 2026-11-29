@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using MediPOS.Application.Errors;
 using MediPOS.Application.Modules.AuditSupport;
 using MediPOS.Application.Modules.IdentityAccess.OperationalAccess;
@@ -7,7 +8,7 @@ using MediPOS.Domain.Modules.IdentityAccess;
 
 namespace MediPOS.Application.Modules.IdentityAccess.ReplaceWorkSchedule;
 
-public sealed record WorkWindow(DayOfWeek DayOfWeek, TimeOnly StartTime, TimeOnly EndTime);
+public sealed record WorkWindow(DayOfWeek DayOfWeek, TimeOnly StartTime, TimeOnly EndTime, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool EndsNextDay = false);
 // ActorId is supplied by the authenticated server caller, never a freely bound HTTP field.
 public sealed record ReplaceWorkScheduleCommand(Guid TenantId, Guid MembershipId, IReadOnlyList<WorkWindow> Windows, Guid ActorId);
 
@@ -35,7 +36,7 @@ public sealed class ReplaceWorkScheduleHandler(IIdentityAccessStore store, ITena
         try
         {
             schedule = requested.Select(window => WorkSchedule.Create(command.TenantId, membership.Id, membership.TenantId,
-                window.DayOfWeek, window.StartTime, window.EndTime)).ToArray();
+                window.DayOfWeek, window.StartTime, window.EndTime, window.EndsNextDay)).ToArray();
         }
         catch (ArgumentException) { throw new ApplicationErrorException(ApplicationErrors.InvalidRequest); }
         var existing = await store.FindWorkScheduleAsync(command.TenantId, membership.Id, cancellationToken).ConfigureAwait(false);

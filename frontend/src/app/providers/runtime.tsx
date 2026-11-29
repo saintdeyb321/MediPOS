@@ -31,6 +31,31 @@ function SessionBoundary({ runtime, children }: { runtime: Runtime; children: Re
       setExpired(true)
     }
   }), [queryClient, runtime.http])
+  useEffect(() => {
+    const http = runtime.http
+    if (!http) return
+    const controller = new AbortController()
+    let lastSignalAt = -Infinity
+    let lastSessionKey = ''
+    const signalActivity = (event: Event) => {
+      if (!event.isTrusted || document.visibilityState !== 'visible') return
+      const session = queryClient.getQueryData<Session | null>(['session'])
+      if (!session?.activityExpiresAtUtc) return
+      const sessionKey = session.userId + '/' + session.expiresAtUtc
+      const now = performance.now()
+      if (sessionKey === lastSessionKey && now - lastSignalAt < 60_000) return
+      lastSessionKey = sessionKey
+      lastSignalAt = now
+      void http.request('/auth/activity', { method: 'POST', signal: controller.signal }).catch(() => {})
+    }
+    window.addEventListener('pointerdown', signalActivity, { passive: true })
+    window.addEventListener('keydown', signalActivity)
+    return () => {
+      controller.abort()
+      window.removeEventListener('pointerdown', signalActivity)
+      window.removeEventListener('keydown', signalActivity)
+    }
+  }, [queryClient, runtime.http])
   return <AuthContext.Provider value={{ expired, reset: () => setExpired(false) }}>{children}</AuthContext.Provider>
 }
 export function RuntimeProvider({ runtime, children }: { runtime: Runtime; children: ReactNode }) {

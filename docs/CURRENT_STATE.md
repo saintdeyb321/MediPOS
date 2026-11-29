@@ -1,6 +1,10 @@
 # Estado actual de MediPOS
 
-**MB02 · Cierre comercial.** Candidato sobre `9d5742d` con documento de apertura de inventario, plantilla separada y B-02 en modos legacy y directo. La validación PostgreSQL de la migración 41 y la aceptación E4 requieren runner aislado. [Checkpoint](audit/rfa/CHECKPOINT.md) · [RUN-36](audit/rfa/VALIDATION.md#run-36). Producción NO-GO.
+**MB02 · Segunda reanudación de fundamentos.** Candidato sobre `1f63e74`. Gmail verificado preautorizado preparado y desactivado, con políticas de reclamo y migración 43. Precios por presentación y snapshots preparados en dominio y esquema 44. Catálogo editable, POS y offline v2 siguen pendientes para habilitación. PostgreSQL/E4 del candidato pendientes. [Checkpoint](audit/rfa/CHECKPOINT.md#mb02--segunda-reanudación-sobre-1f63e74). Producción NO-GO.
+
+**Histórico MB02 · Fundamentos, candidato parcial sobre `1f63e74`.** RUN-37 acreditó 2714 unitarias, 8 arquitectura, 910/912 PostgreSQL 18.7 y 663 frontend. Quedan por revalidar reversión de comisión y upgrades 34→37 y 40→41. Sesiones privilegiadas preparadas con opt-in desactivado, turno nocturno con migración 42 pendiente y cálculo de precio por presentación solo en dominio. Reclamo Gmail preautorizado, persistencia versionada de precios y consumidores online/offline pendientes. [Checkpoint](audit/rfa/CHECKPOINT.md#mb02-fundamentos-sobre-1f63e74) · [RUN-37](audit/rfa/VALIDATION.md#run-37--ci-comercial-sobre-1f63e74). Producción NO-GO.
+
+**Histórico MB02 · Cierre comercial.** Candidato sobre `9d5742d` con documento de apertura de inventario, plantilla separada y B-02 en modos legacy y directo. La validación PostgreSQL de la migración 41 y la aceptación E4 requieren runner aislado. [Checkpoint](audit/rfa/CHECKPOINT.md) · [RUN-36](audit/rfa/VALIDATION.md#run-36). Producción NO-GO.
 
 **Histórico MB02 · Primer candidato B3–B4.** Base `0850958faf8ee9d3ae15c3c8943bfcf856f62506`. Recepción y checkout directos con recuperación por constancia están preparados como rutas candidatas del frontend. La configuración ordinaria del frontend sigue usando el flujo legacy. PostgreSQL/E4 del candidato y origen de inventario de apertura siguen pendientes. [Checkpoint](audit/rfa/CHECKPOINT.md) · [Evidencia](audit/rfa/VALIDATION.md#run-35)
 

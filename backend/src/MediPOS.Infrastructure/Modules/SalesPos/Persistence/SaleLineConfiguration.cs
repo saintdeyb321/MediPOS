@@ -22,6 +22,7 @@ internal sealed class SaleLineConfiguration : IEntityTypeConfiguration<SaleLine>
                 unit_price_snapshot >= 0 AND unit_price_snapshot <= 99999999999999.9999 AND
                 line_total >= 0 AND line_total <= 99999999999999.9999
                 """);
+            table.HasCheckConstraint("ck_sale_lines_presentation_price_version", "presentation_price_version IS NULL OR presentation_price_version BETWEEN 1 AND 4294967295");
             table.HasCheckConstraint("ck_sale_lines_price_kind", "price_kind IN ('retail', 'wholesale')");
             table.HasCheckConstraint("ck_sale_lines_snapshots", "product_name_snapshot ~ '[^[:space:]]' AND unit_name_snapshot ~ '[^[:space:]]'");
             table.HasCheckConstraint("ck_sale_lines_identifiers", "id <> '00000000-0000-0000-0000-000000000000'::uuid AND product_unit_id_snapshot <> '00000000-0000-0000-0000-000000000000'::uuid");
@@ -41,6 +42,7 @@ internal sealed class SaleLineConfiguration : IEntityTypeConfiguration<SaleLine>
         builder.Property(value => value.PriceKind).HasColumnName("price_kind").HasMaxLength(16)
             .HasConversion(value => PriceKindCodes.ToCode(value), value => PriceKindCodes.FromCode(value));
         builder.Property(value => value.UnitPriceSnapshot).HasColumnName("unit_price_snapshot").HasPrecision(18, 4);
+        builder.Property(value => value.PresentationPriceVersion).HasColumnName("presentation_price_version");
         builder.Property(value => value.LineTotal).HasColumnName("line_total").HasPrecision(18, 4);
         builder.HasOne<Sale>().WithMany(value => value.Lines).HasForeignKey(value => new { value.TenantId, value.SaleId })
             .HasPrincipalKey(value => new { value.TenantId, value.Id }).OnDelete(DeleteBehavior.Restrict);

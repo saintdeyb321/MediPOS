@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json.Serialization;
 using MediPOS.Domain.Modules.SalesPos;
 
 namespace MediPOS.Application.Modules.SalesPos;
@@ -7,10 +8,10 @@ namespace MediPOS.Application.Modules.SalesPos;
 public sealed record InternalTicketCurrentDisplay(Guid TenantId, string BusinessName, Guid LegalEntityId, string LegalName,
     string Ruc, Guid BranchId, string BranchName, Guid SellerMembershipId, Guid SellerUserId, string SellerDisplayName);
 public sealed record InternalTicketLine(string ProductName, string UnitName, decimal Quantity, decimal BaseQuantity,
-    decimal ConversionToBase, decimal UnitPrice, string PriceKind, decimal LineTotal)
+    decimal ConversionToBase, decimal UnitPrice, string PriceKind, decimal LineTotal,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? PresentationPriceVersion = null)
 {
-    // SaleLine.UnitPriceSnapshot is a price per base unit; LineTotal uses BaseQuantity, not Quantity.
-    public string UnitPriceBasis { get; } = "BASE_UNIT";
+    public string UnitPriceBasis => PresentationPriceVersion.HasValue ? "PRESENTATION" : "BASE_UNIT";
 }
 public sealed record InternalTicketPayment(string Method, decimal Amount);
 public sealed record InternalTicketSnapshot(Sale Sale, IReadOnlyList<SalePayment> Payments, InternalTicketCurrentDisplay CurrentDisplayData);
@@ -39,7 +40,7 @@ public sealed record InternalTicket(Guid SaleId, Guid CashSessionId, string Tick
             string.IsNullOrWhiteSpace(display.BranchName) || string.IsNullOrWhiteSpace(display.SellerDisplayName))
             throw new ArgumentException("Current display data must belong to the sale's business, branch and seller.", nameof(snapshot));
         var lines = sale.Lines.OrderBy(line => line.Id).Select(line => new InternalTicketLine(line.ProductNameSnapshot, line.UnitNameSnapshot,
-            line.Quantity, line.BaseQuantity, line.ConversionToBaseSnapshot, line.UnitPriceSnapshot, PriceKindCodes.ToCode(line.PriceKind), line.LineTotal)).ToArray();
+            line.Quantity, line.BaseQuantity, line.ConversionToBaseSnapshot, line.UnitPriceSnapshot, PriceKindCodes.ToCode(line.PriceKind), line.LineTotal, line.PresentationPriceVersion)).ToArray();
         var payments = snapshot.Payments.OrderBy(payment => PaymentMethodCodes.ToCode(payment.Method), StringComparer.Ordinal)
             .Select(payment => new InternalTicketPayment(PaymentMethodCodes.ToCode(payment.Method), payment.Amount)).ToArray();
         // Full UUID prevents ambiguous truncation without introducing a fiscal sequence or numbering table.

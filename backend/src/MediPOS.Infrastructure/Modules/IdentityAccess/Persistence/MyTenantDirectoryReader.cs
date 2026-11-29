@@ -7,8 +7,20 @@ using Npgsql;
 
 namespace MediPOS.Infrastructure.Modules.IdentityAccess.Persistence;
 
-internal sealed class MyTenantDirectoryReader(MediPosDbContext context, MediPOS.Application.Tenancy.ITenantDataContext tenantContext) : IMyTenantDirectoryReader
+internal sealed class MyTenantDirectoryReader(MediPosDbContext context, MediPOS.Application.Tenancy.ITenantDataContext tenantContext) : IMyTenantDirectoryReader, IActiveOwnerDirectory
 {
+    public async Task<bool> HasActiveOwnershipAsync(Guid userId, CancellationToken token)
+    {
+        if (userId == Guid.Empty || context.Database.CurrentTransaction is not null || tenantContext.TenantId.HasValue)
+            throw new InvalidOperationException("Invalid active ownership scope.");
+        await using var transaction = await context.Database.BeginTransactionAsync(token).ConfigureAwait(false);
+        await context.Database.ExecuteSqlInterpolatedAsync($"SELECT set_config('medipos.discovery_user_id', {userId.ToString("D")}, true)", token).ConfigureAwait(false);
+        var active = await context.Memberships.IgnoreQueryFilters()
+            .AnyAsync(row => row.UserId == userId && row.IsActive && row.Role == TenantRole.Owner, token).ConfigureAwait(false);
+        await transaction.CommitAsync(token).ConfigureAwait(false);
+        return active;
+    }
+
     public async Task<MyTenantPage> ReadAsync(Guid userId, Guid? afterTenantId, int limit, CancellationToken token)
     {
         if (userId == Guid.Empty || afterTenantId == Guid.Empty || limit is < 1 or > 100 || context.Database.CurrentTransaction is not null || tenantContext.TenantId.HasValue)
