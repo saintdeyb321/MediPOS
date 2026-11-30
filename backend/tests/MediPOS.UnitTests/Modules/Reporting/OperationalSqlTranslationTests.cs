@@ -1,3 +1,4 @@
+using MediPOS.Application.Modules.Reporting.GetOwnerCommissionsReport;
 using MediPOS.Application.Modules.Reporting.Operational;
 using MediPOS.Application.Tenancy;
 using MediPOS.Infrastructure.Persistence;
@@ -102,6 +103,23 @@ public sealed class OperationalSqlTranslationTests
             Assert.Contains("public.report_lot_capital4", sql, StringComparison.Ordinal);
             Assert.Contains("inventory_opening_lines", sql, StringComparison.Ordinal);
         }
+    }
+
+    [Fact]
+    public void CommissionRankingUsesOneBoundedServerAggregationWithTheScopedLedger()
+    {
+        using var context = Context();
+        var now = new DateTimeOffset(2026, 10, 6, 5, 0, 0, TimeSpan.Zero);
+        var request = new OwnerCommissionsReadRequest(Scope(context).TenantId, Guid.NewGuid(), null, null, now, now.AddDays(1), 20, 1, true);
+        var rows = OwnerCommissionsReportQueries.Rows(context.CommissionEntries, context.Sales, context.Memberships,
+            context.Users, context.BusinessProducts, request);
+        var sql = OwnerCommissionsReportQueries.SellerRanking(rows).ToQueryString();
+        Assert.Contains("GROUP BY", sql, StringComparison.Ordinal);
+        Assert.Contains("HAVING", sql, StringComparison.Ordinal);
+        Assert.Contains("LIMIT", sql, StringComparison.Ordinal);
+        Assert.Contains("commission_entries", sql, StringComparison.Ordinal);
+        Assert.Contains("branch_id", sql, StringComparison.Ordinal);
+        Assert.DoesNotContain("OFFSET", sql, StringComparison.Ordinal);
     }
 
     private static MediPosDbContext Context() => new(new DbContextOptionsBuilder<MediPosDbContext>()

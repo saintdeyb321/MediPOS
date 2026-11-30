@@ -1,3 +1,4 @@
+import { compare, zero } from '../../shared/api/decimal'
 import { ApiError, HttpClient } from '../../shared/api/http'
 import { uuid } from '../../shared/api/contracts'
 import type { BranchScope } from '../../shared/api/contracts'
@@ -20,6 +21,14 @@ export function reportsApi(http: HttpClient) {
       if ('fromExpirationDate' in data && (data.fromExpirationDate !== filters.from || data.toExpirationDate !== filters.to)) throw new ApiError(0, 'client.unexpected_response')
       if ('mode' in data && data.mode !== filters.rotation) throw new ApiError(0, 'client.unexpected_response')
       if (filters.kind === 'commissions' && 'rows' in data && data.rows.some(row => 'sellerMembershipId' in row && (filters.employeeId && !same(row.sellerMembershipId, filters.employeeId) || filters.productId && !same(row.businessProductId, filters.productId)))) throw new ApiError(0, 'client.unexpected_response')
+      if ('sellerRanking' in data && data.sellerRanking) {
+        const ranking = data.sellerRanking
+        if (ranking.length > 20 || new Set(ranking.map(row => row.sellerMembershipId.toLowerCase())).size !== ranking.length ||
+          ranking.some((row, index) => compare(row.currentNetAmount, zero) <= 0 ||
+            Boolean(filters.employeeId && !same(row.sellerMembershipId, filters.employeeId)) ||
+            index > 0 && compare(ranking[index - 1]!.currentNetAmount, row.currentNetAmount) < 0))
+          throw new ApiError(0, 'client.unexpected_response')
+      }
       return { kind: filters.kind, data } as ReportResult
     },
     async export(scope: BranchScope, filters: ReportFilters, format: 'pdf' | 'xlsx', signal?: AbortSignal) {

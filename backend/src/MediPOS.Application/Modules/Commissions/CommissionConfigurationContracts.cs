@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using MediPOS.Application.Errors;
 using MediPOS.Domain.Modules.AuditSupport;
 using MediPOS.Domain.Modules.Catalog;
@@ -11,9 +12,13 @@ public sealed record TenantCommissionSettingsDetails(Guid TenantId, bool IsEnabl
     public static TenantCommissionSettingsDetails From(TenantCommissionSettings settings) =>
         new(settings.TenantId, settings.IsEnabled, settings.UpdatedAt, settings.UpdatedByActorId);
 }
+public sealed record CommissionRuleRow(CommissionRule Rule, string? ProductName);
 public sealed record CommissionRuleDetails(Guid Id, Guid BusinessProductId, CommissionRuleType RuleType, decimal Value,
     bool IsActive, DateTimeOffset ValidFrom, DateTimeOffset? ValidUntil, DateTimeOffset CreatedAt, Guid CreatedByActorId)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ProductName { get; init; }
+
     public static CommissionRuleDetails From(CommissionRule rule) => new(rule.Id, rule.BusinessProductId, rule.RuleType, rule.Value,
         rule.IsActive, rule.ValidFrom, rule.ValidUntil, rule.CreatedAt, rule.CreatedByActorId);
 }
@@ -28,7 +33,7 @@ public static class CommissionErrors
 public interface ICommissionConfigurationStore
 {
     Task<ICommissionConfigurationScope> BeginAsync(Guid tenantId, CancellationToken cancellationToken);
-    Task<IReadOnlyList<CommissionRule>> ReadRulesAsync(Guid tenantId, Guid? productId, bool includeInactive, int offset, int limit, CancellationToken cancellationToken);
+    Task<IReadOnlyList<CommissionRuleRow>> ReadRulesAsync(Guid tenantId, Guid? productId, bool includeInactive, int offset, int limit, CancellationToken cancellationToken);
 }
 public interface ICommissionConfigurationScope : IAsyncDisposable
 {

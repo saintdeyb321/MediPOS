@@ -30,7 +30,7 @@ public sealed class OwnerCommissionsReportIntegrationTests(PostgreSqlFixture fix
         var confirmed = await CommissionTestData.ConfirmAsync(source, rows);
         CashSessionTestData.Authenticate(source, rows.OwnerId);
         var handler = source.GetRequiredService<GetOwnerCommissionsReportHandler>();
-        var query = Query(tenant.TenantId) with { Limit = 1 };
+        var query = Query(tenant.TenantId) with { Limit = 1, IncludeSellerRanking = true };
         var first = await handler.HandleAsync(query, CommissionTestData.Token);
         var second = await handler.HandleAsync(query with { Offset = 1 }, CommissionTestData.Token);
         Assert.Single(first.Rows);
@@ -38,9 +38,13 @@ public sealed class OwnerCommissionsReportIntegrationTests(PostgreSqlFixture fix
         Assert.NotEqual(first.Rows[0].CommissionEntryId, second.Rows[0].CommissionEntryId);
         Assert.Equal(new CommissionReportTotals(2, 6.0473m, 0m, 6.0473m), first.Totals);
         Assert.Equal(first.Totals, second.Totals);
+        var position = new CommissionSellerRank(tenant.Identity.MembershipId, "Staff", 6.0473m);
+        Assert.Equal(position, Assert.Single(first.SellerRanking!));
+        Assert.Equal(position, Assert.Single(second.SellerRanking!));
         var beyond = await handler.HandleAsync(query with { Offset = 2 }, CommissionTestData.Token);
         Assert.Empty(beyond.Rows);
         Assert.Equal(first.Totals, beyond.Totals);
+        Assert.Equal(position, Assert.Single(beyond.SellerRanking!));
         var selected = await handler.HandleAsync(query with { BranchId = tenant.Identity.BranchId, SellerMembershipId = tenant.Identity.MembershipId, Limit = 50 }, CommissionTestData.Token);
         Assert.Equal(first.Totals, selected.Totals);
         Assert.All(selected.Rows, row =>
@@ -63,6 +67,7 @@ public sealed class OwnerCommissionsReportIntegrationTests(PostgreSqlFixture fix
         await CommissionTestData.VoidAsync(source, rows, confirmed);
         var originalPeriod = await handler.HandleAsync(query with { Limit = 50 }, CommissionTestData.Token);
         Assert.Equal(new CommissionReportTotals(2, 6.0473m, 6.0473m, 0m), originalPeriod.Totals);
+        Assert.Empty(originalPeriod.SellerRanking!);
         Assert.All(originalPeriod.Rows, row => Assert.Equal(clock.Now, row.ReversedAtUtc));
         var reversalDate = SaleCheckoutTestData.Today.AddDays(2);
         var later = await handler.HandleAsync(query with { FromLocalDate = reversalDate, ToLocalDate = reversalDate }, CommissionTestData.Token);

@@ -6,7 +6,7 @@ using MediPOS.Domain.Modules.IdentityAccess;
 namespace MediPOS.Application.Modules.Reporting.GetOwnerCommissionsReport;
 
 public sealed record GetOwnerCommissionsReportQuery(Guid TenantId, Guid? BranchId, Guid? SellerMembershipId, Guid? BusinessProductId,
-    DateOnly FromLocalDate, DateOnly ToLocalDate, int Offset = 0, int Limit = 50);
+    DateOnly FromLocalDate, DateOnly ToLocalDate, int Offset = 0, int Limit = 50, bool IncludeSellerRanking = false);
 
 public static class CommissionReportErrors
 {
@@ -32,7 +32,7 @@ public sealed class GetOwnerCommissionsReportHandler(ResolveAccessContextHandler
         try
         {
             var request = new OwnerCommissionsReadRequest(query.TenantId, query.BranchId, query.SellerMembershipId,
-                query.BusinessProductId, period.StartUtc, period.EndExclusiveUtc, query.Offset, query.Limit);
+                query.BusinessProductId, period.StartUtc, period.EndExclusiveUtc, query.Offset, query.Limit, query.IncludeSellerRanking);
             var page = await reader.ReadAsync(request, cancellationToken).ConfigureAwait(false);
             await RequireOwnerAsync(query, clock.GetUtcNow(), cancellationToken).ConfigureAwait(false);
             return OwnerCommissionsReport.From(request, page, generatedAt);

@@ -18,7 +18,7 @@ it('does not send dates with named HTTP periods, or unrelated filters to invento
 })
 it('matches sort/dimension constraints and does not round huge row counts for pagination', () => {
   expect(allowedSort('product', 'product_name_asc')).toBe(true); expect(allowedSort('category', 'product_name_asc')).toBe(false)
-  expect(moreRows(n('9007199254740993'), 10000, 20)).toBe(true); expect(moreRows(n('20'), 0, 20)).toBe(false)
+  expect(moreRows(n('9007199254740993'), 9980, 20)).toBe(true); expect(moreRows(n('9007199254740993'), 10000, 20)).toBe(false); expect(moreRows(n('20'), 0, 20)).toBe(false)
 })
 it('maps export field names/enums exactly and exports full filters instead of pagination', () => {
   const f = { ...initialFilters(''), kind: 'sales' as const, period: 'custom' as const, offset: 20 }

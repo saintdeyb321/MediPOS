@@ -1,5 +1,7 @@
 # Estado actual de MediPOS
 
+**MB03 · Parcial con bloqueos.** Base local `90f9cb9`. A independiente prepara reportes automáticos, un inicio que separa estado operativo de ventas y un ranking neto de comisiones con regresiones focales. Los gates MB02 todavía están pendientes. Alertas/auditoría y continuidad offline esperan ese control. PostgreSQL/E4 NOT_RUN. Producción NO-GO. [Checkpoint](audit/rfa/CHECKPOINT.md#ejecución-activa) · [RUN-41](audit/rfa/VALIDATION.md#run-41)
+
 **MB02 · Control del candidato A–C.** Base `0520305` más cambios locales. Precios versionados online/offline v2, apertura manual y acceso opt-in tienen pruebas focalizadas locales. El checkout directo cuenta con diagnóstico saneado y hay pilotos aislados para precios, apertura y reclamo Gmail. Backend y E4 en PostgreSQL permanecen NOT_RUN para el candidato. Producción NO-GO y flags desactivados. [Checkpoint](audit/rfa/CHECKPOINT.md#ejecución-activa) · [RUN-40](audit/rfa/VALIDATION.md#run-40)
 
 **MB02 · Segunda reanudación de fundamentos.** Candidato sobre `1f63e74`. Gmail verificado preautorizado preparado y desactivado, con políticas de reclamo y migración 43. Precios por presentación y snapshots preparados en dominio y esquema 44. Catálogo editable, POS y offline v2 siguen pendientes para habilitación. PostgreSQL/E4 del candidato pendientes. [Checkpoint](audit/rfa/CHECKPOINT.md#mb02--segunda-reanudación-sobre-1f63e74). Producción NO-GO.

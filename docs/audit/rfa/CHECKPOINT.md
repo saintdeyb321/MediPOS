@@ -2,12 +2,12 @@
 
 ## Ejecución activa
 
-- Base: `052030547f445404a05cbc81acf51db0cfc533d6` + delta local A–C en `ci/postgres-diagnostics-8bc6b4c`; MD del operador conservados.
-- Circuito: Control MB02. A–C implementados y verificados localmente según alcance. Gates integrales pendientes.
-- Archivos/símbolos: review de precios online/offline v2, outbox, diagnóstico DIRECT CHECKOUT, upgrades/rollback, apertura y arnés pricing/opening/access.
-- Evidencia: [RUN-40](VALIDATION.md#run-40), 201 .NET focalizadas, 8 arquitectura, 9 preflight, 49 Vitest más 2 checkout directo, EF offline y builds legacy/direct PASS.
-- Riesgo/bloqueo: Docker ausente, PG18/E4 NOT_RUN. Checkout histórico de `2655004` sin causa acreditada. Flags off; producción NO-GO.
-- Siguiente: operador publica un SHA, verifica B-02 automático legacy/direct, despacha backend-validation una vez y ejecuta pricing/opening/access en el runner aislado del README; decidir Control MB02 con los resultados.
+- Base: `90f9cb9f7bb062a1aa67740639347a2c9064a22c` + delta local MB03 A; rama `ci/postgres-diagnostics-8bc6b4c` y MD del operador preservados.
+- Circuito: A independiente cerrado localmente. MB03_PARCIAL_CON_BLOQUEOS. B, alertas/auditoría, y C, continuidad offline, esperan Control MB02.
+- Archivos/símbolos: dashboard Owner, reportes automáticos, reglas con nombre en proyección y ranking opcional de comisión neta.
+- Evidencia: [RUN-41](VALIDATION.md#run-41), 203/203 .NET focalizadas, 8/8 arquitectura, 44/44 Vitest, build .NET/React, ESLint, Npgsql ToQueryString y diff check PASS.
+- Bloqueo: RUN-40 sigue siendo la última evidencia MB02. PG18/RLS/EXPLAIN/E4 NOT_RUN por falta de Docker. Flags opt-in desactivados. Producción NO-GO.
+- Siguiente: conciliar backend-validation, B-02 legacy/direct y pricing/opening/access sobre un mismo SHA MB02. Con gates aprobados, iniciar B por proyecciones de riesgo y scheduler existente; luego C.
 
 ## MB02 · Control integrado
 

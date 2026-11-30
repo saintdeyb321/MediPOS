@@ -25,7 +25,8 @@ public sealed partial class TenantHttpTestState
         if (type == typeof(ICommissionConfigurationStore))
         {
             result = method == "BeginAsync" ? Task.FromResult<ICommissionConfigurationScope>(new CommissionScope(this)) :
-                Task.FromResult<IReadOnlyList<CommissionRule>>(CommissionRules.Where(rule => (args[1] is null || rule.BusinessProductId == (Guid)args[1]!) && ((bool)args[2]! || rule.IsActive)).Skip((int)args[3]!).Take((int)args[4]!).ToArray()); return true;
+                Task.FromResult<IReadOnlyList<CommissionRuleRow>>(CommissionRules.Where(rule => (args[1] is null || rule.BusinessProductId == (Guid)args[1]!) && ((bool)args[2]! || rule.IsActive)).Skip((int)args[3]!).Take((int)args[4]!)
+                    .Select(rule => new CommissionRuleRow(rule, Products.SingleOrDefault(product => product.TenantId == rule.TenantId && product.Id == rule.BusinessProductId)?.Name)).ToArray()); return true;
         }
         if (type == typeof(IOwnerCommissionsReportReader))
         {
@@ -36,7 +37,8 @@ public sealed partial class TenantHttpTestState
                     var sale = Sales.Single(s => s.Id == entry.SaleId); var reversal = CommissionEntries.SingleOrDefault(r => r.ReversesCommissionEntryId == entry.Id);
                     return new CommissionReportRow(entry.Id, sale.Id, entry.SaleLineId, sale.BranchId, entry.SellerMembershipId, User.DisplayName, entry.BusinessProductId, Products.Single(p => p.Id == entry.BusinessProductId).Name, entry.OccurredAt, entry.Amount, -(reversal?.Amount ?? 0m), entry.Amount + (reversal?.Amount ?? 0m), reversal?.OccurredAt);
                 }).Where(row => (!request.BranchId.HasValue || row.BranchId == request.BranchId) && (!request.SellerMembershipId.HasValue || row.SellerMembershipId == request.SellerMembershipId) && (!request.BusinessProductId.HasValue || row.BusinessProductId == request.BusinessProductId)).ToArray();
-            result = Task.FromResult(new CommissionReportPage(rows.Skip(request.Offset).Take(request.Limit).ToArray(), new(rows.LongLength, rows.Sum(r => r.OriginalEarnedAmount), rows.Sum(r => r.CompensatedAmount), rows.Sum(r => r.CurrentNetAmount)))); return true;
+            var ranking = request.IncludeSellerRanking ? OwnerCommissionsReportQueries.SellerRanking(rows.AsQueryable()).ToArray() : null;
+            result = Task.FromResult(new CommissionReportPage(rows.Skip(request.Offset).Take(request.Limit).ToArray(), new(rows.LongLength, rows.Sum(r => r.OriginalEarnedAmount), rows.Sum(r => r.CompensatedAmount), rows.Sum(r => r.CurrentNetAmount)), ranking)); return true;
         }
         return false;
     }

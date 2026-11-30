@@ -34,7 +34,8 @@ public static partial class TenantEndpoints
             return TenantHttp.Response(await handler.HandleAsync(new(TenantHttp.Tenant(c), TenantHttp.Id(c, "ruleId")), c.RequestAborted));
         }).Accepts<EmptyRequest>("application/json").Produces<CommissionRuleDetails>().WithName("tenant.commissions.deactivate_rule");
         tenants.MapGet("/reports/commissions", async (HttpContext c, GetOwnerCommissionsReportHandler handler) =>
-            TenantHttp.Response(await handler.HandleAsync(new(TenantHttp.Tenant(c), TenantHttp.OptionalId(c, "branchId"), TenantHttp.OptionalId(c, "sellerMembershipId"), TenantHttp.OptionalId(c, "productId"), TenantHttp.Date(c, "from"), TenantHttp.Date(c, "to"), TenantHttp.Offset(c), TenantHttp.Limit(c)), c.RequestAborted)))
+            TenantHttp.Response(await handler.HandleAsync(new(TenantHttp.Tenant(c), TenantHttp.OptionalId(c, "branchId"), TenantHttp.OptionalId(c, "sellerMembershipId"), TenantHttp.OptionalId(c, "productId"), TenantHttp.Date(c, "from"), TenantHttp.Date(c, "to"), TenantHttp.Offset(c), TenantHttp.Limit(c),
+                TenantHttp.Flag(c, "includeSellerRanking", false)), c.RequestAborted)))
             .Produces<OwnerCommissionsReport>().WithName("tenant.commissions.report").WithQuery<TenantOpenApi.CommissionReport>();
     }
     public sealed record CommissionSettingsRequest([property: JsonRequired] bool IsEnabled);

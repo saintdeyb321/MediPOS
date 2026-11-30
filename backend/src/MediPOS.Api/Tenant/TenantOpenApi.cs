@@ -118,7 +118,7 @@ public static class TenantOpenApi
     public sealed class Notifications : Page { public Guid? BranchId { get; init; } public bool? OnlyUnread { get; init; } }
     public sealed class AuditHistory : Page { public Guid? EntityId { get; init; } public DateTimeOffset? FromUtc { get; init; } public DateTimeOffset? ToUtc { get; init; } }
     public sealed class CommissionRules : Page { public Guid? ProductId { get; init; } public bool? IncludeInactive { get; init; } }
-    public sealed class CommissionReport : Page { public Guid? BranchId { get; init; } public Guid? SellerMembershipId { get; init; } public Guid? ProductId { get; init; } [Required] public DateOnly From { get; init; } [Required] public DateOnly To { get; init; } }
+    public sealed class CommissionReport : Page { public Guid? BranchId { get; init; } public Guid? SellerMembershipId { get; init; } public Guid? ProductId { get; init; } public bool? IncludeSellerRanking { get; init; } [Required] public DateOnly From { get; init; } [Required] public DateOnly To { get; init; } }
     public sealed class ImportFile { public string? FileName { get; init; } }
     public sealed class ImportRows { [Range(0, MediPOS.Application.Modules.Catalog.ProductImport.ProductImportLimits.MaximumWorksheetRow)] public int? AfterRowNumber { get; init; } [Range(1, 100)] public int? Limit { get; init; } }
     public sealed class DateRange { [Required] public DateOnly From { get; init; } [Required] public DateOnly To { get; init; } public Guid? BranchId { get; init; } }

@@ -23,7 +23,7 @@ internal sealed class CommissionConfigurationStore(MediPosDbContext context) : I
         return new ConfigurationScope(context, transaction, tenantId);
     }
 
-    public async Task<IReadOnlyList<CommissionRule>> ReadRulesAsync(Guid tenantId, Guid? productId, bool includeInactive,
+    public async Task<IReadOnlyList<CommissionRuleRow>> ReadRulesAsync(Guid tenantId, Guid? productId, bool includeInactive,
         int offset, int limit, CancellationToken cancellationToken)
     {
         if (tenantId == Guid.Empty || productId == Guid.Empty || offset is < 0 or > 100000 || limit is < 1 or > 100)
@@ -32,6 +32,9 @@ internal sealed class CommissionConfigurationStore(MediPosDbContext context) : I
         return await context.CommissionRules.AsNoTracking().Where(rule => rule.TenantId == tenantId &&
                 (!productId.HasValue || rule.BusinessProductId == productId) && (includeInactive || rule.IsActive))
             .OrderByDescending(rule => rule.CreatedAt).ThenByDescending(rule => rule.Id).Skip(offset).Take(limit)
+            .Select(rule => new CommissionRuleRow(rule, context.BusinessProducts.AsNoTracking()
+                .Where(product => product.TenantId == rule.TenantId && product.Id == rule.BusinessProductId)
+                .Select(product => product.Name).FirstOrDefault()))
             .ToArrayAsync(cancellationToken).ConfigureAwait(false);
     }
 

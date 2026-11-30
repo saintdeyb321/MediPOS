@@ -14,8 +14,10 @@ public sealed class GetCommissionRulesHandler(ICommissionConfigurationStore stor
         await CommissionAccess.RequireOwnerAsync(resolver, query.TenantId, clock.GetUtcNow(), cancellationToken).ConfigureAwait(false);
         var rules = await store.ReadRulesAsync(query.TenantId, query.BusinessProductId, query.IncludeInactive, query.Offset, query.Limit, cancellationToken).ConfigureAwait(false);
         await CommissionAccess.RequireOwnerAsync(resolver, query.TenantId, clock.GetUtcNow(), cancellationToken).ConfigureAwait(false);
-        if (rules.Any(rule => rule.TenantId != query.TenantId || (query.BusinessProductId.HasValue && rule.BusinessProductId != query.BusinessProductId) || (!query.IncludeInactive && !rule.IsActive)))
+        if (rules.Any(row => row.Rule.TenantId != query.TenantId ||
+                (query.BusinessProductId.HasValue && row.Rule.BusinessProductId != query.BusinessProductId) ||
+                (!query.IncludeInactive && !row.Rule.IsActive)))
             throw new ApplicationErrorException(ApplicationErrors.TenantScopeConflict);
-        return Array.AsReadOnly(rules.Select(CommissionRuleDetails.From).ToArray());
+        return Array.AsReadOnly(rules.Select(row => CommissionRuleDetails.From(row.Rule) with { ProductName = row.ProductName }).ToArray());
     }
 }

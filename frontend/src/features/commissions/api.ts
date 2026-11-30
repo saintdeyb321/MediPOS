@@ -1,5 +1,5 @@
 import { ApiError, HttpClient } from '../../shared/api/http'
-import { array, boolean, decimal, nullable, object, oneOf, utc, uuid } from '../../shared/api/contracts'
+import { array, boolean, decimal, nullable, object, oneOf, text, utc, uuid } from '../../shared/api/contracts'
 import type { BranchScope } from '../../shared/api/contracts'
 import { JsonNumber } from '../../shared/api/exactJson'
 import { compare, fits, maximumMoney } from '../../shared/api/decimal'
@@ -7,11 +7,11 @@ import { utcTicks } from './instant'
 
 export interface Configuration { isConfigured: boolean; isEnabled: boolean; updatedAt: string | null; updatedByActorId: string | null }
 export interface Settings { tenantId: string; isEnabled: boolean; updatedAt: string; updatedByActorId: string }
-export interface Rule { id: string; businessProductId: string; ruleType: 'fixed' | 'percentage'; value: JsonNumber; isActive: boolean; validFrom: string; validUntil: string | null; createdAt: string; createdByActorId: string }
+export interface Rule { id: string; businessProductId: string; productName?: string | null; ruleType: 'fixed' | 'percentage'; value: JsonNumber; isActive: boolean; validFrom: string; validUntil: string | null; createdAt: string; createdByActorId: string }
 export interface RuleInput { ruleType: Rule['ruleType']; value: JsonNumber; validFrom: string; validUntil: string | null }
 const configuration = object<Configuration>({ isConfigured: boolean, isEnabled: boolean, updatedAt: nullable(utc), updatedByActorId: nullable(uuid) })
 const settings = object<Settings>({ tenantId: uuid, isEnabled: boolean, updatedAt: utc, updatedByActorId: uuid })
-const rule = object<Rule>({ id: uuid, businessProductId: uuid, ruleType: oneOf('fixed', 'percentage'), value: decimal, isActive: boolean, validFrom: utc, validUntil: nullable(utc), createdAt: utc, createdByActorId: uuid })
+const rule = object<Rule>({ id: uuid, businessProductId: uuid, productName: value => value === undefined ? undefined : nullable(text)(value), ruleType: oneOf('fixed', 'percentage'), value: decimal, isActive: boolean, validFrom: utc, validUntil: nullable(utc), createdAt: utc, createdByActorId: uuid })
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 export function validRule(input: RuleInput) { const from = utcTicks(input.validFrom); const until = input.validUntil === null ? null : utcTicks(input.validUntil); return from !== null && (input.validUntil === null || until !== null && until > from) && fits(input.value, maximumMoney, 4) && (input.ruleType !== 'percentage' || compare(input.value, new JsonNumber('100')) <= 0) }
 export function commissionsApi(http: HttpClient) {

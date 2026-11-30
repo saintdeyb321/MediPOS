@@ -169,10 +169,11 @@ public sealed class CommissionConfigurationUseCaseTests
         var setup = new Setup();
         var historical = setup.Rule(0.2m);
         historical.Deactivate(setup.Member.UserId, Now);
-        setup.Store.Rows = [historical];
+        setup.Store.Rows = [new(historical, "Producto histórico")];
         var query = new GetCommissionRulesQuery(setup.TenantId, setup.ProductId, true, 25, 30);
         var result = Assert.Single(await setup.Get.HandleAsync(query, TestContext.Current.CancellationToken));
         Assert.Equal(historical.Id, result.Id);
+        Assert.Equal("Producto histórico", result.ProductName);
         Assert.False(result.IsActive);
         Assert.Equal(query, setup.Store.Query);
         Assert.Equal(2, setup.Access.Calls);
@@ -184,7 +185,7 @@ public sealed class CommissionConfigurationUseCaseTests
     public async Task ForeignRuleReturnedByReadBoundaryNeverEscapesApplication()
     {
         var setup = new Setup();
-        setup.Store.Rows = [CommissionRule.Create(Guid.NewGuid(), setup.ProductId, CommissionRuleType.Fixed, 1m, Now, null, setup.Member.UserId, Now)];
+        setup.Store.Rows = [new(CommissionRule.Create(Guid.NewGuid(), setup.ProductId, CommissionRuleType.Fixed, 1m, Now, null, setup.Member.UserId, Now), null)];
         await ErrorAsync("tenant.scope_conflict", () => setup.Get.HandleAsync(new(setup.TenantId), TestContext.Current.CancellationToken));
     }
 
@@ -246,11 +247,11 @@ public sealed class CommissionConfigurationUseCaseTests
         public int Begins { get; private set; }
         public int Reads { get; private set; }
         public GetCommissionRulesQuery? Query { get; private set; }
-        public IReadOnlyList<CommissionRule> Rows { get; set; } = [];
+        public IReadOnlyList<CommissionRuleRow> Rows { get; set; } = [];
         public Action? AfterRead { get; set; }
         public Task<ICommissionConfigurationScope> BeginAsync(Guid tenantId, CancellationToken cancellationToken)
         { Begins++; return Task.FromResult<ICommissionConfigurationScope>(Scope); }
-        public Task<IReadOnlyList<CommissionRule>> ReadRulesAsync(Guid tenantId, Guid? productId, bool includeInactive, int offset, int limit, CancellationToken cancellationToken)
+        public Task<IReadOnlyList<CommissionRuleRow>> ReadRulesAsync(Guid tenantId, Guid? productId, bool includeInactive, int offset, int limit, CancellationToken cancellationToken)
         {
             Reads++; Query = new(tenantId, productId, includeInactive, offset, limit); AfterRead?.Invoke();
             return Task.FromResult(Rows);

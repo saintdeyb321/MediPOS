@@ -45,6 +45,14 @@ public static class OwnerCommissionsReportQueries
             ReversedAtUtc = reversal == null ? null : reversal.OccurredAt,
         };
 
+    public static IQueryable<CommissionSellerRank> SellerRanking(IQueryable<CommissionReportRow> rows) =>
+        rows.GroupBy(row => new { row.SellerMembershipId, row.SellerName })
+            .Select(group => new { group.Key.SellerMembershipId, group.Key.SellerName, Net = group.Sum(row => row.CurrentNetAmount) })
+            .Where(row => row.Net > 0)
+            .OrderByDescending(row => row.Net).ThenBy(row => row.SellerMembershipId)
+            .Take(OwnerCommissionsReport.SellerRankingLimit)
+            .Select(row => new CommissionSellerRank(row.SellerMembershipId, row.SellerName, row.Net));
+
     public static IQueryable<CommissionReportTotals> Totals(IQueryable<CommissionReportRow> rows) => rows.GroupBy(_ => 1)
         .Select(group => new CommissionReportTotals(group.LongCount(), group.Sum(row => row.OriginalEarnedAmount),
             group.Sum(row => row.CompensatedAmount), group.Sum(row => row.CurrentNetAmount)));

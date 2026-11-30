@@ -49,3 +49,16 @@ it('deactivates the same rule once and verifies inactive history after a lost re
 it.each([403, 409, 429, 503])('does not retry configuration on HTTP %i', async status => {
   const fake = commissionServer(); fake.commissionState.reject = status; mountTransfers(fake, <CommissionsPage />); await enable(); await screen.findByText('No pudimos completar el cambio de comisión'); expect(fake.writes()).toHaveLength(1)
 })
+
+it('uses product names from the owner rule page, including inactive history, without catalog lookups', async () => {
+  const fake = commissionServer()
+  fake.commissionState.rules = [
+    { ...rule, productName: 'Producto de la regla' },
+    { ...rule, id: id(699), businessProductId: id(698), isActive: false, productName: 'Producto histórico' },
+  ]
+  mountTransfers(fake, <CommissionsPage />)
+  await screen.findByText('Producto de la regla')
+  expect(screen.getByText('Producto histórico')).toBeInTheDocument()
+  expect(fake.fetcher.mock.calls.filter(([path]) => String(path).includes('/products/'))).toHaveLength(0)
+  expect(fake.fetcher.mock.calls.filter(([path]) => String(path).includes('/commissions/rules?'))).toHaveLength(1)
+})

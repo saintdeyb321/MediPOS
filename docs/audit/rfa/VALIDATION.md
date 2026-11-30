@@ -1,5 +1,18 @@
 # RFA2 · Validación conductual y persistencia
 
+<a id="run-41"></a>
+## RUN-41 · MB03 A independiente
+
+HEAD local `90f9cb9f7bb062a1aa67740639347a2c9064a22c`, descendiente de `0520305`. RUN-40 sigue siendo la última evidencia disponible de MB02. Backend validation, B-02 legacy/direct y pricing/opening/access de MB02 permanecen pendientes de acreditar sobre un mismo SHA. B y C de MB03 siguen bloqueados en el control de entrada.
+
+- **UC-REP-03.** Las reglas traen el nombre en la proyección paginada del mismo tenant, incluidas las revisiones inactivas. La prueba DOM con dos productos observó una solicitud de reglas y cero solicitudes de detalle de producto. El cliente conserva el fallback ante el contrato legacy.
+- **UC-REP-06 y 09.** El ranking opcional de comisión agrega el neto positivo del filtro completo, agrupa por vendedor y limita a veinte después de ordenar. Conserva el periodo de origen y excluye del ranking los importes totalmente compensados, con el detalle histórico intacto. El rango, compensación y filtros se reutilizan en el mismo snapshot. Ventas por vendedor conserva su dimensión y orden existentes. El proveedor de EF tradujo el ranking a GROUP BY/HAVING/LIMIT sin paginar las entradas. El ranking añade un SELECT cuando se solicita. El lector legacy conserva sus dos SELECT de datos. El conteo y plan de ejecución en PostgreSQL quedan por medir.
+- **UC-REP-07–14.** Inicio distingue ventas del día Lima de caja, mínimos y vencimientos actuales, con fecha de actualización. Reportes consulta automáticamente tras 250 ms con filtros válidos, cancela lecturas anteriores y regresa a la primera página. Los selectores adicionales consultan al abrirse. Exportar conserva la acción explícita, los filtros completos y la autorización existente. RED DOM 3/3 confirmó las carencias iniciales. El cambio de consulta se caracterizó con respuesta tardía y ausencia de POST.
+- **PASS local.** 203/203 .NET focalizadas, con host HTTPS loopback de identidades y persistencia sintéticas cuando aplica. 8/8 arquitectura y 44/44 Vitest con dobles de transporte. Compilaciones .NET y React, ESLint y formato .NET focalizados, y git diff --check. Matriz de 156 UC, 10 referencias nuevas a este RUN y veredictos históricos intactos.
+- **NOT_RUN.** PostgreSQL/RLS, EXPLAIN ANALYZE y E4 sin Docker. Quedó preparada una aserción PostgreSQL de ranking estable entre páginas, consistente con la reversión fuera del periodo. Conciliar también ventas con precios por presentación cuando su gate MB02 lo autorice. La caja solo distingue abierta/cerrada en el contrato actual. El cierre pendiente de conciliación queda en su flujo original.
+
+**Control.** Obtener CI de MB02 del mismo SHA antes de continuar B. C requiere además aprobar precios y checkout directos según el paquete. Git de solo lectura. Producción NO-GO.
+
 <a id="run-40"></a>
 ## RUN-40 · Control local MB02 A–C
 

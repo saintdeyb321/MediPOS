@@ -21,13 +21,15 @@ public sealed class OwnerCommissionsReportTests
     {
         var setup = new Setup();
         var row = Row(setup.Member.Id, setup.BranchId);
-        setup.Reader.Page = new([row], new(4, 10.0001m, 3.3333m, 6.6668m));
-        var query = setup.Query() with { SellerMembershipId = setup.Member.Id, BusinessProductId = row.BusinessProductId, Offset = 2, Limit = 1 };
+        setup.Reader.Page = new([row], new(4, 10.0001m, 3.3333m, 6.6668m), [new(setup.Member.Id, row.SellerName, 6.6668m)]);
+        var query = setup.Query() with { SellerMembershipId = setup.Member.Id, BusinessProductId = row.BusinessProductId, Offset = 2, Limit = 1, IncludeSellerRanking = true };
         var result = await setup.Handler.HandleAsync(query, TestContext.Current.CancellationToken);
         Assert.Equal(new DateTimeOffset(2026, 10, 6, 5, 0, 0, TimeSpan.Zero), result.PeriodStartUtc);
         Assert.Equal(new DateTimeOffset(2026, 10, 7, 5, 0, 0, TimeSpan.Zero), result.PeriodEndExclusiveUtc);
         Assert.Equal(4L, result.Totals.EarnedEntryCount);
         Assert.Equal(6.6668m, result.Totals.CurrentNetAmount);
+        Assert.Equal(new CommissionSellerRank(setup.Member.Id, row.SellerName, 6.6668m), Assert.Single(result.SellerRanking!));
+        Assert.True(setup.Reader.Request!.IncludeSellerRanking);
         Assert.Equal(query.Offset, setup.Reader.Request!.Offset);
         Assert.Equal(query.Limit, setup.Reader.Request.Limit);
         Assert.Equal(query.SellerMembershipId, setup.Reader.Request.SellerMembershipId);
@@ -148,6 +150,7 @@ public sealed class OwnerCommissionsReportTests
         Assert.Equal(4.002m, row.OriginalEarnedAmount);
         Assert.Equal(4.002m, row.CompensatedAmount);
         Assert.Equal(0m, row.CurrentNetAmount);
+        Assert.Empty(OwnerCommissionsReportQueries.SellerRanking(query));
         Assert.Equal(reversedAt, row.ReversedAtUtc);
         Assert.Equal(member.Id, row.SellerMembershipId);
         Assert.Equal(user.DisplayName, row.SellerName);
@@ -200,6 +203,22 @@ public sealed class OwnerCommissionsReportTests
         Assert.Empty(Query(request with { BranchId = Guid.NewGuid() }));
         Assert.Empty(Query(request with { SellerMembershipId = Guid.NewGuid() }));
         Assert.Empty(Query(request with { BusinessProductId = Guid.NewGuid() }));
+    }
+
+    [Fact]
+    public void SellerRankingGroupsAllFilteredRowsByMembershipAndLimitsOnlyAfterExactAggregation()
+    {
+        var branch = Guid.NewGuid();
+        var top = Guid.NewGuid();
+        var reversed = Guid.NewGuid();
+        var rows = Enumerable.Range(0, 25).Select(_ => Row(Guid.NewGuid(), branch))
+            .Concat([Row(top, branch) with { CurrentNetAmount = 9007199254740993.1234m },
+                Row(top, branch) with { CurrentNetAmount = .0001m },
+                Row(reversed, branch) with { CurrentNetAmount = 0m }]).AsQueryable();
+        var ranked = OwnerCommissionsReportQueries.SellerRanking(rows).ToArray();
+        Assert.Equal(20, ranked.Length);
+        Assert.Equal(new CommissionSellerRank(top, "Seller", 9007199254740993.1235m), ranked[0]);
+        Assert.DoesNotContain(ranked, row => row.SellerMembershipId == reversed);
     }
 
     private static CommissionReportRow Row(Guid member, Guid branch) =>

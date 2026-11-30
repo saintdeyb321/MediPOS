@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
 import { BarChart3 } from 'lucide-react'
-import { ApiErrorState, useRuntime, useWorkspace } from '../access'
+import { ApiErrorState, branchDirectoryKey, useRuntime, useWorkspace } from '../access'
 import { ApiError } from '../../shared/api/http'
 import { scopedKey } from '../../shared/api/contracts'
 import { Button } from '../../shared/ui/Button'
@@ -14,8 +14,9 @@ import { Notice } from '../../shared/ui/Notice'
 import { ActionMenu } from '../../shared/ui/ActionMenu'
 import { DateText } from '../../shared/ui/DateText'
 import { reportsApi } from './api'
-import { initialFilters, moreRows, reportLabels, validFilters } from './filters'
+import { initialFilters, moreRows, reportLabels, reportQuery, validFilters } from './filters'
 import { ReportFilters } from './ReportFilters'
+import type { ReportFilters as Filters } from './filters'
 import { reportView } from './view'
 import { MetricGrid } from '../../shared/ui/MetricCard'
 import { ReportCharts } from './ReportCharts'
@@ -26,15 +27,41 @@ export function ReportsPage() {
   if (w.access.role !== 'owner') return <Panel role="alert" className="state-block"><h1>Esta sección requiere otro acceso</h1><p>Reportes y comisiones requieren Owner con acceso vigente.</p><Link className="button secondary" to={w.base}>Volver al inicio</Link></Panel>
   return <ReportsWorkspace key={`${w.session.userId}/${w.access.membershipId}/${w.tenantId}/${w.branchId}`} />
 }
+const filterSignature = (filters: Filters) => validFilters(filters)
+  ? filters.kind + '?' + reportQuery({ ...filters, offset: 0 }) : null
+
 function ReportsWorkspace() {
   const w = useWorkspace(); const { http, service } = useRuntime(); const api = useMemo(() => http ? reportsApi(http) : null, [http])
   const [draft, setDraft] = useState(() => initialFilters(w.branchId)); const [applied, setApplied] = useState(draft)
   const [exporting, setExporting] = useState(false); const [exportError, setExportError] = useState<unknown>(null); const [exportNotice, setExportNotice] = useState(''); const controller = useRef<AbortController | null>(null); const busy = useRef(false)
   useEffect(() => () => controller.current?.abort(), [])
-  const branches = useQuery({ queryKey: scopedKey(w, 'report-branches', w.session.userId, w.access.membershipId), queryFn: ({ signal }) => service.branches(w.tenantId, signal), enabled: Boolean(http), retry: false, staleTime: 0, refetchOnWindowFocus: false })
-  const query = useQuery({ queryKey: scopedKey(w, 'owner-report', w.session.userId, w.access.membershipId, applied), queryFn: ({ signal }) => { if (!api) throw new ApiError(0, 'client.https_required'); return api.read(w, applied, signal) }, enabled: Boolean(api), retry: false, staleTime: 30_000, refetchOnWindowFocus: true })
-  const view = !query.isError && !query.isFetching && query.data ? reportView(query.data, id => branches.data?.find(branch => branch.id === id)?.name ?? 'Sucursal no disponible en el directorio') : null
-  const filtersChanged = JSON.stringify({ ...draft, offset: 0 }) !== JSON.stringify({ ...applied, offset: 0 })
+  const branches = useQuery({ queryKey: branchDirectoryKey(w.tenantId, w.session), queryFn: ({ signal }) => service.branches(w.tenantId, signal), enabled: Boolean(http), retry: false, staleTime: 30_000, refetchOnWindowFocus: false })
+  const verifiedBranches = branches.isSuccess ? branches.data : []
+  const complete = branches.isSuccess && verifiedBranches.length < 100
+  const scopeVerified = draft.branchId === w.branchId ||
+    (complete && (!draft.branchId || verifiedBranches.some(branch => branch.id === draft.branchId)))
+  const signature = filterSignature(draft)
+  const settled = signature !== null && signature === filterSignature(applied)
+  useEffect(() => {
+    if (!api || !signature || settled || !scopeVerified || exporting) return
+    const timer = window.setTimeout(() => setApplied({ ...draft, offset: 0 }), 250)
+    return () => window.clearTimeout(timer)
+  }, [api, draft, exporting, scopeVerified, settled, signature])
+  const ready = Boolean(api) && settled && scopeVerified
+  const query = useQuery({
+    queryKey: scopedKey(w, 'owner-report', w.session.userId, w.session.expiresAtUtc, w.access.membershipId,
+      ready ? signature : null, ready ? applied.offset : 0),
+    queryFn: ({ signal }) => { if (!api) throw new ApiError(0, 'client.https_required'); return api.read(w, applied, signal) },
+    enabled: ready, retry: false, staleTime: 30_000, refetchOnWindowFocus: cached => cached.state.status === 'success',
+  })
+  const branchName = (id: string) => verifiedBranches.find(branch => branch.id === id)?.name ??
+    (id === w.branchId ? w.branch.name : 'Sucursal no disponible en el directorio')
+  const view = ready && !query.isError && !query.isFetching && query.data ? reportView(query.data, branchName) : null
+  function changeFilters(value: Partial<Filters>) {
+    setDraft(current => ({ ...current, ...value, offset: 0 }))
+    setExportError(null)
+    setExportNotice('')
+  }
   async function download(format: 'pdf' | 'xlsx') {
     if (!api || busy.current || !view || applied.kind === 'overview' || applied.kind === 'dashboard') return
     busy.current = true; setExporting(true); setExportError(null); setExportNotice(''); const abort = new AbortController(); controller.current = abort
@@ -47,13 +74,13 @@ function ReportsWorkspace() {
   return <div className="operations"><PageHeader icon={BarChart3} eyebrow="" title="Reportes" action={<Link className="button secondary" to={w.base + '/comisiones'}>Reglas de comisiones</Link>} />
     {!http && <Notice tone="warning">Se requiere conexión HTTPS real.</Notice>}
     <DataSection className="report-directory" toolbar={<>
-      <ReportFilters value={draft} branches={branches.isError ? [] : branches.data ?? []} complete={branches.isSuccess && branches.data.length < 100} disabled={exporting || !http} changed={filtersChanged || applied.offset !== 0} change={value => setDraft(current => ({ ...current, ...value, offset: 0 }))} apply={() => { if (validFilters(draft) && (filtersChanged || applied.offset !== 0)) { setApplied({ ...draft, offset: 0 }); setExportError(null); setExportNotice('') } }} />{branches.isError && <ApiErrorState error={branches.error} retry={() => void branches.refetch()} title="No pudimos consultar sucursales" />}
+      <ReportFilters value={draft} branches={verifiedBranches} activeBranch={w.branch} complete={complete} disabled={exporting || !http} change={changeFilters} />{branches.isError && <ApiErrorState error={branches.error} retry={() => void branches.refetch()} title="No pudimos consultar sucursales" />}
     </>}>
-    {filtersChanged && <Notice tone="info">Hay filtros sin aplicar. Los indicadores, gráficos y descargas siguen correspondiendo a «{reportLabels[applied.kind]}» con los últimos filtros aplicados.</Notice>}
-    <section className="report-result" aria-label="Resultado del reporte aplicado"><h2>{reportLabels[applied.kind]}</h2>{query.isFetching && <p role="status">Consultando reporte…</p>}{query.isError && <ApiErrorState error={query.error} retry={() => void query.refetch()} title="No pudimos consultar el reporte" />}
-      {view && <><p className="data-caption">{view.period} · {applied.branchId ? branches.data?.find(branch => branch.id === applied.branchId)?.name ?? 'Sucursal seleccionada' : 'Todas las sucursales autorizadas'}</p>
+    <section className="report-result" aria-label="Resultado del reporte aplicado"><h2>{reportLabels[draft.kind]}</h2>
+      {(query.isFetching || api && signature && scopeVerified && !settled) && <p role="status">Consultando reporte…</p>}{ready && query.isError && <ApiErrorState error={query.error} retry={() => void query.refetch()} title="No pudimos consultar el reporte" />}
+      {view && <><p className="data-caption">{view.period} · {applied.branchId ? branchName(applied.branchId) : 'Todas las sucursales autorizadas'}</p>
         <MetricGrid metrics={view.metrics.slice(0, 4)} />
-        {query.data && <ReportCharts result={query.data} branchName={id => branches.data?.find(branch => branch.id === id)?.name ?? 'Sucursal no disponible en el directorio'} />}
+        {query.data && <ReportCharts result={query.data} branchName={branchName} />}
         <details className="detail-disclosure"><summary>Cómo leer este reporte{view.metrics.length > 4 ? ' e indicadores adicionales' : ''}</summary><p>{view.explanation}</p>{view.metrics.length > 4 && <MetricGrid metrics={view.metrics.slice(4)} />}</details>
         {!!view.columns.length && <details className="detail-disclosure" open><summary>Detalle de {reportLabels[applied.kind].toLocaleLowerCase('es-PE')}</summary><div className="operation-table" role="region" aria-label="Datos del reporte" tabIndex={0}><table><caption>{reportLabels[applied.kind]} · filas del servidor</caption><thead><tr>{view.columns.map(column => <th scope="col" key={column}>{column}</th>)}</tr></thead><tbody>{view.rows.map(row => <tr key={row.key}>{row.cells.map((cell, index) => <td key={index}>{cell}</td>)}</tr>)}</tbody></table>{!view.rows.length && <p>No hay resultados para estos filtros.</p>}</div></details>}
         {view.page && <PageControls offset={applied.offset} count={moreRows(view.page.count, applied.offset, view.page.shown) ? 20 : 0} busy={exporting} change={offset => setApplied(current => ({ ...current, offset }))} />}

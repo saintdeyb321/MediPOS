@@ -2,12 +2,19 @@ import { act, screen, waitFor } from '@testing-library/react'
 import { focusManager } from '@tanstack/react-query'
 import { expect, it } from 'vitest'
 import { OwnerDashboard } from './OwnerDashboard'
-import { json, mountTransfers, reportingServer, workspace } from './reporting.test.support'
+import { json, mountTransfers, n, reportingServer, workspace } from './reporting.test.support'
 
 it('reads the daily dashboard once and displays exact metrics for the selected branch', async () => {
-  const fake = reportingServer(); mountTransfers(fake, <OwnerDashboard />)
+  const fake = reportingServer()
+  fake.reportState.values.dashboard = { ...fake.reportState.values.dashboard, metrics: {
+    ...fake.reportState.values.dashboard.metrics, criticalStockProductCount: n('3'), expiredLotCount: n('2'),
+  } }
+  mountTransfers(fake, <OwnerDashboard />)
   await screen.findByText('Hoy en tu sucursal')
   await waitFor(() => expect(screen.getAllByText('S/ 9007199254740993.1234').length).toBeGreaterThan(0))
+  expect(screen.getByText('Productos en nivel crítico')).toBeInTheDocument()
+  expect(screen.getByText('Lotes vencidos')).toBeInTheDocument()
+  expect(screen.getByText(/Actualizado/).querySelector('time')).toHaveAttribute('datetime')
   const calls = fake.fetcher.mock.calls.filter(([path]) => String(path).includes('/reports/'))
   expect(calls).toHaveLength(1)
   expect(String(calls[0]?.[0])).toContain(`/reports/dashboard?branchId=${workspace.branchId}&period=day`)

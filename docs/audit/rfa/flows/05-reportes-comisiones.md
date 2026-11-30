@@ -18,7 +18,7 @@ PUT `/api/tenants/{tenantId}/commissions/settings` · `backend/src/MediPOS.Api/T
 
 ## UC-REP-03
 
-GET `/api/tenants/{tenantId}/commissions/rules` · `backend/src/MediPOS.Api/Tenant/CommissionEndpoints.cs:23`. **E2 · IMPLEMENTADO · BLOCKED**. En Comisiones filtra revisiones por producto o inactivas. GetCommissionRulesHandler.cs:14–19 exige Owner antes/después; CommissionConfigurationStore.cs:26–35 filtra tenant/producto/estado, ordena por creación e ID y pagina. La salida sirve de lista y contexto para editar o desactivar.
+GET `/api/tenants/{tenantId}/commissions/rules` · `backend/src/MediPOS.Api/Tenant/CommissionEndpoints.cs:23`. **E2 · IMPLEMENTADO · BLOCKED**. En Comisiones filtra revisiones por producto o inactivas. GetCommissionRulesHandler.cs:14–19 exige Owner antes/después; CommissionConfigurationStore.cs:26–35 filtra tenant/producto/estado, ordena por creación e ID y pagina. La salida sirve de lista y contexto para editar o desactivar. MB03 incorpora el nombre actual del producto mediante una proyección del mismo tenant, también para reglas históricas. El contrato anterior sigue admitido por el cliente. [RUN-41](../VALIDATION.md#run-41)
 
 ## UC-REP-04
 
@@ -30,7 +30,7 @@ POST `/api/tenants/{tenantId}/commissions/rules/{ruleId}/deactivate` · `backend
 
 ## UC-REP-06
 
-GET `/api/tenants/{tenantId}/reports/commissions` · `backend/src/MediPOS.Api/Tenant/CommissionEndpoints.cs:36`. **E3 · IMPLEMENTADO · PASS**. Comisiones devengadas y reversiones. OwnerCommissionsReportReader.cs:10–24 selecciona ámbito/ventana y pagina por confirmación, venta y línea. GetOwnerCommissionsReportHandler.cs:21–38 revalida Owner y devuelve el total/filas del reader. Consumo por filtro aplicado. Requisito FR-TEN-004. [RUN-20](../VALIDATION.md#run-20): revocación de membresía entre lectura y respuesta bloquea la entrega (aplicación con dobles).
+GET `/api/tenants/{tenantId}/reports/commissions` · `backend/src/MediPOS.Api/Tenant/CommissionEndpoints.cs:36`. **E3 · IMPLEMENTADO · PASS**. Comisiones devengadas y reversiones. OwnerCommissionsReportReader.cs:10–24 selecciona ámbito/ventana y pagina por confirmación, venta y línea. GetOwnerCommissionsReportHandler.cs:21–38 revalida Owner y devuelve el total/filas del reader. MB03 carga automáticamente con filtros válidos. El parámetro opcional `includeSellerRanking` agrega hasta veinte vendedores por comisión neta positiva sobre todas las filas filtradas dentro del mismo snapshot. El detalle conserva sus reversiones y la página no determina el ranking. El ranking de ventas sigue en UC-REP-09. Requisito FR-TEN-004. [RUN-41](../VALIDATION.md#run-41). [RUN-20](../VALIDATION.md#run-20): revocación de membresía entre lectura y respuesta bloquea la entrega (aplicación con dobles).
 
 ## UC-REP-07
 
@@ -38,11 +38,11 @@ GET `/api/tenants/{tenantId}/reports/overview` · `backend/src/MediPOS.Api/Tenan
 
 ## UC-REP-08
 
-GET `/api/tenants/{tenantId}/reports/dashboard` · `backend/src/MediPOS.Api/Tenant/ReportEndpoints.cs:17`. **E3 · IMPLEMENTADO · BLOCKED**. Indicadores del periodo. GetOwnerOperationalReportsHandlers.cs:6–18 y OperationalReportReaders.cs:112 y siguientes usan periodo, ámbito y métricas agregadas de ventas/stock/caja. Owner mediante ReadOwnerAsync. Cambiar filtro cambia clave de consulta. Requisito FR-RPT-001.
+GET `/api/tenants/{tenantId}/reports/dashboard` · `backend/src/MediPOS.Api/Tenant/ReportEndpoints.cs:17`. **E3 · IMPLEMENTADO · BLOCKED**. Indicadores del periodo. GetOwnerOperationalReportsHandlers.cs:6–18 y OperationalReportReaders.cs:112 y siguientes usan periodo, ámbito y métricas agregadas de ventas/stock/caja. Owner mediante ReadOwnerAsync. Inicio separa ventas del día en Lima de las cajas abiertas y los riesgos actuales. Incluye stock crítico por mínimo vigente, lotes disponibles vencidos o dentro de 30 días y fecha de generación. El contrato de caja solo distingue abierta y cerrada. Requisito FR-RPT-001. [RUN-41](../VALIDATION.md#run-41)
 
 ## UC-REP-09
 
-GET `/api/tenants/{tenantId}/reports/sales` · `backend/src/MediPOS.Api/Tenant/ReportEndpoints.cs:20`. **E3 · IMPLEMENTADO · BLOCKED**. Ventas por dimensión con orden y filtros. GetOwnerOperationalReportsHandlers.cs:20–39 valida roles, criterio y paginación. OperationalReportReaders.cs:33–50 realiza consulta filtrada y dimensión, devuelve totales/página. La UI presenta el filtro aplicado. Requisito FR-RPT-002.
+GET `/api/tenants/{tenantId}/reports/sales` · `backend/src/MediPOS.Api/Tenant/ReportEndpoints.cs:20`. **E3 · IMPLEMENTADO · BLOCKED**. Ventas por dimensión con orden y filtros. GetOwnerOperationalReportsHandlers.cs:20–39 valida roles, criterio y paginación. OperationalReportReaders.cs:33–50 realiza consulta filtrada y dimensión, devuelve totales/página. La UI carga filtros válidos automáticamente, cancela la consulta anterior y reinicia la página al cambiar el filtro. La agrupación por vendedor muestra ventas netas según el orden del servidor. Requisito FR-RPT-002. [RUN-41](../VALIDATION.md#run-41)
 
 ## UC-REP-10
 
@@ -62,7 +62,7 @@ GET `/api/tenants/{tenantId}/reports/product-rotation` · `backend/src/MediPOS.A
 
 ## UC-REP-14
 
-POST `/api/tenants/{tenantId}/reports/exports` · `backend/src/MediPOS.Api/Tenant/ReportEndpoints.cs:36`. **E3 · IMPLEMENTADO · BLOCKED**. Exportar XLSX o PDF con filtros aplicados. ExportOwnerReportHandler.cs:13–43 prepara política, lee snapshot y construye archivo; ReportExportReader.cs:13,51–83 acota consultas y filas por tipo. Descarga aplicando filtros; fallo conserva resultado previo y no crea operaciones comerciales. Requisito FR-RPT-005.
+POST `/api/tenants/{tenantId}/reports/exports` · `backend/src/MediPOS.Api/Tenant/ReportEndpoints.cs:36`. **E3 · IMPLEMENTADO · BLOCKED**. Exportar XLSX o PDF con filtros aplicados. ExportOwnerReportHandler.cs:13–43 prepara política, lee snapshot y construye archivo; ReportExportReader.cs:13,51–83 acota consultas y filas por tipo. La descarga explícita usa la consulta válida ya cargada y sus filtros completos. Durante una transición de filtros queda oculta. Fallar al exportar conserva el resultado consultado y carece de efectos comerciales. Requisito FR-RPT-005.
 
 ## UC-REP-15
 
