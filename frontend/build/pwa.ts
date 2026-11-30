@@ -1,6 +1,11 @@
 import { createHash } from 'node:crypto'
 import type { Plugin } from 'vite'
 
+// Navigation fallback serves only the public shell for canonical SPA route shapes.
+const id = '[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}'
+const shellRoutes = new RegExp('^/(?:$|(?:entrada|seleccionar-botica|plataforma|contingencia|aceptar-invitacion)/?$|boticas/' +
+  id + '/(?:configuracion/?$|sucursales(?:/' + id + '(?:/(?:[a-z-]+|transferencias/sencillo))?)?/?$))', 'i')
+
 export function workerSource(assets: string[], version: string): string {
   return `const CACHE = ${JSON.stringify('medipos-shell-' + version)};
 const ASSETS = ${JSON.stringify(assets)};
@@ -11,6 +16,7 @@ self.addEventListener('fetch', event => {
   const request = event.request; const url = new URL(request.url);
   if (request.method !== 'GET' || url.origin !== self.location.origin || /^\\/(api|auth|platform|health|openapi)(\\/|$)/i.test(url.pathname)) return;
   if (request.mode === 'navigate') {
+    if (!${shellRoutes}.test(url.pathname)) return;
     event.respondWith(fetch(request).catch(async () => (await caches.open(CACHE)).match('/index.html').then(page => page || Response.error())));
     return;
   }

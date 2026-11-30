@@ -23,7 +23,7 @@ internal sealed class InventoryDirectoryReader(MediPosDbContext context) : IInve
     public async Task<IReadOnlyList<ExpiringLotSource>> ExpiringAsync(Guid tenantId, Guid branchId, Guid? productId, DateOnly today, int offset, int limit, CancellationToken token)
     {
         context.SelectTenant(tenantId);
-        return await (from lot in InventoryExpirationQueries.InRange(context.InventoryLots.AsNoTracking(), context.BusinessProducts.AsNoTracking(), tenantId, branchId, today, today.AddDays(30))
+        return await (from lot in InventoryExpirationQueries.InRange(context.InventoryLots.AsNoTracking(), context.BusinessProducts.AsNoTracking(), tenantId, branchId, today, InventoryCalendar.ExpirationHorizon(today))
                       where !productId.HasValue || lot.BusinessProductId == productId
                       join original in context.PurchaseLines.AsNoTracking() on new { lot.TenantId, Id = lot.SourcePurchaseLineId } equals new { original.TenantId, Id = (Guid?)original.Id } into originals
                       from original in originals.DefaultIfEmpty()

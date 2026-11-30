@@ -78,7 +78,7 @@ Recuperación y respaldo CLI. **E3 · IMPLEMENTADO · BLOCKED**. Operador ejecut
 
 ## UC-INT-18
 
-Servir SPA y caché offline. **E2 · IMPLEMENTADO · BLOCKED**. Abre la aplicación en el origen configurado, luego accede a contingencia si hay lease válida. Program.cs:60–63 selecciona hosting y PublishedFrontend.cs:8–32 exige HTTPS/origen y separa API. frontend/build/pwa.ts:7–17 almacena shell y assets para navegación sin conexión, elimina versiones antiguas y no cachea endpoints. Sesión y cola siguen los flujos ACC e INT; fallback visual no autoriza operaciones.
+Servir SPA y caché offline. **E2 · IMPLEMENTADO · BLOCKED**. Abre la aplicación en el origen configurado, luego accede a contingencia si hay lease válida. Program.cs:60–63 selecciona hosting y PublishedFrontend.cs:8–32 exige HTTPS/origen y separa API. frontend/build/pwa.ts:7–17 almacena shell y assets para navegación sin conexión, elimina versiones antiguas y no cachea endpoints. Sesión y cola siguen los flujos ACC e INT; fallback visual no autoriza operaciones. [RUN-42](../VALIDATION.md#run-42): shell limitado a rutas canónicas del SPA ante error de red, con rechazos HTTP intactos. Una lectura local descartada no oculta la cola vigente. La interfaz fecha la copia de catálogo y distingue los eventos pendientes. E4 con navegador y Service Worker activo NOT_RUN.
 
 
 ## Venta provisional y conciliación

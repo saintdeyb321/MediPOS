@@ -158,6 +158,25 @@ public sealed class NotificationTests
     }
 
     [Fact]
+    public void CorrectedExpirationKeepsOldNoticeAndReadStateButOnlyMatchingDateIsActionable()
+    {
+        var tenant = Guid.NewGuid(); var branch = Guid.NewGuid(); var member = Guid.NewGuid();
+        var product = Product(tenant, true);
+        var revised = Today.AddDays(15);
+        var lot = InventoryLot.Receive(tenant, branch, product.Id, Guid.NewGuid(), 1m, "B1", revised, Clock.Now);
+        var original = Notification.ExpiringLot(tenant, branch, lot.Id, product.Id, Today.AddDays(3), Clock.Now);
+        var current = Notification.ExpiringLot(tenant, branch, lot.Id, product.Id, revised, Clock.Now);
+        var reads = new[] { NotificationReadState.Read(tenant, original.Id, member, Clock.Now),
+            NotificationReadState.Read(tenant, current.Id, member, Clock.Now) };
+        var rows = NotificationQueries.Page(new[] { original, current }.AsQueryable(), reads.AsQueryable(), new[] { lot }.AsQueryable(),
+            new[] { product }.AsQueryable(), new(tenant, member, branch, Today), false, 0, 20).ToArray();
+        Assert.Equal(2, rows.Length);
+        Assert.False(rows.Single(row => row.NotificationId == original.Id).IsCurrentlyActionable);
+        Assert.True(rows.Single(row => row.NotificationId == current.Id).IsCurrentlyActionable);
+        Assert.All(rows, row => Assert.True(row.IsRead));
+    }
+
+    [Fact]
     public void ProviderTranslatesCountsAndPagesAndTenantKeysetWithoutOpeningDatabase()
     {
         using var context = new MediPosDbContext(new DbContextOptionsBuilder<MediPosDbContext>().UseNpgsql("Host=localhost;Database=translation_only").Options, new TenantDataContext());

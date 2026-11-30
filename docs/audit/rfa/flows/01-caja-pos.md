@@ -82,6 +82,8 @@ GET `/api/tenants/{tenantId}/cash-sessions/active` · `backend/src/MediPOS.Api/T
 
 POST `/api/tenants/{tenantId}/branches/{branchId}/sales` · `backend/src/MediPOS.Api/Tenant/PosEndpoints.cs:45`. **E4 · IMPLEMENTADO · BLOCKED**. Crear borrador después de elegir la caja y vendedor. CreateSaleDraftHandler.cs:12 y siguientes valida cajero/sede/caja elegida, crea borrador. SaleDraftStore.cs:26–45 persiste borrador bajo scope, reutiliza transacción del alta recuperable. La respuesta incluye ID original; stock y pagos se reservan para confirmación. Requisito FR-POS-009. [RUN-17](../VALIDATION.md#run-17): P4 alta del borrador desde Cobrar.
 
+[RUN-42](../VALIDATION.md#run-42) · El checkout directo opt-in conserva el carrito volátil bajo el ámbito autorizado al volver de Caja. Las pruebas con AppRoutes caracterizan esa edición local antes de cualquier POST. Los veredictos E4 históricos del borrador permanecen en su propio recorrido.
+
 ## UC-CAJ-09
 
 GET `/api/tenants/{tenantId}/branches/{branchId}/sales/{saleId}/draft` · `backend/src/MediPOS.Api/Tenant/PosEndpoints.cs:50`. **E4 · IMPLEMENTADO · BLOCKED**. Reabrir borrador del ID original y restaurar líneas. GetSaleDraftHandler.cs:10–21 verifica acceso y estado de borrador. SaleDraftStore.cs:13–25 rehidrata líneas y versión desde scope con tenant/sede/ID. Si el registro ya cambió, el estado general permite continuar conciliación; no crear otro. [RUN-17](../VALIDATION.md#run-17): P4 versión, vendedor y caja por ID antes de reentrar.

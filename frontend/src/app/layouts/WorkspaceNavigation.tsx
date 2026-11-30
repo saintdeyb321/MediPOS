@@ -5,7 +5,6 @@ import type { Workspace } from '../../features/access'
 import { roleLabels } from '../../features/access'
 import { LogoutButton } from '../../features/auth'
 import { Brand } from '../../shared/ui/Brand'
-import { NotificationCounter } from '../../features/notifications'
 import { availabilityLabels } from '../../shared/ui/availability'
 
 export function WorkspaceNavigation({ workspace: w, activeSection = '', collapsed = false, onNavigate }: { workspace: Workspace; activeSection?: string; collapsed?: boolean; onNavigate?: () => void }) {
@@ -28,7 +27,6 @@ export function WorkspaceNavigation({ workspace: w, activeSection = '', collapse
                   title={collapsed ? item.label : item.availability !== 'implemented' ? item.description : undefined}>
                   <item.icon size={20} aria-hidden="true" />
                   <span>{item.id === 'caja' ? 'Arqueos y cajas' : item.label}</span>
-                  {item.id === 'notificaciones' && <NotificationCounter />}
                   {item.id === 'ventas' ? <kbd aria-hidden="true">Alt V</kbd> : item.availability !== 'implemented' && <small aria-hidden="true">{availabilityLabels[item.availability]}</small>}
                 </Link>
               ))}

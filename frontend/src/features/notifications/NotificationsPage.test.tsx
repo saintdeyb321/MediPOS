@@ -3,7 +3,10 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { expect, it } from 'vitest'
 import { useState } from 'react'
 import { NotificationsPage } from './NotificationsPage'
+import { WorkspaceHeader } from '../../app/layouts/WorkspaceHeader'
 import { NotificationCounter } from './NotificationCounter'
+import { OwnerDashboard } from '../reporting'
+import { reportingServer } from '../reporting/reporting.test.support'
 import { alert, id, json, managementServer, mountTransfers, n, workspace } from './management.test.support'
 
 it('shows exact server count, historical/actionable states and rereads list/counter after explicit read', async () => {
@@ -45,13 +48,13 @@ it('reuses the fresh branch counter when opening the page and revalidates after 
 it.each(['pharmacist', 'cashier'] as const)('sends authorized branch for %s, never asks for unfiltered notifications or branches', async role => {
   const fake = managementServer(); mountTransfers(fake, <NotificationsPage />, '', { ...workspace, access: { ...workspace.access, role } })
   await screen.findByText('Total del filtro: 1'); expect(screen.queryByRole('combobox', { name: 'Sucursal de alertas' })).not.toBeInTheDocument()
-  const calls = fake.fetcher.mock.calls.map(([p]) => String(p)); expect(calls.filter(p => p.includes('/notifications')).every(p => p.includes('branchId=' + workspace.branchId))).toBe(true); expect(calls.some(p => p.includes('/branches?'))).toBe(false)
+  const calls = fake.fetcher.mock.calls.map(([p]) => String(p)); expect(calls.filter(p => p.includes('/notifications')).every(p => p.includes('branchId=' + workspace.branchId))).toBe(true); expect(calls.some(p => p.includes('/branches?') || p.includes('/reports/'))).toBe(false)
 })
 it('paginates and filters without treating a failed read as empty', async () => {
   const fake = managementServer(); fake.management.notifications = Array.from({ length: 21 }, (_, index) => ({ ...alert, notificationId: id(550 + index), title: 'Alerta ' + index })); fake.management.totalCount = n('21'); mountTransfers(fake, <NotificationsPage />)
   await screen.findByText('Alerta 0'); fireEvent.click(screen.getByRole('button', { name: 'Página siguiente' })); await screen.findByText('Alerta 20'); expect(screen.queryByText('Alerta 0')).not.toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: /^No leídas/ })); await screen.findByText('Alerta 0')
-  fake.management.failGet = true; await refocus(); await screen.findAllByRole('alert'); expect(screen.queryByText('No hay avisos con estos filtros')).not.toBeInTheDocument()
+  fake.management.failGet = true; await refocus(61_000); await screen.findAllByRole('alert'); expect(screen.queryByText('No hay avisos con estos filtros')).not.toBeInTheDocument()
 })
 it('keeps a lost read pending after reload, and reconciles only an observed read state', async () => {
   const fake = managementServer(); fake.management.notifications = [{ ...alert, isRead: true, readAt: alert.createdAt }]
@@ -68,4 +71,49 @@ it('resets an Owner all-branch filter when the same membership becomes a worker'
   const fake = managementServer(); const view = mountTransfers(fake, <NotificationsPage />); await screen.findByRole('option', { name: 'Todas las sucursales autorizadas' }); fireEvent.change(screen.getByRole('combobox', { name: 'Sucursal de alertas' }), { target: { value: '' } }); await screen.findByText('Total del filtro: 1')
   const before = fake.fetcher.mock.calls.length; view.changeContext({ ...workspace, access: { ...workspace.access, role: 'cashier' } }); await screen.findByText('Total del filtro: 1'); expect(screen.queryByRole('combobox', { name: 'Sucursal de alertas' })).not.toBeInTheDocument()
   expect(fake.fetcher.mock.calls.slice(before).filter(([p]) => String(p).includes('/notifications')).every(([p]) => String(p).includes('branchId=' + workspace.branchId))).toBe(true)
+})
+
+it('opens a scoped header tray with explicit attention and never marks a notice as read', async () => {
+  const fake = managementServer()
+  fake.management.notifications = [{ ...alert, daysUntilExpiration: 0 }]
+  mountTransfers(fake, <WorkspaceHeader workspace={workspace} openMenu={() => {}} />)
+  await screen.findByLabelText('1 notificaciones no leídas en esta sucursal')
+  const listCalls = () => fake.fetcher.mock.calls.filter(([path]) => String(path).includes('/notifications?'))
+  expect(listCalls()).toHaveLength(0)
+  const bell = screen.getByRole('button', { name: /Notificaciones recientes/ })
+  fireEvent.click(bell)
+  const tray = await screen.findByRole('region', { name: 'Avisos de esta sucursal' })
+  expect(await within(tray).findByText('Urgente')).toBeVisible()
+  expect(within(tray).getByRole('link', { name: 'Ver notificaciones' })).toHaveAttribute('href', workspace.base + '/notificaciones')
+  expect(listCalls()).toHaveLength(1)
+  expect(String(listCalls()[0]?.[0])).toContain('branchId=' + workspace.branchId)
+  fireEvent.keyDown(bell, { key: 'Escape' })
+  expect(bell).toHaveFocus()
+  expect(fake.writes()).toHaveLength(0)
+})
+
+it('shares the authoritative current branch indicators and keeps them separate from historical notices', async () => {
+  const fake = managementServer()
+  const reports = reportingServer()
+  const original = fake.fetcher.getMockImplementation()!
+  reports.reportState.values.dashboard.metrics.criticalStockProductCount = n('17')
+  fake.fetcher.mockImplementation((path, init) => String(path).includes('/reports/') ? reports.fetcher(path, init) : original(path, init))
+  mountTransfers(fake, <><OwnerDashboard /><NotificationsPage /></>)
+  const risk = screen.getByRole('region', { name: 'Operación actual' })
+  expect(await within(risk).findByText('17')).toBeVisible()
+  expect(within(risk).getByRole('link', { name: 'Ver inventario' })).toHaveAttribute('href', workspace.base + '/inventario')
+  expect(fake.fetcher.mock.calls.filter(([path]) => String(path).includes('/reports/dashboard'))).toHaveLength(1)
+  expect(fake.writes()).toHaveLength(0)
+})
+
+it('opens the bell in the inbox without issuing a second branch list or counter request', async () => {
+  const fake = managementServer()
+  mountTransfers(fake, <><WorkspaceHeader workspace={workspace} openMenu={() => {}} /><NotificationsPage /></>)
+  await screen.findByText('Total del filtro: 1')
+  fireEvent.click(screen.getByRole('button', { name: /Notificaciones recientes/ }))
+  const tray = screen.getByRole('region', { name: 'Avisos de esta sucursal' })
+  expect(await within(tray).findByText('Alerta unitaria')).toBeVisible()
+  expect(fake.fetcher.mock.calls.filter(([path]) => String(path).includes('/notifications?'))).toHaveLength(1)
+  expect(fake.fetcher.mock.calls.filter(([path]) => String(path).includes('/unread-count'))).toHaveLength(1)
+  expect(fake.writes()).toHaveLength(0)
 })

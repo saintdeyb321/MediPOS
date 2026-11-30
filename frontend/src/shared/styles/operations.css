@@ -160,3 +160,15 @@
 @media (max-width: 1279px) { .guided-layout { grid-template-columns: minmax(0, 1fr); } .guided-summary { position: static; } .guided-summary .summary-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); } }
 @media (max-width: 740px) { .filter-bar { display: grid; grid-template-columns: 1fr; } .filter-bar select { width: 100%; } .operation-actions .button { max-width: 100%; } }
 @media (max-width: 740px) { .operation-body { padding: var(--space-4); } .operation-table th, .operation-table td { padding: var(--space-3); } }
+
+.notification-bell { position: relative; flex: none; }
+.notification-bell-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.notification-tray {
+  position: absolute; inset-block-start: calc(100% + var(--space-1)); inset-inline-end: 0;
+  z-index: 10; width: min(22rem, calc(100vw - 2rem)); padding: var(--space-3);
+  border: 1px solid var(--border); border-radius: 0.75rem; background: var(--surface);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 14%);
+}
+.notification-tray h2 { font-size: 1rem; margin-block: 0 var(--space-2); }
+.notification-tray ul { list-style: none; padding: 0; margin: 0 0 var(--space-2); }
+.notification-tray li { display: flex; align-items: start; justify-content: space-between; gap: var(--space-2); padding-block: var(--space-2); border-block-end: 1px solid var(--border); }

@@ -31,5 +31,7 @@ public static class InventoryCalendar
         return DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(clock.GetUtcNow(), Lima).DateTime);
     }
     public static bool IsExpiring(DateOnly? expiration, decimal available, DateOnly today) =>
-        available > 0 && expiration >= today && expiration <= today.AddDays(30);
+        available > 0 && expiration >= today && expiration <= ExpirationHorizon(today);
+
+    public static DateOnly ExpirationHorizon(DateOnly today) => today.AddDays(30);
 }

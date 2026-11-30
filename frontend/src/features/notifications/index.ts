@@ -1,2 +1,2 @@
 export { NotificationsPage } from './NotificationsPage'
-export { NotificationCounter } from './NotificationCounter'
+export { NotificationBell } from './NotificationBell'

@@ -25,7 +25,7 @@ internal sealed class ExpirationAlertsStore(MediPosDbContext context) : IExpirat
     {
         public async Task<IReadOnlyList<InventoryExpirationLot>> ReadAsync(Guid? afterLotId, DateOnly today, int limit, CancellationToken token) =>
             await InventoryExpirationQueries.InRange(context.InventoryLots.AsNoTracking(), context.BusinessProducts.AsNoTracking(),
-                tenantId, null, today, today.AddDays(30)).Where(value => !afterLotId.HasValue || value.InventoryLotId.CompareTo(afterLotId.Value) > 0)
+                tenantId, null, today, InventoryCalendar.ExpirationHorizon(today)).Where(value => !afterLotId.HasValue || value.InventoryLotId.CompareTo(afterLotId.Value) > 0)
                 .OrderBy(value => value.InventoryLotId).Take(limit).ToListAsync(token).ConfigureAwait(false);
 
         public Task<int> InsertAsync(Notification notification, CancellationToken token)

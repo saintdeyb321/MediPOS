@@ -31,7 +31,7 @@ for mode in legacy direct pricing opening access; do
   report="$run_dir/b02-$mode.log"
   code=0
   (cd backend && dotnet tests/MediPOS.E2E/bin/Debug/net10.0/MediPOS.E2E.dll -showLiveOutput) >"$report" 2>&1 || code=$?
-  grep -Eo 'B02 (SHA [a-f0-9]{40} BUILD [a-f0-9]{64} MODE (legacy|direct|pricing|opening|access)|POSTGRES 18[0-9]{4} ORIGIN https://localhost:[0-9]{1,5} ROLE medipos_test_runtime|P[0-5] START|P[0-2] PASS|P3 PASS CASH_HISTORY_AND_RECOVERY|P4 PASS POS_PAY_TICKET_VOID|P5 PASS CATALOG_SEARCH_WRITE_IMPORT|(PRICING|OPENING|ACCESS) (START|PASS)|DIRECT (RECEIPT|CHECKOUT) (START|PASS)|DIRECT CHECKOUT PHASE (DRAWER|CHOICE|NAVIGATION|UNSENTRELOAD|PAYMENT|LOSTACK|RECOVERY|TICKET|PERSISTENCE|DENIAL|VOIDCLOSE|REVERSED) (START|PASS|FAIL))$' "$report" >"$run_dir/$mode.summary" || true
+  grep -Eo 'B02 (SHA [a-f0-9]{40} BUILD [a-f0-9]{64} MODE (legacy|direct|pricing|opening|access)|POSTGRES 18[0-9]{4} ORIGIN https://localhost:[0-9]{1,5} ROLE medipos_test_runtime|P[0-5] START|P[0-2] PASS|P3 PASS CASH_HISTORY_AND_RECOVERY|P4 PASS POS_PAY_TICKET_VOID|P5 PASS CATALOG_SEARCH_WRITE_IMPORT|(PRICING|OPENING|ACCESS) (START|PASS)|DIRECT (RECEIPT|CHECKOUT) (START|PASS)|DIRECT CHECKOUT PHASE (DRAWER|CHOICE|NAVIGATION|NAVTOCASH|NAVTOPOS|CARTRETAINED|UNSENTRELOAD|PAYMENT|LOSTACK|RECOVERY|TICKET|PERSISTENCE|DENIAL|VOIDCLOSE|REVERSED) (START|PASS|FAIL))$' "$report" >"$run_dir/$mode.summary" || true
   rm -f -- "$report"
   cat "$run_dir/$mode.summary"
   test "$code" -eq 0

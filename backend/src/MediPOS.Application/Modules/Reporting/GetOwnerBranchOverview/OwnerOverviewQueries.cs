@@ -1,3 +1,4 @@
+using MediPOS.Application.Modules.Inventory;
 using MediPOS.Domain.Modules.Cash;
 using MediPOS.Domain.Modules.Catalog;
 using MediPOS.Domain.Modules.Inventory;
@@ -30,7 +31,7 @@ public static class OwnerOverviewQueries
 
     public static IQueryable<BranchStockMetrics> Stock(IQueryable<InventoryLot> lots, IQueryable<BusinessProduct> products, OwnerOverviewReadRequest r)
     {
-        var horizon = r.TodayLocal.AddDays(30);
+        var horizon = InventoryCalendar.ExpirationHorizon(r.TodayLocal);
         return lots.Where(l => l.TenantId == r.TenantId && (!r.BranchId.HasValue || l.BranchId == r.BranchId) && l.QuantityAvailableBase > 0)
             .Join(products.Where(p => p.TenantId == r.TenantId), l => new { l.TenantId, Id = l.BusinessProductId }, p => new { p.TenantId, p.Id },
                 (l, p) => new { l.BranchId, l.BusinessProductId, l.ExpirationDate, p.ProductType })

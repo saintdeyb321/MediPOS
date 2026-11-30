@@ -29,7 +29,7 @@ public sealed record OperationalCapitalLot
 public static class OperationalInventoryQueries
 {
     public static OwnerExpirationState Classify(DateOnly expiry, DateOnly today) => expiry < today ? OwnerExpirationState.Expired
-        : expiry <= today.AddDays(30) ? OwnerExpirationState.Expiring : OwnerExpirationState.Later;
+        : expiry <= InventoryCalendar.ExpirationHorizon(today) ? OwnerExpirationState.Expiring : OwnerExpirationState.Later;
 
     public static IQueryable<OperationalStockAggregate> Stock(IQueryable<InventoryLot> lots, IQueryable<BusinessProduct> products, OperationalReadScope scope) =>
         (from lot in lots
@@ -81,7 +81,7 @@ public static class OperationalInventoryQueries
 
     public static IQueryable<OwnerExpirationRow> Expirations(IQueryable<InventoryLot> lots, IQueryable<BusinessProduct> products, ExpirationReadRequest request)
     {
-        var scope = request.Scope; var horizon = scope.TodayLocal.AddDays(30);
+        var scope = request.Scope; var horizon = InventoryCalendar.ExpirationHorizon(scope.TodayLocal);
         return from lot in InventoryExpirationQueries.InRange(lots, products, scope.TenantId, scope.BranchId,
                    request.FromExpirationDate, request.ToExpirationDate)
                select new OwnerExpirationRow
@@ -100,7 +100,7 @@ public static class OperationalInventoryQueries
     public static IQueryable<OperationalCapitalLot> CapitalLots(IQueryable<InventoryLot> lots, IQueryable<PurchaseLine> lines,
         IQueryable<BusinessProduct> products, OperationalReadScope scope, IQueryable<InventoryOpeningLine>? openings = null)
     {
-        var horizon = scope.TodayLocal.AddDays(30);
+        var horizon = InventoryCalendar.ExpirationHorizon(scope.TodayLocal);
         var purchasing = from lot in lots
                          where lot.TenantId == scope.TenantId && (!scope.BranchId.HasValue || lot.BranchId == scope.BranchId) && lot.QuantityAvailableBase > 0
                          join line in lines.Where(line => line.TenantId == scope.TenantId)

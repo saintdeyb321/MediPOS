@@ -1,3 +1,4 @@
+using MediPOS.Application.Modules.Inventory;
 using System.Data;
 using MediPOS.Application.Modules.Reporting.Operational;
 using MediPOS.Domain.Modules.Cash;
@@ -118,7 +119,7 @@ internal sealed class OwnerOperationalDashboardReader(MediPosDbContext context) 
             var critical = await OperationalInventoryQueries.Risk(context.Branches.AsNoTracking(), context.BusinessProducts.AsNoTracking(),
                 context.InventoryLots.AsNoTracking(), context.BranchProductStockThresholds.AsNoTracking(), new(scope, null, true, 0, 1)).LongCountAsync(token).ConfigureAwait(false);
             var expiry = await OperationalInventoryQueries.Expirations(context.InventoryLots.AsNoTracking(), context.BusinessProducts.AsNoTracking(),
-                new(scope, DateOnly.MinValue, scope.TodayLocal.AddDays(30), 0, 1)).GroupBy(_ => 1).Select(group => new
+                new(scope, DateOnly.MinValue, InventoryCalendar.ExpirationHorizon(scope.TodayLocal), 0, 1)).GroupBy(_ => 1).Select(group => new
                 { Expired = group.LongCount(row => row.State == OwnerExpirationState.Expired), Expiring = group.LongCount(row => row.State == OwnerExpirationState.Expiring) })
                 .SingleOrDefaultAsync(token).ConfigureAwait(false);
             var capital = await OperationalInventoryQueries.CapitalLots(context.InventoryLots.AsNoTracking(), context.PurchaseLines.AsNoTracking(),

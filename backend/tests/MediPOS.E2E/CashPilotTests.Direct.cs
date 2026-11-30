@@ -92,9 +92,14 @@ public sealed partial class CashPilotTests
             await GoToAsync(page, workspace + "/ventas");
             Enter(DirectCheckoutStep.Choice);
             await AddPackAsync();
-            Enter(DirectCheckoutStep.Navigation);
-            await page.GetByRole(AriaRole.Link, new() { Name = "Caja", Exact = true }).ClickAsync();
-            await page.GetByRole(AriaRole.Link, new() { Name = "Punto de venta", Exact = true }).ClickAsync();
+            var navigation = page.GetByRole(AriaRole.Navigation, new() { Name = "Navegación principal", Exact = true });
+            Enter(DirectCheckoutStep.NavToCash);
+            await navigation.GetByRole(AriaRole.Link, new() { Name = "Arqueos y cajas", Exact = true }).ClickAsync();
+            await Expect(page).ToHaveURLAsync(workspace + "/caja");
+            Enter(DirectCheckoutStep.NavToPos);
+            await navigation.GetByRole(AriaRole.Link, new() { Name = "Punto de venta", Exact = true }).ClickAsync();
+            await Expect(page).ToHaveURLAsync(workspace + "/ventas");
+            Enter(DirectCheckoutStep.CartRetained);
             await Expect(page.GetByText("Ver carrito · 1 líneas", new() { Exact = true })).ToBeAttachedAsync();
             Enter(DirectCheckoutStep.UnsentReload);
             await page.ReloadAsync();
@@ -156,6 +161,6 @@ public sealed partial class CashPilotTests
         }
     }
 
-    private enum DirectCheckoutStep { Drawer, Choice, Navigation, UnsentReload, Payment, LostAck, Recovery, Ticket, Persistence, Denial, VoidClose, Reversed }
+    private enum DirectCheckoutStep { Drawer, Choice, NavToCash, NavToPos, CartRetained, UnsentReload, Payment, LostAck, Recovery, Ticket, Persistence, Denial, VoidClose, Reversed }
     private static string PhaseCode(DirectCheckoutStep phase) => phase.ToString().ToUpperInvariant();
 }

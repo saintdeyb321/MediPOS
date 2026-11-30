@@ -2,12 +2,12 @@
 
 ## Ejecución activa
 
-- Base: `90f9cb9f7bb062a1aa67740639347a2c9064a22c` + delta local MB03 A; rama `ci/postgres-diagnostics-8bc6b4c` y MD del operador preservados.
-- Circuito: A independiente cerrado localmente. MB03_PARCIAL_CON_BLOQUEOS. B, alertas/auditoría, y C, continuidad offline, esperan Control MB02.
-- Archivos/símbolos: dashboard Owner, reportes automáticos, reglas con nombre en proyección y ranking opcional de comisión neta.
-- Evidencia: [RUN-41](VALIDATION.md#run-41), 203/203 .NET focalizadas, 8/8 arquitectura, 44/44 Vitest, build .NET/React, ESLint, Npgsql ToQueryString y diff check PASS.
-- Bloqueo: RUN-40 sigue siendo la última evidencia MB02. PG18/RLS/EXPLAIN/E4 NOT_RUN por falta de Docker. Flags opt-in desactivados. Producción NO-GO.
-- Siguiente: conciliar backend-validation, B-02 legacy/direct y pricing/opening/access sobre un mismo SHA MB02. Con gates aprobados, iniciar B por proyecciones de riesgo y scheduler existente; luego C.
+- Estado: MB03_PARCIAL_CON_BLOQUEOS. Base `459d2567b9d11e68e41a9dd8b902826719d1eea3`, rama `ci/postgres-diagnostics-8bc6b4c`, candidato sin publicar. A/RUN-41 acreditado localmente.
+- D: WorkspaceLayout, useOperationalWorkspace, PosPage y B-02 corrigen retención en revalidación y selector/URLs. Logout, recarga y cambios de sesión/cuenta/sede/caja/acceso verificados en DOM. Legacy PASS y direct FAIL del B-02 46345606405 pertenecen al SHA MB02 anterior.
+- B/C: ventana de inventario y avisos con fecha exacta, campana y panel de riesgo compartido de Owner. Shell canónico y control de lecturas descartadas en contingencia; la prueba conserva el UUID en IndexedDB sintético. [RUN-42](VALIDATION.md#run-42).
+- PASS local: 68/68 .NET focalizadas, 8/8 arquitectura, 9/9 preflight, 138 Vitest focalizadas en ejecuciones combinadas, builds .NET/legacy/direct, lint/formato focales, YAML y diff. PostgreSQL real, EXPLAIN, Chromium y Service Worker real NOT_RUN.
+- Pendientes: MB02 requiere CI integral y B-02 en ambos modos más pricing/opening/access del mismo SHA. B requiere deduplicación real y persistencia de riesgo de stock/ciclos con igual fecha; caja conserva indicador informativo. C integrado depende de MB02. Flags opt-in desactivados.
+- Siguiente acción exacta: el operador publica este diff, aprovecha el único B-02 por push (dispatch solo si no se registra) y ejecuta Backend validation - PostgreSQL 18 sobre el mismo SHA. Acredita pricing/opening/access mediante runbook E2E. No iniciar MB04. Producción NO-GO.
 
 ## MB02 · Control integrado
 

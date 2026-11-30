@@ -1,3 +1,4 @@
+using MediPOS.Application.Modules.Inventory;
 using MediPOS.Application.Errors;
 using MediPOS.Application.Modules.Branches;
 using MediPOS.Application.Modules.IdentityAccess.OperationalAccess;
@@ -29,7 +30,7 @@ public sealed class GetExpiringLotsHandler(IInventoryReadStore inventory, IBranc
             if (branch.TenantId != query.TenantId) throw new ApplicationErrorException(ApplicationErrors.TenantScopeConflict);
         }
         var today = InventoryCalendar.Today(clock);
-        var sources = await inventory.FindExpiringLotsAsync(query.TenantId, query.BranchId, today, today.AddDays(30), cancellationToken).ConfigureAwait(false);
+        var sources = await inventory.FindExpiringLotsAsync(query.TenantId, query.BranchId, today, InventoryCalendar.ExpirationHorizon(today), cancellationToken).ConfigureAwait(false);
         if (sources.Any(value => value.TenantId != query.TenantId || (query.BranchId.HasValue && value.BranchId != query.BranchId)))
             throw new ApplicationErrorException(ApplicationErrors.TenantScopeConflict);
         access = await authorization.RequireAsync(query.TenantId, query.BranchId, null, TenantOperation.Inventory, cancellationToken).ConfigureAwait(false);

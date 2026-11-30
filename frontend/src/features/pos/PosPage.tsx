@@ -42,7 +42,7 @@ function PosWorkspace() {
   const [cart, setCart] = memory ?? isolated
   const cash = useCashSession()
   const drawer = cash.session?.cashSessionId ?? null
-  const drawerKnown = cash.query.isSuccess && !cash.uncertain && !parameters.has('closingCash')
+  const drawerKnown = cash.query.isSuccess && !cash.query.isFetching && !cash.uncertain && !parameters.has('closingCash')
   useEffect(() => {
     if (useDirect && drawerKnown) setCart(previous => observeDrawer(previous, drawer))
   }, [useDirect, drawerKnown, drawer, setCart])

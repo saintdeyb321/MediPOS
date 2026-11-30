@@ -1,0 +1,40 @@
+import { useId, useRef, useState } from 'react'
+import { Bell } from 'lucide-react'
+import { Link } from 'react-router'
+import { ApiErrorState, useWorkspace } from '../access'
+import { Badge } from '../../shared/ui/Badge'
+import { NotificationCounter } from './NotificationCounter'
+import { notificationPriority, useNotifications } from './queries'
+import '../../shared/styles/operations.css'
+
+export function NotificationBell() {
+  const w = useWorkspace()
+  const [open, setOpen] = useState(false)
+  const toggle = useRef<HTMLButtonElement>(null)
+  const tray = useId()
+  const notices = useNotifications(w.branchId, false, 0, open)
+
+  return <div className="notification-bell" onKeyDown={event => {
+    if (event.key !== 'Escape' || !open) return
+    event.stopPropagation()
+    setOpen(false)
+    toggle.current?.focus()
+  }}>
+    <button className="button quiet button-md" type="button" ref={toggle} aria-expanded={open} aria-controls={tray}
+      onClick={() => setOpen(value => !value)}>
+      <Bell size={18} aria-hidden="true" /><span className="notification-bell-label">Notificaciones recientes</span><NotificationCounter />
+    </button>
+    <section id={tray} className="notification-tray" aria-label="Avisos de esta sucursal" hidden={!open}>
+      <h2>Avisos de esta sucursal</h2>
+      {notices.isFetching && <p role="status">Consultando avisos…</p>}
+      {notices.isError && <ApiErrorState error={notices.error} retry={() => void notices.refetch()} />}
+      {notices.isSuccess && !notices.isFetching && (notices.data.rows.length === 0
+        ? <p>No hay avisos en esta sucursal.</p>
+        : <ul>{notices.data.rows.slice(0, 4).map(notice => {
+          const priority = notificationPriority(notice)
+          return <li key={notice.notificationId}><span>{notice.title}</span><Badge tone={priority.tone}>{priority.label}</Badge></li>
+        })}</ul>)}
+      <Link to={w.base + '/notificaciones'} onClick={() => setOpen(false)}>Ver notificaciones</Link>
+    </section>
+  </div>
+}

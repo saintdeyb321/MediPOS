@@ -8,7 +8,7 @@ import { Link, MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import { RuntimeProvider } from '../../app/providers/runtime'
 import { AppRoutes } from '../../app/router/routes'
 import { WorkspaceContext } from '../access'
-import type { Workspace } from '../access'
+import type { OperationalAccess, Workspace } from '../access'
 import { createPreviewService } from '../../development/fixtures'
 import { HttpClient } from '../../shared/api/http'
 import { JsonNumber, parseExactJson, stringifyExactJson } from '../../shared/api/exactJson'
@@ -190,11 +190,147 @@ it('keeps unsent direct cart lines across SPA navigation and drops them on a fre
   expect(fake.fetcher.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(0)
 })
 
-async function select(quantity = '2', unitId?: string) {
-  fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'producto' } })
+it('keeps three direct cart lines across uncached AppRoutes, hides them until access, and drops them on reload', async () => {
+  vi.stubEnv('VITE_MB02_DIRECT_POSTING', 'true')
+  const service = createPreviewService('owner')
+  const realAccess = service.access
+  const fake = server()
+  const items = ['Producto uno', 'Producto dos', 'Producto tres'].map((name, i) => ({
+    ...product, name, businessProductId: id(String(101 + i)),
+  }))
+  const fallback = fake.fetcher.getMockImplementation()!
+  fake.fetcher.mockImplementation((path, init) => {
+    if (String(path).includes('/products/search?')) {
+      const term = new URL(String(path), 'https://unit.test').searchParams.get('q')?.toLowerCase()
+      return Promise.resolve(json({ directMatches: items.filter(item => item.name.toLowerCase() === term), equivalentInBranch: [], otherBranchAvailability: [] }))
+    }
+    return fallback(path, init)
+  })
+  const runtime = { service, http: new HttpClient(fake.fetcher), preview: false }
+  const open = () => render(<RuntimeProvider runtime={runtime}><MemoryRouter initialEntries={[context().base + '/ventas']}><AppRoutes /></MemoryRouter></RuntimeProvider>)
+  const nav = (name: string) => within(screen.getByRole('navigation', { name: 'Navegación principal' })).getByRole('link', { name })
+  async function addProduct(item: ProductMatch) {
+    await waitFor(() => expect(screen.getByRole('searchbox')).toBeEnabled())
+    await select('1', undefined, item)
+  }
+  const view = open()
+  await screen.findByText('Caja abierta')
+  for (const item of items) await addProduct(item)
+  expect(screen.getByText('Ver carrito · 3 líneas')).toBeVisible()
+
+  let resume!: (value: OperationalAccess) => void
+  const result = await realAccess(tenantId, branchId)
+  vi.spyOn(service, 'access').mockImplementationOnce(() => new Promise(resolve => { resume = resolve }))
+  fireEvent.click(nav('Arqueos y cajas'))
+  expect(await screen.findByText('Verificando acceso a la sucursal…')).toBeVisible()
+  expect(screen.queryByRole('searchbox')).not.toBeInTheDocument()
+  expect(screen.queryByText('Ver carrito · 3 líneas')).not.toBeInTheDocument()
+  await waitFor(() => expect(resume).toBeTypeOf('function'))
+  await act(async () => resume(result))
+  await screen.findByRole('heading', { name: 'Arqueos y cajas', level: 1 })
+  fireEvent.click(nav('Punto de venta'))
+  expect(await screen.findByText('Ver carrito · 3 líneas')).toBeVisible()
+
+  expect(fake.writes()).toHaveLength(0)
+  view.unmount()
+  open()
+  expect(await screen.findByText('Ver carrito · 0 líneas')).toBeVisible()
+  await addProduct(items[0]!)
+  expect(await screen.findByText('Ver carrito · 1 líneas')).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: 'Cerrar sesión' }))
+  await screen.findByRole('button', { name: 'Continuar con Google' })
+  expect(screen.queryByText('Ver carrito · 1 líneas')).not.toBeInTheDocument()
+  expect(fake.writes()).toHaveLength(0)
+}, 15_000)
+
+it('retains direct cart during idle renewal but clears on session, actor, branch, drawer and permission changes', async () => {
+  vi.stubEnv('VITE_MB02_DIRECT_POSTING', 'true')
+  const service = createPreviewService('owner')
+  const realAccess = service.access
+  let restricted = false
+  let session = { userId, expiresAtUtc: '2099-01-01T10:00:00Z', activityExpiresAtUtc: '2099-01-01T04:00:00Z' }
+  service.access = async (...args) => {
+    const value = await realAccess(...args)
+    if (restricted) return { ...value, isAllowed: false, code: 'access.license_denied' }
+    return { ...value, context: { ...value.context!, userId: session.userId,
+      membershipId: session.userId === userId ? membershipId : id('98') } }
+  }
+  const readSession = vi.spyOn(service, 'session').mockImplementation(async () => session)
+  const fake = server()
+  const alternateBranch = id('6')
+  render(<RuntimeProvider runtime={{ service, http: new HttpClient(fake.fetcher), preview: false }}>
+    <MemoryRouter initialEntries={[context().base + '/ventas']}>
+      <Link to={'/boticas/' + tenantId + '/sucursales/' + alternateBranch + '/ventas'}>Probar otra sede</Link>
+      <Link to={context().base + '/ventas'}>Regresar a sede inicial</Link>
+      <AppRoutes />
+    </MemoryRouter>
+  </RuntimeProvider>)
+  const cartSize = (count: number) => screen.findByText('Ver carrito · ' + count + ' líneas')
+  async function refreshSession() {
+    const reads = readSession.mock.calls.length
+    await refocus()
+    await waitFor(() => expect(readSession.mock.calls.length).toBeGreaterThan(reads))
+  }
+  await screen.findByText('Caja abierta')
+  await select()
+  expect(await cartSize(1)).toBeVisible()
+  session = { ...session, activityExpiresAtUtc: '2099-01-01T05:00:00Z' }
+  await refreshSession()
+  expect(await cartSize(1)).toBeVisible()
+
+  session = { ...session, expiresAtUtc: '2099-01-01T11:00:00Z' }
+  await refreshSession()
+  expect(await cartSize(0)).toBeVisible()
+  await screen.findByText('Caja abierta')
+  await select()
+  await cartSize(1)
+  fake.state.cash = { ...cash, cashSessionId: id('31') }
+  await refocus()
+  expect(await cartSize(0)).toBeVisible()
+
+  await select()
+  await cartSize(1)
+  restricted = true
+  await refocus()
+  expect(await screen.findByRole('heading', { name: 'Tu acceso está restringido' })).toBeVisible()
+  expect(screen.queryByText('Ver carrito · 1 líneas')).not.toBeInTheDocument()
+  restricted = false
+  fireEvent.click(screen.getByRole('button', { name: 'Comprobar acceso de nuevo' }))
+  expect(await cartSize(0)).toBeVisible()
+
+  await select()
+  await cartSize(1)
+  fake.state.cash = null
+  await refocus()
+  expect(await cartSize(0)).toBeVisible()
+
+  fake.state.cash = cash
+  await refocus()
+  await screen.findByText('Caja abierta')
+  await select()
+  await cartSize(1)
+  fake.state.cash = null
+  fireEvent.click(screen.getByRole('link', { name: 'Probar otra sede' }))
+  expect(await cartSize(0)).toBeVisible()
+  fake.state.cash = cash
+  fireEvent.click(screen.getByRole('link', { name: 'Regresar a sede inicial' }))
+  expect(await cartSize(0)).toBeVisible()
+  await screen.findByText('Caja abierta')
+  await select()
+  await cartSize(1)
+
+  session = { ...session, userId: id('99') }
+  fake.state.cash = { ...cash, membershipId: id('98'), openedByActorId: session.userId }
+  await refreshSession()
+  expect(await cartSize(0)).toBeVisible()
+  expect(fake.writes()).toHaveLength(0)
+}, 15_000)
+
+async function select(quantity = '2', unitId?: string, selected = product) {
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: selected === product ? 'producto' : selected.name } })
   fireEvent.click(await screen.findByRole('button', { name: 'Elegir presentación' }))
   const choice = within(await screen.findByRole('dialog', { name: 'Agregar al ticket' }))
-  const button = choice.getByRole('button', { name: `Seleccionar ${product.name}` })
+  const button = choice.getByRole('button', { name: `Seleccionar ${selected.name}` })
   if (unitId) fireEvent.change(choice.getByRole('combobox', { name: /Presentación de/ }), { target: { value: unitId } })
   fireEvent.change(choice.getByRole('textbox', { name: /Cantidad a agregar/ }), { target: { value: quantity } })
   fireEvent.click(button)

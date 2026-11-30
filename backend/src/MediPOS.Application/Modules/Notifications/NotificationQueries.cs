@@ -1,3 +1,4 @@
+using MediPOS.Application.Modules.Inventory;
 using MediPOS.Domain.Modules.Catalog;
 using MediPOS.Domain.Modules.Inventory;
 using MediPOS.Domain.Modules.Notifications;
@@ -16,7 +17,9 @@ public static class NotificationQueries
     public static IQueryable<NotificationDetails> Page(IQueryable<Notification> notifications, IQueryable<NotificationReadState> reads,
         IQueryable<InventoryLot> lots, IQueryable<BusinessProduct> products, NotificationScope scope, bool onlyUnread, int offset, int limit)
     {
-        var today = scope.TodayLocal; var horizon = today.AddDays(30);
+        var today = scope.TodayLocal;
+        var actionable = InventoryExpirationQueries.InRange(lots, products.Where(product => product.IsActive),
+            scope.TenantId, scope.BranchId, today, InventoryCalendar.ExpirationHorizon(today));
         var visible = onlyUnread ? Unread(notifications, reads, scope) : Visible(notifications, scope);
         return (from notification in visible
                 join product in products on new { notification.TenantId, Id = notification.BusinessProductId } equals new { product.TenantId, product.Id }
@@ -41,8 +44,8 @@ public static class NotificationQueries
                     CreatedAt = notification.CreatedAt,
                     IsRead = read != null,
                     ReadAt = read == null ? null : read.ReadAt,
-                    IsCurrentlyActionable = product.IsActive && product.ProductType == ProductType.Medicine &&
-                        lot.QuantityAvailableBase > 0 && lot.ExpirationDate >= today && lot.ExpirationDate <= horizon,
+                    IsCurrentlyActionable = actionable.Any(current => current.InventoryLotId == notification.InventoryLotId &&
+                        current.BranchId == notification.BranchId && current.ExpirationDate == notification.ExpirationDate),
                 }).Skip(offset).Take(limit);
     }
 }

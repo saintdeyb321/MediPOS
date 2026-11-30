@@ -16,7 +16,9 @@ import { Drawer } from '../../shared/ui/Modal'
 import { Badge } from '../../shared/ui/Badge'
 import { DateText } from '../../shared/ui/DateText'
 import type { NotificationDetails } from './api'
-import { notificationCountStaleTime, notificationsApi } from './api'
+import { notificationPriority, useNotificationCount, useNotifications } from './queries'
+import { NotificationOperations } from './NotificationOperations'
+import { notificationsApi } from './api'
 import '../../shared/styles/operations.css'
 
 export function NotificationsPage() {
@@ -31,8 +33,8 @@ function NotificationsWorkspace() {
   const [selected, setSelected] = useState<NotificationDetails | null>(null)
   useEffect(() => () => abort.current?.abort(), [])
   const branches = useQuery({ queryKey: scopedKey(w, 'notification-branches', w.session.userId, w.access.membershipId), queryFn: ({ signal }) => service.branches(w.tenantId, signal), enabled: Boolean(api) && w.access.role === 'owner', retry: false, refetchOnWindowFocus: true })
-  const query = useQuery({ queryKey: scopedKey(w, 'notifications', w.session.userId, w.access.membershipId, branchId, onlyUnread, offset), queryFn: ({ signal }) => api!.list(w, branchId, onlyUnread, offset, signal), enabled: Boolean(api), retry: false, refetchOnWindowFocus: true })
-  const count = useQuery({ queryKey: scopedKey(w, 'notification-count', w.session.userId, w.access.membershipId, branchId), queryFn: ({ signal }) => api!.count(w, branchId, signal), enabled: Boolean(api), retry: false, staleTime: notificationCountStaleTime, refetchOnWindowFocus: true })
+  const query = useNotifications(branchId, onlyUnread, offset)
+  const count = useNotificationCount(branchId)
   function mark(id: string | null) { const next = new URLSearchParams(params); if (id) next.set('notificationRead', id); else next.delete('notificationRead'); setParams(next, { replace: true }) }
   function refresh() {
     return client.invalidateQueries({ predicate: q => q.queryKey[0] === 'tenant' && q.queryKey[1] === w.tenantId && ['notifications', 'notification-count'].includes(String(q.queryKey[3])) }, { throwOnError: true }).then(() => true, () => false)
@@ -55,6 +57,7 @@ function NotificationsWorkspace() {
   const isFiltered = onlyUnread || (w.access.role === 'owner' && branchId !== '' && (!branches.isSuccess || branches.data.length > 1))
   return <div className="operations"><PageHeader title="Notificaciones" icon={Bell} eyebrow="" />
     {!http && <Notice tone="warning">Se requiere conexión HTTPS real.</Notice>}
+    <NotificationOperations />
     <DataSection className="notification-inbox"
       tabs={<nav className="task-tabs" aria-label="Lectura de notificaciones">
         <Button variant="quiet" aria-pressed={!onlyUnread} disabled={busy} onClick={() => { setOnlyUnread(false); setOffset(0) }}>Todas</Button>
@@ -78,7 +81,7 @@ function NotificationsWorkspace() {
         <div className="notification-type" aria-hidden="true">{row.isCurrentlyActionable ? <TriangleAlert size={19} /> : <Bell size={19} />}</div>
         <div className="notification-copy"><h2>{row.title}</h2><p className="notification-excerpt">{row.message}</p>
           <div className="notification-meta"><DateText value={row.createdAt} /><Badge tone={row.isRead ? 'neutral' : 'info'}>{row.isRead ? 'Leída' : 'No leída'}</Badge>
-            <Badge tone={row.isCurrentlyActionable ? 'warning' : 'neutral'}>{row.isCurrentlyActionable ? 'Requiere atención' : 'Histórica'}</Badge></div>
+            <Badge tone={notificationPriority(row).tone}>{notificationPriority(row).label}</Badge></div>
         </div>
         <div className="operation-actions"><Button variant="quiet" disabled={busy} onClick={() => setSelected(row)}>Ver alerta</Button>
           <Button variant="secondary" disabled={busy || Boolean(pending) || denied || row.isRead} onClick={() => void read(row.notificationId)}>Marcar como leída</Button></div>

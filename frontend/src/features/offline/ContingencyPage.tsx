@@ -27,29 +27,30 @@ export function ContingencyPage() {
   const [method, setMethod] = useState('cash'); const [payment, setPayment] = useState(''); const [reviewed, setReviewed] = useState(false); const [busy, setBusy] = useState(false); const writing = useRef(false); const alive = useRef(true)
   const observedNonce = useRef('')
   useEffect(() => {
-    alive.current = true; let running = false
+    alive.current = true; let running = false; let active = true
     async function refresh() {
       if (running) return; running = true
       try {
         const current = await offlineStorage.lease()
+        if (!active) return
         if (!current || !leaseValid(current)) {
           if (current) await offlineStorage.lock()
-          if (alive.current) { setLease(null); setItems([]); setRows([]); setLines([]) }
+          if (active) { setLease(null); setItems([]); setRows([]); setLines([]) }
           return
         }
         await offlineStorage.touch(current)
         const catalog = await offlineStorage.catalog(current); const outbox = await offlineStorage.outbox(current)
-        if (alive.current) {
+        if (active) {
           if (observedNonce.current && observedNonce.current !== current.nonce) { setLines([]); setPayment(''); setReviewed(false) }
           observedNonce.current = current.nonce; setLease(current); setItems(catalog); setRows(outbox)
         }
-      } catch { if (alive.current) { setLease(null); setItems([]); setRows([]); setLines([]); setError('No se pudo leer de forma segura la contingencia local. Reconecta y verifica tu sesión.') } }
-      finally { running = false; if (alive.current) setReady(true) }
+      } catch { if (active) { setLease(null); setItems([]); setRows([]); setLines([]); setError('No se pudo leer de forma segura la contingencia local. Reconecta y verifica tu sesión.') } }
+      finally { running = false; if (active) setReady(true) }
     }
     void refresh(); const timer = window.setInterval(() => void refresh(), 2000)
     const channel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('medipos-contingency-v1') : null
     if (channel) channel.onmessage = () => { void refresh() }
-    return () => { alive.current = false; clearInterval(timer); channel?.close() }
+    return () => { active = false; alive.current = false; clearInterval(timer); channel?.close() }
   }, [])
   useEffect(() => {
     if (!lease || !http) return
@@ -89,7 +90,7 @@ export function ContingencyPage() {
     {ready && !lease && <DataSection><EmptyState title="No hay una preparación vigente"
       description="Ingresa con Google, abre tu caja y prepara la contingencia en la sucursal."
       action={<Link to="/" className="button primary">Ingresar con conexión</Link>} /></DataSection>}
-    {lease && <><Panel><div className="operation-body"><h2>{lease.tenantName} · {lease.branchName}</h2><p>Vence <DateText value={new Date(lease.expiresAt).toISOString()} />. Las cantidades descargadas son orientativas.</p><Link to={`/boticas/${lease.tenantId}/sucursales/${lease.branchId}/sincronizacion`}>Volver a sincronización</Link><Button variant="quiet" onClick={() => { void offlineStorage.lock().then(() => { setLease(null); setItems([]); setRows([]); setLines([]) }) }}>Bloquear contingencia local</Button></div></Panel>
+    {lease && <><Panel><div className="operation-body"><h2>{lease.tenantName} · {lease.branchName}</h2><p>Vence <DateText value={new Date(lease.expiresAt).toISOString()} />. Catálogo preparado <DateText value={new Date(lease.preparedAt).toISOString()} />. Los precios y las cantidades reflejan esa descarga.</p><Link to={`/boticas/${lease.tenantId}/sucursales/${lease.branchId}/sincronizacion`}>Volver a sincronización</Link><Button variant="quiet" onClick={() => { void offlineStorage.lock().then(() => { setLease(null); setItems([]); setRows([]); setLines([]) }) }}>Bloquear contingencia local</Button></div></Panel>
       <Panel><div className="operation-body"><TextField label="Buscar en catálogo descargado" value={query} onChange={event => setQuery(event.target.value)} />
         {query.trim().length >= 2 && !matches.length && <p>No hay coincidencias en el catálogo descargado.</p>}
         {matches.map(item => <section key={item.businessProductId}><h3>{item.product?.name}</h3><p>{item.product?.medicine?.activeIngredients.join(' + ')} · {item.product?.medicine?.normalizedStrength} · {item.product?.medicine?.dosageForm}</p><p>Precio por unidad base: S/ {decimalLabel(item.product!.retailPrice, 2)} · stock orientativo base: {item.stock && decimalLabel(item.stock.sellableStockBase)}</p>
