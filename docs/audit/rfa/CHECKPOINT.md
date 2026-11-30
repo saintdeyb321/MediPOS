@@ -2,12 +2,12 @@
 
 ## Ejecución activa
 
-- **MB02_MB03_ESTABILIZACION_CANDIDATA.** Base `f544d574ec94174e2290ffb6ef4fd35b5220f298`, rama `ci/postgres-diagnostics-8bc6b4c`. RUN-41–44 conservados y CI de entrada incorporado en [RUN-45](VALIDATION.md#run-45).
-- E1: activity solo con opt-in. Fixture histórico desde 34 y upgrade 34→37 con datos sintéticos, inventario Gmail SQL-owned y FK de avisos aisladas de unicidad. Build .NET y E2E PASS, plataforma 4/4, 28 pruebas de autenticación existentes PASS y nueva teoría corregida 3/3. PostgreSQL NOT_RUN local.
-- E2: XML xUnit 4.0.1 verificado con PASS y fallo deliberado. Verificador 7/7, preflight 9/9, YAML y Bash PASS. Seis modos conservados. La primera frontera de opening/access/PWA se publica saneada; la causa del fallo remoto sigue sin evidencia.
-- Formato focalizado y diff check PASS. Formato integral local 10.0.401 FAIL con CRLF del checkout en archivos ajenos al cambio. SDK 10.0.402 y PostgreSQL/Chromium NOT_RUN local. Sin Docker.
-- Siguiente acción exacta: operador publica un SHA; ejecutar Backend validation manual sobre ese SHA y recoger el B-02 automático del mismo SHA (sin dispatch adicional). Exigir backend/frontend, cinco modos comerciales y resultado separado de PWA. Conservar EXPLAIN y alertas reales pendientes en destino aislado.
-- Flags off. C de MB03 (POS offline) y MB04 esperan gate. Producción NO-GO.
+- **MB02_CANDIDATO_PILOTOS.** Base `277fc41794e5141cbb7aab7e0d64f22c581ba3d4`, rama `ci/postgres-diagnostics-8bc6b4c`. Árbol inicial limpio. Evidencia CI de entrada y diferencial en [RUN-46](VALIDATION.md#run-46).
+- Opening cerrado localmente en CashPilotTests.Opening.cs: RED por dos etiquetas al buscar lote en Chrome con React compilado; GREEN exacto, ruta correcta, precisión y cero escrituras antes de revisión. Manual/XLSX 2 PASS, 17 fuera del filtro.
+- Access cerrado localmente en BrowserHost, BrowserPreflightTests y CashPilotTests.Access: RED con gestor OIDC dinámico preexistente; GREEN con registro temprano, PKCE por callback y diagnóstico de inicio/intercambio/sesión/directorio/persistencia. HTTPS Chrome/Playwright sintético 1/1 y autenticación HTTP 6/6.
+- Build E2E y frontend, preflight 10/10 y diff check PASS. Formato focal del proyecto E2E FAIL con tres WHITESPACE preexistentes en el bloque de proxy intacto. La base acredita formato integral de backend.
+- E4 Opening y Access NOT_RUN sin Docker; verificador XML intacto. Flags off. POS offline y MB04 pendientes del Control MB02. Producción NO-GO.
+- Siguiente acción: el operador publica un único SHA. Recoger B-02 automático por archivos E2E y disparar Backend validation manual sobre el mismo SHA. Exigir Opening/Access PASS y conservar gate integral sin omisiones.
 
 ## MB02 · Control integrado
 

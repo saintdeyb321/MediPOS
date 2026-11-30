@@ -117,13 +117,11 @@ internal sealed class BrowserHost : IAsyncDisposable
             services.AddLogging(logging => logging.ClearProviders());
             services.Configure<KestrelServerOptions>(options => options.Listen(IPAddress.Loopback, port, listen => listen.UseHttps(_certificate)));
             services.ConfigureHttpClientDefaults(client => client.ConfigurePrimaryHttpMessageHandler(() => new DenyExternalHttp()));
-            services.PostConfigure<OpenIdConnectOptions>(GoogleAuthenticationRegistration.GoogleScheme,
-                options =>
-                {
-                    options.Backchannel = _identityProvider is { } provider
-                        ? new HttpClient(provider, disposeHandler: false) : new HttpClient(new DenyExternalHttp());
-                    if (_identityProvider is not null) options.Configuration = _identityProvider.Configuration();
-                });
+            if (_identityProvider is { } provider)
+                ConfigureSyntheticOidc(services, provider);
+            else
+                services.PostConfigure<OpenIdConnectOptions>(GoogleAuthenticationRegistration.GoogleScheme,
+                    options => options.Backchannel = new HttpClient(new DenyExternalHttp()));
         });
         _app.MapPost("/auth/b02-session", IssueSessionAsync);
         await _app.StartAsync(token);
@@ -179,32 +177,54 @@ internal sealed class BrowserHost : IAsyncDisposable
     internal bool IsTestOrigin(string url) => Uri.TryCreate(url, UriKind.Absolute, out var uri) &&
         uri.UserInfo.Length == 0 && uri.GetLeftPart(UriPartial.Authority) == Origin;
 
-    internal async Task SignInThroughCallbackAsync(IBrowserContext browser, string subject, string email, bool verified)
+    // Configure before the framework creates the metadata manager and captures its backchannel.
+    internal static void ConfigureSyntheticOidc(IServiceCollection services, SyntheticOidcProvider provider) =>
+        services.Configure<OpenIdConnectOptions>(GoogleAuthenticationRegistration.GoogleScheme, options =>
+        {
+            options.Backchannel = new HttpClient(provider, disposeHandler: false);
+            options.Configuration = provider.Configuration();
+        });
+
+    internal async Task SignInThroughCallbackAsync(IBrowserContext browser, string subject, string email, bool verified,
+        Action<int>? observeStatus = null, Action? beforeCallback = null)
     {
         var provider = _identityProvider ?? throw new InvalidOperationException("The synthetic provider is disabled.");
         provider.Subject = subject;
         provider.Email = email;
         provider.EmailVerified = verified;
+        provider.PkceVerified = false;
         var start = await browser.APIRequest.PostAsync(Origin + "/auth/login", new()
         {
-            Headers = new Dictionary<string, string> { ["Origin"] = Origin, ["X-CSRF-TOKEN"] = await CsrfAsync(browser) },
+            Headers = new Dictionary<string, string> { ["Origin"] = Origin, ["X-CSRF-TOKEN"] = await CsrfAsync(browser, observeStatus) },
             MaxRedirects = 0,
         });
-        Assert.Equal(302, start.Status);
-        var redirect = new Uri(start.Headers["location"]);
-        Assert.Equal("accounts.google.com", redirect.Host);
-        var flow = QueryHelpers.ParseQuery(redirect.Query);
-        Assert.Equal(Origin + "/auth/google/callback", flow["redirect_uri"].ToString());
-        Assert.Equal("S256", flow["code_challenge_method"].ToString());
-        provider.Nonce = flow["nonce"].ToString();
-        provider.Challenge = flow["code_challenge"].ToString();
-        var login = await browser.APIRequest.GetAsync(Origin + "/auth/google/callback?code=" + Guid.NewGuid().ToString("N") +
-            "&state=" + Uri.EscapeDataString(flow["state"].ToString()), new() { MaxRedirects = 0 });
-        Assert.Equal(302, login.Status);
-        Assert.Equal("/", login.Headers["location"]);
-        Assert.True(provider.PkceVerified);
-        await login.DisposeAsync();
-        await start.DisposeAsync();
+        try
+        {
+            if (start.Status != 302) observeStatus?.Invoke(start.Status);
+            Assert.Equal(302, start.Status);
+            var redirect = new Uri(start.Headers["location"]);
+            Assert.Equal("accounts.google.com", redirect.Host);
+            var flow = QueryHelpers.ParseQuery(redirect.Query);
+            Assert.Equal(Origin + "/auth/google/callback", flow["redirect_uri"].ToString());
+            Assert.Equal("S256", flow["code_challenge_method"].ToString());
+            provider.Nonce = flow["nonce"].ToString();
+            provider.Challenge = flow["code_challenge"].ToString();
+            Assert.False(string.IsNullOrWhiteSpace(provider.Nonce) || string.IsNullOrWhiteSpace(provider.Challenge) ||
+                string.IsNullOrWhiteSpace(flow["state"].ToString()));
+
+            beforeCallback?.Invoke();
+            var login = await browser.APIRequest.GetAsync(Origin + "/auth/google/callback?code=" + Guid.NewGuid().ToString("N") +
+                "&state=" + Uri.EscapeDataString(flow["state"].ToString()), new() { MaxRedirects = 0 });
+            try
+            {
+                if (login.Status != 302) observeStatus?.Invoke(login.Status);
+                Assert.Equal(302, login.Status);
+                Assert.Equal("/", login.Headers["location"]);
+                Assert.True(provider.PkceVerified);
+            }
+            finally { await login.DisposeAsync(); }
+        }
+        finally { await start.DisposeAsync(); }
     }
 
     internal async Task SignInAsync(IBrowserContext browser, Guid userId)

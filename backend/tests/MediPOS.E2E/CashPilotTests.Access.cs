@@ -38,9 +38,13 @@ public sealed partial class CashPilotTests
         Guid internalId;
         await using (var unverified = await host.NewBrowserContextAsync())
         {
-            await host.SignInThroughCallbackAsync(unverified, subject, email, verified: false);
-            internalId = (await GetAsync(host, unverified, "/auth/me")).GetProperty("userId").GetGuid();
-            Assert.Empty((await GetAsync(host, unverified, "/api/me/tenants")).GetProperty("items").EnumerateArray());
+            await host.SignInThroughCallbackAsync(unverified, subject, email, verified: false,
+                observeStatus: trace.Http, beforeCallback: () => trace.Enter("SETUP_AUTH"));
+            trace.Enter("ACCESS_SESSION");
+            internalId = (await GetAsync(host, unverified, "/auth/me", observeStatus: trace.Http)).GetProperty("userId").GetGuid();
+            trace.Enter("ACCESS_SCOPE");
+            Assert.Empty((await GetAsync(host, unverified, "/api/me/tenants", observeStatus: trace.Http)).GetProperty("items").EnumerateArray());
+            trace.Enter("ACCESS_PERSISTENCE");
             await using var preclaim = database.CreateContext(owner.TenantId);
             Assert.False(await preclaim.Memberships.AnyAsync(row => row.UserId == internalId, Token));
         }
@@ -48,13 +52,15 @@ public sealed partial class CashPilotTests
         trace.Enter("ACCESS_VERIFIED");
         await using (var verified = await host.NewBrowserContextAsync())
         {
-            await host.SignInThroughCallbackAsync(verified, subject, email, verified: true);
-            var session = await GetAsync(host, verified, "/auth/me");
+            await host.SignInThroughCallbackAsync(verified, subject, email, verified: true,
+                observeStatus: trace.Http, beforeCallback: () => trace.Enter("SETUP_AUTH"));
+            trace.Enter("ACCESS_SESSION");
+            var session = await GetAsync(host, verified, "/auth/me", observeStatus: trace.Http);
             Assert.Equal(internalId, session.GetProperty("userId").GetGuid());
             Assert.False(session.TryGetProperty("activityExpiresAtUtc", out _));
-            var membership = Assert.Single((await GetAsync(host, verified, "/api/me/tenants")).GetProperty("items").EnumerateArray());
-            Assert.Equal(owner.TenantId, membership.GetProperty("tenantId").GetGuid());
             trace.Enter("ACCESS_SCOPE");
+            var membership = Assert.Single((await GetAsync(host, verified, "/api/me/tenants", observeStatus: trace.Http)).GetProperty("items").EnumerateArray());
+            Assert.Equal(owner.TenantId, membership.GetProperty("tenantId").GetGuid());
             var access = await GetAsync(host, verified, tenant + $"/access?branchId={owner.BranchId:D}");
             Assert.True(access.GetProperty("isAllowed").GetBoolean());
             Assert.Equal("cashier", access.GetProperty("context").GetProperty("role").GetString());
@@ -85,8 +91,10 @@ public sealed partial class CashPilotTests
         var ownerProfile = await seed.Users.Where(row => row.Id == owner.UserId)
             .Select(row => new { row.GoogleSubject, row.Email }).SingleAsync(Token);
         await using var privileged = await host.NewBrowserContextAsync();
-        await host.SignInThroughCallbackAsync(privileged, ownerProfile.GoogleSubject, ownerProfile.Email, verified: true);
-        var me = await GetAsync(host, privileged, "/auth/me");
+        await host.SignInThroughCallbackAsync(privileged, ownerProfile.GoogleSubject, ownerProfile.Email, verified: true,
+            observeStatus: trace.Http, beforeCallback: () => trace.Enter("SETUP_AUTH"));
+        trace.Enter("ACCESS_SESSION");
+        var me = await GetAsync(host, privileged, "/auth/me", observeStatus: trace.Http);
         Assert.Equal(owner.UserId, me.GetProperty("userId").GetGuid());
         var absolute = me.GetProperty("expiresAtUtc").GetDateTimeOffset();
         var idle = me.GetProperty("activityExpiresAtUtc").GetDateTimeOffset();

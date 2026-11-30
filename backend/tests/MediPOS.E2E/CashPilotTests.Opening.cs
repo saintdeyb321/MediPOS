@@ -25,16 +25,20 @@ public sealed partial class CashPilotTests
         await GetAsync(host, employee, path + "/template", 403, trace.Http);
         trace.Enter("OPENING_FORM");
         await GoToAsync(page, workspace);
+        await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Inventario", Exact = true })).ToBeVisibleAsync();
+        await Expect(page).ToHaveURLAsync(workspace);
         await page.GetByText("Registrar existencias iniciales", new() { Exact = true }).ClickAsync();
         await page.GetByText("Agregar filas manualmente", new() { Exact = true }).ClickAsync();
         await page.GetByLabel("Código del producto").FillAsync("POS-B02");
         await page.GetByLabel("Cantidad inicial en unidades base").FillAsync("12.125000000001");
         await page.GetByLabel("Costo por unidad base").FillAsync("0.5");
-        await page.GetByLabel("Lote de apertura").FillAsync("B02-OPENING");
-        await page.GetByLabel("Vencimiento del lote de apertura").FillAsync("2099-12-31");
+        await page.GetByLabel("Lote de apertura", new() { Exact = true }).FillAsync("B02-OPENING");
+        await page.GetByLabel("Vencimiento del lote de apertura", new() { Exact = true }).FillAsync("2099-12-31");
         await Button(page, "Agregar al conteo").ClickAsync();
         trace.Enter("OPENING_DECIMAL");
-        await Expect(page.GetByRole(AriaRole.Cell, new() { Name = "0.5000", Exact = true })).ToBeVisibleAsync();
+        var review = page.GetByRole(AriaRole.Table, new() { Name = "Filas revisadas antes de registrar existencias", Exact = true });
+        foreach (var value in new[] { "12.125000000001", "0.5000", "B02-OPENING", "2099-12-31" })
+            await Expect(review.GetByRole(AriaRole.Cell, new() { Name = value, Exact = true })).ToBeVisibleAsync();
         await using (var before = database.CreateContext(owner.TenantId))
             Assert.False(await before.InventoryOpenings.AnyAsync(Token));
         await page.GetByLabel("Referencia del conteo o documento de apertura").FillAsync("B02 conteo inicial");

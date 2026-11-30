@@ -1,5 +1,17 @@
 # RFA2 · Validación conductual y persistencia
 
+<a id="run-46"></a>
+## RUN-46 · Candidato para los dos pilotos pendientes
+
+Base `277fc41794e5141cbb7aab7e0d64f22c581ba3d4`, rama diagnóstica, árbol inicial limpio. [Backend 46509300995](https://github.com/saintdeyb321/MediPOS/actions/runs/46509300995) acredita 2745 unitarias, 925 PostgreSQL 18.7, 8 arquitectura y 683 Vitest, todas PASS, cero omitidas, formato integral PASS. [B-02 46505738677](https://github.com/saintdeyb321/MediPOS/actions/runs/46505738677) acredita legacy/direct/pricing/PWA. Opening falló en `OPENING_FORM` con BROWSER tras dos 403 esperados. Access falló en `ACCESS_UNVERIFIED` con ASSERT tras 403/200 de la designación.
+
+| Piloto | RED y cambio | Evidencia diferencial y pendiente |
+|---|---|---|
+| Opening | El selector parcial de lote resolvía dos controles en Chrome con React compilado (lote y vencimiento). El piloto verifica la ruta y encabezado de Inventario, usa dos etiquetas exactas y comprueba en la tabla el lote, vencimiento, cantidad y costo. | RED por strict mode; GREEN real en Chrome con transporte doble y cero escrituras antes de revisar. Vitest manual/XLSX 2 PASS y 17 fuera del filtro. El piloto conserva el único POST, la pérdida de acuse, la recuperación y las aserciones de inventario y auditoría. E4 de apertura NOT_RUN local. |
+| Access | RED sin red: `PostConfigure` dejaba un gestor dinámico ya inicializado. El nuevo preflight pasa al configurar el proveedor sintético antes de que ASP.NET cree el gestor. El piloto reinicia la evidencia PKCE por callback y separa inicio/CSRF, intercambio, sesión, directorio y persistencia con etapas ya admitidas por el verificador. | GREEN preflight 10/10. Probe HTTPS local con ASP.NET, Chrome/Playwright y persistencia sintética: callback y PKCE válidos, identidad guardada con verificación falsa, sesión 200 y cero accesos al descubrimiento de designaciones. Pruebas HTTP de autenticación 6/6. El piloto mantiene las negativas y la comprobación de ausencia de membresía con PostgreSQL. E4 de Access NOT_RUN local. |
+
+Build React y E2E PASS, con 0 errores y 0 advertencias .NET. Diff check PASS. El formato focal en el proyecto E2E (SDK 10.0.401) reportó tres diagnósticos de espaciado en el bloque de proxy idéntico a HEAD. La evidencia local de ambas fronteras no acredita persistencia real de la apertura, reclamo real, RLS ni aceptación E4. No hay Docker local. El candidato modifica solo el arnés de pruebas y este registro. El verificador XML permanece intacto. El operador publica un único SHA y comprueba ambos CI sobre ese SHA. POS offline y MB04 esperan Control MB02. Flags off. Producción NO-GO.
+
 <a id="run-45"></a>
 ## RUN-45 · Estabilización de MB02/MB03
 
