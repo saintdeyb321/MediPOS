@@ -66,7 +66,8 @@ internal sealed class BranchCatalogSyncReader(MediPosDbContext context) : IBranc
     }
     private static readonly JsonSerializerOptions ProjectionOptions = new(JsonSerializerDefaults.Web)
     {
-        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow, NumberHandling = JsonNumberHandling.Strict,
+        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+        NumberHandling = JsonNumberHandling.Strict,
         Converters = { new JsonStringEnumConverter<MediPOS.Domain.Modules.Catalog.WholesalePresentationPrice>(JsonNamingPolicy.SnakeCaseLower, false) },
     };
     private static BranchCatalogProjection ReadProjection(string json)

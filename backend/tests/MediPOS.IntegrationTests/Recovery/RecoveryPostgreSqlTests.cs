@@ -36,26 +36,12 @@ public sealed class RecoveryPostgreSqlTests(PostgreSqlFixture fixture)
     public async Task Historical34To37UpgradePreservesTwoTenantCommercialDataAndAddsEmptyInvitationStorage()
     {
         // Real migration regression, not a pg_dump/pg_restore or TLS/two-cluster rehearsal.
-        await using var harness = await CreateAsync(branches: 2);
-        await harness.Dataset.SetCommissionsAsync(true, Token);
-        var runner = new PerformanceRunner(harness.Options, harness.Dataset);
-        foreach (var tenant in harness.Dataset.Tenants)
-        {
-            await using var sale = await runner.PrepareSaleAsync(tenant.Operators[0], new("historical-recovery", Mixed: true, Commissions: true), Token);
-            await sale.ExecuteAsync(Token); await sale.VerifyAsync(Token);
-            await using var reversed = await runner.PrepareSaleAsync(tenant.Operators[0], new("historical-reversal", Commissions: true), Token);
-            await reversed.ExecuteAsync(Token); await reversed.VerifyAsync(Token);
-            await using var scope = harness.Dataset.Scope(tenant.Owner);
-            var context = scope.ServiceProvider.GetRequiredService<MediPosDbContext>(); context.SelectTenant(tenant.Id);
-            var target = await context.Sales.AsNoTracking().OrderByDescending(value => value.CreatedAt).ThenByDescending(value => value.Id)
-                .Select(value => new { value.Id, Version = EF.Property<uint>(value, "Version") }).FirstAsync(Token);
-            await scope.ServiceProvider.GetRequiredService<VoidSaleHandler>().HandleAsync(new(tenant.Id, tenant.Branches[0], target.Id,
-                target.Version, "Synthetic historical recovery reversal"), Token);
-        }
-        await using var owner = new NpgsqlConnection(harness.OwnerConnection); await owner.OpenAsync(Token);
-        // Seed with the matching current model, then use official Down steps on the disposable database.
-        // No application EF writes target the historical commercial tables after this point.
-        await MigrateFixtureAsync(harness, RecoveryMigrationIntegrity.Source34);
+        await using var harness = await CreateAsync(tenants: 0, branches: 2, throughMigration: RecoveryMigrationIntegrity.Source34);
+        await using var owner = new NpgsqlConnection(harness.OwnerConnection);
+        await owner.OpenAsync(Token);
+        Assert.Equal(RecoveryMigrationIntegrity.Source34,
+            (await RecoveryInspection.StringsAsync(owner, null, """SELECT "MigrationId" FROM "__EFMigrationsHistory" ORDER BY "MigrationId" DESC LIMIT 1""", Token)).Single());
+        var (first, second) = await RecoverySchema34Seed.SeedAsync(owner, Token);
         await using (var incompatible = new NpgsqlCommand("SELECT source_opening_line_id FROM public.inventory_lots LIMIT 0", owner))
         {
             var missing = await Assert.ThrowsAsync<PostgresException>(() => incompatible.ExecuteScalarAsync(Token));
@@ -81,7 +67,7 @@ public sealed class RecoveryPostgreSqlTests(PostgreSqlFixture fixture)
         // Writes below are post-upgrade authorization regressions, not part of the preservation comparison above.
         await using (var invitations = new NpgsqlCommand(PostgreSqlFixture.EmployeeInvitationRuntimeGrant, owner))
             await invitations.ExecuteNonQueryAsync(Token);
-        await CheckUpgradedInvitationAccessAsync(harness);
+        await CheckUpgradedInvitationAccessAsync(harness, first, second);
     }
 
     [Fact]
@@ -308,9 +294,8 @@ public sealed class RecoveryPostgreSqlTests(PostgreSqlFixture fixture)
         await context.GetService<IMigrator>().MigrateAsync(migration, Token);
     }
 
-    private static async Task CheckUpgradedInvitationAccessAsync(Harness harness)
+    private static async Task CheckUpgradedInvitationAccessAsync(Harness harness, RecoverySchema34Seed.Tenant first, RecoverySchema34Seed.Tenant other)
     {
-        var first = harness.Dataset.Tenants[0]; var other = harness.Dataset.Tenants[1];
         var hash = SHA256.HashData(RandomNumberGenerator.GetBytes(32));
         Guid invitation;
         await using (var scope = harness.Dataset.Scope(first.Owner))
@@ -551,13 +536,21 @@ public sealed class RecoveryPostgreSqlTests(PostgreSqlFixture fixture)
         await owner.OpenAsync(Token);
         var tables = await RecoveryInspection.StringsAsync(owner, null, RecoveryInspection.TenantPrivateTablesQuery, Token);
         using var model = RecoveryInspection.ModelContext();
+        // Schema-owned tables still belong in the SQL inventory and must have verified RLS.
         var expected = model.Model.GetEntityTypes().Where(entity => !entity.IsOwned() && entity.FindProperty("TenantId") is not null)
-            .Select(entity => entity.GetTableName()!).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+            .Select(entity => entity.GetTableName()!).Distinct(StringComparer.Ordinal)
+            .Append("gmail_employee_designations").Order(StringComparer.Ordinal).ToArray();
         Assert.Equal(expected, tables);
         Assert.DoesNotContain("tenants", tables);
         Assert.DoesNotContain("platform_tenant_creation_requests", tables);
         Assert.Contains("employee_invitations", tables);
         await RecoveryWorkflow.InspectAsync(owner, true, Token);
+        await GrantProbeReadsAsync(harness);
+        var runtime = await RuntimeRecoveryProbe.ValidateAsync(harness.Database.RuntimeConnection, owner, Token);
+        var gmail = Assert.Single(runtime.Tables, row => row.Table == "gmail_employee_designations");
+        Assert.Equal("ACTORLESS_DENIAL_ONLY", gmail.ReadScope);
+        Assert.Equal("ACTOR_CONTEXT_NOT_EXERCISED", gmail.CrossTenantCoverage);
+        Assert.Equal(0, Assert.Single(gmail.Checks).ForeignRows);
     }
 
     [Fact]
@@ -586,8 +579,10 @@ public sealed class RecoveryPostgreSqlTests(PostgreSqlFixture fixture)
         await grant.ExecuteNonQueryAsync(Token);
     }
 
-    private async Task<Harness> CreateAsync(int tenants = 2, int branches = 1)
+    private async Task<Harness> CreateAsync(int tenants = 2, int branches = 1, string? throughMigration = null)
     {
+        if (throughMigration is not null && tenants != 0)
+            throw new InvalidOperationException("Historical recovery fixtures must be seeded by their schema-specific fixture.");
         var options = new PerformanceOptions
         {
             Products = 128,
@@ -615,7 +610,7 @@ public sealed class RecoveryPostgreSqlTests(PostgreSqlFixture fixture)
         var previous = values.Keys.ToDictionary(key => key, Environment.GetEnvironmentVariable, StringComparer.Ordinal);
         DisposablePerformanceDatabase database;
         try
-        { foreach (var pair in values) Environment.SetEnvironmentVariable(pair.Key, pair.Value); database = await DisposablePerformanceDatabase.CreateAsync(options, Token); }
+        { foreach (var pair in values) Environment.SetEnvironmentVariable(pair.Key, pair.Value); database = await DisposablePerformanceDatabase.CreateAsync(options, Token, throughMigration); }
         finally { foreach (var pair in previous) Environment.SetEnvironmentVariable(pair.Key, pair.Value); }
         var observation = new PerformanceObservation(); var dataset = new PerformanceDataset(options, database, observation);
         try

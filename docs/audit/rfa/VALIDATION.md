@@ -1,5 +1,25 @@
 # RFA2 · Validación conductual y persistencia
 
+<a id="run-45"></a>
+## RUN-45 · Estabilización de MB02/MB03
+
+Base `f544d574ec94174e2290ffb6ef4fd35b5220f298` en `ci/postgres-diagnostics-8bc6b4c`. RUN-41–44 se conservan. Esta ejecución no modifica los niveles de evidencia de los casos de uso.
+
+- [Backend 46462129157](https://github.com/saintdeyb321/MediPOS/actions/runs/46462129157), intento 1. Job 142000919928 en PostgreSQL 18.7: 2738/2742 unitarias, 8/8 arquitectura, 921/924 PostgreSQL y formato FAIL. Job frontend 142000919110: 683/683 y build/lint PASS. Total 4350/4357 y cero omitidas.
+- [B-02 46461084352](https://github.com/saintdeyb321/MediPOS/actions/runs/46461084352), intento 1, mismo SHA. Seis jobs fallaron en el paso del piloto. En legacy/direct/pricing, el flujo del gate previo indica exit 0 del ejecutor y fallo de identidad al no publicar marcadores. En opening/access/PWA, el ejecutor devolvió 1 y la primera frontera no quedó visible. 46456829002 intento 2 corresponde a `362feb0`.
+
+| Circuito | Corrección | Frontera de validación |
+|---|---|---|
+| E1 · Plataforma y sesión | Las cuatro instancias de teorías de plataforma esperan el contrato previo. La ruta de actividad se registra solo con el opt-in de sesiones extendidas. La ruta activa conserva el origen exacto, CSRF, autoridad vigente y límites de sesión. | HTTPS sintético en loopback: 4/4 plataforma. La clase de autenticación pasó 30/31 en la primera ejecución. La única falla correspondió a la prueba nueva sin un directorio de Owner sintético. Se corrigió la composición del fixture y las 3 variantes de la teoría pasaron (omitido, false, true sin permiso). Las otras 28 pruebas de autenticación conservaron su resultado PASS. |
+| E1 · Histórico 34→37 | Se parte de una BD efímera migrada hacia 34. El fixture usa SQL parametrizado de ese esquema, con dos tenants, cuatro sedes y compras/stock/ventas/pagos/comisiones/reversiones. Evita el Down expresamente irreversible de la migración 37. Se preservan comparación por contenido, demás upgrades, almacenamiento vacío de invitaciones y sus pruebas de acceso. | SQL 0→34 generado offline y fixture compilado. Persistencia y políticas con PostgreSQL 18 NOT_RUN local. |
+| E1 · Inventario y avisos | Expectativa de inventario incluye Gmail como tabla SQL-owned y comprueba la denegación de actor ausente. Las variantes de FK de avisos aíslan las referencias de la unicidad de episodio activo. La colisión 23505 tiene un caso separado. | PostgreSQL 18 NOT_RUN local. La causa exacta del fallo remoto de FK sigue sin SQLSTATE acreditado. |
+| E2 · Evidencia B-02 | El gate lee XML xUnit v3 y exige un piloto real, exit 0, cero errores/fallos/omisiones, SHA/build/modo/runtime y marcadores únicos. El XML y log crudos quedan efímeros. Los seis modos y sus aserciones se conservan. | xUnit 4.0.1 retuvo el output en una ejecución PASS y en otra con un fallo deliberado. El verificador leyó los XML reales con identidad sintética en copias de prueba y rechazó el fallo aun con marcador PASS. 7 pruebas del verificador, YAML y sintaxis Bash PASS. |
+| E2 · Opening, Access y PWA | Diagnóstico estático de la primera frontera, incluidos fixture/host/P0, UI/decimal/recuperación de apertura, reclamo/autoridad/persistencia/sesión y activación/control/caché/egress/fallback. Publica etapas y códigos permitidos; la excepción real conserva el fallo. | Chromium/PostgreSQL NOT_RUN local. Primera aserción remota por modo todavía sin evidencia. |
+
+**Validación local.** Build de la solución y del arnés E2E PASS, 0 errores y 0 advertencias. Preflight E2E 9/9, verificador 7/7, formato focalizado y diff check PASS. La verificación integral de formato ejecutada una vez con 10.0.401 devolvió exit 2 con diagnósticos ENDOFLINE en archivos ajenos al cambio (LF en el índice, CRLF en el checkout Windows). Gate integral con el SDK de CI 10.0.402 NOT_RUN local. Sin Docker disponible y sin pruebas contra DEV.
+
+**Control.** El operador publica un único SHA y ejecuta Backend validation manual y B-02 automático sobre ese SHA. Exigir backend/frontend y los cinco modos comerciales aprobados, más PWA con evidencia propia. EXPLAIN y validación real de alertas siguen pendientes de destino aislado. C de MB03 y MB04 esperan una base estable. Flags desactivados. Producción NO-GO.
+
 <a id="run-44"></a>
 ## RUN-44 · Control final MB03
 

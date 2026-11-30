@@ -4,10 +4,10 @@ using MediPOS.Application.Modules.Catalog.SetBusinessProductStatus;
 using MediPOS.Application.Modules.IdentityAccess.CreateMembership;
 using MediPOS.Application.Modules.IdentityAccess.ReplaceWorkSchedule;
 using MediPOS.Application.Modules.IdentityAccess.SetMembershipBranches;
-using MediPOS.Application.Modules.Notifications;
 using MediPOS.Application.Modules.Inventory.SetBranchProductStockThreshold;
-using MediPOS.Application.Modules.SalesPos.VoidSale;
+using MediPOS.Application.Modules.Notifications;
 using MediPOS.Application.Modules.Reporting.Operational;
+using MediPOS.Application.Modules.SalesPos.VoidSale;
 using MediPOS.Domain.Modules.IdentityAccess;
 using MediPOS.Domain.Modules.Notifications;
 using MediPOS.Infrastructure.Persistence;
@@ -155,19 +155,48 @@ public sealed class PersistentNotificationsTests(PostgreSqlFixture fixture)
         var pair = await TenantIsolationTestData.CreatePairAsync(fixture); await using var services = OwnerOverviewTestData.CreateServices(fixture);
         await using var a = services.CreateAsyncScope(); await using var b = services.CreateAsyncScope();
         var sa = await NotificationTestData.SeedAsync(a.ServiceProvider, pair.A); var sb = await NotificationTestData.SeedAsync(b.ServiceProvider, pair.B);
-        await services.GetRequiredService<RunExpirationAlertsJob>().HandleAsync(Token);
-        var na = (await NotificationTestData.ListAsync(a.ServiceProvider, pair.A.TenantId)).Rows[0];
-        var nb = (await NotificationTestData.ListAsync(b.ServiceProvider, pair.B.TenantId)).Rows[0];
         await using var context = fixture.CreateConstraintContext(pair.A.TenantId);
         if (reference is "membership" or "notification")
+        {
+            await services.GetRequiredService<RunExpirationAlertsJob>().HandleAsync(Token);
+            var na = (await NotificationTestData.ListAsync(a.ServiceProvider, pair.A.TenantId)).Rows[0];
+            var nb = (await NotificationTestData.ListAsync(b.ServiceProvider, pair.B.TenantId)).Rows[0];
             context.NotificationReadStates.Add(NotificationReadState.Read(pair.A.TenantId, reference == "notification" ? nb.NotificationId : na.NotificationId,
                 reference == "membership" ? pair.B.Identity.MembershipId : pair.A.Identity.MembershipId, IdentityAccessTestSetup.Now));
+        }
         else
-            context.Notifications.Add(Notification.ExpiringLot(pair.A.TenantId, reference == "branch" ? pair.B.Identity.BranchId : pair.A.Identity.BranchId,
-                reference == "lot" ? sb.TodayLotId : sa.TodayLotId, reference == "product" ? sb.ProductId : sa.ProductId,
-                NotificationTestData.Today.AddDays(1), IdentityAccessTestSetup.Now));
+        {
+            // No active episodes exist for either lot. Only the selected cross-tenant reference can fail.
+            // Stock episodes have no lot FK, so the product and branch variants target their direct FK.
+            var notice = reference == "lot"
+                ? Notification.ExpiringLot(pair.A.TenantId, pair.A.Identity.BranchId, sb.TodayLotId, sa.ProductId,
+                    NotificationTestData.Today, IdentityAccessTestSetup.Now)
+                : Notification.CriticalStock(pair.A.TenantId, reference == "branch" ? pair.B.Identity.BranchId : pair.A.Identity.BranchId,
+                    reference == "product" ? sb.ProductId : sa.ProductId, IdentityAccessTestSetup.Now);
+            context.Notifications.Add(notice);
+        }
         var failure = await Assert.ThrowsAsync<DbUpdateException>(() => context.SaveChangesAsync(Token));
         Assert.Equal(PostgresErrorCodes.ForeignKeyViolation, Assert.IsType<PostgresException>(failure.InnerException).SqlState);
+    }
+
+    [Fact]
+    public async Task ActiveEpisodeUniquenessRejectsSameLotEvenWithDifferentExpiry()
+    {
+        var pair = await TenantIsolationTestData.CreatePairAsync(fixture);
+        await using var services = OwnerOverviewTestData.CreateServices(fixture);
+        await using var scope = services.CreateAsyncScope();
+        var data = await NotificationTestData.SeedAsync(scope.ServiceProvider, pair.A);
+        var tenant = pair.A.TenantId;
+        await services.GetRequiredService<RunExpirationAlertsJob>().HandleAsync(Token);
+        var branch = Assert.Single((await NotificationTestData.ListAsync(scope.ServiceProvider, tenant)).Rows,
+            row => row.InventoryLotId == data.TodayLotId).BranchId;
+        await using var context = fixture.CreateConstraintContext(tenant);
+        context.Notifications.Add(Notification.ExpiringLot(tenant, branch, data.TodayLotId, data.ProductId,
+            NotificationTestData.Today.AddDays(1), IdentityAccessTestSetup.Now));
+        var failure = await Assert.ThrowsAsync<DbUpdateException>(() => context.SaveChangesAsync(Token));
+        var postgres = Assert.IsType<PostgresException>(failure.InnerException);
+        Assert.Equal(PostgresErrorCodes.UniqueViolation, postgres.SqlState);
+        Assert.Equal("ux_notification_active_expiration", postgres.ConstraintName);
     }
 
     [Fact]

@@ -52,7 +52,7 @@ public partial class Program
         {
             application.UseAuthentication();
             application.UseAuthorization();
-            application.MapGoogleAuthentication();
+            application.MapGoogleAuthentication(authentication.ExtendedPrivilegedSessions);
             if (platformApi) application.MapPlatformLicenseEndpoints();
             if (tenantApi) application.MapTenantEndpoints();
         }

@@ -39,7 +39,7 @@ namespace MediPOS.UnitTests.Api;
 [Collection("Observability")]
 public sealed class GoogleAuthenticationHttpTests
 {
-    private static readonly string[] AuthRoutes = ["/auth/activity", "/auth/csrf", "/auth/google/callback", "/auth/login", "/auth/logout", "/auth/me", "/health", "/health/ready"];
+    private static readonly string[] AuthRoutes = ["/auth/csrf", "/auth/google/callback", "/auth/login", "/auth/logout", "/auth/me", "/health", "/health/ready"];
     private static readonly string[] SessionFields = ["expiresAtUtc", "serverTimeUtc", "userId"];
     private static readonly Action<ILogger, string, string, string, Exception?> SensitiveLogProbe = LoggerMessage.Define<string, string, string>(
         LogLevel.Warning, new EventId(999901), "Token {Token}; cookie {Cookie}; secret {Secret}");
@@ -166,6 +166,35 @@ public sealed class GoogleAuthenticationHttpTests
                 throw new InvalidOperationException("Only invitation discovery is expected in this HTTP test.");
             OnDiscover!(actor, subject, email);
             return Task.FromResult(Array.Empty<Guid>());
+        }
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("false")]
+    [InlineData("true")]
+    public async Task ActivityRouteRequiresOptInAndADifferentRoleCannotUseIt(string? configured)
+    {
+        var ownership = new ActiveOwnership { Allowed = false };
+        await using var host = await Host.CreateAsync(
+            configure: config =>
+            {
+                if (configured is not null)
+                    config["Authentication:Google:ExtendedPrivilegedSessions"] = configured;
+            },
+            configureServices: services => services.AddSingleton<IActiveOwnerDirectory>(ownership));
+        using var callback = await host.Callback(await host.StartLogin());
+        Assert.Equal(HttpStatusCode.Redirect, callback.StatusCode);
+
+        var routes = ((IEndpointRouteBuilder)host.App).DataSources.SelectMany(value => value.Endpoints).OfType<RouteEndpoint>()
+            .Select(endpoint => endpoint.RoutePattern.RawText).Order(StringComparer.Ordinal).ToArray();
+        Assert.Equal(configured == "true" ? ["/auth/activity", .. AuthRoutes] : AuthRoutes, routes);
+        using var activity = await host.Post("/auth/activity", await host.Csrf());
+        Assert.Equal(configured == "true" ? HttpStatusCode.Forbidden : HttpStatusCode.NotFound, activity.StatusCode);
+        if (configured == "true")
+        {
+            Assert.Equal("auth.activity_denied", await Code(activity));
+            Assert.Equal(host.Users.BySubject["subject-one"].Id, ownership.LastChecked);
         }
     }
 

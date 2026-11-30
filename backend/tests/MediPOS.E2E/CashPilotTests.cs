@@ -22,64 +22,81 @@ public sealed partial class CashPilotTests(ITestOutputHelper output)
     [Fact]
     public async Task CashPilotsOnRealStack()
     {
-        var (build, sha, mode) = BrowserHost.ReadInputs();
-        var manifest = await HashBuildAsync(build);
-        output.WriteLine($"B02 SHA {sha} BUILD {manifest} MODE {mode}");
-        if (mode == "legacy") output.WriteLine("B02 P0 START");
-        await using var database = new PostgreSqlFixture();
-        await database.StartForBrowserAsync();
-        await using var host = new BrowserHost();
-        await host.StartAsync(database, build, Token, pricing: mode == "pricing", access: mode == "access", serviceWorkerPilot: mode == "pwa");
-        output.WriteLine($"B02 POSTGRES {database.BrowserServerVersion} ORIGIN {host.Origin} ROLE medipos_test_runtime");
-        if (mode == "pwa")
+        var trace = new PilotTrace(output);
+        try
         {
-            await RunServiceWorkerAsync(host);
-            return;
-        }
-        var (origin, destination, other) = await SeedAsync(database);
+            trace.Enter("SETUP_INPUT");
+            var (build, sha, mode) = BrowserHost.ReadInputs();
+            trace.Enter("SETUP_BUILD");
+            var manifest = await HashBuildAsync(build);
+            output.WriteLine($"B02 SHA {sha} BUILD {manifest} MODE {mode}");
+            if (mode == "legacy") output.WriteLine("B02 P0 START");
+            trace.Enter("SETUP_FIXTURE");
+            await using var database = new PostgreSqlFixture();
+            await database.StartForBrowserAsync();
+            trace.Enter("SETUP_HOST");
+            await using var host = new BrowserHost();
+            await host.StartAsync(database, build, Token, pricing: mode == "pricing", access: mode == "access", serviceWorkerPilot: mode == "pwa");
+            output.WriteLine($"B02 POSTGRES {database.BrowserServerVersion} ORIGIN {host.Origin} ROLE medipos_test_runtime");
+            if (mode == "pwa")
+            {
+                await RunServiceWorkerAsync(host, trace);
+                return;
+            }
+            trace.Enter("SETUP_SEED");
+            var (origin, destination, other) = await SeedAsync(database);
 
-        await using var browser = await host.NewBrowserContextAsync();
-        await using var receiver = await host.NewBrowserContextAsync();
-        await using var foreign = await host.NewBrowserContextAsync();
-        var page = await browser.NewPageAsync();
-        var stranger = await foreign.NewPageAsync();
-        await P0Async(host, browser, page, origin, foreign, stranger, other, database);
-        if (mode == "access")
-        {
-            await RunAccessAsync(host, browser, database, origin, destination, foreign);
-            return;
+            trace.Enter("SETUP_CONTEXTS");
+
+            await using var browser = await host.NewBrowserContextAsync();
+            await using var receiver = await host.NewBrowserContextAsync();
+            await using var foreign = await host.NewBrowserContextAsync();
+            var page = await browser.NewPageAsync();
+            var stranger = await foreign.NewPageAsync();
+            trace.Enter("SETUP_P0");
+            await P0Async(host, browser, page, origin, foreign, stranger, other, database, trace);
+            trace.Enter("SETUP_MODE");
+            if (mode == "access")
+            {
+                await RunAccessAsync(host, browser, database, origin, destination, foreign, trace);
+                return;
+            }
+            if (mode == "opening")
+            {
+                await RunOpeningAsync(host, page, database, origin, foreign, trace);
+                return;
+            }
+            if (mode == "pricing")
+            {
+                await RunPricingAsync(host, browser, database, origin, foreign);
+                return;
+            }
+            if (mode == "direct")
+            {
+                await RunDirectAsync(host, browser, page, database, origin, foreign);
+                return;
+            }
+            output.WriteLine("B02 P0 PASS");
+            output.WriteLine("B02 P1 START");
+            var cash = await P1Async(host, browser, page, database, origin, destination, foreign, other);
+            output.WriteLine("B02 P1 PASS");
+            output.WriteLine("B02 P2 START");
+            await P2Async(host, browser, page, receiver, database, origin, destination, cash);
+            output.WriteLine("B02 P2 PASS");
+            output.WriteLine("B02 P3 START");
+            await P3Async(host, foreign, stranger, database, other, browser);
+            output.WriteLine("B02 P3 PASS CASH_HISTORY_AND_RECOVERY");
+            output.WriteLine("B02 P4 START");
+            await P4Async(host, database, origin, destination.BranchId, browser, foreign);
+            output.WriteLine("B02 P4 PASS POS_PAY_TICKET_VOID");
+            output.WriteLine("B02 P5 START");
+            await P5Async(host, database);
+            output.WriteLine("B02 P5 PASS CATALOG_SEARCH_WRITE_IMPORT");
         }
-        if (mode == "opening")
+        catch (Exception error) when (trace.RecordFirstFailure(error))
         {
-            await RunOpeningAsync(host, page, database, origin, foreign);
-            return;
+            throw;
         }
-        if (mode == "pricing")
-        {
-            await RunPricingAsync(host, browser, database, origin, foreign);
-            return;
-        }
-        if (mode == "direct")
-        {
-            await RunDirectAsync(host, browser, page, database, origin, foreign);
-            return;
-        }
-        output.WriteLine("B02 P0 PASS");
-        output.WriteLine("B02 P1 START");
-        var cash = await P1Async(host, browser, page, database, origin, destination, foreign, other);
-        output.WriteLine("B02 P1 PASS");
-        output.WriteLine("B02 P2 START");
-        await P2Async(host, browser, page, receiver, database, origin, destination, cash);
-        output.WriteLine("B02 P2 PASS");
-        output.WriteLine("B02 P3 START");
-        await P3Async(host, foreign, stranger, database, other, browser);
-        output.WriteLine("B02 P3 PASS CASH_HISTORY_AND_RECOVERY");
-        output.WriteLine("B02 P4 START");
-        await P4Async(host, database, origin, destination.BranchId, browser, foreign);
-        output.WriteLine("B02 P4 PASS POS_PAY_TICKET_VOID");
-        output.WriteLine("B02 P5 START");
-        await P5Async(host, database);
-        output.WriteLine("B02 P5 PASS CATALOG_SEARCH_WRITE_IMPORT");
     }
 
     private static async Task<(IdentityAccessTestSetup.Setup Origin, IdentityAccessTestSetup.Setup Destination, IdentityAccessTestSetup.Setup Other)> SeedAsync(PostgreSqlFixture database)
@@ -101,12 +118,14 @@ public sealed partial class CashPilotTests(ITestOutputHelper output)
     }
 
     private static async Task P0Async(BrowserHost host, IBrowserContext browser, IPage page, IdentityAccessTestSetup.Setup origin,
-        IBrowserContext foreign, IPage stranger, IdentityAccessTestSetup.Setup other, PostgreSqlFixture database)
+        IBrowserContext foreign, IPage stranger, IdentityAccessTestSetup.Setup other, PostgreSqlFixture database, PilotTrace trace)
     {
         Assert.False(host.IsTestOrigin("https://example.invalid/"));
         Assert.False(host.IsTestOrigin("https://localhost:7243/"));
-        await GetAsync(host, browser, "/health/ready", 200);
-        await GetAsync(host, browser, "/api/me/tenants", 401);
+        trace.Enter("SETUP_READINESS");
+        await GetAsync(host, browser, "/health/ready", 200, trace.Http);
+        await GetAsync(host, browser, "/api/me/tenants", 401, trace.Http);
+        trace.Enter("SETUP_AUTH");
         await host.SignInAsync(browser, origin.UserId);
         await host.SignInAsync(foreign, other.UserId);
         var csrfReads = 0;
@@ -121,6 +140,7 @@ public sealed partial class CashPilotTests(ITestOutputHelper output)
         Assert.Equal(origin.TenantId, Assert.Single(mine.GetProperty("items").EnumerateArray()).GetProperty("tenantId").GetGuid());
         await GetAsync(host, foreign, $"/api/tenants/{origin.TenantId:D}/cash-sessions/active", 403);
         Assert.Equal(400, (await PostAsync(host, browser, BranchApi(origin) + "/cash-sessions", new { openingAmount = 10m }, withCsrf: false)).Status);
+        trace.Enter("SETUP_REACT");
         await GoToAsync(page, host.Origin + Workspace(origin) + "/caja");
         await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Arqueos y cajas" })).ToBeVisibleAsync();
         await GoToAsync(stranger, host.Origin + Workspace(other) + "/caja");

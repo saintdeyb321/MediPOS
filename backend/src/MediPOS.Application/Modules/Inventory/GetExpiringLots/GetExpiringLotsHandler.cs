@@ -1,7 +1,7 @@
-using MediPOS.Application.Modules.Inventory;
 using MediPOS.Application.Errors;
 using MediPOS.Application.Modules.Branches;
 using MediPOS.Application.Modules.IdentityAccess.OperationalAccess;
+using MediPOS.Application.Modules.Inventory;
 using MediPOS.Domain.Modules.Inventory;
 
 namespace MediPOS.Application.Modules.Inventory.GetExpiringLots;

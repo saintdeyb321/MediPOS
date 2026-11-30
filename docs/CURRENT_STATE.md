@@ -1,5 +1,7 @@
 # Estado actual de MediPOS
 
+**MB02_MB03_ESTABILIZACION_CANDIDATA.** Base `f544d574`, rama diagnóstica. El candidato conserva los contratos de autenticación, corrige fixtures de recuperación y avisos, y verifica B-02 desde XML xUnit con diagnóstico saneado por frontera. Build, HTTP focalizado, preflight y formato focalizado PASS. PostgreSQL/Chromium y formato exacto 10.0.402 esperan ambos CI sobre el mismo SHA. POS offline y MB04 esperan el gate. Producción NO-GO. [Checkpoint](audit/rfa/CHECKPOINT.md#ejecución-activa) · [RUN-45](audit/rfa/VALIDATION.md#run-45)
+
 **MB03_PARCIAL_CON_BLOQUEOS.** Candidato sobre 362feb0. Los cinco modos del B-02 de la base fallaron. El filtro se corrigió frente al formato real de xUnit, se incorporó PWA como sexto job y la migración 47 exige aprovisionamiento explícito para resolver avisos. PostgreSQL/E4 y Control MB02 del candidato pendientes. La integración POS offline sigue condicionada a MB02. Producción NO-GO. [Checkpoint](audit/rfa/CHECKPOINT.md#ejecución-activa) · [RUN-44](audit/rfa/VALIDATION.md#run-44)
 
 **MB02 · Control del candidato A–C.** Base `0520305` más cambios locales. Precios versionados online/offline v2, apertura manual y acceso opt-in tienen pruebas focalizadas locales. El checkout directo cuenta con diagnóstico saneado y hay pilotos aislados para precios, apertura y reclamo Gmail. Backend y E4 en PostgreSQL permanecen NOT_RUN para el candidato. Producción NO-GO y flags desactivados. [Checkpoint](audit/rfa/CHECKPOINT.md#ejecución-activa) · [RUN-40](audit/rfa/VALIDATION.md#run-40)

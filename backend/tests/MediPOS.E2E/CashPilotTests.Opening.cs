@@ -11,16 +11,19 @@ namespace MediPOS.E2E;
 public sealed partial class CashPilotTests
 {
     private async Task RunOpeningAsync(BrowserHost host, IPage page,
-        PostgreSqlFixture database, IdentityAccessTestSetup.Setup owner, IBrowserContext outsideTenant)
+        PostgreSqlFixture database, IdentityAccessTestSetup.Setup owner, IBrowserContext outsideTenant, PilotTrace trace)
     {
         output.WriteLine("B02 OPENING START");
+        trace.Enter("OPENING_SEED");
         var (actor, product, _, _) = await SeedPosAsync(database, owner);
         var path = BranchApi(owner) + "/inventory/openings";
         var workspace = host.Origin + Workspace(owner) + "/inventario";
-        await GetAsync(host, outsideTenant, path + "/template", 403);
+        trace.Enter("OPENING_AUTH");
+        await GetAsync(host, outsideTenant, path + "/template", 403, trace.Http);
         await using var employee = await host.NewBrowserContextAsync();
         await host.SignInAsync(employee, actor.UserId);
-        await GetAsync(host, employee, path + "/template", 403);
+        await GetAsync(host, employee, path + "/template", 403, trace.Http);
+        trace.Enter("OPENING_FORM");
         await GoToAsync(page, workspace);
         await page.GetByText("Registrar existencias iniciales", new() { Exact = true }).ClickAsync();
         await page.GetByText("Agregar filas manualmente", new() { Exact = true }).ClickAsync();
@@ -30,20 +33,24 @@ public sealed partial class CashPilotTests
         await page.GetByLabel("Lote de apertura").FillAsync("B02-OPENING");
         await page.GetByLabel("Vencimiento del lote de apertura").FillAsync("2099-12-31");
         await Button(page, "Agregar al conteo").ClickAsync();
+        trace.Enter("OPENING_DECIMAL");
         await Expect(page.GetByRole(AriaRole.Cell, new() { Name = "0.5000", Exact = true })).ToBeVisibleAsync();
         await using (var before = database.CreateContext(owner.TenantId))
             Assert.False(await before.InventoryOpenings.AnyAsync(Token));
         await page.GetByLabel("Referencia del conteo o documento de apertura").FillAsync("B02 conteo inicial");
+        trace.Enter("OPENING_SUBMIT");
         Guid document = default;
         var posts = await LosePostAfterCommitAsync(page, host.Origin + path, Button(page, "Confirmar ingreso de existencias iniciales"),
             result => document = result.GetProperty("id").GetGuid(), 201);
         Assert.NotEqual(Guid.Empty, document);
         await Expect(Button(page, "Consultar constancia de apertura")).ToBeEnabledAsync();
+        trace.Enter("OPENING_RECOVERY");
         await page.ReloadAsync();
         await Button(page, "Actualizar inventario con la apertura confirmada").ClickAsync();
         await Expect(Button(page, "Consultar constancia de apertura")).ToHaveCountAsync(0);
         Assert.Equal(1, posts());
 
+        trace.Enter("OPENING_PERSISTENCE");
         await using var after = database.CreateContext(owner.TenantId);
         var opening = await after.InventoryOpenings.SingleAsync(Token);
         Assert.Equal((document, owner.UserId, owner.BranchId), (opening.Id, opening.ActorId, opening.BranchId));

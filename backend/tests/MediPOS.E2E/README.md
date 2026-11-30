@@ -6,7 +6,7 @@ Proyecto opt-in fuera de la solución principal. xUnit y Testcontainers reutiliz
 
 En `ci/postgres-diagnostics-8bc6b4c`, GitHub inicia **B-02 isolated browser pilot** si el push cambia el workflow o `backend/tests/MediPOS.E2E/**`. Comprueba el resumen del SHA revisado y evita un segundo dispatch si ya se inició por push. Para otros cambios, ejecuta el dispatch una sola vez si está disponible. Si falta el registro en la rama por defecto, usa el runner aislado descrito abajo. El workflow existente de backend y su gate son independientes. [Regla de dispatch](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow)
 
-Si el workflow aún no se puede despachar, usar el mismo proyecto desde un checkout limpio del SHA revisado en un runner Linux autorizado. Requiere Docker local operativo por socket Unix, Bash, PowerShell 7 para el instalador, SDK 10.0.402 activo y Node 24.18.1. Usar un perfil de runner sin credenciales privadas, overrides de ASP.NET/PostgreSQL/Docker ni archivo `.testcontainers.properties`. Descarga de herramientas e imagen oficial solo en ese runner.
+Si el workflow aún no se puede despachar, usar el mismo proyecto desde un checkout limpio del SHA revisado en un runner Linux autorizado. Requiere Docker local operativo por socket Unix, Bash, Python 3, PowerShell 7 para el instalador, SDK 10.0.402 activo y Node 24.18.1. Usar un perfil de runner sin credenciales privadas, overrides de ASP.NET/PostgreSQL/Docker ni archivo `.testcontainers.properties`. Descarga de herramientas e imagen oficial solo en ese runner.
 
 ```bash
 set -euo pipefail
@@ -22,42 +22,26 @@ run_dir="$(mktemp -d)"
   dotnet restore tests/MediPOS.E2E/MediPOS.E2E.csproj --locked-mode &&
   dotnet build tests/MediPOS.E2E/MediPOS.E2E.csproj --no-restore &&
   pwsh tests/MediPOS.E2E/bin/Debug/net10.0/playwright.ps1 install --with-deps chromium)
-for mode in legacy direct pricing opening access; do
+for mode in legacy direct pricing opening access pwa; do
   export MEDIPOS_E2E_MODE="$mode"
   export MEDIPOS_E2E_BUILD="$run_dir/frontend-$mode"
   flag=false
   if [[ "$mode" == direct || "$mode" == pricing ]]; then flag=true; fi
   (cd frontend && VITE_MB02_DIRECT_POSTING="$flag" npm run build -- --outDir "$MEDIPOS_E2E_BUILD")
-  report="$run_dir/b02-$mode.log"
+  xml="$run_dir/b02-$mode.xml"
+  log="$run_dir/b02-$mode.log"
   code=0
-  (cd backend && dotnet tests/MediPOS.E2E/bin/Debug/net10.0/MediPOS.E2E.dll -showLiveOutput) >"$report" 2>&1 || code=$?
-  grep -Eo 'B02 (SHA [a-f0-9]{40} BUILD [a-f0-9]{64} MODE (legacy|direct|pricing|opening|access)|POSTGRES 18[0-9]{4} ORIGIN https://localhost:[0-9]{1,5} ROLE medipos_test_runtime|P[0-5] START|P[0-2] PASS|P3 PASS CASH_HISTORY_AND_RECOVERY|P4 PASS POS_PAY_TICKET_VOID|P5 PASS CATALOG_SEARCH_WRITE_IMPORT|(PRICING|OPENING|ACCESS) (START|PASS)|DIRECT (RECEIPT|CHECKOUT) (START|PASS)|DIRECT CHECKOUT PHASE (DRAWER|CHOICE|NAVIGATION|NAVTOCASH|NAVTOPOS|CARTRETAINED|UNSENTRELOAD|PAYMENT|LOSTACK|RECOVERY|TICKET|PERSISTENCE|DENIAL|VOIDCLOSE|REVERSED) (START|PASS|FAIL))$' "$report" >"$run_dir/$mode.summary" || true
-  rm -f -- "$report"
-  cat "$run_dir/$mode.summary"
-  test "$code" -eq 0
-  grep -Eq "^B02 SHA $MEDIPOS_E2E_SHA BUILD [a-f0-9]{64} MODE $mode$" "$run_dir/$mode.summary"
-  grep -Eq '^B02 POSTGRES 18[0-9]{4} ORIGIN https://localhost:[0-9]{1,5} ROLE medipos_test_runtime$' "$run_dir/$mode.summary"
-  if [[ "$mode" == legacy ]]; then
-    for phase in 0 1 2; do grep -Fxq "B02 P$phase PASS" "$run_dir/$mode.summary"; done
-    grep -Fxq 'B02 P3 PASS CASH_HISTORY_AND_RECOVERY' "$run_dir/$mode.summary"
-    grep -Fxq 'B02 P4 PASS POS_PAY_TICKET_VOID' "$run_dir/$mode.summary"
-    grep -Fxq 'B02 P5 PASS CATALOG_SEARCH_WRITE_IMPORT' "$run_dir/$mode.summary"
-  elif [[ "$mode" == direct ]]; then
-    grep -Fxq 'B02 DIRECT RECEIPT PASS' "$run_dir/$mode.summary"
-    grep -Fxq 'B02 DIRECT CHECKOUT PASS' "$run_dir/$mode.summary"
-  elif [[ "$mode" == pricing ]]; then
-    grep -Fxq 'B02 PRICING PASS' "$run_dir/$mode.summary"
-  elif [[ "$mode" == opening ]]; then
-    grep -Fxq 'B02 OPENING PASS' "$run_dir/$mode.summary"
-  else
-    grep -Fxq 'B02 ACCESS PASS' "$run_dir/$mode.summary"
-  fi
+  (cd backend && dotnet tests/MediPOS.E2E/bin/Debug/net10.0/MediPOS.E2E.dll -xml "$xml") >"$log" 2>&1 || code=$?
+  status=0
+  python3 backend/tests/MediPOS.E2E/b02_evidence.py "$xml" "$MEDIPOS_E2E_SHA" "$mode" "$code" || status=$?
+  rm -f -- "$xml" "$log"
+  test "$status" -eq 0
 done
 ```
 
-Los hitos identifican SHA, manifiesto SHA-256 (rutas ordenadas y hashes), versión PostgreSQL, origen y última fase completada. El workflow solo publica esos hitos. Al investigar localmente, mantener cualquier salida de fallo bajo control del operador. Borrar el build de la carpeta temporal una vez registrada la evidencia.
+El verificador compartido lee únicamente el XML xUnit v3 de la prueba principal. El resumen identifica SHA, manifiesto SHA-256, motor, runtime y etapas permitidas. Ante errores, conserva los hitos permitidos y la primera etapa con una categoría o código fijo. El XML y la consola son temporales y quedan fuera del resumen. Borrar el build temporal al terminar.
 
-El workflow B-02 ejecuta esos cinco modos y pwa en seis jobs aislados sobre el mismo SHA. Usa el bucle como alternativa en el runner de pruebas aislado. Solo `pricing` activa `Commerce:PresentationPricing:Enabled` en el host efímero. El piloto exige lectura de la proyección publicada, 409 de edición/cobro obsoletos, cobro en React, sincronización v2 por HTTP, replay, aislamiento, ticket y reversión. El envío v2 usa la API real del mismo contexto. La cola IndexedDB se caracteriza por separado y este runner mantiene bloqueados los service workers.
+El workflow B-02 ejecuta esos cinco modos y pwa en seis jobs aislados sobre el mismo SHA. Usa el bucle como alternativa en el runner de pruebas aislado. Solo `pricing` activa `Commerce:PresentationPricing:Enabled` en el host efímero. El piloto exige lectura de la proyección publicada, 409 de edición/cobro obsoletos, cobro en React, sincronización v2 por HTTP, replay, aislamiento, ticket y reversión. El envío v2 usa la API real del mismo contexto. La cola IndexedDB se caracteriza por separado. Los cinco modos comerciales mantienen bloqueado el Service Worker.
 
 El modo `opening` usa React y la API real para revisar y registrar un conteo manual, recuperar la constancia tras perder el acuse, y contrastar lote, costo, movimiento, auditoría y ausencia de una compra nueva. El caso Excel se verifica en DOM y con el analizador existente. La prueba PostgreSQL `OpeningRollsBackPersistedRowsAndReceiptWhenSaveAcknowledgementFailsBeforeCommit` añade la negativa de rollback.
 
@@ -79,16 +63,11 @@ El workflow incluye el modo pwa. Para diagnosticarlo por separado, reutiliza el 
 
 ```bash
 export MEDIPOS_E2E_MODE=pwa
-pwa_log="$(mktemp)"
-trap 'rm -f -- "$pwa_log"' EXIT
+evidence_dir="$(mktemp -d)"
+trap 'rm -f -- "$evidence_dir/test.xml" "$evidence_dir/runner.log"; rmdir -- "$evidence_dir"' EXIT
 status=0
-dotnet tests/MediPOS.E2E/bin/Debug/net10.0/MediPOS.E2E.dll -showLiveOutput >"$pwa_log" 2>&1 || status=$?
-summary="$(awk '
-  sub(/^[[:blank:]]*MediPOS[.]E2E[.]CashPilotTests[.]CashPilotsOnRealStack \[OUTPUT\] /, "") &&
-  /^B02 (SHA [a-f0-9]{40} BUILD [a-f0-9]{64} MODE pwa|POSTGRES 18[0-9]{4} ORIGIN https:\/\/localhost:[0-9]{1,5} ROLE medipos_test_runtime|PWA (START|PASS))$/ {print}
-' "$pwa_log")"
-printf '%s\n' "$summary"
-test "$status" -eq 0 && grep -Fxq 'B02 PWA START' <<< "$summary" && grep -Fxq 'B02 PWA PASS' <<< "$summary"
+dotnet tests/MediPOS.E2E/bin/Debug/net10.0/MediPOS.E2E.dll -xml "$evidence_dir/test.xml" >"$evidence_dir/runner.log" 2>&1 || status=$?
+python3 tests/MediPOS.E2E/b02_evidence.py "$evidence_dir/test.xml" "$MEDIPOS_E2E_SHA" "$MEDIPOS_E2E_MODE" "$status"
 ```
 
 Para aprobar este recorrido, comprueba el SHA, hash del build, modo, motor y runtime en el resumen. Este modo instala el worker real, prueba fallback sin conectividad y rechaza salidas a otro puerto. Usa un proxy sumidero, el único origen efímero y una clave TLS sintética fijada. Un contexto nuevo debe carecer de esa caché. La aceptación del checkout offline integrado se incorpora después del Control MB02.

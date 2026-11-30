@@ -11,7 +11,7 @@ namespace MediPOS.E2E;
 public sealed partial class CashPilotTests
 {
     private async Task RunAccessAsync(BrowserHost host, IBrowserContext administrator, PostgreSqlFixture database,
-        IdentityAccessTestSetup.Setup owner, IdentityAccessTestSetup.Setup destination, IBrowserContext outsideTenant)
+        IdentityAccessTestSetup.Setup owner, IdentityAccessTestSetup.Setup destination, IBrowserContext outsideTenant, PilotTrace trace)
     {
         output.WriteLine("B02 ACCESS START");
         var tenant = $"/api/tenants/{owner.TenantId:D}";
@@ -24,12 +24,17 @@ public sealed partial class CashPilotTests
             new { dayOfWeek = day.ToString().ToLowerInvariant(), startTime = "12:00:00", endTime = "00:00:00", endsNextDay = true },
         }).ToArray();
         var intention = new { intentionId = Guid.CreateVersion7(), email, role = "cashier", branches = new[] { owner.BranchId }, windows };
-        Assert.Equal(403, (await PostAsync(host, outsideTenant, designations, intention)).Status);
+        trace.Enter("ACCESS_DESIGNATE");
+        var denied = await PostAsync(host, outsideTenant, designations, intention);
+        trace.Http(denied.Status);
+        Assert.Equal(403, denied.Status);
         var created = await PostAsync(host, administrator, designations, intention);
+        trace.Http(created.Status);
         Assert.Equal(200, created.Status);
         Assert.Equal("pending", created.Json.GetProperty("status").GetString());
         var designation = created.Json.GetProperty("id").GetGuid();
 
+        trace.Enter("ACCESS_UNVERIFIED");
         Guid internalId;
         await using (var unverified = await host.NewBrowserContextAsync())
         {
@@ -40,6 +45,7 @@ public sealed partial class CashPilotTests
             Assert.False(await preclaim.Memberships.AnyAsync(row => row.UserId == internalId, Token));
         }
 
+        trace.Enter("ACCESS_VERIFIED");
         await using (var verified = await host.NewBrowserContextAsync())
         {
             await host.SignInThroughCallbackAsync(verified, subject, email, verified: true);
@@ -48,6 +54,7 @@ public sealed partial class CashPilotTests
             Assert.False(session.TryGetProperty("activityExpiresAtUtc", out _));
             var membership = Assert.Single((await GetAsync(host, verified, "/api/me/tenants")).GetProperty("items").EnumerateArray());
             Assert.Equal(owner.TenantId, membership.GetProperty("tenantId").GetGuid());
+            trace.Enter("ACCESS_SCOPE");
             var access = await GetAsync(host, verified, tenant + $"/access?branchId={owner.BranchId:D}");
             Assert.True(access.GetProperty("isAllowed").GetBoolean());
             Assert.Equal("cashier", access.GetProperty("context").GetProperty("role").GetString());
@@ -55,11 +62,13 @@ public sealed partial class CashPilotTests
             Assert.False(otherBranch.GetProperty("isAllowed").GetBoolean());
             await GetAsync(host, verified, designations, 403);
 
+            trace.Enter("ACCESS_REACT");
             var page = await verified.NewPageAsync();
             await GoToAsync(page, host.Origin + Workspace(owner) + "/caja");
             await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Arqueos y cajas" })).ToBeVisibleAsync();
         }
 
+        trace.Enter("ACCESS_PERSISTENCE");
         await using (var persisted = database.CreateContext(owner.TenantId))
         {
             var employee = await persisted.Memberships.SingleAsync(row => row.UserId == internalId, Token);
@@ -70,6 +79,7 @@ public sealed partial class CashPilotTests
                 (row.EntityId == employee.Id || row.EntityId == designation), Token));
         }
 
+        trace.Enter("ACCESS_SESSION");
         // Look up only the synthetic seed's original provider identity in the disposable fixture.
         await using var seed = database.CreateConstraintContext();
         var ownerProfile = await seed.Users.Where(row => row.Id == owner.UserId)

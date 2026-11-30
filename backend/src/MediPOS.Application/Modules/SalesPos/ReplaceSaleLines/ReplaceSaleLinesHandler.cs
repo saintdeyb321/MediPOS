@@ -50,8 +50,11 @@ public sealed class ReplaceSaleLinesHandler(ResolveAccessContextHandler resolver
             var unit = selection.Units.SingleOrDefault(value => value.Id == input.ProductUnitId);
             if (unit is null || unit.TenantId != access.TenantId || unit.BusinessProductId != product.Id || !unit.IsActive)
                 throw new ApplicationErrorException(SalesPosErrors.UnitUnavailable);
-            try { lines.Add(PresentationSaleReview.Create(sale, product, unit, input.Quantity, input.PriceKind,
-                pricing?.Enabled == true, selection.Version, input.PresentationPrice)); }
+            try
+            {
+                lines.Add(PresentationSaleReview.Create(sale, product, unit, input.Quantity, input.PriceKind,
+                pricing?.Enabled == true, selection.Version, input.PresentationPrice));
+            }
             catch (Exception error) when (error is ArgumentException or ArithmeticException or InvalidOperationException)
             { throw new ApplicationErrorException(SalesPosErrors.InvalidLine); }
         }

@@ -7,20 +7,26 @@ namespace MediPOS.E2E;
 
 public sealed partial class CashPilotTests
 {
-    private async Task RunServiceWorkerAsync(BrowserHost host)
+    private async Task RunServiceWorkerAsync(BrowserHost host, PilotTrace trace)
     {
         output.WriteLine("B02 PWA START");
+        trace.Enter("PWA_PAGE");
         await using var context = await host.NewBrowserContextAsync(serviceWorkers: true);
         var page = await context.NewPageAsync();
         await page.GotoAsync(host.Origin + "/");
         await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Ingresa a MediPOS" })).ToBeVisibleAsync();
+        trace.Enter("PWA_ACTIVATION");
         await page.WaitForFunctionAsync("""
             () => navigator.serviceWorker.getRegistration('/')
                 .then(registration => registration?.active?.state === 'activated')
             """);
+        trace.Enter("PWA_CONTROL");
         await page.ReloadAsync();
         Assert.True(await page.EvaluateAsync<bool>("() => navigator.serviceWorker.controller !== null"));
-        Assert.Equal(401, await page.EvaluateAsync<int>("async () => (await fetch('/auth/me', {cache:'no-store'})).status"));
+        var sessionStatus = await page.EvaluateAsync<int>("async () => (await fetch('/auth/me', {cache:'no-store'})).status");
+        trace.Http(sessionStatus);
+        Assert.Equal(401, sessionStatus);
+        trace.Enter("PWA_CACHE");
         Assert.True(await page.EvaluateAsync<bool>("""
             async () => {
               const keys = await caches.keys();
@@ -34,6 +40,7 @@ public sealed partial class CashPilotTests
             """));
 
         // A different loopback port is a prohibited destination. The sentinel never serves traffic.
+        trace.Enter("PWA_EGRESS");
         using var sentinel = new TcpListener(IPAddress.Loopback, 0);
         sentinel.Start();
         var port = ((IPEndPoint)sentinel.LocalEndpoint).Port;
@@ -56,12 +63,14 @@ public sealed partial class CashPilotTests
             await context.RouteAsync("**/*", route => host.IsTestOrigin(route.Request.Url) ? route.ContinueAsync() : route.AbortAsync());
         }
 
+        trace.Enter("PWA_FALLBACK");
         await context.SetOfflineAsync(true);
         var offline = await page.GotoAsync(host.Origin + "/contingencia");
         Assert.NotNull(offline);
         Assert.True(offline.FromServiceWorker);
         await Expect(page.GetByText("No hay una preparación vigente", new() { Exact = true })).ToBeVisibleAsync();
         await Expect(page.GetByRole(AriaRole.Button, new() { Name = "Guardar una vez en outbox local" })).ToHaveCountAsync(0);
+        trace.Enter("PWA_OFFLINE_API");
         foreach (var request in new[] { new { path = "/auth/me", method = "GET" }, new { path = "/health/ready", method = "POST" } })
         {
             var received = await page.EvaluateAsync<bool>("""
@@ -72,6 +81,7 @@ public sealed partial class CashPilotTests
                 """, request);
             Assert.False(received);
         }
+        trace.Enter("PWA_ISOLATION");
         await using var fresh = await host.NewBrowserContextAsync(serviceWorkers: true);
         var freshPage = await fresh.NewPageAsync();
         await freshPage.GotoAsync(host.Origin + "/health");

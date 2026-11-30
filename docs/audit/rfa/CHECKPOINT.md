@@ -2,12 +2,12 @@
 
 ## Ejecución activa
 
-- Estado MB03_PARCIAL_CON_BLOQUEOS sobre `362feb0aade84f3319a7f7574454cc3f8b2e0b72`, rama `ci/postgres-diagnostics-8bc6b4c`. RUN-41–43 y A/B/D/V conservados en lo acreditado.
-- CI: B-02 46456829002, cinco FAIL en el mismo paso. Reproducción local con xUnit confirmó que el filtro descartaba [OUTPUT]. Se corrige el envoltorio exacto; causas adicionales remotas sin determinar. Backend integral del SHA sin evidencia disponible.
-- S: B-02 con sexto job pwa aislado. Alertas separan observación de escáner y stock actual. Migración 47 corrige ACL de resolución sin editar 46. Reaprovisionar permiso explícito de columna en el runtime verificado después de 47.
-- PASS: 67 .NET, 9 preflight, 14 Vitest, 53 Bash/AWK sintéticas, builds/lint/formato, modelo EF y SQL offline con 45→46 idéntico. YAML/diff. PostgreSQL/RLS/EXPLAIN/Chromium/PWA NOT_RUN. [RUN-44](VALIDATION.md#run-44)
-- C bloqueado por Control MB02. Mantener flags desactivados. NO-GO producción. No iniciar MB04.
-- Siguiente acción: el operador publica el diff una vez y valida Backend validation y B-02 del mismo SHA, evitando duplicar auto/dispatch. Si backend y cinco modos comerciales pasan, retomar C desde prepareOffline y checkout durable. Acreditar por separado PWA, alertas/ACL y planes PG del candidato.
+- **MB02_MB03_ESTABILIZACION_CANDIDATA.** Base `f544d574ec94174e2290ffb6ef4fd35b5220f298`, rama `ci/postgres-diagnostics-8bc6b4c`. RUN-41–44 conservados y CI de entrada incorporado en [RUN-45](VALIDATION.md#run-45).
+- E1: activity solo con opt-in. Fixture histórico desde 34 y upgrade 34→37 con datos sintéticos, inventario Gmail SQL-owned y FK de avisos aisladas de unicidad. Build .NET y E2E PASS, plataforma 4/4, 28 pruebas de autenticación existentes PASS y nueva teoría corregida 3/3. PostgreSQL NOT_RUN local.
+- E2: XML xUnit 4.0.1 verificado con PASS y fallo deliberado. Verificador 7/7, preflight 9/9, YAML y Bash PASS. Seis modos conservados. La primera frontera de opening/access/PWA se publica saneada; la causa del fallo remoto sigue sin evidencia.
+- Formato focalizado y diff check PASS. Formato integral local 10.0.401 FAIL con CRLF del checkout en archivos ajenos al cambio. SDK 10.0.402 y PostgreSQL/Chromium NOT_RUN local. Sin Docker.
+- Siguiente acción exacta: operador publica un SHA; ejecutar Backend validation manual sobre ese SHA y recoger el B-02 automático del mismo SHA (sin dispatch adicional). Exigir backend/frontend, cinco modos comerciales y resultado separado de PWA. Conservar EXPLAIN y alertas reales pendientes en destino aislado.
+- Flags off. C de MB03 (POS offline) y MB04 esperan gate. Producción NO-GO.
 
 ## MB02 · Control integrado
 

@@ -18,7 +18,8 @@ public sealed record ProductUnitConfigurationDetails(uint Version, IReadOnlyList
     public static ProductUnitConfigurationDetails From(ProductUnitState value, bool enablePricing = false) =>
         new(value.Version, value.Units.Select(unit => enablePricing
             ? ProductUnitDetails.From(unit) with { PresentationPrice = PresentationPriceView.From(unit, value.Version) }
-            : ProductUnitDetails.From(unit)).ToArray()) { PresentationPricingEnabled = enablePricing };
+            : ProductUnitDetails.From(unit)).ToArray())
+        { PresentationPricingEnabled = enablePricing };
 }
 public sealed record ProductUnitPriceChange(Guid UnitId, PresentationSalePrices Prices);
 public sealed record ConfigureProductUnitsCommand(Guid TenantId, Guid ProductId, uint ExpectedVersion, IReadOnlyList<ProductUnitChange> Units,

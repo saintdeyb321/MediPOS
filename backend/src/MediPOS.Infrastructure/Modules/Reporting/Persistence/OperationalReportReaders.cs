@@ -1,5 +1,5 @@
-using MediPOS.Application.Modules.Inventory;
 using System.Data;
+using MediPOS.Application.Modules.Inventory;
 using MediPOS.Application.Modules.Reporting.Operational;
 using MediPOS.Domain.Modules.Cash;
 using MediPOS.Infrastructure.Persistence;

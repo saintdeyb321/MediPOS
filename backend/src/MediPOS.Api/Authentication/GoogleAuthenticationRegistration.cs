@@ -181,7 +181,7 @@ public static class GoogleAuthenticationRegistration
         });
     }
 
-    public static void MapGoogleAuthentication(this WebApplication app)
+    public static void MapGoogleAuthentication(this WebApplication app, bool extendedPrivilegedSessions)
     {
         app.MapGet("/auth/csrf", (HttpContext context, IAntiforgery csrf) =>
             Results.Json(new { requestToken = csrf.GetAndStoreTokens(context).RequestToken })).WithName("medipos.auth.csrf");
@@ -204,21 +204,22 @@ public static class GoogleAuthenticationRegistration
                 store.PrivilegedExpiry(context), settings.PreauthorizedEmployeeInvitations));
         })
             .RequireAuthorization().WithName("medipos.auth.me");
-        app.MapPost("/auth/activity", async (HttpContext context, IAntiforgery csrf, GoogleAuthenticationSettings settings,
-            MediPOS.Application.Modules.IdentityAccess.Authentication.IAuthenticatedMediPosUser user, ServerSessionTicketStore store) =>
+        if (extendedPrivilegedSessions)
         {
-            if (!settings.ExtendedPrivilegedSessions)
-            { await AuthProblem.WriteAsync(context, 404, "auth.activity_unavailable"); return; }
-            if (context.Request.Headers.Origin.Count != 1 || context.Request.Headers.Origin[0] != settings.Origin.GetLeftPart(UriPartial.Authority))
-            { await AuthProblem.WriteAsync(context, 403, "auth.origin_denied"); return; }
-            if (!await ValidCsrf(context, csrf)) return;
-            if (user.UserId is not { } userId || store.PrivilegedExpiry(context) is null ||
-                !await PrivilegedSessionAccess.AllowsAsync(context, userId, context.RequestAborted))
-            { await AuthProblem.WriteAsync(context, 403, "auth.activity_denied"); return; }
-            if (!store.RegisterActivity(context, userId))
-            { await AuthProblem.WriteAsync(context, 401, "auth.session_required"); return; }
-            context.Response.StatusCode = StatusCodes.Status204NoContent;
-        }).RequireAuthorization().WithName("medipos.auth.activity");
+            app.MapPost("/auth/activity", async (HttpContext context, IAntiforgery csrf, GoogleAuthenticationSettings settings,
+                MediPOS.Application.Modules.IdentityAccess.Authentication.IAuthenticatedMediPosUser user, ServerSessionTicketStore store) =>
+            {
+                if (context.Request.Headers.Origin.Count != 1 || context.Request.Headers.Origin[0] != settings.Origin.GetLeftPart(UriPartial.Authority))
+                { await AuthProblem.WriteAsync(context, 403, "auth.origin_denied"); return; }
+                if (!await ValidCsrf(context, csrf)) return;
+                if (user.UserId is not { } userId || store.PrivilegedExpiry(context) is null ||
+                    !await PrivilegedSessionAccess.AllowsAsync(context, userId, context.RequestAborted))
+                { await AuthProblem.WriteAsync(context, 403, "auth.activity_denied"); return; }
+                if (!store.RegisterActivity(context, userId))
+                { await AuthProblem.WriteAsync(context, 401, "auth.session_required"); return; }
+                context.Response.StatusCode = StatusCodes.Status204NoContent;
+            }).RequireAuthorization().WithName("medipos.auth.activity");
+        }
         app.MapPost("/auth/logout", async (HttpContext context, IAntiforgery csrf) =>
         {
             if (!await ValidCsrf(context, csrf)) return;
