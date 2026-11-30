@@ -220,6 +220,11 @@ public sealed class RecoveryPostgreSqlTests(PostgreSqlFixture fixture)
         await MigrateFixtureAsync(harness, schema45);
         await using var owner = new NpgsqlConnection(harness.OwnerConnection);
         await owner.OpenAsync(Token);
+        await using (var grant = new NpgsqlCommand("""
+            GRANT SELECT, INSERT ON public.notifications, public.inventory_lots TO medipos_test_runtime
+            """, owner))
+            await grant.ExecuteNonQueryAsync(Token);
+
         var active = Guid.NewGuid();
         var stale = Guid.NewGuid();
         await using (var seed = new NpgsqlCommand("""
@@ -264,6 +269,31 @@ public sealed class RecoveryPostgreSqlTests(PostgreSqlFixture fixture)
         Assert.Equal(PostgresErrorCodes.RaiseException, refused.SqlState);
         await using var context = RecoveryInspection.ModelContext(harness.OwnerConnection);
         Assert.Equal(schema46, (await context.Database.GetAppliedMigrationsAsync(Token)).Last());
+        Assert.Equal(originalReads, await RecoveryInspection.StringsAsync(owner, null, reads, Token));
+
+        // Matching unrelated ACLs was sufficient to gain the column privilege in 46.
+        await using var canResolve = new NpgsqlCommand("""
+            SELECT has_column_privilege('medipos_test_runtime', 'public.notifications', 'resolved_at', 'UPDATE')
+            """, owner);
+        Assert.Equal(true, await canResolve.ExecuteScalarAsync(Token));
+        await MigrateFixtureAsync(harness, RecoveryMigrationIntegrity.NotificationResolutionGrants47);
+        Assert.Equal(false, await canResolve.ExecuteScalarAsync(Token));
+        await using (var unprivileged = await owner.BeginTransactionAsync(Token))
+        {
+            await using var setRole = new NpgsqlCommand("SET LOCAL ROLE medipos_test_runtime", owner, unprivileged);
+            await setRole.ExecuteNonQueryAsync(Token);
+            await using var update = new NpgsqlCommand("UPDATE public.notifications SET resolved_at = transaction_timestamp()", owner, unprivileged);
+            var denied = await Assert.ThrowsAsync<PostgresException>(() => update.ExecuteNonQueryAsync(Token));
+            Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, denied.SqlState);
+            await unprivileged.RollbackAsync(Token);
+        }
+        await using var retained = new NpgsqlCommand("""
+            SELECT has_table_privilege('medipos_test_runtime', 'public.notifications', 'SELECT')
+                AND has_table_privilege('medipos_test_runtime', 'public.notifications', 'INSERT')
+                AND NOT has_table_privilege('medipos_test_runtime', 'public.notifications', 'UPDATE')
+            """, owner);
+        Assert.Equal(true, await retained.ExecuteScalarAsync(Token));
+        Assert.Equal(original, await RecoveryInspection.StringsAsync(owner, null, notices, Token));
         Assert.Equal(originalReads, await RecoveryInspection.StringsAsync(owner, null, reads, Token));
     }
 

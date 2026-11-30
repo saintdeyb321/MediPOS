@@ -84,7 +84,7 @@ public sealed class RecoveryMigrationIntegrityTests
     }
 
     [Fact]
-    public void CurrentOfflinePlanPreservesTheHistoricalReviewedPrefixAndIncludesTheAdditiveMigrationsThrough46()
+    public void CurrentOfflinePlanPreservesTheHistoricalReviewedPrefixAndIncludesTheAdditiveMigrationsThrough47()
     {
         var (before, _) = Snapshots();
         var manifest = new BackupManifest(new string('a', 32), DateTimeOffset.UtcNow, "RecoveryLab", "operator", "protected",
@@ -94,10 +94,17 @@ public sealed class RecoveryMigrationIntegrityTests
         var script = RecoveryWorkflow.MigrationPlan(manifest);
         Assert.StartsWith(model.GetService<IMigrator>().GenerateScript(RecoveryMigrationIntegrity.Source34,
             "20261129053314_AddOfflinePresentationPricing"), script, StringComparison.Ordinal);
+        Assert.StartsWith(model.GetService<IMigrator>().GenerateScript(RecoveryMigrationIntegrity.Source34,
+            RecoveryMigrationIntegrity.NotificationEpisodes46), script, StringComparison.Ordinal);
         Assert.Equal(model.GetService<IMigrator>().GenerateScript(RecoveryMigrationIntegrity.Source34,
-            RecoveryMigrationIntegrity.NotificationEpisodes46), script);
+            RecoveryMigrationIntegrity.NotificationResolutionGrants47), script);
+        var correction = model.GetService<IMigrator>().GenerateScript(RecoveryMigrationIntegrity.NotificationEpisodes46,
+            RecoveryMigrationIntegrity.NotificationResolutionGrants47);
+        Assert.Contains("REVOKE UPDATE (resolved_at)", correction, StringComparison.Ordinal);
+        Assert.DoesNotContain("GRANT UPDATE (resolved_at)", correction, StringComparison.Ordinal);
+        Assert.DoesNotContain("ALTER TABLE", correction, StringComparison.Ordinal);
         Assert.StartsWith(model.GetService<IMigrator>().GenerateScript(RecoveryMigrationIntegrity.Source34, RecoveryMigrationIntegrity.Target37), script, StringComparison.Ordinal);
-        Assert.Equal(12, script.Split("INSERT INTO \"__EFMigrationsHistory\"", StringSplitOptions.None).Length - 1);
+        Assert.Equal(13, script.Split("INSERT INTO \"__EFMigrationsHistory\"", StringSplitOptions.None).Length - 1);
         Assert.Contains("CREATE TABLE employee_invitations", script, StringComparison.Ordinal);
         Assert.Contains("CREATE OR REPLACE FUNCTION official_refresh_global_guard", script, StringComparison.Ordinal);
         Assert.Contains("CREATE OR REPLACE FUNCTION official_refresh_guard", script, StringComparison.Ordinal);
@@ -120,11 +127,18 @@ public sealed class RecoveryMigrationIntegrityTests
         Assert.Equal(RecoveryWorkflow.PlanHash(script), RecoveryWorkflow.PlanHash(RecoveryWorkflow.MigrationPlan(manifest)));
     }
 
-    [Fact]
-    public void AlertUpgradeRequiresLegacyPayloadAndExactOriginalReadHistory()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AlertUpgradeRequiresLegacyPayloadAndExactOriginalReadHistory(bool correctionApplied)
     {
         var (before, after) = Snapshots();
-        after = after with { Migrations = [.. before.Migrations, RecoveryMigrationIntegrity.NotificationEpisodes46] };
+        after = after with
+        {
+            Migrations = correctionApplied
+                ? [.. before.Migrations, RecoveryMigrationIntegrity.NotificationEpisodes46, RecoveryMigrationIntegrity.NotificationResolutionGrants47]
+                : [.. before.Migrations, RecoveryMigrationIntegrity.NotificationEpisodes46],
+        };
         var legacy = new TableDigest(2, new string('A', 64));
         before.Tables["notifications"] = legacy;
         after.Tables["notifications"] = new(2, new string('B', 64));

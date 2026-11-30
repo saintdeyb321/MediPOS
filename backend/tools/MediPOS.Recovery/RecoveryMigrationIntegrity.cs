@@ -6,9 +6,11 @@ public static class RecoveryMigrationIntegrity
     public const string Target37 = "20261018023355_FixOfficialRefreshJsonProjectionPrecedence";
 
     public const string NotificationEpisodes46 = "20261130154343_AddNotificationRiskEpisodes";
+    public const string NotificationResolutionGrants47 = "20261130182500_RestrictNotificationResolutionGrants";
 
     internal static bool RequiresLegacyNotificationComparison(RecoverySnapshot before, RecoverySnapshot after) =>
-        after.Migrations.LastOrDefault() == NotificationEpisodes46 &&
+        (after.Migrations.LastOrDefault() == NotificationEpisodes46 ||
+            after.Migrations is [.., NotificationEpisodes46, NotificationResolutionGrants47]) &&
         !before.Migrations.Contains(NotificationEpisodes46, StringComparer.Ordinal) && before.Tables.ContainsKey("notifications");
 
     // Whole-row histories; mutable document/job states are checked separately for the reviewed 34 -> 37 plan.

@@ -1,5 +1,24 @@
 # RFA2 · Validación conductual y persistencia
 
+<a id="run-44"></a>
+## RUN-44 · Control final MB03
+
+Base 362feb0aade84f3319a7f7574454cc3f8b2e0b72, rama ci/postgres-diagnostics-8bc6b4c. RUN-41–43 se conservan. El operador acreditó legacy/direct en [46451591154](https://github.com/saintdeyb321/MediPOS/actions/runs/46451591154) sobre 444e99a, intento 1, PG18.7, runtime medipos_test_runtime. Direct 141963284600 confirmó recepción, navegación, conservación del carrito, F5, pago, pérdida de acuse y recuperación, ticket, persistencia, denegación, anulación y reversión.
+
+En [46456829002](https://github.com/saintdeyb321/MediPOS/actions/runs/46456829002), atribuido por el MD a la base actual, los cinco jobs fallaron en Run isolated browser scenarios. IDs 141982013406 (legacy), 141982012558 (direct), 141982013205 (pricing), 141982012991 (opening) y 141982013213 (access). El conector entrega estados de jobs y pasos sin salida saneada por escenario. El backend integral de ese SHA sigue sin evidencia disponible. El Control MB02 permanece rojo.
+
+| Circuito | Evidencia y decisión |
+|---|---|
+| S · Gate B-02 | RED con la salida del runner xUnit real usando ITestOutputHelper, capturada en una prueba sintética aislada. El runner antepone el nombre completo del método y [OUTPUT]. El filtro del SHA auditado rechazó ese prefijo y descartó los marcadores. GREEN elimina solo el envoltorio del método exacto del piloto, aplica la allowlist, exige identidad de SHA/build/modo/runtime, inicio y fin por modo y propaga el exit code. Los escenarios remotos pueden tener fallos adicionales sin evidencia disponible. |
+| S · AVI-02/05/06 y REP-07 | La migración publicada 46 otorgaba UPDATE(resolved_at) a logins que cumplían ACL de otras tablas, sin exigir el runtime configurado. La correctiva 47 revoca permisos directos de esa columna para grantees distintos del dueño, preserva RLS y el trigger, y requiere GRANT explícito al runtime aprobado. Down conserva la revocación. La migración 46 y su backfill permanecen intactos. Recovery extiende el historial verificado a 47 sin omitir el payload previo en el cruce por 46. |
+| S · Avisos y stock en vivo | RED/GREEN DOM con cero productos críticos en el dashboard y un episodio persistente todavía abierto. La fila y el detalle identifican la observación del escáner. El dashboard presenta existencias actuales y la lectura sigue independiente. Sin umbral ni recálculo de stock adicional. Pruebas PostgreSQL preparadas para resolución única, dos tenants, rollback, denegación tras 47 y conteo de lecturas. |
+| S · INT-18 PWA | Sexto job del mismo B-02, build legacy, marcadores propios, aislamiento existente. Los otros cinco modos conservan Service Workers bloqueados. El modo pwa sigue probando el shell, caché aislada y denegaciones, sin acreditar una venta. |
+| C · POS offline | Bloqueado por Control MB02. Reanudar solo tras PASS integral de backend y los cinco modos comerciales del mismo SHA. Continuar entonces con prepareOffline, POS habitual, outbox durable y recuperación original bajo las restricciones de la fase. |
+
+**Validación local.** PASS build .NET y arnés E2E, 67 .NET focalizadas, 9 preflight del arnés reconstruido y 14 Vitest de avisos. ESLint, build React legacy y formato whitespace focalizado PASS. Bash/AWK 53/53 incluyendo cinco rechazos esperados del filtro anterior ante salida real con prefijo xUnit, validación de seis modos y entradas hostiles. YAML y diff check PASS. EF sin cambios pendientes, SQL 45→46 idéntico byte a byte a RUN-43. SHA-256 de 46→47 `5637bf43186acdeffdcb79d7da0ee506df5ba5b217941101d8365796567acabf` y 47→46 `a56d207606e10d0c44c417f0a19ad2227189170824893651921a9154498501a3`. Sin cambios de RLS ni datos. PostgreSQL, EXPLAIN y Chromium/PWA real NOT_RUN, con Docker CLI y pipe ausentes.
+
+**Siguiente acción.** El operador publica una sola vez y acredita Backend validation y B-02 sobre el mismo SHA. Para MB02 contar los cinco modos comerciales, con SHA/build/PG, más backend completo y los upgrades históricos incluyendo 45→46→47. Para S acreditar PWA por separado y correr regresiones reales de alertas, RLS y EXPLAIN de ranking/stock/avisos en destino aislado con dataset representativo. El [procedimiento de aprovisionamiento](../../../backend/README.md#aprovisionamiento-de-resolución-de-avisos) requiere permiso de columna explícito después de 47. Producción NO-GO.
+
 <a id="run-43"></a>
 ## RUN-43 · MB03 episodios, gate en cinco modos y piloto PWA
 

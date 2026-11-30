@@ -45,3 +45,16 @@ ORDER BY attnum;
 ```
 
 Confirma con `COMMIT` solo cuando la salida acredite RLS forzada, rol restringido, SELECT/INSERT y UPDATE efectivo únicamente en las tres columnas. Usa `ROLLBACK` ante cualquier discrepancia, incluido un permiso heredado más amplio. Con el runtime y dos tenants aislados, ejecuta `GmailDesignationPostgreSqlTests` para comprobar alcance, reclamo concurrente, revocación y rollback. Verifica el callback OIDC con proveedor sintético y `GoogleAuthenticationHttpTests`. Los escenarios de propiedad y expiración usan `GoogleAuthenticationConfigurationTests` y el host HTTPS de pruebas. Los flags permanecen desactivados hasta la aceptación aislada y el GO independiente.
+
+## Aprovisionamiento de resolución de avisos
+
+Tras aplicar la migración 47 en un destino autorizado, el aprovisionador debe conceder el permiso al runtime verificado. Una coincidencia de permisos en otras tablas ya no otorga autoridad de resolución. Comprueba el destino y exige un rol con LOGIN, sin membresías, SUPERUSER ni BYPASSRLS, distinto del dueño de notifications. Comprueba ENABLE/FORCE RLS y las políticas USING/WITH CHECK antes del cambio.
+
+En psql, con runtime definido por el operador para ese destino:
+
+```sql
+GRANT SELECT, INSERT ON public.notifications, public.notification_read_states TO :"runtime";
+GRANT UPDATE (resolved_at) ON public.notifications TO :"runtime";
+```
+
+Verifica UPDATE por columna solo para resolved_at y ausencia de UPDATE de tabla, DELETE y TRUNCATE. El trigger debe rechazar una segunda resolución, el cambio de contenido y los DELETE. Mantén las lecturas inmutables. Rollback de 47 conserva la revocación de permisos inferidos. El script DEV ya contempla el permiso de columna al detectar esa columna pero requiere autorización separada para ejecutarse.

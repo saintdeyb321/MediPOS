@@ -88,6 +88,11 @@ public sealed class PersistentNotificationsTests(PostgreSqlFixture fixture)
         var read = await NotificationTestData.MarkAsync(source, tenant, lot.NotificationId);
         await thresholds.HandleAsync(new(tenant, branch, scenario.ProductId, 0m), Token);
         var sale = await NotificationTestData.ExhaustTodayAsync(source, scenario);
+        var live = await source.GetRequiredService<GetOwnerStockRiskReportHandler>()
+            .HandleAsync(new(tenant, branch, scenario.ProductId, true), Token);
+        Assert.Empty(live.Rows);
+        var lastObservation = Assert.Single((await PageAsync()).Rows, row => row.NotificationId == stock.NotificationId);
+        Assert.Null(lastObservation.ResolvedAt);
         await RunAsync();
         var resolved = await PageAsync();
         var originalEpisodes = resolved.Rows.Where(row => row.NotificationId == stock.NotificationId || row.NotificationId == lot.NotificationId).ToArray();
@@ -262,6 +267,39 @@ public sealed class PersistentNotificationsTests(PostgreSqlFixture fixture)
     }
 
     [Fact]
+    public async Task ResolutionIsRestrictedToOwnTenantOnceAndRollbackKeepsTheEpisodeOpen()
+    {
+        var pair = await TenantIsolationTestData.CreatePairAsync(fixture);
+        await using var services = OwnerOverviewTestData.CreateServices(fixture);
+        await using var first = services.CreateAsyncScope();
+        await using var second = services.CreateAsyncScope();
+        await NotificationTestData.SeedAsync(first.ServiceProvider, pair.A);
+        await NotificationTestData.SeedAsync(second.ServiceProvider, pair.B);
+        var scan = await services.GetRequiredService<RunExpirationAlertsJob>().HandleAsync(Token);
+        Assert.Equal(0, scan.FailedTenants);
+        var own = (await NotificationTestData.ListAsync(first.ServiceProvider, pair.A.TenantId)).Rows[0];
+        var other = (await NotificationTestData.ListAsync(second.ServiceProvider, pair.B.TenantId)).Rows[0];
+        var at = own.CreatedAt.AddMinutes(1);
+
+        await using var runtime = fixture.CreateContext(pair.A.TenantId);
+        Task<int> ResolveAsync(Guid id) => runtime.Database.ExecuteSqlInterpolatedAsync(
+            $"UPDATE public.notifications SET resolved_at={at} WHERE id={id}", Token);
+        await using (var transaction = await runtime.Database.BeginTransactionAsync(Token))
+        {
+            Assert.Equal(0, await ResolveAsync(other.NotificationId));
+            Assert.Equal(1, await ResolveAsync(own.NotificationId));
+            await transaction.RollbackAsync(Token);
+        }
+        Assert.Null((await NotificationTestData.ListAsync(first.ServiceProvider, pair.A.TenantId))
+            .Rows.Single(row => row.NotificationId == own.NotificationId).ResolvedAt);
+        Assert.Equal(1, await ResolveAsync(own.NotificationId));
+        var repeat = await Assert.ThrowsAsync<PostgresException>(() => ResolveAsync(own.NotificationId));
+        Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, repeat.SqlState);
+        Assert.Null((await NotificationTestData.ListAsync(second.ServiceProvider, pair.B.TenantId))
+            .Rows.Single(row => row.NotificationId == other.NotificationId).ResolvedAt);
+    }
+
+    [Fact]
     public async Task PoolReuseAndRawSqlCannotLeakAnotherTenantOrUnselectedScope()
     {
         var pair = await TenantIsolationTestData.CreatePairAsync(fixture);
@@ -318,8 +356,10 @@ public sealed class PersistentNotificationsTests(PostgreSqlFixture fixture)
         var all = await NotificationTestData.ListAsync(scope.ServiceProvider, pair.A.TenantId); observer.Reset();
         var page = await NotificationTestData.ListAsync(scope.ServiceProvider, pair.A.TenantId, offset: 1, limit: 2);
         Assert.Equal(all.Rows.Skip(1).Take(2).Select(n => n.NotificationId), page.Rows.Select(n => n.NotificationId)); Assert.Equal(6, page.TotalCount);
-        Assert.Contains(observer.Selects, sql => sql.Contains("LIMIT", StringComparison.Ordinal));
-        Assert.Contains(observer.Selects, sql => sql.Contains("count(*)", StringComparison.Ordinal));
+        var noticeReads = observer.Selects.Where(sql => sql.Contains("FROM notifications", StringComparison.Ordinal)).ToArray();
+        Assert.Equal(2, noticeReads.Length);
+        Assert.Contains(noticeReads, sql => sql.Contains("LIMIT", StringComparison.Ordinal));
+        Assert.Contains(noticeReads, sql => sql.Contains("count(*)", StringComparison.Ordinal));
         await NotificationTestData.MarkAsync(scope.ServiceProvider, pair.A.TenantId, all.Rows[0].NotificationId); observer.Reset();
         Assert.Equal(5, await NotificationTestData.UnreadAsync(scope.ServiceProvider, pair.A.TenantId));
         Assert.Contains(observer.Selects, sql => sql.Contains("NOT EXISTS", StringComparison.Ordinal) && sql.Contains("count(*)", StringComparison.Ordinal));

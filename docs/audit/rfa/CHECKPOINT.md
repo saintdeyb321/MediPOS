@@ -2,12 +2,12 @@
 
 ## Ejecución activa
 
-- Estado MB03_PARCIAL_CON_BLOQUEOS sobre `444e99a0fab0696ed26ffe2402db8ca5d9696842`, rama `ci/postgres-diagnostics-8bc6b4c`. A/D y RUN-41/42 conservados. B-02 46451591154 legacy/direct SUCCESS de la base auditada.
-- B: episodios persistentes de vencimiento/stock con resolución única, dedupe transaccional y reapertura con ID nuevo. Mig. 46 conserva payload y lecturas, limita resolución a UPDATE de columna con FORCE RLS, protege rollback y verifica Recovery. Regresiones PG compiladas.
-- V: cinco jobs del mismo B-02, aislamiento e identidad, gate por modo. C independiente: piloto `pwa` separado compilado, con prueba de egress y shell; sin navegador real local. Integrar POS offline solo tras acreditar MB02.
-- PASS: build y formato/lint focalizados, SQL offline y modelo EF, 94 .NET más 3 HTTP sin duplicar grupo Recovery, 8 arquitectura, 9 preflight, 22 Vitest y 35 pruebas sintéticas Bash/AWK. YAML y diff. [RUN-43](VALIDATION.md#run-43)
-- Pendientes: PostgreSQL real, dedupe/rollback bajo runtime, EXPLAIN, cinco modos en nuevo SHA y Service Worker real. Flags comerciales opt-in desactivados. Producción NO-GO.
-- Siguiente acción: operador publica una vez, ejecuta Backend validation - PostgreSQL 18 y usa un B-02 (auto por push o dispatch si no se registró) del mismo SHA. Ejecuta `pwa` aparte según el README del arnés. Tras gate MB02 PASS, retomar preparación POS offline, cola/replay y revalidación multiinstalación. No iniciar MB04.
+- Estado MB03_PARCIAL_CON_BLOQUEOS sobre `362feb0aade84f3319a7f7574454cc3f8b2e0b72`, rama `ci/postgres-diagnostics-8bc6b4c`. RUN-41–43 y A/B/D/V conservados en lo acreditado.
+- CI: B-02 46456829002, cinco FAIL en el mismo paso. Reproducción local con xUnit confirmó que el filtro descartaba [OUTPUT]. Se corrige el envoltorio exacto; causas adicionales remotas sin determinar. Backend integral del SHA sin evidencia disponible.
+- S: B-02 con sexto job pwa aislado. Alertas separan observación de escáner y stock actual. Migración 47 corrige ACL de resolución sin editar 46. Reaprovisionar permiso explícito de columna en el runtime verificado después de 47.
+- PASS: 67 .NET, 9 preflight, 14 Vitest, 53 Bash/AWK sintéticas, builds/lint/formato, modelo EF y SQL offline con 45→46 idéntico. YAML/diff. PostgreSQL/RLS/EXPLAIN/Chromium/PWA NOT_RUN. [RUN-44](VALIDATION.md#run-44)
+- C bloqueado por Control MB02. Mantener flags desactivados. NO-GO producción. No iniciar MB04.
+- Siguiente acción: el operador publica el diff una vez y valida Backend validation y B-02 del mismo SHA, evitando duplicar auto/dispatch. Si backend y cinco modos comerciales pasan, retomar C desde prepareOffline y checkout durable. Acreditar por separado PWA, alertas/ACL y planes PG del candidato.
 
 ## MB02 · Control integrado
 

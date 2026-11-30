@@ -133,3 +133,23 @@ it('shows a stock episode without inventing a lot, keeps reading separate and re
   expect(within(detail).getByText(/Resolución observada/)).toBeVisible()
   expect(fake.writes()).toHaveLength(0)
 })
+
+it('labels open stock alerts as observations even when the current dashboard shows replenishment', async () => {
+  const fake = managementServer()
+  fake.management.notifications = [{ ...alert, type: 'branch_stock_critical', title: 'Stock en nivel crítico',
+    inventoryLotId: null, batchNumber: null, expirationDate: null, daysUntilExpiration: null }]
+  const reports = reportingServer()
+  const original = fake.fetcher.getMockImplementation()!
+  reports.reportState.values.dashboard.metrics.criticalStockProductCount = n('0')
+  fake.fetcher.mockImplementation((path, init) => String(path).includes('/reports/') ? reports.fetcher(path, init) : original(path, init))
+  mountTransfers(fake, <NotificationsPage />)
+  const current = await screen.findByRole('region', { name: 'Operación actual' })
+  const metric = (await within(current).findByText('Productos en nivel crítico')).parentElement!
+  expect(within(metric).getByText('0')).toBeVisible()
+  const row = (await screen.findByRole('heading', { name: 'Stock en nivel crítico' })).closest('article')!
+  expect(within(row).getByText('Detectada en el escaneo')).toBeVisible()
+  expect(within(row).getByText('No leída')).toBeVisible()
+  fireEvent.click(within(row).getByRole('button', { name: 'Ver alerta' }))
+  expect(await screen.findByText(/existencias actuales en inventario/)).toBeVisible()
+  expect(fake.writes()).toHaveLength(0)
+})

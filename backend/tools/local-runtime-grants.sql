@@ -57,6 +57,14 @@ BEGIN
       EXECUTE format('GRANT %s ON TABLE public.%I TO medipos_runtime',target.privileges,target.table_name);
     END IF;
   END LOOP;
+  IF EXISTS (SELECT 1 FROM pg_catalog.pg_attribute
+      WHERE attrelid = to_regclass('public.notifications') AND attname = 'resolved_at' AND NOT attisdropped) THEN
+    IF EXISTS (SELECT 1 FROM pg_catalog.pg_class
+        WHERE oid = 'public.notifications'::regclass AND relowner = 'medipos_runtime'::regrole) THEN
+      RAISE EXCEPTION 'Notification runtime cannot own the table';
+    END IF;
+    GRANT UPDATE (resolved_at) ON public.notifications TO medipos_runtime;
+  END IF;
 END $grants$;
 -- No official-catalog capabilities, ownership, blanket/default privileges or RLS changes.
 COMMIT;

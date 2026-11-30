@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [legacy, direct, pricing, opening, access]
+        mode: [legacy, direct, pricing, opening, access, pwa]
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
@@ -80,9 +80,11 @@ jobs:
           code=0
           dotnet tests/MediPOS.E2E/bin/Debug/net10.0/MediPOS.E2E.dll -showLiveOutput >"$report" 2>&1 || code=$?
           awk '
-            match($0, /^[[:blank:]]*B02 SHA [a-fA-F0-9]{40} BUILD [a-f0-9]{64} MODE (legacy|direct|pricing|opening|access)$/) ||
+            # xUnit prefixes ITestOutputHelper lines with the exact test name and [OUTPUT].
+            !sub(/^[[:blank:]]*MediPOS[.]E2E[.]CashPilotTests[.]CashPilotsOnRealStack \[OUTPUT\] /, "") { next }
+            match($0, /^[[:blank:]]*B02 SHA [a-fA-F0-9]{40} BUILD [a-f0-9]{64} MODE (legacy|direct|pricing|opening|access|pwa)$/) ||
             match($0, /^[[:blank:]]*B02 POSTGRES 18[0-9]{4} ORIGIN https:\/\/localhost:[0-9]{1,5} ROLE medipos_test_runtime$/) ||
-            match($0, /^[[:blank:]]*B02 (PRICING|OPENING|ACCESS) (START|PASS)$/) ||
+            match($0, /^[[:blank:]]*B02 (PRICING|OPENING|ACCESS|PWA) (START|PASS)$/) ||
             match($0, /^[[:blank:]]*B02 DIRECT (RECEIPT|CHECKOUT) (START|PASS)$/) ||
             match($0, /^[[:blank:]]*B02 DIRECT CHECKOUT PHASE (DRAWER|CHOICE|NAVIGATION|NAVTOCASH|NAVTOPOS|CARTRETAINED|UNSENTRELOAD|PAYMENT|LOSTACK|RECOVERY|TICKET|PERSISTENCE|DENIAL|VOIDCLOSE|REVERSED) (START|PASS|FAIL)$/) ||
             match($0, /^[[:blank:]]*B02 P[0-5] START$/) ||
@@ -111,19 +113,28 @@ jobs:
             match($0, /^[[:blank:]]*B02 P5 DIAG PERSISTENCE FAIL (RLS|LOCAL_AND_LINKED|UNITS|IMPORT_ROWS|AUDIT|NO_STOCK|CLEANUP)$/) { line = substr($0, RSTART, RLENGTH); sub(/^[[:blank:]]+/, "", line); print line }
           ' "$report" | tee "$summary" | tee -a "$GITHUB_STEP_SUMMARY"
           if [[ "$code" -ne 0 ]]; then
-            printf '%s\n' 'B-02 failed or was incomplete. Unreported phases are unverified.' | tee -a "$GITHUB_STEP_SUMMARY"
+            printf 'B-02 runner exit %d. Unreported phases are unverified.\n' "$code" | tee -a "$GITHUB_STEP_SUMMARY"
             exit "$code"
           fi
-          test "$(grep -c '^B02 SHA ' "$summary")" -eq 1
-          grep -Eq "^B02 SHA $GITHUB_SHA BUILD [a-f0-9]{64} MODE $MEDIPOS_E2E_MODE$" "$summary"
-          test "$(grep -c '^B02 POSTGRES ' "$summary")" -eq 1
-          grep -Eq '^B02 POSTGRES 18[0-9]{4} ORIGIN https://localhost:[0-9]{1,5} ROLE medipos_test_runtime$' "$summary"
+          if [[ "$(grep -c '^B02 SHA ' "$summary")" -ne 1 ]] ||
+              ! grep -Eq "^B02 SHA $GITHUB_SHA BUILD [a-f0-9]{64} MODE $MEDIPOS_E2E_MODE$" "$summary"; then
+            printf '%s\n' 'B-02 did not produce a unique matching checkout, build and mode.' | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          if [[ "$(grep -c '^B02 POSTGRES ' "$summary")" -ne 1 ]] ||
+              ! grep -Eq '^B02 POSTGRES 18[0-9]{4} ORIGIN https://localhost:[0-9]{1,5} ROLE medipos_test_runtime$' "$summary"; then
+            printf '%s\n' 'B-02 did not produce a unique PostgreSQL 18 isolated runtime marker.' | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
           if grep -Eq ' (FAIL|FAILED)( |$)' "$summary"; then exit 1; fi
 
           require_marker() {
             local count
             count="$(grep -Fxc "$1" "$summary" || true)"
-            test "$count" -eq 1
+            if [[ "$count" -ne 1 ]]; then
+              printf 'B-02 did not produce a unique marker: %s\n' "$1" | tee -a "$GITHUB_STEP_SUMMARY"
+              return 1
+            fi
           }
           case "$MEDIPOS_E2E_MODE" in
             direct)
@@ -143,7 +154,7 @@ jobs:
               require_marker 'B02 P4 PASS POS_PAY_TICKET_VOID'
               require_marker 'B02 P5 PASS CATALOG_SEARCH_WRITE_IMPORT'
               ;;
-            pricing|opening|access)
+            pricing|opening|access|pwa)
               require_marker "B02 ${MEDIPOS_E2E_MODE^^} START"
               require_marker "B02 ${MEDIPOS_E2E_MODE^^} PASS"
               ;;

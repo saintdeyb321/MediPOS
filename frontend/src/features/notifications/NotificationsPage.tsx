@@ -93,6 +93,8 @@ function NotificationsWorkspace() {
       <div><dt>Días restantes</dt><dd>{selected.daysUntilExpiration}</dd></div>
     </>}</dl><p>Sucursal: {selected.branchId === w.branchId ? w.branch.name : branches.data?.find(b => b.id === selected.branchId)?.name ?? 'No disponible en el directorio'}.</p><p>Creada <DateText value={selected.createdAt} />. {selected.isRead ? <>Leída <DateText value={selected.readAt} />.</> : 'No leída en esta consulta.'}</p>{selected.resolvedAt
       ? <p>Resolución observada <DateText value={selected.resolvedAt} />.</p>
-      : <p>{selected.isCurrentlyActionable ? 'Riesgo activo según el último escaneo.' : 'El aviso ya no requiere atención.'} La lectura se registra por separado.</p>}
+      : selected.type === 'branch_stock_critical'
+        ? <p>El escáner detectó stock crítico al crear este aviso. Consulta las existencias actuales en inventario. La lectura se registra por separado.</p>
+        : <p>{selected.isCurrentlyActionable ? 'Lote disponible dentro de la ventana de vencimiento.' : 'El aviso ya no requiere atención.'} La lectura se registra por separado.</p>}
     {selected.branchId === w.branchId && w.access.role !== 'cashier' && <Link to={w.base + '/inventario'}>Ver inventario de esta sucursal</Link>}</div>}</Drawer></div>
 }

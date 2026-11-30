@@ -8,6 +8,8 @@
 
 [RUN-43](../VALIDATION.md#run-43) · AVI-02–07. Los episodios de vencimiento y stock quedan separados por tenant/sede y recurso. La lectura es individual y la resolución refleja una observación del escáner. Al reaparecer el riesgo se crea un ID sin trasladar el estado leído anterior. Stock crítico usa el mismo mínimo y stock vendible del dashboard. AVI-01 conserva auditoría detallada. Regresiones locales y migración preparadas. Concurrencia, RLS y EXPLAIN siguen pendientes de PostgreSQL real.
 
+[RUN-44](../VALIDATION.md#run-44) · AVI-02/05 distingue una incidencia de stock detectada al escanear y las existencias actuales del dashboard. AVI-06 conserva el ciclo y exige permiso de resolución aprovisionado explícitamente tras 47. Las regresiones de permisos y rollback quedan pendientes de PostgreSQL real.
+
 La bandeja muestra lectura y riesgo como estados distintos. La auditoría expone metadatos y separa UI comercial de datos sensibles. Ver el [recorrido propuesto](../TO_BE.md).
 
 
