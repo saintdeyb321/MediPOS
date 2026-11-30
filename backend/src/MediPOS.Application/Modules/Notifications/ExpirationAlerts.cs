@@ -1,4 +1,5 @@
 using MediPOS.Application.Modules.Inventory;
+using MediPOS.Application.Modules.Reporting.Operational;
 using MediPOS.Domain.Modules.Notifications;
 
 namespace MediPOS.Application.Modules.Notifications;
@@ -11,8 +12,12 @@ public interface IExpirationAlertsSystem
     void TenantFailed(Guid tenantId, Exception exception);
     void RunCompleted(int processedTenants, int failedTenants, int insertedNotifications);
 }
+public readonly record struct StockAlertCursor(Guid BusinessProductId, Guid BranchId);
+
 public interface IExpirationAlertsBatch : IAsyncDisposable
 {
+    Task ResolveAsync(DateOnly today, DateTimeOffset observedAt, CancellationToken token);
+    Task<IReadOnlyList<OwnerStockRiskRow>> ReadStockAsync(StockAlertCursor? after, DateOnly today, int limit, CancellationToken token);
     Task<IReadOnlyList<InventoryExpirationLot>> ReadAsync(Guid? afterLotId, DateOnly today, int limit, CancellationToken token);
     Task<int> InsertAsync(Notification notification, CancellationToken token);
     Task CommitAsync(CancellationToken token);
@@ -20,19 +25,29 @@ public interface IExpirationAlertsBatch : IAsyncDisposable
 public interface IExpirationAlertsStore
 {
     // A null batch means the current tenant license does not allow operation at server time.
-    Task<IExpirationAlertsBatch?> BeginAsync(Guid tenantId, DateTimeOffset at, CancellationToken token);
+    Task<IExpirationAlertsBatch?> BeginAsync(Guid tenantId, CancellationToken token);
 }
 public sealed class GenerateTenantExpirationAlerts(IExpirationAlertsStore store, TimeProvider clock)
 {
     public async Task<int> HandleAsync(Guid tenantId, DateOnly today, int batchSize, CancellationToken token)
     {
         if (tenantId == Guid.Empty || batchSize is < 1 or > 500) throw new ArgumentOutOfRangeException(nameof(batchSize));
-        Guid? after = null; var inserted = 0;
+        var inserted = await ScanExpiryAsync(tenantId, today, batchSize, token).ConfigureAwait(false);
+        return inserted + await ScanStockAsync(tenantId, today, batchSize, token).ConfigureAwait(false);
+    }
+
+    private async Task<int> ScanExpiryAsync(Guid tenantId, DateOnly today, int batchSize, CancellationToken token)
+    {
+        Guid? after = null;
+        var inserted = 0;
         while (true)
         {
             token.ThrowIfCancellationRequested();
-            await using var batch = await store.BeginAsync(tenantId, clock.GetUtcNow(), token).ConfigureAwait(false);
+            await using var batch = await store.BeginAsync(tenantId, token).ConfigureAwait(false);
             if (batch is null) return inserted;
+            if (InventoryCalendar.Today(clock) != today) return inserted;
+            if (!after.HasValue)
+                await batch.ResolveAsync(today, clock.GetUtcNow(), token).ConfigureAwait(false);
             var lots = await batch.ReadAsync(after, today, batchSize, token).ConfigureAwait(false);
             foreach (var lot in lots)
             {
@@ -44,6 +59,30 @@ public sealed class GenerateTenantExpirationAlerts(IExpirationAlertsStore store,
             await batch.CommitAsync(token).ConfigureAwait(false);
             if (lots.Count < batchSize) return inserted;
             after = lots[^1].InventoryLotId;
+        }
+    }
+
+    private async Task<int> ScanStockAsync(Guid tenantId, DateOnly today, int batchSize, CancellationToken token)
+    {
+        StockAlertCursor? after = null;
+        var inserted = 0;
+        while (true)
+        {
+            token.ThrowIfCancellationRequested();
+            await using var batch = await store.BeginAsync(tenantId, token).ConfigureAwait(false);
+            if (batch is null || InventoryCalendar.Today(clock) != today) return inserted;
+            var risks = await batch.ReadStockAsync(after, today, batchSize, token).ConfigureAwait(false);
+            foreach (var risk in risks)
+            {
+                if (!risk.IsCritical || !risk.MinimumStockBase.HasValue)
+                    throw new InvalidOperationException("Stock scan returned an ineligible observation.");
+                inserted += await batch.InsertAsync(Notification.CriticalStock(tenantId, risk.BranchId,
+                    risk.BusinessProductId, clock.GetUtcNow()), token).ConfigureAwait(false);
+            }
+            if (risks.Count == 0) return inserted;
+            await batch.CommitAsync(token).ConfigureAwait(false);
+            if (risks.Count < batchSize) return inserted;
+            after = new(risks[^1].BusinessProductId, risks[^1].BranchId);
         }
     }
 }

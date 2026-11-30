@@ -62,19 +62,55 @@ public static class RecoveryInspection
         var tables = await StringsAsync(connection, transaction, "SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind='r' ORDER BY c.relname COLLATE \"C\"", token).ConfigureAwait(false);
         var digests = new Dictionary<string, TableDigest>(StringComparer.Ordinal);
         foreach (var table in tables)
-        {
-            await using var command = new NpgsqlCommand($"SELECT row_to_json(t)::text FROM public.{Quote(table)} t ORDER BY row_to_json(t)::text COLLATE \"C\"", connection, transaction);
-            await using var reader = await command.ExecuteReaderAsync(CommandBehavior.SequentialAccess, token).ConfigureAwait(false);
-            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256); long rows = 0;
-            while (await reader.ReadAsync(token).ConfigureAwait(false))
-            {
-                Append(hash, reader.GetString(0)); rows++;
-            }
-            digests.Add(table, new(rows, Convert.ToHexString(hash.GetHashAndReset())));
-        }
+            digests.Add(table, await DigestRowsAsync(connection, transaction,
+                $"SELECT row_to_json(t)::text FROM public.{Quote(table)} t ORDER BY row_to_json(t)::text COLLATE \"C\"", token).ConfigureAwait(false));
         using var schemaHash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         foreach (var entry in await StringsAsync(connection, transaction, SchemaSql, token).ConfigureAwait(false)) Append(schemaHash, entry);
         return new(migrations, digests, Convert.ToHexString(schemaHash.GetHashAndReset()), await DatabaseLocaleAsync(connection, transaction, token).ConfigureAwait(false));
+    }
+
+    internal static async Task<TableDigest> CaptureLegacyNotificationHistoryAsync(NpgsqlConnection connection, CancellationToken token)
+    {
+        await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.RepeatableRead, token).ConfigureAwait(false);
+        await ExecuteAsync(connection, transaction, """
+            SET TRANSACTION READ ONLY;
+            SET LOCAL timezone='UTC'; SET LOCAL datestyle='ISO, YMD'; SET LOCAL extra_float_digits=3;
+            SET LOCAL row_security=off; SET LOCAL search_path=public,pg_catalog;
+            """, token).ConfigureAwait(false);
+        // Only the explicit 46 upgrade comparison uses the old payload projection. Normal backup
+        // and restore continue to fingerprint every column, including the new resolution timestamp.
+        await RecoveryDatabaseGuard.RequireAsync(connection, """
+            SELECT NOT EXISTS (
+              SELECT 1 FROM public.notifications n WHERE n.type <> 'lot_expiring_30d' OR
+                (n.resolved_at IS NULL) <> EXISTS (
+                  SELECT 1 FROM public.inventory_lots l WHERE l.tenant_id=n.tenant_id AND l.branch_id=n.branch_id
+                    AND l.id=n.inventory_lot_id AND l.expiration_date=n.expiration_date
+                )
+            )
+            """, token, transaction).ConfigureAwait(false);
+        var digest = await DigestRowsAsync(connection, transaction, """
+            SELECT row_to_json(t)::text FROM (
+              SELECT id, tenant_id, branch_id, type, inventory_lot_id, business_product_id, title, message, expiration_date, created_at
+              FROM public.notifications
+            ) t ORDER BY row_to_json(t)::text COLLATE "C"
+            """, token).ConfigureAwait(false);
+        await transaction.CommitAsync(token).ConfigureAwait(false);
+        return digest;
+    }
+
+    private static async Task<TableDigest> DigestRowsAsync(NpgsqlConnection connection, NpgsqlTransaction transaction,
+        string sql, CancellationToken token)
+    {
+        await using var command = new NpgsqlCommand(sql, connection, transaction);
+        await using var reader = await command.ExecuteReaderAsync(CommandBehavior.SequentialAccess, token).ConfigureAwait(false);
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        long rows = 0;
+        while (await reader.ReadAsync(token).ConfigureAwait(false))
+        {
+            Append(hash, reader.GetString(0));
+            rows++;
+        }
+        return new(rows, Convert.ToHexString(hash.GetHashAndReset()));
     }
 
     public static async Task<string> DatabaseLocaleAsync(NpgsqlConnection connection, NpgsqlTransaction? transaction, CancellationToken token) =>

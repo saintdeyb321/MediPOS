@@ -13,16 +13,17 @@ public sealed record NotificationDetails
     public Guid BranchId { get; init; }
     public Guid ProductId { get; init; }
     public string? ProductName { get; init; }
-    public Guid InventoryLotId { get; init; }
+    public Guid? InventoryLotId { get; init; }
     public string? BatchNumber { get; init; }
-    public DateOnly ExpirationDate { get; init; }
-    public int DaysUntilExpiration { get; init; }
+    public DateOnly? ExpirationDate { get; init; }
+    public int? DaysUntilExpiration { get; init; }
     public string Title { get; init; } = string.Empty;
     public string Message { get; init; } = string.Empty;
     public DateTimeOffset CreatedAt { get; init; }
     public bool IsRead { get; init; }
     public DateTimeOffset? ReadAt { get; init; }
     public bool IsCurrentlyActionable { get; init; }
+    public DateTimeOffset? ResolvedAt { get; init; }
 }
 public sealed record NotificationPage(IReadOnlyList<NotificationDetails> Rows, long TotalCount);
 public sealed record NotificationReadResult(Guid NotificationId, DateTimeOffset ReadAt);

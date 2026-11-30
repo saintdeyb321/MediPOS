@@ -1,5 +1,6 @@
 using MediPOS.Application.Modules.Inventory;
 using MediPOS.Application.Modules.Notifications;
+using MediPOS.Application.Modules.Reporting.Operational;
 using MediPOS.Domain.Modules.Notifications;
 
 namespace MediPOS.UnitTests.Modules.Notifications;
@@ -35,6 +36,26 @@ public sealed class ExpirationJobTests
         Assert.Equal(2, store.Commits); Assert.Equal(0, await scanner.HandleAsync(tenant, Today, 2, Token)); Assert.Equal(3, store.History.Count);
         store.LicenseValid = false; Assert.Equal(0, await scanner.HandleAsync(tenant, Today, 2, Token));
     }
+    [Fact]
+    public async Task EmptyObservationResolvesOldLotAndSameDateCanOpenANewEpisode()
+    {
+        var tenant = Guid.NewGuid();
+        var store = new Store(tenant);
+        var scanner = new GenerateTenantExpirationAlerts(store, new Clock());
+        var originalLot = store.Lots[0];
+        Assert.Equal(3, await scanner.HandleAsync(tenant, Today, 3, Token));
+        var original = store.History.Single(notice => notice.InventoryLotId == originalLot.InventoryLotId);
+        store.Lots[0] = originalLot with { QuantityAvailableBase = 0m };
+        Assert.Equal(0, await scanner.HandleAsync(tenant, Today, 3, Token));
+        Assert.Contains(original.Id, store.Closed);
+        store.Lots[0] = originalLot;
+        Assert.Equal(1, await scanner.HandleAsync(tenant, Today, 3, Token));
+        Assert.Equal(0, await scanner.HandleAsync(tenant, Today, 3, Token));
+        var newEpisode = store.History.Single(notice => notice.InventoryLotId == originalLot.InventoryLotId && !store.Closed.Contains(notice.Id));
+        Assert.NotEqual(original.Id, newEpisode.Id);
+        Assert.Equal(original.ExpirationDate, newEpisode.ExpirationDate);
+    }
+
     [Fact]
     public async Task ForeignLotAbortsBatchWithoutCommit()
     {
@@ -72,19 +93,30 @@ public sealed class ExpirationJobTests
         { TenantId = tenant, BranchId = Guid.NewGuid(), BusinessProductId = Guid.NewGuid(), InventoryLotId = Guid.CreateVersion7(), ExpirationDate = Today, QuantityAvailableBase = 1m }).OrderBy(l => l.InventoryLotId).ToArray();
         internal InventoryExpirationLot[] Lots { get; }
         internal List<Notification> History { get; } = [];
+        internal HashSet<Guid> Closed { get; } = [];
         internal bool LicenseValid { get; set; } = true; internal int Commits { get; private set; }
-        public Task<IExpirationAlertsBatch?> BeginAsync(Guid tenantId, DateTimeOffset at, CancellationToken token) => Task.FromResult<IExpirationAlertsBatch?>(LicenseValid ? new Batch(this) : null);
+        public Task<IExpirationAlertsBatch?> BeginAsync(Guid tenantId, CancellationToken token) => Task.FromResult<IExpirationAlertsBatch?>(LicenseValid ? new Batch(this) : null);
         private sealed class Batch(Store store) : IExpirationAlertsBatch
         {
             private readonly List<Notification> _pending = [];
+            private readonly HashSet<Guid> _closing = [];
+            public Task ResolveAsync(DateOnly today, DateTimeOffset observedAt, CancellationToken token)
+            {
+                foreach (var notice in store.History.Where(notice => !store.Lots.Any(lot => lot.InventoryLotId == notice.InventoryLotId &&
+                    lot.ExpirationDate == notice.ExpirationDate && InventoryCalendar.IsExpiring(lot.ExpirationDate, lot.QuantityAvailableBase, today))))
+                    _closing.Add(notice.Id);
+                return Task.CompletedTask;
+            }
+            public Task<IReadOnlyList<OwnerStockRiskRow>> ReadStockAsync(StockAlertCursor? after, DateOnly today, int limit, CancellationToken token)
+                => Task.FromResult<IReadOnlyList<OwnerStockRiskRow>>([]);
             public Task<IReadOnlyList<InventoryExpirationLot>> ReadAsync(Guid? afterLotId, DateOnly today, int limit, CancellationToken token) =>
-                Task.FromResult<IReadOnlyList<InventoryExpirationLot>>(store.Lots.Where(l => !afterLotId.HasValue || l.InventoryLotId.CompareTo(afterLotId.Value) > 0).Take(limit).ToArray());
+                Task.FromResult<IReadOnlyList<InventoryExpirationLot>>(store.Lots.Where(l => InventoryCalendar.IsExpiring(l.ExpirationDate, l.QuantityAvailableBase, today) && (!afterLotId.HasValue || l.InventoryLotId.CompareTo(afterLotId.Value) > 0)).Take(limit).ToArray());
             public Task<int> InsertAsync(Notification notification, CancellationToken token)
             {
-                if (store.History.Any(n => n.TenantId == notification.TenantId && n.InventoryLotId == notification.InventoryLotId && n.Type == notification.Type && n.ExpirationDate == notification.ExpirationDate)) return Task.FromResult(0);
+                if (store.History.Any(n => n.TenantId == notification.TenantId && n.InventoryLotId == notification.InventoryLotId && n.Type == notification.Type && !store.Closed.Contains(n.Id) && !_closing.Contains(n.Id))) return Task.FromResult(0);
                 _pending.Add(notification); return Task.FromResult(1);
             }
-            public Task CommitAsync(CancellationToken token) { store.History.AddRange(_pending); store.Commits++; return Task.CompletedTask; }
+            public Task CommitAsync(CancellationToken token) { store.History.AddRange(_pending); store.Closed.UnionWith(_closing); store.Commits++; return Task.CompletedTask; }
             public ValueTask DisposeAsync() => ValueTask.CompletedTask;
         }
     }

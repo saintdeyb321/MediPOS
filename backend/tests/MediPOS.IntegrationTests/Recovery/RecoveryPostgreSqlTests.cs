@@ -211,6 +211,62 @@ public sealed class RecoveryPostgreSqlTests(PostgreSqlFixture fixture)
         Assert.Equal(schema45, (await context.Database.GetAppliedMigrationsAsync(Token)).Last());
     }
 
+    [Fact]
+    public async Task Upgrade45To46KeepsNotificationIdentityAndReadHistoryAndRefusesLossyDowngrade()
+    {
+        const string schema45 = "20261129053314_AddOfflinePresentationPricing";
+        const string schema46 = "20261130154343_AddNotificationRiskEpisodes";
+        await using var harness = await CreateAsync();
+        await MigrateFixtureAsync(harness, schema45);
+        await using var owner = new NpgsqlConnection(harness.OwnerConnection);
+        await owner.OpenAsync(Token);
+        var active = Guid.NewGuid();
+        var stale = Guid.NewGuid();
+        await using (var seed = new NpgsqlCommand("""
+            WITH lot AS (
+                SELECT tenant_id, branch_id, id, business_product_id, expiration_date
+                FROM public.inventory_lots WHERE expiration_date IS NOT NULL ORDER BY id LIMIT 1
+            ), notices AS (
+                INSERT INTO public.notifications (id, tenant_id, branch_id, type, inventory_lot_id,
+                    business_product_id, title, message, expiration_date, created_at)
+                SELECT v.id, l.tenant_id, l.branch_id, 'lot_expiring_30d', l.id, l.business_product_id,
+                    'Fixture notice', 'Synthetic history', l.expiration_date + v.date_delta, transaction_timestamp()
+                FROM lot l CROSS JOIN (VALUES (@active, 0), (@stale, 1)) v(id, date_delta)
+                RETURNING id, tenant_id
+            )
+            INSERT INTO public.notification_read_states (id, tenant_id, notification_id, membership_id, read_at)
+            SELECT @read, n.tenant_id, n.id, m.id, transaction_timestamp()
+            FROM notices n JOIN LATERAL (SELECT id FROM public.memberships
+                WHERE tenant_id = n.tenant_id ORDER BY id LIMIT 1) m ON true WHERE n.id = @stale
+            """, owner))
+        {
+            seed.Parameters.AddWithValue("active", active);
+            seed.Parameters.AddWithValue("stale", stale);
+            seed.Parameters.AddWithValue("read", Guid.NewGuid());
+            Assert.Equal(1, await seed.ExecuteNonQueryAsync(Token));
+        }
+
+        const string notices = "SELECT (to_jsonb(n) - 'resolved_at')::text FROM public.notifications n ORDER BY id";
+        const string reads = "SELECT to_jsonb(r)::text FROM public.notification_read_states r ORDER BY id";
+        var original = await RecoveryInspection.StringsAsync(owner, null, notices, Token);
+        var originalReads = await RecoveryInspection.StringsAsync(owner, null, reads, Token);
+        Assert.Equal(2, original.Length);
+        Assert.Single(originalReads);
+        await MigrateFixtureAsync(harness, schema46);
+        Assert.Equal(original, await RecoveryInspection.StringsAsync(owner, null, notices, Token));
+        Assert.Equal(originalReads, await RecoveryInspection.StringsAsync(owner, null, reads, Token));
+        await using (var state = new NpgsqlCommand("""
+            SELECT id FROM public.notifications WHERE resolved_at IS NULL
+            """, owner))
+            Assert.Equal(active, await state.ExecuteScalarAsync(Token));
+
+        var refused = await Assert.ThrowsAsync<PostgresException>(() => MigrateFixtureAsync(harness, schema45));
+        Assert.Equal(PostgresErrorCodes.RaiseException, refused.SqlState);
+        await using var context = RecoveryInspection.ModelContext(harness.OwnerConnection);
+        Assert.Equal(schema46, (await context.Database.GetAppliedMigrationsAsync(Token)).Last());
+        Assert.Equal(originalReads, await RecoveryInspection.StringsAsync(owner, null, reads, Token));
+    }
+
     private static Task<string[]> ReadLotOriginsAsync(NpgsqlConnection owner, bool upgraded) =>
         RecoveryInspection.StringsAsync(owner, null, upgraded
             ? "SELECT (to_jsonb(l) - 'source_opening_line_id')::text FROM public.inventory_lots l ORDER BY l.id"

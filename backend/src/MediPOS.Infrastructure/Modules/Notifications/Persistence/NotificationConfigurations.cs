@@ -14,7 +14,10 @@ internal sealed class NotificationConfiguration : IEntityTypeConfiguration<Notif
     {
         builder.ToTable("notifications", table =>
         {
-            table.HasCheckConstraint("ck_notifications_type", "type = 'lot_expiring_30d'");
+            table.HasCheckConstraint("ck_notifications_type",
+                "(type = 'lot_expiring_30d' AND inventory_lot_id IS NOT NULL AND expiration_date IS NOT NULL)\n" +
+                "OR (type = 'branch_stock_critical' AND inventory_lot_id IS NULL AND expiration_date IS NULL)");
+            table.HasCheckConstraint("ck_notifications_resolution", "resolved_at IS NULL OR resolved_at >= created_at");
             table.HasCheckConstraint("ck_notifications_text", "title ~ '[^[:space:]]' AND message ~ '[^[:space:]]'");
         });
         builder.HasKey(value => value.Id);
@@ -35,7 +38,11 @@ internal sealed class NotificationConfiguration : IEntityTypeConfiguration<Notif
             .HasPrincipalKey(value => new { value.TenantId, value.Id }).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<Branch>().WithMany().HasForeignKey(value => new { value.TenantId, value.BranchId })
             .HasPrincipalKey(value => new { value.TenantId, value.Id }).OnDelete(DeleteBehavior.Restrict);
-        builder.HasIndex(value => new { value.TenantId, value.InventoryLotId, value.Type, value.ExpirationDate }).IsUnique().HasDatabaseName("ux_notifications_expiration");
+        builder.Property(value => value.ResolvedAt).HasColumnName("resolved_at").HasColumnType("timestamp with time zone");
+        builder.HasIndex(value => new { value.TenantId, value.BranchId, value.InventoryLotId }).IsUnique()
+            .HasFilter("resolved_at IS NULL AND type = 'lot_expiring_30d'").HasDatabaseName("ux_notification_active_expiration");
+        builder.HasIndex(value => new { value.TenantId, value.BranchId, value.BusinessProductId }).IsUnique()
+            .HasFilter("resolved_at IS NULL AND type = 'branch_stock_critical'").HasDatabaseName("ux_notification_active_stock");
         builder.HasIndex(value => new { value.TenantId, value.BranchId, value.CreatedAt, value.Id }).IsDescending(false, false, true, true)
             .HasDatabaseName("ix_notifications_branch_created");
         builder.HasIndex(value => new { value.TenantId, value.CreatedAt, value.Id }).IsDescending(false, true, true).HasDatabaseName("ix_notifications_created");

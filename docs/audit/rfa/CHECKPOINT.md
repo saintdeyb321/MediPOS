@@ -2,12 +2,12 @@
 
 ## Ejecución activa
 
-- Estado: MB03_PARCIAL_CON_BLOQUEOS. Base `459d2567b9d11e68e41a9dd8b902826719d1eea3`, rama `ci/postgres-diagnostics-8bc6b4c`, candidato sin publicar. A/RUN-41 acreditado localmente.
-- D: WorkspaceLayout, useOperationalWorkspace, PosPage y B-02 corrigen retención en revalidación y selector/URLs. Logout, recarga y cambios de sesión/cuenta/sede/caja/acceso verificados en DOM. Legacy PASS y direct FAIL del B-02 46345606405 pertenecen al SHA MB02 anterior.
-- B/C: ventana de inventario y avisos con fecha exacta, campana y panel de riesgo compartido de Owner. Shell canónico y control de lecturas descartadas en contingencia; la prueba conserva el UUID en IndexedDB sintético. [RUN-42](VALIDATION.md#run-42).
-- PASS local: 68/68 .NET focalizadas, 8/8 arquitectura, 9/9 preflight, 138 Vitest focalizadas en ejecuciones combinadas, builds .NET/legacy/direct, lint/formato focales, YAML y diff. PostgreSQL real, EXPLAIN, Chromium y Service Worker real NOT_RUN.
-- Pendientes: MB02 requiere CI integral y B-02 en ambos modos más pricing/opening/access del mismo SHA. B requiere deduplicación real y persistencia de riesgo de stock/ciclos con igual fecha; caja conserva indicador informativo. C integrado depende de MB02. Flags opt-in desactivados.
-- Siguiente acción exacta: el operador publica este diff, aprovecha el único B-02 por push (dispatch solo si no se registra) y ejecuta Backend validation - PostgreSQL 18 sobre el mismo SHA. Acredita pricing/opening/access mediante runbook E2E. No iniciar MB04. Producción NO-GO.
+- Estado MB03_PARCIAL_CON_BLOQUEOS sobre `444e99a0fab0696ed26ffe2402db8ca5d9696842`, rama `ci/postgres-diagnostics-8bc6b4c`. A/D y RUN-41/42 conservados. B-02 46451591154 legacy/direct SUCCESS de la base auditada.
+- B: episodios persistentes de vencimiento/stock con resolución única, dedupe transaccional y reapertura con ID nuevo. Mig. 46 conserva payload y lecturas, limita resolución a UPDATE de columna con FORCE RLS, protege rollback y verifica Recovery. Regresiones PG compiladas.
+- V: cinco jobs del mismo B-02, aislamiento e identidad, gate por modo. C independiente: piloto `pwa` separado compilado, con prueba de egress y shell; sin navegador real local. Integrar POS offline solo tras acreditar MB02.
+- PASS: build y formato/lint focalizados, SQL offline y modelo EF, 94 .NET más 3 HTTP sin duplicar grupo Recovery, 8 arquitectura, 9 preflight, 22 Vitest y 35 pruebas sintéticas Bash/AWK. YAML y diff. [RUN-43](VALIDATION.md#run-43)
+- Pendientes: PostgreSQL real, dedupe/rollback bajo runtime, EXPLAIN, cinco modos en nuevo SHA y Service Worker real. Flags comerciales opt-in desactivados. Producción NO-GO.
+- Siguiente acción: operador publica una vez, ejecuta Backend validation - PostgreSQL 18 y usa un B-02 (auto por push o dispatch si no se registró) del mismo SHA. Ejecuta `pwa` aparte según el README del arnés. Tras gate MB02 PASS, retomar preparación POS offline, cola/replay y revalidación multiinstalación. No iniciar MB04.
 
 ## MB02 · Control integrado
 

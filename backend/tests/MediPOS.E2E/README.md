@@ -57,7 +57,7 @@ done
 
 Los hitos identifican SHA, manifiesto SHA-256 (rutas ordenadas y hashes), versión PostgreSQL, origen y última fase completada. El workflow solo publica esos hitos. Al investigar localmente, mantener cualquier salida de fallo bajo control del operador. Borrar el build de la carpeta temporal una vez registrada la evidencia.
 
-El operador puede limitar el bucle a `for mode in pricing opening access; do` si el workflow ya acreditó legacy/direct en el mismo SHA. Solo `pricing` activa `Commerce:PresentationPricing:Enabled` en el host efímero. El piloto exige lectura de la proyección publicada, 409 de edición/cobro obsoletos, cobro en React, sincronización v2 por HTTP, replay, aislamiento, ticket y reversión. El envío v2 usa la API real del mismo contexto. La cola IndexedDB se caracteriza por separado y este runner mantiene bloqueados los service workers.
+El workflow B-02 ejecuta los cinco modos en jobs aislados sobre el mismo SHA. Usa el bucle como alternativa en el runner de pruebas aislado. Solo `pricing` activa `Commerce:PresentationPricing:Enabled` en el host efímero. El piloto exige lectura de la proyección publicada, 409 de edición/cobro obsoletos, cobro en React, sincronización v2 por HTTP, replay, aislamiento, ticket y reversión. El envío v2 usa la API real del mismo contexto. La cola IndexedDB se caracteriza por separado y este runner mantiene bloqueados los service workers.
 
 El modo `opening` usa React y la API real para revisar y registrar un conteo manual, recuperar la constancia tras perder el acuse, y contrastar lote, costo, movimiento, auditoría y ausencia de una compra nueva. El caso Excel se verifica en DOM y con el analizador existente. La prueba PostgreSQL `OpeningRollsBackPersistedRowsAndReceiptWhenSaveAcknowledgementFailsBeforeCommit` añade la negativa de rollback.
 
@@ -72,3 +72,19 @@ El modo `access` activa únicamente en el host de prueba los flags Gmail y sesio
 - P5 usa otro tenant sintético. Comprueba filtro de ingredientes y comodines literales antes de paginar, negativas por rol y tenant, altas local/global, corrección auditada, precios y presentaciones exactos, 409 por versiones obsoletas, recuperación de alta e XLSX parcial con acuses perdidos, paginación de filas y cero movimientos de inventario.
 
 Para añadir recorridos L-06A–I, reutilizar `BrowserHost` y los escenarios de seed mínimos del fixture, y verificar las filas pertinentes desde otro scope runtime. Probar permisos con contextos e identidades distintos. Los escenarios de service worker de L-06I requieren extender el aislamiento del navegador antes de habilitar workers; el piloto actual cubre conexión real y recuperación con recarga. B-03 conserva la aprobación independiente de integraciones externas.
+
+### Piloto aislado con Service Worker
+
+En el mismo runner efímero, ejecuta el modo `pwa` por separado con un build legacy del mismo SHA. Reutiliza la preparación de Chromium, Docker y el project build anteriores. Desde `backend/`, con el directorio absoluto del build en `MEDIPOS_E2E_BUILD` y el SHA en `MEDIPOS_E2E_SHA`:
+
+```bash
+export MEDIPOS_E2E_MODE=pwa
+pwa_log="$(mktemp)"
+trap 'rm -f -- "$pwa_log"' EXIT
+status=0
+dotnet tests/MediPOS.E2E/bin/Debug/net10.0/MediPOS.E2E.dll -showLiveOutput >"$pwa_log" 2>&1 || status=$?
+grep -Eo '^\s*B02 (SHA [a-f0-9]{40} BUILD [a-f0-9]{64} MODE pwa|POSTGRES 18[0-9]{4} ORIGIN https://localhost:[0-9]{1,5} ROLE medipos_test_runtime|PWA (START|PASS))$' "$pwa_log" || true
+test "$status" -eq 0 && grep -Eq '^\s*B02 PWA PASS$' "$pwa_log"
+```
+
+Para aprobar este recorrido, comprueba el SHA, hash del build, modo, motor y runtime en el resumen. Este modo instala el worker real, prueba fallback sin conectividad y rechaza salidas a otro puerto. Usa un proxy sumidero, el único origen efímero y una clave TLS sintética fijada. Un contexto nuevo debe carecer de esa caché. La aceptación del checkout offline integrado se incorpora después del Control MB02.

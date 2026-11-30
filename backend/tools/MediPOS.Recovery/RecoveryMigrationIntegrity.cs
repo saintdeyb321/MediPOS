@@ -5,6 +5,12 @@ public static class RecoveryMigrationIntegrity
     public const string Source34 = "20261014193402_AddMembershipSelfDiscovery";
     public const string Target37 = "20261018023355_FixOfficialRefreshJsonProjectionPrecedence";
 
+    public const string NotificationEpisodes46 = "20261130154343_AddNotificationRiskEpisodes";
+
+    internal static bool RequiresLegacyNotificationComparison(RecoverySnapshot before, RecoverySnapshot after) =>
+        after.Migrations.LastOrDefault() == NotificationEpisodes46 &&
+        !before.Migrations.Contains(NotificationEpisodes46, StringComparer.Ordinal) && before.Tables.ContainsKey("notifications");
+
     // Whole-row histories; mutable document/job states are checked separately for the reviewed 34 -> 37 plan.
     private static readonly string[] Histories =
     [
@@ -15,7 +21,7 @@ public static class RecoveryMigrationIntegrity
         "tenant_operation_receipts", "inventory_openings", "inventory_opening_lines"
     ];
 
-    public static string Verify(RecoverySnapshot before, RecoverySnapshot after)
+    public static string Verify(RecoverySnapshot before, RecoverySnapshot after, TableDigest? legacyNotificationsAfter = null)
     {
         if (after.Migrations.Length < before.Migrations.Length ||
             !before.Migrations.SequenceEqual(after.Migrations.Take(before.Migrations.Length)))
@@ -35,8 +41,19 @@ public static class RecoveryMigrationIntegrity
             return "ALL_EXISTING_TABLES_34_TO_37";
         }
 
-        foreach (var table in Histories.Where(before.Tables.ContainsKey)) RequireUnchanged(table, before, after);
-        return "APPEND_ONLY_HISTORIES_ONLY";
+        var compareLegacyNotifications = RequiresLegacyNotificationComparison(before, after);
+        foreach (var table in Histories.Where(before.Tables.ContainsKey))
+        {
+            if (table == "notifications" && compareLegacyNotifications)
+            {
+                if (legacyNotificationsAfter != before.Tables[table] || !after.Tables.TryGetValue(table, out var episodes) ||
+                    episodes.Rows != legacyNotificationsAfter.Rows)
+                    throw new InvalidOperationException("The notification episode upgrade did not preserve the original alert history.");
+                continue;
+            }
+            RequireUnchanged(table, before, after);
+        }
+        return compareLegacyNotifications ? "HISTORIES_AND_LEGACY_NOTIFICATION_PAYLOAD" : "APPEND_ONLY_HISTORIES_ONLY";
     }
 
     private static void RequireUnchanged(string table, RecoverySnapshot before, RecoverySnapshot after)

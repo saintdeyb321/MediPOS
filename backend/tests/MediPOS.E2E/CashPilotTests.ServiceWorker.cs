@@ -1,0 +1,81 @@
+using System.Net;
+using System.Net.Sockets;
+using Microsoft.Playwright;
+using static Microsoft.Playwright.Assertions;
+
+namespace MediPOS.E2E;
+
+public sealed partial class CashPilotTests
+{
+    private async Task RunServiceWorkerAsync(BrowserHost host)
+    {
+        output.WriteLine("B02 PWA START");
+        await using var context = await host.NewBrowserContextAsync(serviceWorkers: true);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync(host.Origin + "/");
+        await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Ingresa a MediPOS" })).ToBeVisibleAsync();
+        await page.WaitForFunctionAsync("""
+            () => navigator.serviceWorker.getRegistration('/')
+                .then(registration => registration?.active?.state === 'activated')
+            """);
+        await page.ReloadAsync();
+        Assert.True(await page.EvaluateAsync<bool>("() => navigator.serviceWorker.controller !== null"));
+        Assert.Equal(401, await page.EvaluateAsync<int>("async () => (await fetch('/auth/me', {cache:'no-store'})).status"));
+        Assert.True(await page.EvaluateAsync<bool>("""
+            async () => {
+              const keys = await caches.keys();
+              if (keys.length !== 1 || !keys[0].startsWith('medipos-shell-')) return false;
+              const urls = (await (await caches.open(keys[0])).keys()).map(request => new URL(request.url));
+              return urls.some(url => url.pathname === '/index.html') &&
+                urls.every(url => url.origin === location.origin && !url.search &&
+                  (['/index.html', '/manifest.webmanifest', '/favicon.svg'].includes(url.pathname) ||
+                   /^\/assets\/[^/]+\.(js|css|woff2?)$/.test(url.pathname)));
+            }
+            """));
+
+        // A different loopback port is a prohibited destination. The sentinel never serves traffic.
+        using var sentinel = new TcpListener(IPAddress.Loopback, 0);
+        sentinel.Start();
+        var port = ((IPEndPoint)sentinel.LocalEndpoint).Port;
+        // Bypass the page-level Route guard for this request only, so the pinned proxy must deny it.
+        const string probePath = "/b02-network-denial";
+        await context.UnrouteAsync("**/*");
+        try
+        {
+            var reached = await page.EvaluateAsync<bool>("""
+                async target => {
+                  try { await fetch(target, { mode: 'no-cors', signal: AbortSignal.timeout(1500) }); return true; }
+                  catch { return false; }
+                }
+                """, $"https://localhost:{port}{probePath}");
+            Assert.False(reached);
+            Assert.False(sentinel.Pending());
+        }
+        finally
+        {
+            await context.RouteAsync("**/*", route => host.IsTestOrigin(route.Request.Url) ? route.ContinueAsync() : route.AbortAsync());
+        }
+
+        await context.SetOfflineAsync(true);
+        var offline = await page.GotoAsync(host.Origin + "/contingencia");
+        Assert.NotNull(offline);
+        Assert.True(offline.FromServiceWorker);
+        await Expect(page.GetByText("No hay una preparación vigente", new() { Exact = true })).ToBeVisibleAsync();
+        await Expect(page.GetByRole(AriaRole.Button, new() { Name = "Guardar una vez en outbox local" })).ToHaveCountAsync(0);
+        foreach (var request in new[] { new { path = "/auth/me", method = "GET" }, new { path = "/health/ready", method = "POST" } })
+        {
+            var received = await page.EvaluateAsync<bool>("""
+                async ({path, method}) => {
+                  try { await fetch(path, { method, cache:'no-store' }); return true; }
+                  catch { return false; }
+                }
+                """, request);
+            Assert.False(received);
+        }
+        await using var fresh = await host.NewBrowserContextAsync(serviceWorkers: true);
+        var freshPage = await fresh.NewPageAsync();
+        await freshPage.GotoAsync(host.Origin + "/health");
+        Assert.True(await freshPage.EvaluateAsync<bool>("async () => (await caches.keys()).length === 0"));
+        output.WriteLine("B02 PWA PASS");
+    }
+}

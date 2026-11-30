@@ -3048,11 +3048,11 @@ namespace MediPOS.Infrastructure.Modules.TenancyLicensing.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
 
-                    b.Property<DateOnly>("ExpirationDate")
+                    b.Property<DateOnly?>("ExpirationDate")
                         .HasColumnType("date")
                         .HasColumnName("expiration_date");
 
-                    b.Property<Guid>("InventoryLotId")
+                    b.Property<Guid?>("InventoryLotId")
                         .HasColumnType("uuid")
                         .HasColumnName("inventory_lot_id");
 
@@ -3061,6 +3061,10 @@ namespace MediPOS.Infrastructure.Modules.TenancyLicensing.Persistence.Migrations
                         .HasMaxLength(512)
                         .HasColumnType("character varying(512)")
                         .HasColumnName("message");
+
+                    b.Property<DateTimeOffset?>("ResolvedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("resolved_at");
 
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid")
@@ -3082,6 +3086,16 @@ namespace MediPOS.Infrastructure.Modules.TenancyLicensing.Persistence.Migrations
 
                     b.HasIndex("TenantId", "BusinessProductId");
 
+                    b.HasIndex("TenantId", "BranchId", "BusinessProductId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_notification_active_stock")
+                        .HasFilter("resolved_at IS NULL AND type = 'branch_stock_critical'");
+
+                    b.HasIndex("TenantId", "BranchId", "InventoryLotId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_notification_active_expiration")
+                        .HasFilter("resolved_at IS NULL AND type = 'lot_expiring_30d'");
+
                     b.HasIndex("TenantId", "CreatedAt", "Id")
                         .IsDescending(false, true, true)
                         .HasDatabaseName("ix_notifications_created");
@@ -3092,15 +3106,13 @@ namespace MediPOS.Infrastructure.Modules.TenancyLicensing.Persistence.Migrations
 
                     b.HasIndex("TenantId", "InventoryLotId", "BranchId", "BusinessProductId");
 
-                    b.HasIndex("TenantId", "InventoryLotId", "Type", "ExpirationDate")
-                        .IsUnique()
-                        .HasDatabaseName("ux_notifications_expiration");
-
                     b.ToTable("notifications", null, t =>
                         {
+                            t.HasCheckConstraint("ck_notifications_resolution", "resolved_at IS NULL OR resolved_at >= created_at");
+
                             t.HasCheckConstraint("ck_notifications_text", "title ~ '[^[:space:]]' AND message ~ '[^[:space:]]'");
 
-                            t.HasCheckConstraint("ck_notifications_type", "type = 'lot_expiring_30d'");
+                            t.HasCheckConstraint("ck_notifications_type", "(type = 'lot_expiring_30d' AND inventory_lot_id IS NOT NULL AND expiration_date IS NOT NULL)\nOR (type = 'branch_stock_critical' AND inventory_lot_id IS NULL AND expiration_date IS NULL)");
                         });
                 });
 
@@ -5728,8 +5740,7 @@ namespace MediPOS.Infrastructure.Modules.TenancyLicensing.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("TenantId", "InventoryLotId", "BranchId", "BusinessProductId")
                         .HasPrincipalKey("TenantId", "Id", "BranchId", "BusinessProductId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("MediPOS.Domain.Modules.Notifications.NotificationReadState", b =>

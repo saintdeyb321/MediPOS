@@ -64,15 +64,15 @@ internal sealed class BrowserHost : IAsyncDisposable
         var build = Environment.GetEnvironmentVariable("MEDIPOS_E2E_BUILD");
         var sha = Environment.GetEnvironmentVariable("MEDIPOS_E2E_SHA");
         var mode = Environment.GetEnvironmentVariable("MEDIPOS_E2E_MODE");
-        if (mode is not ("legacy" or "direct" or "pricing" or "opening" or "access"))
-            throw new InvalidOperationException("B-02 requires the legacy, direct, pricing, opening or access build mode.");
+        if (mode is not ("legacy" or "direct" or "pricing" or "opening" or "access" or "pwa"))
+            throw new InvalidOperationException("B-02 requires the legacy, direct, pricing, opening, access or pwa build mode.");
         if (build is null || !Path.IsPathFullyQualified(build) || !File.Exists(Path.Combine(build, "index.html")) ||
             !Directory.Exists(Path.Combine(build, "assets")) || sha is null || sha.Length != 40 || !sha.All(Uri.IsHexDigit))
             throw new InvalidOperationException("B-02 requires an explicit frontend build directory and checkout SHA.");
         return (build, sha, mode);
     }
 
-    internal async Task StartAsync(PostgreSqlFixture database, string build, CancellationToken token, bool pricing = false, bool access = false)
+    internal async Task StartAsync(PostgreSqlFixture database, string build, CancellationToken token, bool pricing = false, bool access = false, bool serviceWorkerPilot = false)
     {
         var reserve = new TcpListener(IPAddress.Loopback, 0);
         reserve.Start();
@@ -135,20 +135,30 @@ internal sealed class BrowserHost : IAsyncDisposable
         _deadProxy.Start();
         var proxyPort = ((IPEndPoint)_deadProxy.LocalEndpoint).Port;
         _playwright = await Playwright.CreateAsync();
+        var arguments = new List<string> { "--disable-background-networking", "--disable-quic",
+            "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost" };
+        if (serviceWorkerPilot)
+        {
+            // The worker will trust only the ephemeral host key. No OS trust or broad TLS exception.
+            var spki = Convert.ToBase64String(SHA256.HashData(rsa.ExportSubjectPublicKeyInfo()));
+            arguments.Add("--ignore-certificate-errors-spki-list=" + spki);
+            arguments.Add("--force-webrtc-ip-handling-policy=disable_non_proxied_udp");
+        }
         _browser = await _playwright.Chromium.LaunchAsync(new()
         {
-            Proxy = new() { Server = $"http://127.0.0.1:{proxyPort}", Bypass = "<-loopback>,localhost" },
-            Args = ["--disable-background-networking", "--disable-quic", "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost"],
+            Proxy = new() { Server = $"http://127.0.0.1:{proxyPort}",
+                Bypass = serviceWorkerPilot ? $"<-loopback>,localhost:{port}" : "<-loopback>,localhost" },
+            Args = arguments,
         });
     }
 
-    internal async Task<IBrowserContext> NewBrowserContextAsync(bool touch = false)
+    internal async Task<IBrowserContext> NewBrowserContextAsync(bool touch = false, bool serviceWorkers = false)
     {
         if (_browser is null) throw new InvalidOperationException("Browser has not started.");
         var context = await _browser.NewContextAsync(new()
         {
-            IgnoreHTTPSErrors = true,
-            ServiceWorkers = ServiceWorkerPolicy.Block,
+            IgnoreHTTPSErrors = !serviceWorkers,
+            ServiceWorkers = serviceWorkers ? ServiceWorkerPolicy.Allow : ServiceWorkerPolicy.Block,
             HasTouch = touch,
             ViewportSize = touch ? new() { Width = 390, Height = 844 } : null,
         });

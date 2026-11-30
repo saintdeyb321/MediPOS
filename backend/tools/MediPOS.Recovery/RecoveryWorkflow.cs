@@ -122,7 +122,10 @@ public static class RecoveryWorkflow
             timings.Add("UpgradeAndIsolationRecheck", stage.ElapsedMilliseconds); stage.Restart();
             await target.OpenAsync(token).ConfigureAwait(false);
             after = await InspectAsync(target, current: true, token).ConfigureAwait(false);
-            migrationDataCoverage = RecoveryMigrationIntegrity.Verify(before, after);
+            var legacyNotificationsAfter = RecoveryMigrationIntegrity.RequiresLegacyNotificationComparison(before, after)
+                ? await RecoveryInspection.CaptureLegacyNotificationHistoryAsync(target, token).ConfigureAwait(false)
+                : null;
+            migrationDataCoverage = RecoveryMigrationIntegrity.Verify(before, after, legacyNotificationsAfter);
             timings.Add("PostUpgradeIntegrity", stage.ElapsedMilliseconds); stage.Restart();
         }
         var runtime = await RuntimeRecoveryProbe.ValidateAsync(config, target, token).ConfigureAwait(false);

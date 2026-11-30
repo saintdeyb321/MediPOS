@@ -5,6 +5,8 @@ using MediPOS.Application.Modules.IdentityAccess.CreateMembership;
 using MediPOS.Application.Modules.IdentityAccess.ReplaceWorkSchedule;
 using MediPOS.Application.Modules.IdentityAccess.SetMembershipBranches;
 using MediPOS.Application.Modules.Notifications;
+using MediPOS.Application.Modules.Inventory.SetBranchProductStockThreshold;
+using MediPOS.Application.Modules.SalesPos.VoidSale;
 using MediPOS.Application.Modules.Reporting.Operational;
 using MediPOS.Domain.Modules.IdentityAccess;
 using MediPOS.Domain.Modules.Notifications;
@@ -57,6 +59,60 @@ public sealed class PersistentNotificationsTests(PostgreSqlFixture fixture)
         Assert.Equal(scenarioB.ProductId, Assert.Single(listB.Rows.Select(n => n.ProductId).Distinct()));
         var foreign = await Assert.ThrowsAsync<ApplicationErrorException>(() => NotificationTestData.MarkAsync(a.ServiceProvider, pair.A.TenantId, listB.Rows[0].NotificationId));
         Assert.Equal("notification.not_found", foreign.Error.Code);
+    }
+
+    [Fact]
+    public async Task StockAndSameDateExpirationReappearWithNewIdsAndPreserveOriginalReads()
+    {
+        var pair = await TenantIsolationTestData.CreatePairAsync(fixture);
+        await using var first = OwnerOverviewTestData.CreateServices(fixture);
+        await using var second = OwnerOverviewTestData.CreateServices(fixture);
+        await using var scope = first.CreateAsyncScope();
+        var source = scope.ServiceProvider;
+        var scenario = await NotificationTestData.SeedAsync(source, pair.A);
+        var tenant = scenario.Tenant.TenantId;
+        var branch = scenario.Owner.BranchId;
+        var thresholds = source.GetRequiredService<SetBranchProductStockThresholdHandler>();
+        // Four sellable units, one expired unit. The other branch and tenant have no threshold.
+        await thresholds.HandleAsync(new(tenant, branch, scenario.ProductId, 4m), Token);
+        var scan = first.GetRequiredService<RunExpirationAlertsJob>();
+        async Task RunAsync() => Assert.All(await Task.WhenAll(scan.HandleAsync(Token),
+            second.GetRequiredService<RunExpirationAlertsJob>().HandleAsync(Token)), run => Assert.Equal(0, run.FailedTenants));
+        async Task<NotificationPage> PageAsync() => await NotificationTestData.ListAsync(source, tenant, branch);
+        await RunAsync();
+        var initial = await PageAsync();
+        var stock = Assert.Single(initial.Rows, row => row.Type == Notification.BranchStockCritical);
+        var lot = Assert.Single(initial.Rows, row => row.InventoryLotId == scenario.TodayLotId);
+        Assert.Null(stock.InventoryLotId);
+        Assert.True(stock.IsCurrentlyActionable);
+        var read = await NotificationTestData.MarkAsync(source, tenant, lot.NotificationId);
+        await thresholds.HandleAsync(new(tenant, branch, scenario.ProductId, 0m), Token);
+        var sale = await NotificationTestData.ExhaustTodayAsync(source, scenario);
+        await RunAsync();
+        var resolved = await PageAsync();
+        var originalEpisodes = resolved.Rows.Where(row => row.NotificationId == stock.NotificationId || row.NotificationId == lot.NotificationId).ToArray();
+        Assert.Equal(2, originalEpisodes.Length);
+        Assert.All(originalEpisodes, row =>
+        {
+            Assert.NotNull(row.ResolvedAt);
+            Assert.False(row.IsCurrentlyActionable);
+        });
+        var savedRead = Assert.Single(resolved.Rows, row => row.NotificationId == lot.NotificationId);
+        Assert.True(savedRead.IsRead);
+        Assert.Equal(read.ReadAt, savedRead.ReadAt);
+
+        await source.GetRequiredService<VoidSaleHandler>().HandleAsync(new(tenant, branch, sale.SaleId, sale.Version, "Regresión sintética de riesgo"), Token);
+        await thresholds.HandleAsync(new(tenant, branch, scenario.ProductId, 4m), Token);
+        await RunAsync();
+        var latest = await PageAsync();
+        var newStock = Assert.Single(latest.Rows, row => row.Type == Notification.BranchStockCritical && row.ResolvedAt == null);
+        var newLot = Assert.Single(latest.Rows, row => row.InventoryLotId == scenario.TodayLotId && row.ResolvedAt == null);
+        Assert.NotEqual(stock.NotificationId, newStock.NotificationId);
+        Assert.NotEqual(lot.NotificationId, newLot.NotificationId);
+        Assert.Equal(lot.ExpirationDate, newLot.ExpirationDate);
+        Assert.False(newLot.IsRead);
+        Assert.True(newLot.IsCurrentlyActionable);
+        Assert.DoesNotContain((await NotificationTestData.ListAsync(source, tenant, pair.A.SpareBranchId)).Rows, row => row.Type == Notification.BranchStockCritical);
     }
 
     [Fact]
@@ -140,7 +196,7 @@ public sealed class PersistentNotificationsTests(PostgreSqlFixture fixture)
         await using var scope = services.CreateAsyncScope(); var scenario = await NotificationTestData.SeedAsync(scope.ServiceProvider, pair.A);
         await services.GetRequiredService<RunExpirationAlertsJob>().HandleAsync(Token);
         var notices = await NotificationTestData.ListAsync(scope.ServiceProvider, pair.A.TenantId);
-        Assert.All(notices.Rows, n => { Assert.Equal(scenario.ProductId, n.ProductId); Assert.InRange(n.DaysUntilExpiration, 0, 30); });
+        Assert.All(notices.Rows, n => { Assert.Equal(scenario.ProductId, n.ProductId); Assert.InRange(n.DaysUntilExpiration!.Value, 0, 30); });
         var report = await scope.ServiceProvider.GetRequiredService<GetOwnerExpirationReportHandler>().HandleAsync(
             new(pair.A.TenantId, null, NotificationTestData.Today.AddDays(-1), NotificationTestData.Today.AddDays(31)), Token);
         Assert.Equal(2, report.Rows.Count(n => n.State == OwnerExpirationState.Expired));

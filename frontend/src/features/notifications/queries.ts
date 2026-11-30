@@ -28,6 +28,7 @@ export function useNotifications(branchId: string, onlyUnread: boolean, offset: 
 }
 
 export function notificationPriority(notification: NotificationDetails) {
+  if (notification.resolvedAt) return { label: 'Resuelta', tone: 'neutral' } as const
   if (!notification.isCurrentlyActionable) return { label: 'Histórica', tone: 'neutral' } as const
   if (notification.daysUntilExpiration === 0) return { label: 'Urgente', tone: 'error' } as const
   return { label: 'Advertencia', tone: 'warning' } as const

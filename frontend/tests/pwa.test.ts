@@ -46,3 +46,24 @@ it('falls back to the static shell only on unreachable application navigation an
   expect(await navigate(branch + '//ventas')).toBeUndefined()
   expect(cacheReads).toEqual(['/index.html', '/index.html'])
 })
+
+it('installs only the public asset manifest and removes only superseded MediPOS shell caches', async () => {
+  type LifeCycleEvent = { waitUntil: (operation: Promise<unknown>) => void }
+  const handlers = new Map<string, (event: LifeCycleEvent) => void>()
+  const installed: string[][] = []
+  const removed: string[] = []
+  const files = ['/index.html', '/assets/test.js', '/manifest.webmanifest']
+  runInNewContext(workerSource(files, 'current'), {
+    self: { addEventListener: (name: string, handler: (event: LifeCycleEvent) => void) => handlers.set(name, handler) },
+    caches: {
+      open: async (key: string) => { expect(key).toBe('medipos-shell-current'); return { addAll: async (assets: string[]) => { installed.push(assets) } } },
+      keys: async () => ['medipos-shell-current', 'medipos-shell-previous', 'other-app-cache'],
+      delete: async (key: string) => { removed.push(key) },
+    },
+  })
+  const complete = (name: string) => new Promise((resolve, reject) => handlers.get(name)!({ waitUntil: operation => { void operation.then(resolve, reject) } }))
+  await complete('install')
+  await complete('activate')
+  expect(installed).toEqual([files])
+  expect(removed).toEqual(['medipos-shell-previous'])
+})

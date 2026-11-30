@@ -117,3 +117,19 @@ it('opens the bell in the inbox without issuing a second branch list or counter 
   expect(fake.fetcher.mock.calls.filter(([path]) => String(path).includes('/unread-count'))).toHaveLength(1)
   expect(fake.writes()).toHaveLength(0)
 })
+
+it('shows a stock episode without inventing a lot, keeps reading separate and renders its observed resolution', async () => {
+  const fake = managementServer()
+  fake.management.notifications = [{ ...alert, type: 'branch_stock_critical', title: 'Stock en nivel crítico',
+    inventoryLotId: null, batchNumber: null, expirationDate: null, daysUntilExpiration: null,
+    isCurrentlyActionable: false, resolvedAt: alert.createdAt }]
+  mountTransfers(fake, <NotificationsPage />)
+  await screen.findByRole('heading', { name: 'Stock en nivel crítico' })
+  expect(screen.getByText('Resuelta')).toBeVisible()
+  expect(screen.getByText('No leída')).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: 'Ver alerta' }))
+  const detail = await screen.findByRole('dialog', { name: 'Stock en nivel crítico' })
+  expect(within(detail).queryByText('Lote')).not.toBeInTheDocument()
+  expect(within(detail).getByText(/Resolución observada/)).toBeVisible()
+  expect(fake.writes()).toHaveLength(0)
+})

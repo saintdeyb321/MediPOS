@@ -1,6 +1,6 @@
 # Estado actual de MediPOS
 
-**MB03_PARCIAL_CON_BLOQUEOS.** Candidato local sobre 459d256. D conserva el carrito al navegar y verifica el acceso en cada ruta. B comparte la regla de vencimiento y las consultas de avisos, con indicadores vigentes de stock y caja para Owner. C acota el shell offline y conserva la cola ante lecturas descartadas. A/RUN-41 sigue acreditado localmente. Integración offline en POS espera Control MB02. PostgreSQL, E4 en el nuevo SHA y Service Worker real NOT_RUN. Producción NO-GO. [Checkpoint](audit/rfa/CHECKPOINT.md#ejecución-activa) · [RUN-42](audit/rfa/VALIDATION.md#run-42)
+**MB03_PARCIAL_CON_BLOQUEOS.** Candidato sobre `444e99a`. La base tiene B-02 legacy/direct SUCCESS. El candidato incorpora episodios persistentes de riesgo, migración 46, gate de cinco modos y piloto de Service Worker separado. PostgreSQL/E4 del candidato y Control MB02 siguen pendientes. La integración POS offline depende de ese control. Producción NO-GO. [Checkpoint](audit/rfa/CHECKPOINT.md#ejecución-activa) · [RUN-43](audit/rfa/VALIDATION.md#run-43)
 
 **MB02 · Control del candidato A–C.** Base `0520305` más cambios locales. Precios versionados online/offline v2, apertura manual y acceso opt-in tienen pruebas focalizadas locales. El checkout directo cuenta con diagnóstico saneado y hay pilotos aislados para precios, apertura y reclamo Gmail. Backend y E4 en PostgreSQL permanecen NOT_RUN para el candidato. Producción NO-GO y flags desactivados. [Checkpoint](audit/rfa/CHECKPOINT.md#ejecución-activa) · [RUN-40](audit/rfa/VALIDATION.md#run-40)
 

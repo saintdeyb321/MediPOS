@@ -6,6 +6,8 @@
 
 [RUN-42](../VALIDATION.md#run-42) · Candidato MB03. AVI-02/03 comparten las lecturas por sesión, membresía, rol y sede entre campana y bandeja. AVI-04 conserva la lectura independiente del riesgo. AVI-05 muestra una prioridad textual y el lote original. AVI-06 usa la ventana común de 30 días y comprueba fecha exacta en el aviso vigente. AVI-01/07 conservan auditoría y conciliación. Los indicadores actuales de stock y caja provienen del dashboard autorizado para Owner. La persistencia de un nuevo ciclo con igual fecha, las alertas de stock persistentes y la evidencia PostgreSQL del candidato siguen pendientes.
 
+[RUN-43](../VALIDATION.md#run-43) · AVI-02–07. Los episodios de vencimiento y stock quedan separados por tenant/sede y recurso. La lectura es individual y la resolución refleja una observación del escáner. Al reaparecer el riesgo se crea un ID sin trasladar el estado leído anterior. Stock crítico usa el mismo mínimo y stock vendible del dashboard. AVI-01 conserva auditoría detallada. Regresiones locales y migración preparadas. Concurrencia, RLS y EXPLAIN siguen pendientes de PostgreSQL real.
+
 La bandeja muestra lectura y riesgo como estados distintos. La auditoría expone metadatos y separa UI comercial de datos sensibles. Ver el [recorrido propuesto](../TO_BE.md).
 
 

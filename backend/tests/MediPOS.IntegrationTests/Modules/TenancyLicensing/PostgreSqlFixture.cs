@@ -105,6 +105,7 @@ public sealed class PostgreSqlFixture : IAsyncLifetime
             GRANT INSERT (actor_id, operation, request_key, payload_hash, created_at) ON platform_tenant_creation_requests TO medipos_test_runtime;
             GRANT UPDATE (tenant_id, license_id, status, starts_at, expires_at, max_branches) ON platform_tenant_creation_requests TO medipos_test_runtime;
             GRANT SELECT, INSERT ON notifications, notification_read_states TO medipos_test_runtime;
+            GRANT UPDATE (resolved_at) ON notifications TO medipos_test_runtime;
             GRANT SELECT, INSERT ON sync_devices, sync_events TO medipos_test_runtime;
             GRANT SELECT, INSERT ON branch_catalog_sync_states, branch_catalog_changes TO medipos_test_runtime;
             GRANT UPDATE (current_version) ON branch_catalog_sync_states TO medipos_test_runtime;

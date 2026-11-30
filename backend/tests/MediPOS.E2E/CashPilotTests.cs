@@ -29,8 +29,13 @@ public sealed partial class CashPilotTests(ITestOutputHelper output)
         await using var database = new PostgreSqlFixture();
         await database.StartForBrowserAsync();
         await using var host = new BrowserHost();
-        await host.StartAsync(database, build, Token, pricing: mode == "pricing", access: mode == "access");
+        await host.StartAsync(database, build, Token, pricing: mode == "pricing", access: mode == "access", serviceWorkerPilot: mode == "pwa");
         output.WriteLine($"B02 POSTGRES {database.BrowserServerVersion} ORIGIN {host.Origin} ROLE medipos_test_runtime");
+        if (mode == "pwa")
+        {
+            await RunServiceWorkerAsync(host);
+            return;
+        }
         var (origin, destination, other) = await SeedAsync(database);
 
         await using var browser = await host.NewBrowserContextAsync();

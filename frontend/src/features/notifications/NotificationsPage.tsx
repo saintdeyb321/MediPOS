@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useSearchParams } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import { Bell, TriangleAlert } from 'lucide-react'
 import { ApiErrorState, useRuntime, useWorkspace } from '../access'
 import { scopedKey } from '../../shared/api/contracts'
@@ -86,6 +86,13 @@ function NotificationsWorkspace() {
         <div className="operation-actions"><Button variant="quiet" disabled={busy} onClick={() => setSelected(row)}>Ver alerta</Button>
           <Button variant="secondary" disabled={busy || Boolean(pending) || denied || row.isRead} onClick={() => void read(row.notificationId)}>Marcar como leída</Button></div>
       </article>)}</div> : <EmptyState title={isFiltered ? 'No hay avisos con estos filtros' : offset > 0 ? 'No hay avisos en esta página' : 'Estás al día'}
-        description={isFiltered ? canChooseBranch ? 'Cambia la vista o elige otra sucursal autorizada.' : 'Consulta la pestaña Todas para ver los avisos de tu sede.' : 'Los avisos de vencimiento aparecerán aquí.'} />)}
-    </DataSection><Drawer open={selected !== null} title={selected?.title ?? 'Detalle de alerta'} onClose={() => setSelected(null)}>{selected && <div className="operation-body"><p>{selected.message}</p><dl className="summary-grid"><div><dt>Producto</dt><dd>{selected.productName ?? 'Sin nombre disponible'}</dd></div><div><dt>Lote</dt><dd>{selected.batchNumber ?? 'No disponible'}</dd></div><div><dt>Vencimiento</dt><dd><DateText value={selected.expirationDate} dateOnly /></dd></div><div><dt>Días restantes</dt><dd>{selected.daysUntilExpiration}</dd></div></dl><p>Sucursal: {selected.branchId === w.branchId ? w.branch.name : branches.data?.find(b => b.id === selected.branchId)?.name ?? 'No disponible en el directorio'}.</p><p>Creada <DateText value={selected.createdAt} />. {selected.isRead ? <>Leída <DateText value={selected.readAt} />.</> : 'No leída en esta consulta.'}</p><p>{selected.isCurrentlyActionable ? 'Actualmente accionable.' : 'Alerta histórica, ya no accionable.'} Marcar como leída no resuelve el riesgo del lote.</p></div>}</Drawer></div>
+        description={isFiltered ? canChooseBranch ? 'Cambia la vista o elige otra sucursal autorizada.' : 'Consulta la pestaña Todas para ver los avisos de tu sede.' : 'Los avisos de vencimiento y stock aparecerán aquí.'} />)}
+    </DataSection><Drawer open={selected !== null} title={selected?.title ?? 'Detalle de alerta'} onClose={() => setSelected(null)}>{selected && <div className="operation-body"><p>{selected.message}</p><dl className="summary-grid"><div><dt>Producto</dt><dd>{selected.productName ?? 'Sin nombre disponible'}</dd></div>{selected.inventoryLotId && <>
+      <div><dt>Lote</dt><dd>{selected.batchNumber ?? 'No disponible'}</dd></div>
+      <div><dt>Vencimiento</dt><dd><DateText value={selected.expirationDate} dateOnly /></dd></div>
+      <div><dt>Días restantes</dt><dd>{selected.daysUntilExpiration}</dd></div>
+    </>}</dl><p>Sucursal: {selected.branchId === w.branchId ? w.branch.name : branches.data?.find(b => b.id === selected.branchId)?.name ?? 'No disponible en el directorio'}.</p><p>Creada <DateText value={selected.createdAt} />. {selected.isRead ? <>Leída <DateText value={selected.readAt} />.</> : 'No leída en esta consulta.'}</p>{selected.resolvedAt
+      ? <p>Resolución observada <DateText value={selected.resolvedAt} />.</p>
+      : <p>{selected.isCurrentlyActionable ? 'Riesgo activo según el último escaneo.' : 'El aviso ya no requiere atención.'} La lectura se registra por separado.</p>}
+    {selected.branchId === w.branchId && w.access.role !== 'cashier' && <Link to={w.base + '/inventario'}>Ver inventario de esta sucursal</Link>}</div>}</Drawer></div>
 }

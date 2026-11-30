@@ -3,6 +3,7 @@ using MediPOS.Application.Modules.Catalog.CreateLocalBusinessProduct;
 using MediPOS.Application.Modules.Catalog.ReplaceProductUnits;
 using MediPOS.Application.Modules.Notifications;
 using MediPOS.Application.Modules.SalesPos;
+using MediPOS.Application.Modules.SalesPos.ConfirmSale;
 using MediPOS.Application.Modules.SalesPos.CreateSaleDraft;
 using MediPOS.Application.Modules.SalesPos.ReplaceSaleLines;
 using MediPOS.Domain.Modules.Catalog;
@@ -44,14 +45,14 @@ internal static class NotificationTestData
         source.GetRequiredService<GetUnreadNotificationCountHandler>().HandleAsync(new(tenant, branch), Token);
     internal static Task<NotificationReadResult> MarkAsync(IServiceProvider source, Guid tenant, Guid notification) =>
         source.GetRequiredService<MarkNotificationReadHandler>().HandleAsync(new(tenant, notification), Token);
-    internal static async Task ExhaustTodayAsync(IServiceProvider source, Scenario scenario)
+    internal static async Task<ConfirmSaleResult> ExhaustTodayAsync(IServiceProvider source, Scenario scenario)
     {
         CashSessionTestData.Authenticate(source, scenario.Owner.UserId);
         await CashSessionTestData.OpenAsync(source, scenario.Owner, 0m);
         var draft = await source.GetRequiredService<CreateSaleDraftHandler>().HandleAsync(new(scenario.Tenant.TenantId, scenario.Owner.BranchId), Token);
         var ready = await source.GetRequiredService<ReplaceSaleLinesHandler>().HandleAsync(new(scenario.Tenant.TenantId, scenario.Owner.BranchId,
             draft.SaleId, draft.Version, [new(scenario.ProductId, scenario.UnitId, 1m, PriceKind.Retail)]), Token);
-        await OwnerOverviewTestData.ConfirmAsync(source, scenario.Tenant.TenantId, scenario.Owner.BranchId, ready);
+        return await OwnerOverviewTestData.ConfirmAsync(source, scenario.Tenant.TenantId, scenario.Owner.BranchId, ready);
     }
     internal sealed record Scenario(TenantIsolationTestData.TenantRows Tenant, IdentityAccessTestSetup.Setup Owner, Guid ProductId, Guid UnitId, Guid TodayLotId);
 }
