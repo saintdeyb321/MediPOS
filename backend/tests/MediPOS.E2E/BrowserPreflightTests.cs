@@ -1,6 +1,9 @@
 using MediPOS.Api.Authentication;
+using MediPOS.Application.Tenancy;
+using MediPOS.Infrastructure.Persistence;
 using MediPOS.TestSupport;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Protocols;
@@ -25,6 +28,17 @@ public sealed class BrowserPreflightTests
     [Fact]
     public void PermitsRunnerInputsWithoutOperationalConfiguration() =>
         BrowserHost.RejectAmbientConfiguration(["MEDIPOS_E2E_BUILD", "MEDIPOS_E2E_SHA", "MEDIPOS_E2E_MODE", "PATH", "DOTNET_NOLOGO"]);
+
+    [Fact]
+    public void AccessOvernightScheduleQueryTranslatesWithoutConnecting()
+    {
+        using var context = new MediPosDbContext(new DbContextOptionsBuilder<MediPosDbContext>()
+            .UseNpgsql("Host=127.0.0.1;Port=9;Database=unused_translation_only;Username=unused").Options, new TenantDataContext());
+        context.SelectTenant(Guid.NewGuid());
+        var sql = CashPilotTests.OvernightSchedules(context, Guid.NewGuid()).ToQueryString();
+        Assert.Contains("start_time > ", sql, StringComparison.Ordinal);
+        Assert.Contains("end_time", sql, StringComparison.Ordinal);
+    }
 
     [Fact]
     public async Task AccessUsesSyntheticOidcMetadataBeforeTheFrameworkBuildsTheManager()

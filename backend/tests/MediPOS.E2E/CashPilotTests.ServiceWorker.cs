@@ -86,6 +86,5 @@ public sealed partial class CashPilotTests
         var freshPage = await fresh.NewPageAsync();
         await freshPage.GotoAsync(host.Origin + "/health");
         Assert.True(await freshPage.EvaluateAsync<bool>("async () => (await caches.keys()).length === 0"));
-        output.WriteLine("B02 PWA PASS");
     }
 }

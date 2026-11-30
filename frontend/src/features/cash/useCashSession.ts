@@ -1,3 +1,4 @@
+import { posOfflineEnabled } from '../../shared/api/posOffline'
 import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router'
@@ -27,6 +28,7 @@ export function useCashSession() {
       if (result.session && !belongsToSession(result.session)) throw new ApiError(0, 'client.unexpected_response')
       return result
     }, enabled: Boolean(http), retry: false, staleTime: 0, refetchInterval: 30_000,
+    networkMode: posOfflineEnabled() ? 'always' : 'online', refetchOnReconnect: posOfflineEnabled() ? 'always' : true,
   })
   const session = !query.isError ? query.data?.session ?? null : null
   const cashMarker = (pending: boolean) => {

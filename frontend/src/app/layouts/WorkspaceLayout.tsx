@@ -1,4 +1,6 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { OfflinePosFallback, lockOfflineAuthority } from '../../features/offline'
+import { isTransportLoss, posOfflineEnabled } from '../../shared/api/posOffline'
 import { VolatileCartContext, emptyCart } from '../../features/pos'
 import { ShieldCheck } from 'lucide-react'
 import { WorkspaceContext, useOperationalWorkspace, accessMessage, ApiErrorState, verifiedAccess } from '../../features/access'
@@ -36,6 +38,9 @@ function WorkspaceForSession({ state, identity }: { state: ReturnType<typeof use
   const context = verifiedAccess(access.data, identity, tenantId, branchId)
   const denied = [access.error, branches.error, session.error].some(error =>
     error instanceof ApiError && (error.status === 401 || error.status === 403))
+  const revoked = denied || access.isSuccess && (!access.data.isAllowed || !context) ||
+    branches.isSuccess && !branch || admittedScope !== null && context && admittedScope !== [context.membershipId, context.role].join('/')
+  useEffect(() => { if (posOfflineEnabled() && revoked) lockOfflineAuthority() }, [revoked])
   const scope = denied ? null : access.isSuccess && !access.isFetching && branches.isSuccess && session.isSuccess
     ? context && access.data.isAllowed && branch ? [context.membershipId, context.role].join('/') : null
     : undefined
@@ -45,6 +50,13 @@ function WorkspaceForSession({ state, identity }: { state: ReturnType<typeof use
   }
 
   const back = <BackLink to={`/boticas/${tenantId}/sucursales?elegir=1`}>Elegir otra sucursal</BackLink>
+  // A known denial or a protocol/HTTP error takes precedence over any transport failure.
+  const errors = [access.error, branches.error, session.error].filter(error => error != null)
+  const error = errors.find(error => !isTransportLoss(error)) ?? errors[0]
+  if (posOfflineEnabled() && !revoked && isTransportLoss(error)) return <OfflinePosFallback
+    error={error} userId={identity.userId} membershipId={context?.membershipId}
+    retry={() => { void session.refetch(); void access.refetch(); void branches.refetch() }}
+    fallback={<SelectionLayout>{back}<ApiErrorState error={error} /></SelectionLayout>} />
   if (access.isPending || branches.isPending || session.isPending || (admittedScope === null && access.isFetching)) return <LoadingState label="Verificando acceso a la sucursal…" />
   if (access.isError || branches.isError || session.isError) return (
     <SelectionLayout>

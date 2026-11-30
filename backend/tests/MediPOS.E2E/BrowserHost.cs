@@ -144,8 +144,11 @@ internal sealed class BrowserHost : IAsyncDisposable
         }
         _browser = await _playwright.Chromium.LaunchAsync(new()
         {
-            Proxy = new() { Server = $"http://127.0.0.1:{proxyPort}",
-                Bypass = serviceWorkerPilot ? $"<-loopback>,localhost:{port}" : "<-loopback>,localhost" },
+            Proxy = new()
+            {
+                Server = $"http://127.0.0.1:{proxyPort}",
+                Bypass = serviceWorkerPilot ? $"<-loopback>,localhost:{port}" : "<-loopback>,localhost",
+            },
             Args = arguments,
         });
     }
@@ -225,6 +228,29 @@ internal sealed class BrowserHost : IAsyncDisposable
             finally { await login.DisposeAsync(); }
         }
         finally { await start.DisposeAsync(); }
+    }
+
+    internal async Task SignInPageAsync(IPage page, Guid userId)
+    {
+        // The exact-port Chromium proxy boundary stays in place. Use the page's same-origin fetch,
+        // not APIRequestContext's separate Node proxy client.
+        Assert.True(IsTestOrigin(page.Url));
+        var once = Guid.NewGuid().ToString("N");
+        Assert.True(_tickets.TryAdd(once, userId));
+        try
+        {
+            var status = await page.EvaluateAsync<int>("""
+                async ticket => {
+                  const csrf = await fetch('/auth/csrf', { cache: 'no-store', redirect: 'error' });
+                  if (!csrf.ok) return csrf.status;
+                  const { requestToken } = await csrf.json();
+                  return (await fetch('/auth/b02-session', { method: 'POST', redirect: 'error',
+                    headers: { 'X-B02-Ticket': ticket, 'X-CSRF-TOKEN': requestToken } })).status;
+                }
+                """, once);
+            Assert.Equal(204, status);
+        }
+        finally { _tickets.TryRemove(once, out _); }
     }
 
     internal async Task SignInAsync(IBrowserContext browser, Guid userId)

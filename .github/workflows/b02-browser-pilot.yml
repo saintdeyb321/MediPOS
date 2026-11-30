@@ -56,7 +56,8 @@ jobs:
       - name: Build React from locked dependencies
         working-directory: frontend
         env:
-          VITE_MB02_DIRECT_POSTING: ${{ (matrix.mode == 'direct' || matrix.mode == 'pricing') && 'true' || 'false' }}
+          VITE_MB02_DIRECT_POSTING: ${{ (matrix.mode == 'direct' || matrix.mode == 'pricing' || matrix.mode == 'pwa') && 'true' || 'false' }}
+          VITE_MB03_POS_OFFLINE: ${{ matrix.mode == 'pwa' && 'true' || 'false' }}
         run: |
           npm ci
           npm run build -- --outDir "$RUNNER_TEMP/medipos-b02-build"

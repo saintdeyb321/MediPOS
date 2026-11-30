@@ -16,7 +16,7 @@ import { DateText } from '../../shared/ui/DateText'
 import { scopedKey } from '../../shared/api/contracts'
 import { offlineApi } from './api'
 import type { SyncConflict } from './api'
-import { offlineStorage } from './storage'
+import { offlineStorage, subscribeToOutbox } from './storage'
 import type { OfflineLease, OutboxRow } from './storage'
 import { prepareOffline, synchronizeOutbox } from './workflow'
 
@@ -37,7 +37,13 @@ function OfflineWorkspace() {
   // Scope is immutable for this mounted workspace.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scope.userId, scope.tenantId, scope.branchId, scope.membershipId])
-  useEffect(() => { mounted.current = true; void refresh().catch(setError); return () => { mounted.current = false; controller.current?.abort() } }, [refresh])
+  useEffect(() => {
+    mounted.current = true
+    const load = () => void refresh().catch(error => { if (mounted.current) setError(error) })
+    load()
+    const unsubscribe = subscribeToOutbox(load)
+    return () => { mounted.current = false; controller.current?.abort(); unsubscribe() }
+  }, [refresh])
   async function run(kind: 'prepare' | 'sync' | 'revoke', manual = true) {
     if (!http || running.current) return
     running.current = true; setBusy(true); setError(null); controller.current = new AbortController()

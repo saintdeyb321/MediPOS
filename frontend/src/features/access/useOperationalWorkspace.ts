@@ -1,3 +1,4 @@
+import { posOfflineEnabled } from '../../shared/api/posOffline'
 import { useEffect, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useLocation, useParams } from 'react-router'
@@ -24,6 +25,6 @@ export function useOperationalWorkspace() {
   const branches = useBranchDirectory(valid ? tenantId : '', session.data)
   // Recheck on every route, remount, focus and at least once per minute. This is presentation only;
   // every later business request still requires the backend's own authorization.
-  const access = useQuery({ queryKey: ['tenant', tenantId, branchId, 'access', session.data?.userId, session.data?.expiresAtUtc, pathname, visitNumber], queryFn: ({ signal }) => service.access(tenantId, branchId, signal), enabled: valid && Boolean(session.data), staleTime: 0, gcTime: 0, refetchOnReconnect: 'always', refetchOnMount: 'always', refetchInterval: 60_000 })
+  const access = useQuery({ queryKey: ['tenant', tenantId, branchId, 'access', session.data?.userId, session.data?.expiresAtUtc, pathname, visitNumber], queryFn: ({ signal }) => service.access(tenantId, branchId, signal), enabled: valid && Boolean(session.data), networkMode: posOfflineEnabled() ? 'always' : 'online', staleTime: 0, gcTime: 0, refetchOnReconnect: 'always', refetchOnMount: 'always', refetchInterval: 60_000 })
   return { tenantId, branchId, valid, tenants, branches, access, session }
 }

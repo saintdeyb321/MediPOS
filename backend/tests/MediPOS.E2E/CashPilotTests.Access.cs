@@ -1,5 +1,6 @@
 using MediPOS.Domain.Modules.AuditSupport;
 using MediPOS.Domain.Modules.IdentityAccess;
+using MediPOS.Infrastructure.Persistence;
 using MediPOS.IntegrationTests.Modules.IdentityAccess;
 using MediPOS.IntegrationTests.Modules.TenancyLicensing;
 using Microsoft.EntityFrameworkCore;
@@ -10,6 +11,9 @@ namespace MediPOS.E2E;
 
 public sealed partial class CashPilotTests
 {
+    internal static IQueryable<WorkSchedule> OvernightSchedules(MediPosDbContext context, Guid membership) =>
+        context.WorkSchedules.Where(row => row.MembershipId == membership && row.StartTime > row.EndTime);
+
     private async Task RunAccessAsync(BrowserHost host, IBrowserContext administrator, PostgreSqlFixture database,
         IdentityAccessTestSetup.Setup owner, IdentityAccessTestSetup.Setup destination, IBrowserContext outsideTenant, PilotTrace trace)
     {
@@ -80,7 +84,15 @@ public sealed partial class CashPilotTests
             var employee = await persisted.Memberships.SingleAsync(row => row.UserId == internalId, Token);
             Assert.Equal(TenantRole.Cashier, employee.Role);
             Assert.Equal(owner.BranchId, (await persisted.MembershipBranches.SingleAsync(row => row.MembershipId == employee.Id, Token)).BranchId);
-            Assert.Equal(7, await persisted.WorkSchedules.CountAsync(row => row.MembershipId == employee.Id && row.EndsNextDay, Token));
+            Assert.Equal(7, await OvernightSchedules(persisted, employee.Id).CountAsync(Token));
+            var schedule = await persisted.WorkSchedules.Where(row => row.MembershipId == employee.Id)
+                .Select(row => new { row.DayOfWeek, row.StartTime, row.EndTime }).ToArrayAsync(Token);
+            Assert.Equal(14, schedule.Length);
+            foreach (var day in Enum.GetValues<DayOfWeek>())
+            {
+                Assert.Single(schedule, row => row.DayOfWeek == day && row.StartTime == TimeOnly.MinValue && row.EndTime == new TimeOnly(12, 0));
+                Assert.Single(schedule, row => row.DayOfWeek == day && row.StartTime == new TimeOnly(12, 0) && row.EndTime == TimeOnly.MinValue);
+            }
             Assert.Equal(4, await persisted.AuditLogs.CountAsync(row => row.ActorId == internalId &&
                 (row.EntityId == employee.Id || row.EntityId == designation), Token));
         }

@@ -1,5 +1,21 @@
 # RFA2 · Validación conductual y persistencia
 
+<a id="run-47"></a>
+## RUN-47 · Access y continuidad POS de MB03
+
+Base `69aa72aa250cd7c9697b9074717d84246a0522a8` en `ci/postgres-diagnostics-8bc6b4c`. [B-02 46517311578](https://github.com/saintdeyb321/MediPOS/actions/runs/46517311578) acredita legacy/direct/pricing/opening/PWA en esa base. Access falla en `ACCESS_PERSISTENCE` tras superar ingreso y reclamo. La aprobación integral anterior de RUN-46 pertenece a otro SHA.
+
+| Frente | Evidencia diferencial |
+|---|---|
+| Access | RED real de EF/Npgsql con `ToQueryString`: EndsNextDay es unmapped. GREEN compila la consulta con `start_time > end_time`, filtrada por membresía y tenant. El piloto conserva la cuenta de 7 turnos nocturnos y verifica las 14 ventanas exactas por día, además de rol, sede, auditoría y sesiones. Formato E2E focal PASS, incluidos los tres diagnósticos del proxy. Read back PostgreSQL de horarios NOT_RUN local. |
+| C · Preparación y admisión | POS solo activa contingencia en la ruta canónica sin intención en URL, con ambos flags y ante pérdida de transporte. La lease local conserva cuenta, membresía, sede, caja e instalación. Se prepara tras verificación online, revalida sin extender por polling y puede acortar la vigencia. El shell deja pasar respuestas HTTP sin usarlas para autorizar la contingencia. |
+| C · Escrituras | La misma cerradura de navegador protege el cobro directo, la confirmación legacy y la cola POS. Si hay constancia incierta, solo se deja verificar el original. La reserva de saldos exactos se serializa con la escritura IndexedDB. RED: dos pestañas encolaban el último stock. GREEN: una sola entrada. F5 descarta edición, conserva el UUID confirmado localmente y reintenta el mismo payload. Revocación y cambio de cuenta aíslan saldos, eventos y recibos. |
+| C · Reconexión y E4 | El coordinador revalida autoridad, concilia por UUID y muestra conflictos/rechazos por ámbito. B-02 PWA conserva shell y aislamiento, incorpora preparación real, F5, pérdida de acuse/replay v2, ticket, conflicto entre dos instalaciones, revocación y lectura de efectos PG. El gate distingue PWA POS del shell. E4 NOT_RUN sin Docker. |
+
+**L1 PASS** 26 Vitest offline en su última ejecución, 78 Vitest de router/POS en verificación focal, 11 preflight .NET, 8 del verificador, build React con ambos flags y build .NET E2E, lint focal, formato focal, YAML y diff check. **RED esperados** traducción EF y reserva concurrente. **L2/L3 pendientes** Access PostgreSQL y aceptación PWA/Chromium/PostgreSQL del candidato. Falta ampliar E4 para reinicio de API, transición legacy v1→v2 en el mismo navegador y pérdida de acuse del checkout online seguida de uso offline. EXPLAIN/alertas reales siguen su gate anterior.
+
+**Siguiente acción** publicar un solo SHA, recoger B-02 automático y ejecutar Backend validation manual sobre ese SHA. Control MB02 y aceptación MB03 separados. Flags off. Producción NO-GO.
+
 <a id="run-46"></a>
 ## RUN-46 · Candidato para los dos pilotos pendientes
 

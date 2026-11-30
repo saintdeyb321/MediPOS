@@ -1,3 +1,4 @@
+import { posOfflineEnabled } from '../../shared/api/posOffline'
 import { useContext } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { AuthContext, RuntimeContext, WorkspaceContext } from './contexts'
@@ -15,5 +16,5 @@ export const useAuthState = () => useContext(AuthContext)
 export function useSession() {
   const { service } = useRuntime()
   const { expired } = useAuthState()
-  return useQuery({ queryKey: ['session'], queryFn: ({ signal }) => service.session(signal), enabled: !expired, staleTime: 0, refetchOnMount: false, refetchOnReconnect: 'always', refetchInterval: 60_000 })
+  return useQuery({ queryKey: ['session'], queryFn: ({ signal }) => service.session(signal), enabled: !expired, networkMode: posOfflineEnabled() ? 'always' : 'online', staleTime: 0, refetchOnMount: false, refetchOnReconnect: 'always', refetchInterval: 60_000 })
 }

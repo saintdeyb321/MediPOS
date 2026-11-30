@@ -1,3 +1,6 @@
+import { ApiError } from '../../shared/api/http'
+import { checkoutStorageKey, legacyConfirmationKey, posOfflineEnabled } from '../../shared/api/posOffline'
+import { requireReconciledOutbox } from '../offline'
 import { useState } from 'react'
 import { ApiErrorState, useRuntime, useWorkspace } from '../access'
 import { Button } from '../../shared/ui/Button'
@@ -23,7 +26,16 @@ export function DirectPaymentPanel({ direct, lines, cashId, open }: {
       line, expectedBasePrice: lines[index]!.basePrice,
       expectedConversion: lines[index]!.units.find(unit => unit.id === line.productUnitId && unit.isActive)!.conversionToBase,
     }))
-    void direct.submit((id, signal) => salesApi(http).checkout(workspace, cashId, reviewed, validation.payments, id, signal))
+    void direct.submit(async (id, signal) => {
+      if (posOfflineEnabled()) {
+        const { session, access, tenantId, branchId } = workspace
+        const key = checkoutStorageKey(session.userId, access.membershipId, tenantId, branchId)
+        if (localStorage.getItem(legacyConfirmationKey(key)) !== null) throw new ApiError(0, 'offline.online_sale_pending')
+        await requireReconciledOutbox({ userId: session.userId, membershipId: access.membershipId, tenantId, branchId })
+        if (signal.aborted) throw signal.reason
+      }
+      return salesApi(http).checkout(workspace, cashId, reviewed, validation.payments, id, signal)
+    })
   }
   return <section aria-label="Cobro directo">
     {direct.error != null && <ApiErrorState error={direct.error} title="Revisa el resultado del cobro" />}

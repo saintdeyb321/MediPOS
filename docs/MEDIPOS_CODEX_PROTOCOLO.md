@@ -1,4 +1,4 @@
-# MediPOS · Protocolo Codex ligero v1.0
+# MediPOS · Protocolo Codex ligero v1.1
 
 Vigente para Sol y Astra. Reduce contexto y retrabajo, no razonamiento, alcance funcional ni QA. Complementa AGENTS.md; no sustituye SPEC, ARCHITECTURE, ADR ni las decisiones aprobadas. El operador autoriza el trabajo; el paquete activo delimita qué modificar.
 
@@ -15,9 +15,17 @@ Vigente para Sol y Astra. Reduce contexto y retrabajo, no razonamiento, alcance 
 3. Al comenzar cada circuito y al terminar su prueba focal, actualiza una única sección `Ejecución activa` al inicio del CHECKPOINT existente (no duplicarla en cada sesión). Escribe inmediatamente tras un cambio importante, antes de una operación costosa o de abrir otro circuito. Formato de 6 líneas: SHA/base y diff local; circuito/estado; archivos/símbolos; evidencia PASS/FAIL/NOT_RUN y comando; bloqueo/riesgo; siguiente acción exacta. Conserva las secciones históricas y registra evidencia en VALIDATION una sola vez por corte. Actualiza otros docs canónicos solo cuando cambie un contrato o estado verificable.
 4. Si el contexto se hace grande, usa compactación nativa si está disponible o inicia otra sesión con el mismo paquete y checkpoint. No asumir acceso a un contador de tokens. No iniciar una segunda transformación crítica sin un punto coherente del primero. No esperar al último mensaje para persistir el avance. Continúa sin nuevo GO mientras el paquete lo autorice y no exista un bloqueo dependiente. Un límite de cuota puede interrumpir incluso un circuito corto: nunca prometer ahorro exacto.
 
+## Niveles de verificación
+
+- **L1.** Pruebas locales focalizadas por cambio. Compilar, comprobar tipos, lint y formato de los ámbitos afectados según riesgo.
+- **L2.** Integración selectiva según impacto. Verificar las fronteras de HTTP, navegador o PostgreSQL afectadas con el runner apropiado. Registrar NOT_RUN si no hay runner autorizado.
+- **L3.** Certificación integral al cierre de cada macrobloque y antes de aceptación o release. Ejecutar backend-validation y B-02 para el mismo SHA candidato, con cero fallos u omisiones y escenarios afectados realmente ejercitados.
+
+CI pendiente permite tareas independientes e implementación segura bajo flags desactivados. Bloquea aceptación, activación y producción. Un defecto demostrado bloquea el trabajo que dependa de la garantía afectada. Registrar SHA, entorno, nivel y resultado de cada evidencia. Los resultados de ancestros pertenecen a esos SHA.
+
 ## Invariantes y gates
 
-Mantén las reglas de AGENTS: arquitectura modular, tenant/rol/sede/licencia/turno y RLS, HTTPS/Origin/CSRF, decimal exacto, idempotencia y rollback, históricos y auditoría. Nunca relajar una aserción para pasar CI. DEV y main intactos; sin datos reales, migraciones operativas, bypass, instalaciones, Git mutante ni CI iniciado por Codex. El operador publica y ejecuta gates. PG/E4 sin runner autorizado = NOT_RUN; E2 no equivale a E4. Flags nuevos siguen opt-in hasta evidencia específica y GO. Gates integrales del candidato: backend-validation + B-02 mismo SHA, 0 fallos/omitidas, escenarios afectados realmente ejercitados. Producción NO-GO hasta certificación y autorización.
+Mantén las reglas de AGENTS: arquitectura modular, tenant/rol/sede/licencia/turno y RLS, HTTPS/Origin/CSRF, decimal exacto, idempotencia y rollback, históricos y auditoría. Nunca relajar una aserción para pasar CI. DEV y main intactos; sin datos reales, migraciones operativas, bypass, instalaciones, Git mutante ni CI iniciado por Codex. El operador publica y ejecuta gates. PG/E4 sin runner autorizado = NOT_RUN; E2 no equivale a E4. Flags nuevos siguen opt-in hasta evidencia específica y GO. Producción NO-GO hasta certificación y autorización.
 
 ## Salida breve
 

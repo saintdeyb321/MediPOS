@@ -1,3 +1,5 @@
+import { checkoutStorageKey, legacyConfirmationKey, posOfflineEnabled } from '../../shared/api/posOffline'
+import { requireReconciledOutbox } from '../offline'
 import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useRuntime, useWorkspace } from '../access'
@@ -18,6 +20,11 @@ export function useSaleCheckout(draft: DraftController) {
   const mounted = useRef(true)
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; controller.current?.abort() } }, [])
   const sale = draft.server
+  const checkoutKey = checkoutStorageKey(session.userId, access.membershipId, tenantId, branchId)
+  const legacyKey = legacyConfirmationKey(checkoutKey)
+  function clearLegacyConfirmation(saleId: string) {
+    if (posOfflineEnabled() && localStorage.getItem(legacyKey) === saleId) localStorage.removeItem(legacyKey)
+  }
   const terminal = sale?.status === 'confirmed' || sale?.status === 'voided'
   const ticket = useQuery({ queryKey: scopedKey({ tenantId, branchId }, 'ticket', session.userId, access.membershipId, sale?.saleId, sale?.status, sale?.version),
     queryFn: ({ signal }) => {
@@ -29,6 +36,7 @@ export function useSaleCheckout(draft: DraftController) {
     const state = await draft.refresh()
     if (!mounted.current || !state) return false
     if (state.status === 'voided' || state.status === 'confirmed' && !expectVoid) {
+      clearLegacyConfirmation(state.saleId)
       draft.markCheckout(false); setError(null)
       setNotice(state.status === 'confirmed' ? 'Venta confirmada en el servidor. Consulta su ticket interno; no repitas el cobro.' : 'La venta está anulada. No puede cobrarse de nuevo.')
       // Refresh only this branch's commercial reads; no mutation is retried.
@@ -61,10 +69,28 @@ export function useSaleCheckout(draft: DraftController) {
   }
   async function confirm(payments: SalePaymentInput[]) {
     if (!http || !sale || !draft.canCheckout || denied || running.current) return
+    if (!posOfflineEnabled()) return confirmOriginal(sale, payments)
+    try {
+      if (!navigator.locks) throw new Error('El navegador no permite coordinar la venta entre pestañas.')
+      await navigator.locks.request(checkoutKey, { ifAvailable: true }, async lock => {
+        if (!lock || localStorage.getItem(checkoutKey) !== null || localStorage.getItem(legacyKey) !== null)
+          throw new ApiError(0, 'offline.online_sale_pending')
+        await requireReconciledOutbox({ userId: session.userId, membershipId: access.membershipId, tenantId, branchId })
+        if (!mounted.current) return
+        localStorage.setItem(legacyKey, sale.saleId)
+        await confirmOriginal(sale, payments)
+      })
+    } catch (failure) {
+      if (mounted.current) setError(failure)
+    }
+  }
+
+  async function confirmOriginal(original: NonNullable<typeof sale>, payments: SalePaymentInput[]) {
+    if (!http) return
     running.current = true; setBusy(true); setError(null); setNotice(''); draft.markCheckout(true)
     controller.current = new AbortController()
     try {
-      await salesApi(http).confirm({ tenantId, branchId }, sale.saleId, sale.version, payments, controller.current.signal)
+      await salesApi(http).confirm({ tenantId, branchId }, original.saleId, original.version, payments, controller.current.signal)
       if (!mounted.current) return
       if (!await reconcile() && mounted.current) setNotice('El servidor respondió al envío, pero falta verificar el estado. Consulta esta misma venta; no vuelvas a cobrar.')
     } catch (failure) {
@@ -74,7 +100,7 @@ export function useSaleCheckout(draft: DraftController) {
       if (definite && (failure.status === 401 || failure.status === 403)) setDenied(true)
       const completed = await reconcile()
       if (!mounted.current) return
-      if (!completed && definite) draft.markCheckout(false)
+      if (!completed && definite) { clearLegacyConfirmation(original.saleId); draft.markCheckout(false) }
       if (!completed && !definite) setNotice('Resultado incierto. Incluso si una lectura aún muestra borrador, la petición puede seguir en curso. Solo consulta el mismo registro; no repitas el envío.')
     } finally { running.current = false; if (mounted.current) setBusy(false) }
   }

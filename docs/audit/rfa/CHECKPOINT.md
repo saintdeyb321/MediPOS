@@ -2,12 +2,12 @@
 
 ## Ejecución activa
 
-- **MB02_CANDIDATO_PILOTOS.** Base `277fc41794e5141cbb7aab7e0d64f22c581ba3d4`, rama `ci/postgres-diagnostics-8bc6b4c`. Árbol inicial limpio. Evidencia CI de entrada y diferencial en [RUN-46](VALIDATION.md#run-46).
-- Opening cerrado localmente en CashPilotTests.Opening.cs: RED por dos etiquetas al buscar lote en Chrome con React compilado; GREEN exacto, ruta correcta, precisión y cero escrituras antes de revisión. Manual/XLSX 2 PASS, 17 fuera del filtro.
-- Access cerrado localmente en BrowserHost, BrowserPreflightTests y CashPilotTests.Access: RED con gestor OIDC dinámico preexistente; GREEN con registro temprano, PKCE por callback y diagnóstico de inicio/intercambio/sesión/directorio/persistencia. HTTPS Chrome/Playwright sintético 1/1 y autenticación HTTP 6/6.
-- Build E2E y frontend, preflight 10/10 y diff check PASS. Formato focal del proyecto E2E FAIL con tres WHITESPACE preexistentes en el bloque de proxy intacto. La base acredita formato integral de backend.
-- E4 Opening y Access NOT_RUN sin Docker; verificador XML intacto. Flags off. POS offline y MB04 pendientes del Control MB02. Producción NO-GO.
-- Siguiente acción: el operador publica un único SHA. Recoger B-02 automático por archivos E2E y disparar Backend validation manual sobre el mismo SHA. Exigir Opening/Access PASS y conservar gate integral sin omisiones.
+- **MB03_PARCIAL_CON_BLOQUEOS** sobre `69aa72aa250cd7c9697b9074717d84246a0522a8`, rama diagnóstica, árbol inicial limpio. L1/L2/L3 en protocolo v1.1. [RUN-47](VALIDATION.md#run-47).
+- Access corregido en CashPilotTests.Access/BrowserPreflight: EF RED en EndsNextDay → GREEN StartTime > EndTime. 11 preflight PASS y formato E2E PASS. Horarios persistidos NOT_RUN local.
+- C bajo flags: IntegratedPos, workflow, storage y WorkspaceOutboxSync integran preparación, POS en la misma ruta, cola durable, stock conservador, recuperación y conflictos. Cobro directo y legacy bloquean duplicaciones de la intención original.
+- L1 PASS: 26 Vitest offline, 78 router/POS en verificación focal, 8 tests del verificador, build React opt-in y .NET E2E, lint, formato, YAML y diff check.
+- E4 NOT_RUN sin Docker. Piloto PWA POS preparado; pendientes variantes de reinicio API, upgrade v1/v2 en mismo navegador y pérdida de acuse online durante transición. EXPLAIN/alertas reales pendientes. Flags off. Producción NO-GO.
+- Siguiente acción: operador publica un SHA, recoge B-02 automático y ejecuta Backend validation manual sobre ese SHA. Exigir Access y PWA POS más controles originales. No activar ni iniciar MB04.
 
 ## MB02 · Control integrado
 

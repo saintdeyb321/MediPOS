@@ -36,11 +36,13 @@ public sealed partial class CashPilotTests(ITestOutputHelper output)
             await database.StartForBrowserAsync();
             trace.Enter("SETUP_HOST");
             await using var host = new BrowserHost();
-            await host.StartAsync(database, build, Token, pricing: mode == "pricing", access: mode == "access", serviceWorkerPilot: mode == "pwa");
+            await host.StartAsync(database, build, Token, pricing: mode is "pricing" or "pwa", access: mode == "access", serviceWorkerPilot: mode == "pwa");
             output.WriteLine($"B02 POSTGRES {database.BrowserServerVersion} ORIGIN {host.Origin} ROLE medipos_test_runtime");
             if (mode == "pwa")
             {
                 await RunServiceWorkerAsync(host, trace);
+                await RunIntegratedOfflinePosAsync(host, database, trace);
+                output.WriteLine("B02 PWA PASS");
                 return;
             }
             trace.Enter("SETUP_SEED");

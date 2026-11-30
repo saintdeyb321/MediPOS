@@ -1,3 +1,4 @@
+import { stringifyExactJson } from '../../shared/api/exactJson'
 import { IDBFactory } from 'fake-indexeddb'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { leaseValid, offlineStorage, scopeKey } from './storage'
@@ -76,4 +77,29 @@ it('blocks cache use even when IndexedDB cleanup fails and only fresh online pre
   vi.stubGlobal('indexedDB', factory); await expect(offlineStorage.catalog(l)).rejects.toThrow()
   await offlineStorage.prepare({ ...l, nonce: crypto.randomUUID() }, [item()], true)
   expect(await offlineStorage.lease()).not.toBeNull()
+})
+
+it('reserves the last downloaded stock atomically across two tabs using the same lease', async () => {
+  const l = lease(); const product = item()
+  product.stock!.sellableStockBase = n('0.500000000001')
+  await offlineStorage.prepare(l, [product], true)
+  const line = { businessProductId: product.businessProductId, productUnitId: id(9),
+    quantity: n('0.500000000001'), conversionToBaseSnapshot: n('1'), unitPriceSnapshot: n('1'), priceKind: 'retail' as const }
+  const first = { ...envelope(), payload: stringifyExactJson({ lines: [line] }) }
+  const second = { ...first, eventId: id(80) }
+  const results = await Promise.allSettled([
+    offlineStorage.enqueue(l, first, Date.now(), [line]),
+    offlineStorage.enqueue(l, second, Date.now(), [line]),
+  ])
+  expect(results.map(result => result.status).sort()).toEqual(['fulfilled', 'rejected'])
+  expect(await offlineStorage.outbox(l)).toHaveLength(1)
+})
+
+it('shortens a revalidated lease atomically and never extends it', async () => {
+  const l = lease()
+  await offlineStorage.prepare(l, [item()], true)
+  const shortened = await offlineStorage.limitLease(l, l.expiresAt - 1000)
+  expect(shortened.expiresAt).toBe(l.expiresAt - 1000)
+  expect((await offlineStorage.limitLease(l, l.expiresAt + 1000)).expiresAt).toBe(shortened.expiresAt)
+  await expect(offlineStorage.limitLease({ ...l, nonce: crypto.randomUUID() }, shortened.expiresAt)).rejects.toThrow()
 })

@@ -6,6 +6,7 @@ import { DateText } from '../../shared/ui/DateText'
 import { PageHeader } from '../../shared/ui/PageHeader'
 import { EmptyState } from '../../shared/ui/States'
 import { useRuntime } from '../access'
+import { checkoutStorageKey, legacyConfirmationKey, posOfflineEnabled } from '../../shared/api/posOffline'
 import { Button } from '../../shared/ui/Button'
 import { Panel } from '../../shared/ui/Panel'
 import { Notice } from '../../shared/ui/Notice'
@@ -13,15 +14,18 @@ import { TextField } from '../../shared/ui/TextField'
 import { priceFor } from '../../shared/api/presentationPricing'
 import { decimalLabel } from '../../shared/api/decimal'
 import type { CatalogItem } from './api'
-import { leaseValid, offlineStorage } from './storage'
+import { leaseValid, offlineStorage, subscribeToOutbox } from './storage'
 import type { OfflineLease, OutboxRow } from './storage'
-import { offlineAmounts, queueOfflineSale, synchronizeOutbox } from './workflow'
+import { offlineAmounts, queueOfflineSale, queuePosOfflineSale, synchronizeOutbox } from './workflow'
 import type { OfflineCartLine } from './workflow'
 import { OutboxTable } from './OfflinePage'
 
-// Separate contingency entry: it never bypasses the online SessionGate or calls online sale confirmation.
-export function ContingencyPage() {
+type PosScope = { tenantId: string; branchId: string; userId?: string; membershipId?: string }
+export function ContingencyPage({ posScope, onQueued }: { posScope?: PosScope; onQueued?: () => void } = {}) {
   const { http, service } = useRuntime()
+  const { tenantId, branchId, userId, membershipId } = posScope ?? {}
+  const integrated = posOfflineEnabled()
+  const submit = useRef<AbortController | null>(null)
   const [lease, setLease] = useState<OfflineLease | null>(null); const [items, setItems] = useState<CatalogItem[]>([]); const [rows, setRows] = useState<OutboxRow[]>([])
   const [ready, setReady] = useState(false); const [error, setError] = useState(''); const [query, setQuery] = useState(''); const [lines, setLines] = useState<OfflineCartLine[]>([])
   const [method, setMethod] = useState('cash'); const [payment, setPayment] = useState(''); const [reviewed, setReviewed] = useState(false); const [busy, setBusy] = useState(false); const writing = useRef(false); const alive = useRef(true)
@@ -38,6 +42,11 @@ export function ContingencyPage() {
           if (active) { setLease(null); setItems([]); setRows([]); setLines([]) }
           return
         }
+        if (tenantId && (current.tenantId !== tenantId || current.branchId !== branchId ||
+          userId && current.userId !== userId || membershipId && current.membershipId !== membershipId)) {
+          setLease(null); setItems([]); setRows([]); setLines([])
+          return
+        }
         await offlineStorage.touch(current)
         const catalog = await offlineStorage.catalog(current); const outbox = await offlineStorage.outbox(current)
         if (active) {
@@ -48,12 +57,11 @@ export function ContingencyPage() {
       finally { running = false; if (active) setReady(true) }
     }
     void refresh(); const timer = window.setInterval(() => void refresh(), 2000)
-    const channel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('medipos-contingency-v1') : null
-    if (channel) channel.onmessage = () => { void refresh() }
-    return () => { active = false; alive.current = false; clearInterval(timer); channel?.close() }
-  }, [])
+    const unsubscribe = subscribeToOutbox(() => void refresh())
+    return () => { active = false; alive.current = false; submit.current?.abort(); clearInterval(timer); unsubscribe() }
+  }, [tenantId, branchId, userId, membershipId])
   useEffect(() => {
-    if (!lease || !http) return
+    if (!lease || !http || posScope) return
     const abort = new AbortController(); let running = false
     const sync = async () => {
       if (!navigator.onLine || running || abort.signal.aborted) return
@@ -66,7 +74,7 @@ export function ContingencyPage() {
     return () => { abort.abort(); clearInterval(timer); window.removeEventListener('online', sync) }
   // Lease identity stays fixed while touch refreshes its observed clock.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lease?.nonce, http, service])
+  }, [lease?.nonce, http, service, posScope])
   let total = ''; let invalid = ''
   try { if (lines.length) total = decimalLabel(offlineAmounts(lines, lease?.catalogVersion ?? 1).total, 2) } catch (failure) { invalid = failure instanceof Error ? failure.message : 'Carrito inválido.' }
   const matches = items.filter(item => {
@@ -78,19 +86,34 @@ export function ContingencyPage() {
     if (!lease || writing.current || !reviewed || !lines.length || invalid) return
     writing.current = true; setBusy(true); setError('')
     try {
-      await queueOfflineSale(lease, lines, method, payment)
-      const pending = await offlineStorage.outbox(lease)
-      if (alive.current) { setRows(pending); setLines([]); setPayment(''); setReviewed(false) }
+      const controller = new AbortController(); submit.current = controller
+      if (integrated) await queuePosOfflineSale(lease, lines, method, payment, service, controller.signal)
+      else await queueOfflineSale(lease, lines, method, payment)
+      // The durable event already exists. A later read error must never leave the form ready to resend it.
+      if (alive.current) { setLines([]); setPayment(''); setReviewed(false); onQueued?.() }
+      try {
+        const pending = await offlineStorage.outbox(lease)
+        if (alive.current) setRows(pending)
+      } catch {
+        if (alive.current) setError('La venta quedó guardada como pendiente. Consulta la cola local antes de continuar.')
+      }
     } catch (failure) { if (alive.current) setError(failure instanceof Error ? failure.message : 'No se pudo guardar en la cola local.') }
-    finally { writing.current = false; if (alive.current) setBusy(false) }
+    finally { submit.current = null; writing.current = false; if (alive.current) setBusy(false) }
   }
-  return <main className="operations contingency-workspace"><PageHeader title="POS de contingencia" icon={HardDriveDownload} eyebrow="" />
+  const key = lease && checkoutStorageKey(lease.userId, lease.membershipId, lease.tenantId, lease.branchId)
+  let pendingOnline = false
+  if (integrated && key) {
+    try { pendingOnline = localStorage.getItem(key) !== null || localStorage.getItem(legacyConfirmationKey(key)) !== null }
+    catch { pendingOnline = true }
+  }
+  return <main className="operations contingency-workspace"><PageHeader title={posScope ? 'Punto de venta sin conexión' : 'POS de contingencia'} icon={HardDriveDownload} eyebrow="" />
+    {pendingOnline && <Notice tone="warning">Cobro original por conciliar. Reconecta antes de guardar otra venta.</Notice>}
     {lease && <Notice tone="warning">Las ventas quedan pendientes en este navegador. El servidor verifica permisos, caja y existencias al sincronizar.</Notice>}
     {!ready && <p role="status">Leyendo preparación local…</p>}{error && <p role="alert">{error}</p>}
     {ready && !lease && <DataSection><EmptyState title="No hay una preparación vigente"
-      description="Ingresa con Google, abre tu caja y prepara la contingencia en la sucursal."
+      description={posScope ? "Reconecta, verifica tu cuenta y abre tu caja para que el POS prepare la contingencia." : "Ingresa con Google, abre tu caja y prepara la contingencia en la sucursal."}
       action={<Link to="/" className="button primary">Ingresar con conexión</Link>} /></DataSection>}
-    {lease && <><Panel><div className="operation-body"><h2>{lease.tenantName} · {lease.branchName}</h2><p>Vence <DateText value={new Date(lease.expiresAt).toISOString()} />. Catálogo preparado <DateText value={new Date(lease.preparedAt).toISOString()} />. Los precios y las cantidades reflejan esa descarga.</p><Link to={`/boticas/${lease.tenantId}/sucursales/${lease.branchId}/sincronizacion`}>Volver a sincronización</Link><Button variant="quiet" onClick={() => { void offlineStorage.lock().then(() => { setLease(null); setItems([]); setRows([]); setLines([]) }) }}>Bloquear contingencia local</Button></div></Panel>
+    {lease && <><Panel><div className="operation-body"><h2>{lease.tenantName} · {lease.branchName}</h2><p>Vence <DateText value={new Date(lease.expiresAt).toISOString()} />. Catálogo preparado <DateText value={new Date(lease.preparedAt).toISOString()} />. Los precios y las cantidades reflejan esa descarga.</p>{!posScope && <Link to={`/boticas/${lease.tenantId}/sucursales/${lease.branchId}/sincronizacion`}>Volver a sincronización</Link>}<Button variant="quiet" onClick={() => { void offlineStorage.lock().then(() => { setLease(null); setItems([]); setRows([]); setLines([]) }) }}>Bloquear contingencia local</Button></div></Panel>
       <Panel><div className="operation-body"><TextField label="Buscar en catálogo descargado" value={query} onChange={event => setQuery(event.target.value)} />
         {query.trim().length >= 2 && !matches.length && <p>No hay coincidencias en el catálogo descargado.</p>}
         {matches.map(item => <section key={item.businessProductId}><h3>{item.product?.name}</h3><p>{item.product?.medicine?.activeIngredients.join(' + ')} · {item.product?.medicine?.normalizedStrength} · {item.product?.medicine?.dosageForm}</p><p>Precio por unidad base: S/ {decimalLabel(item.product!.retailPrice, 2)} · stock orientativo base: {item.stock && decimalLabel(item.stock.sellableStockBase)}</p>
@@ -107,7 +130,7 @@ export function ContingencyPage() {
       </div></Panel>
       <Panel><div className="operation-body"><h2>Carrito local de contingencia</h2>{lines.map((line, index) => <section key={line.item.businessProductId + '/' + line.unitId + '/' + (line.priceKind ?? 'retail')}><p>{line.item.product?.name} · {line.item.product?.units.find(unit => unit.productUnitId === line.unitId)?.name}</p><TextField label={`Cantidad ${index + 1}`} value={line.quantity} inputMode="decimal" disabled={busy} onChange={event => { setReviewed(false); setLines(current => current.map((row, i) => i === index ? { ...row, quantity: event.target.value } : row)) }} /><Button variant="quiet" disabled={busy} onClick={() => { setReviewed(false); setLines(current => current.filter((_, i) => i !== index)) }}>Quitar línea {index + 1}</Button></section>)}
         {invalid && <p role="alert">{invalid}</p>}{total && <p>Total provisional: S/ {total}</p>}<label>Medio declarado<select value={method} disabled={busy} onChange={event => { setMethod(event.target.value); setReviewed(false) }}>{[['cash', 'Efectivo'], ['yape', 'Yape'], ['plin', 'Plin'], ['card', 'Tarjeta'], ['transfer', 'Transferencia']].map(([v, label]) => <option key={v} value={v}>{label}</option>)}</select></label>
-        <TextField label="Importe declarado, sin procesamiento externo" value={payment} disabled={busy} inputMode="decimal" onChange={event => { setPayment(event.target.value); setReviewed(false) }} /><label><input type="checkbox" disabled={busy} checked={reviewed} onChange={event => setReviewed(event.target.checked)} /> Revisé el importe y autorizo guardar este evento pendiente y sincronizarlo al recuperar conexión con esta misma cuenta verificada. No es una confirmación del servidor.</label><Button disabled={busy || !reviewed || !total || Boolean(invalid)} onClick={() => void queue()}>Guardar una vez en outbox local</Button>
+        <TextField label="Importe declarado, sin procesamiento externo" value={payment} disabled={busy} inputMode="decimal" onChange={event => { setPayment(event.target.value); setReviewed(false) }} /><label><input type="checkbox" disabled={busy} checked={reviewed} onChange={event => setReviewed(event.target.checked)} /> Revisé el importe y autorizo guardar este evento pendiente y sincronizarlo al recuperar conexión con esta misma cuenta verificada. No es una confirmación del servidor.</label><Button disabled={busy || pendingOnline || !reviewed || !total || Boolean(invalid)} onClick={() => void queue()}>Guardar una vez en outbox local</Button>
       </div></Panel><Panel><OutboxTable rows={rows} /></Panel></>}
   </main>
 }

@@ -41,6 +41,10 @@ class EvidenceTests(unittest.TestCase):
                 with self.subTest(offset=offset):
                     self.assertIsNotNone(inspect(report(damaged), SHA, "legacy", 0)[1])
 
+    def test_pwa_shell_alone_cannot_certify_the_offline_sale(self):
+        lines = [line for line in evidence("pwa") if "PWA POS" not in line]
+        self.assertEqual("EXPECTED_UNIQUE_MARKER B02 PWA POS START", inspect(report(lines), SHA, "pwa", 0)[1])
+
     def test_wrong_checkout_build_mode_and_database_fail(self):
         lines = evidence("pwa")
         changed = [

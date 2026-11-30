@@ -59,7 +59,7 @@ Para añadir recorridos L-06A–I, reutilizar `BrowserHost` y los escenarios de 
 
 ### Piloto aislado con Service Worker
 
-El workflow incluye el modo pwa. Para diagnosticarlo por separado, reutiliza el runner efímero, Chromium, Docker y un build legacy del mismo SHA. Desde backend, con el directorio absoluto del build en MEDIPOS_E2E_BUILD y el SHA en MEDIPOS_E2E_SHA:
+El workflow incluye el modo pwa. Para diagnosticarlo por separado, reutiliza el runner efímero, Chromium, Docker y un build del mismo SHA con VITE_MB02_DIRECT_POSTING=true y VITE_MB03_POS_OFFLINE=true. Desde backend, con el directorio absoluto del build en MEDIPOS_E2E_BUILD y el SHA en MEDIPOS_E2E_SHA:
 
 ```bash
 export MEDIPOS_E2E_MODE=pwa
@@ -70,4 +70,4 @@ dotnet tests/MediPOS.E2E/bin/Debug/net10.0/MediPOS.E2E.dll -xml "$evidence_dir/t
 python3 tests/MediPOS.E2E/b02_evidence.py "$evidence_dir/test.xml" "$MEDIPOS_E2E_SHA" "$MEDIPOS_E2E_MODE" "$status"
 ```
 
-Para aprobar este recorrido, comprueba el SHA, hash del build, modo, motor y runtime en el resumen. Este modo instala el worker real, prueba fallback sin conectividad y rechaza salidas a otro puerto. Usa un proxy sumidero, el único origen efímero y una clave TLS sintética fijada. Un contexto nuevo debe carecer de esa caché. La aceptación del checkout offline integrado se incorpora después del Control MB02.
+Para aprobar este recorrido, comprueba el SHA, hash del build, modo, motor y runtime en el resumen. Este modo instala el worker real, prueba fallback sin conectividad y rechaza salidas a otro puerto. Usa un proxy sumidero, el único origen efímero y una clave TLS sintética fijada. Un contexto nuevo debe carecer de esa caché. El modo también exige PWA POS START/PASS con preparación automática, F5, pérdida de acuse, replay, conflicto de stock entre dos instalaciones, revocación y efectos leídos en PostgreSQL.
