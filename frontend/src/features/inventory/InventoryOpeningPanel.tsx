@@ -108,7 +108,7 @@ export function InventoryOpeningPanel({ blocked }: { blocked: boolean }) {
       <table><caption>Filas revisadas antes de registrar existencias</caption>
         <thead><tr><th>Código</th><th>Cantidad base</th><th>Costo base</th><th>Lote</th><th>Vence</th><th>Acción</th></tr></thead>
         <tbody>{rows.map((row, index) => <tr key={JSON.stringify([index, row.productCode, row.batchNumber, row.expirationDate])}>
-          <td>{row.productCode}</td><td>{decimalLabel(row.quantityBase)}</td><td>{decimalLabel(row.unitCostBase, 2)}</td>
+          <td>{row.productCode}</td><td>{decimalLabel(row.quantityBase)}</td><td>{decimalLabel(row.unitCostBase, 4)}</td>
           <td>{row.batchNumber ?? '—'}</td><td>{row.expirationDate ?? '—'}</td><td><Button variant="quiet" disabled={disabled}
             onClick={() => setRows(current => current.filter((_, position) => position !== index))}>Quitar fila {index + 1}</Button></td>
         </tr>)}</tbody>

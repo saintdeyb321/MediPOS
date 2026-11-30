@@ -6,6 +6,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Include="../Common/SyntheticOidcProvider.cs" Link="SyntheticOidcProvider.cs" />
     <Compile Include="..\Fixtures\PlatformSessionFixture.cs" Link="Fixtures\PlatformSessionFixture.cs" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.10.1" />
     <PackageReference Include="PdfPig" Version="0.1.14" />

@@ -1,6 +1,6 @@
 import { refocus } from '../../test/refocus'
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
-import { expect, it } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import { id, json, lot, mountOperation, n, operationServer, time, workspace } from '../../test/operations'
 import { InventoryPage } from './InventoryPage'
 
@@ -140,4 +140,47 @@ it('aborts reads on context change without leaking the previous branch stock', a
   view.changeContext({ ...workspace, branchId: id(99), branch: { ...workspace.branch, id: id(99), name: 'Otra sede unitaria', createdAt: time } })
   expect(signal!.aborted).toBe(true); await act(async () => { finish() })
   expect(screen.queryByRole('cell', { name: '999.1234' })).not.toBeInTheDocument(); expect(fake.writes()).toHaveLength(0)
+})
+
+afterEach(() => { vi.unstubAllGlobals(); localStorage.clear() })
+
+it.each(['manual', 'workbook'])('uses the same exact opening document for %s rows', async (source) => {
+  vi.stubGlobal('navigator', Object.assign(Object.create(navigator), {
+    locks: { request: async (_key: string, _options: unknown, work: (lock: object) => Promise<void>) => work({}) },
+  }))
+  const fake = operationServer()
+  const previous = fake.fetcher.getMockImplementation()!
+  const row = { productCode: '0001', quantityBase: n('12.125000000001'), unitCostBase: n('0.5'), batchNumber: '0007', expirationDate: '2027-12-31' }
+  fake.fetcher.mockImplementation(async (path, options) => {
+    if (String(path).endsWith('/openings/preview')) return json([row])
+    if (String(path).endsWith('/openings')) return json({ id: id(60) }, 201)
+    return previous(path, options)
+  })
+  mountOperation(fake, <InventoryPage />)
+  fireEvent.click(await screen.findByText('Registrar existencias iniciales'))
+  if (source === 'manual') {
+    fireEvent.click(screen.getByText('Agregar filas manualmente'))
+    for (const [label, value] of [['Código del producto', row.productCode], ['Cantidad inicial en unidades base', row.quantityBase.literal],
+      ['Costo por unidad base', row.unitCostBase.literal], ['Lote de apertura', row.batchNumber], ['Vencimiento del lote de apertura', row.expirationDate]] as const)
+      fireEvent.change(screen.getByLabelText(label), { target: { value } })
+    fireEvent.click(screen.getByRole('button', { name: 'Agregar al conteo' }))
+  } else {
+    fireEvent.change(screen.getByLabelText('Archivo de existencias iniciales'), { target: {
+      files: [new File(['synthetic workbook transport'], 'opening.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })],
+    } })
+  }
+  const review = await screen.findByRole('table', { name: 'Filas revisadas antes de registrar existencias' })
+  expect(within(review).getByRole('cell', { name: '0.5000' })).toBeInTheDocument()
+  expect(fake.writes().filter(([path]) => String(path).endsWith('/openings'))).toHaveLength(0)
+  const confirm = screen.getByRole('button', { name: 'Confirmar ingreso de existencias iniciales' })
+  expect(confirm).toBeDisabled()
+  fireEvent.change(screen.getByLabelText('Referencia del conteo o documento de apertura'), { target: { value: 'Conteo verificado' } })
+  fireEvent.click(confirm)
+  fireEvent.click(confirm)
+  await screen.findByRole('button', { name: 'Actualizar inventario con la apertura confirmada' })
+  const [request] = fake.writes().filter(([path]) => String(path).endsWith('/openings'))
+  expect(fake.writes().filter(([path]) => String(path).endsWith('/openings'))).toHaveLength(1)
+  expect(request?.[1]?.body).toBe('{"reference":"Conteo verificado","rows":[{"productCode":"0001","quantityBase":12.125000000001,"unitCostBase":0.5,"batchNumber":"0007","expirationDate":"2027-12-31"}]}')
+  expect(new Headers(request?.[1]?.headers).get('Idempotency-Key')).toMatch(/^[0-9a-f-]{36}$/)
+  expect(fake.writes().filter(([path]) => String(path).endsWith('/purchases'))).toHaveLength(0)
 })

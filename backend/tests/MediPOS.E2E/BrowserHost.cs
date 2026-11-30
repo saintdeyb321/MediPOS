@@ -6,6 +6,7 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using MediPOS.Api.Authentication;
 using MediPOS.IntegrationTests.Modules.TenancyLicensing;
+using MediPOS.TestSupport;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
@@ -15,6 +16,7 @@ using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
+using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Playwright;
@@ -32,6 +34,7 @@ internal sealed class BrowserHost : IAsyncDisposable
     private IBrowser? _browser;
     private TcpListener? _deadProxy;
     private X509Certificate2? _certificate;
+    private SyntheticOidcProvider? _identityProvider;
 
     internal string Origin { get; private set; } = "";
 
@@ -61,15 +64,15 @@ internal sealed class BrowserHost : IAsyncDisposable
         var build = Environment.GetEnvironmentVariable("MEDIPOS_E2E_BUILD");
         var sha = Environment.GetEnvironmentVariable("MEDIPOS_E2E_SHA");
         var mode = Environment.GetEnvironmentVariable("MEDIPOS_E2E_MODE");
-        if (mode is not ("legacy" or "direct"))
-            throw new InvalidOperationException("B-02 requires the legacy or direct build mode.");
+        if (mode is not ("legacy" or "direct" or "pricing" or "opening" or "access"))
+            throw new InvalidOperationException("B-02 requires the legacy, direct, pricing, opening or access build mode.");
         if (build is null || !Path.IsPathFullyQualified(build) || !File.Exists(Path.Combine(build, "index.html")) ||
             !Directory.Exists(Path.Combine(build, "assets")) || sha is null || sha.Length != 40 || !sha.All(Uri.IsHexDigit))
             throw new InvalidOperationException("B-02 requires an explicit frontend build directory and checkout SHA.");
         return (build, sha, mode);
     }
 
-    internal async Task StartAsync(PostgreSqlFixture database, string build, CancellationToken token)
+    internal async Task StartAsync(PostgreSqlFixture database, string build, CancellationToken token, bool pricing = false, bool access = false)
     {
         var reserve = new TcpListener(IPAddress.Loopback, 0);
         reserve.Start();
@@ -78,6 +81,7 @@ internal sealed class BrowserHost : IAsyncDisposable
         if (port < 1024 || port is 7243 or 7343 or 7443)
             throw new InvalidOperationException("B-02 requires an ephemeral API port outside operational addresses.");
         Origin = $"https://localhost:{port}";
+        if (access) _identityProvider = new(Origin + "/auth/google/callback");
         var content = _root.CreateSubdirectory("content").FullName;
         var keys = _root.CreateSubdirectory("keys").FullName;
         var certificatePath = Path.Combine(_root.FullName, "keys.pfx");
@@ -99,7 +103,10 @@ internal sealed class BrowserHost : IAsyncDisposable
             "--PublishedFrontend:Enabled=true", "--PublishedFrontend:RootPath=" + build, "--LocalFrontend:Enabled=false",
             "--TenantApi:Enabled=true", "--PlatformAdministration:Enabled=false", "--PlatformApi:Enabled=false",
             "--Notifications:ExpirationAlerts:Enabled=false",
-            "--Authentication:Google:Enabled=true", "--Authentication:Google:ClientId=synthetic-b02.apps.googleusercontent.com",
+            $"--Commerce:PresentationPricing:Enabled={pricing}",
+            "--Authentication:Google:Enabled=true", "--Authentication:Google:ClientId=" + SyntheticOidcProvider.ClientId,
+            $"--Authentication:Google:PreauthorizedEmployeeInvitations={access}",
+            $"--Authentication:Google:ExtendedPrivilegedSessions={access}",
             "--Authentication:Google:ClientSecret=" + Guid.NewGuid().ToString("N"),
             "--Authentication:Google:PublicOrigin=" + Origin, "--Authentication:Google:HttpsMode=Direct",
             "--Authentication:Google:DataProtection:KeyRingPath=" + keys,
@@ -111,7 +118,12 @@ internal sealed class BrowserHost : IAsyncDisposable
             services.Configure<KestrelServerOptions>(options => options.Listen(IPAddress.Loopback, port, listen => listen.UseHttps(_certificate)));
             services.ConfigureHttpClientDefaults(client => client.ConfigurePrimaryHttpMessageHandler(() => new DenyExternalHttp()));
             services.PostConfigure<OpenIdConnectOptions>(GoogleAuthenticationRegistration.GoogleScheme,
-                options => options.Backchannel = new HttpClient(new DenyExternalHttp()));
+                options =>
+                {
+                    options.Backchannel = _identityProvider is { } provider
+                        ? new HttpClient(provider, disposeHandler: false) : new HttpClient(new DenyExternalHttp());
+                    if (_identityProvider is not null) options.Configuration = _identityProvider.Configuration();
+                });
         });
         _app.MapPost("/auth/b02-session", IssueSessionAsync);
         await _app.StartAsync(token);
@@ -156,6 +168,34 @@ internal sealed class BrowserHost : IAsyncDisposable
 
     internal bool IsTestOrigin(string url) => Uri.TryCreate(url, UriKind.Absolute, out var uri) &&
         uri.UserInfo.Length == 0 && uri.GetLeftPart(UriPartial.Authority) == Origin;
+
+    internal async Task SignInThroughCallbackAsync(IBrowserContext browser, string subject, string email, bool verified)
+    {
+        var provider = _identityProvider ?? throw new InvalidOperationException("The synthetic provider is disabled.");
+        provider.Subject = subject;
+        provider.Email = email;
+        provider.EmailVerified = verified;
+        var start = await browser.APIRequest.PostAsync(Origin + "/auth/login", new()
+        {
+            Headers = new Dictionary<string, string> { ["Origin"] = Origin, ["X-CSRF-TOKEN"] = await CsrfAsync(browser) },
+            MaxRedirects = 0,
+        });
+        Assert.Equal(302, start.Status);
+        var redirect = new Uri(start.Headers["location"]);
+        Assert.Equal("accounts.google.com", redirect.Host);
+        var flow = QueryHelpers.ParseQuery(redirect.Query);
+        Assert.Equal(Origin + "/auth/google/callback", flow["redirect_uri"].ToString());
+        Assert.Equal("S256", flow["code_challenge_method"].ToString());
+        provider.Nonce = flow["nonce"].ToString();
+        provider.Challenge = flow["code_challenge"].ToString();
+        var login = await browser.APIRequest.GetAsync(Origin + "/auth/google/callback?code=" + Guid.NewGuid().ToString("N") +
+            "&state=" + Uri.EscapeDataString(flow["state"].ToString()), new() { MaxRedirects = 0 });
+        Assert.Equal(302, login.Status);
+        Assert.Equal("/", login.Headers["location"]);
+        Assert.True(provider.PkceVerified);
+        await login.DisposeAsync();
+        await start.DisposeAsync();
+    }
 
     internal async Task SignInAsync(IBrowserContext browser, Guid userId)
     {
@@ -240,6 +280,7 @@ internal sealed class BrowserHost : IAsyncDisposable
             finally
             {
                 _certificate?.Dispose();
+                _identityProvider?.Dispose();
                 _root.Delete(recursive: true);
             }
         }

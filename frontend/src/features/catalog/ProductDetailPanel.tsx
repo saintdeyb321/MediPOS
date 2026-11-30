@@ -10,8 +10,10 @@ import { scopedKey } from '../../shared/api/contracts'
 import { ApiError } from '../../shared/api/http'
 import { decimalInput, decimalLabel, maximumMoney, multiply } from '../../shared/api/decimal'
 import { catalogApi } from './api'
-import type { ProductDetail, UnitConfiguration, UnitPriceChange } from './api'
+import type { ProductDetail, ProductUnit, UnitConfiguration, UnitPriceChange } from './api'
 import { prices, unitInputs } from './forms'
+import { priceFor } from '../../shared/api/presentationPricing'
+import type { JsonNumber } from '../../shared/api/exactJson'
 import type { WholesalePriceMode } from '../../shared/api/presentationPricing'
 import type { UnitFields } from './forms'
 import { MedicineView, PriceInputs } from './ProductFields'
@@ -32,12 +34,17 @@ export function ProductDetailPanel({ detail, category, write, onEdit }: { detail
     {tab === 'units' && <>
     <h3>Presentaciones configuradas</h3>
     {!detail.units.length ? <p>Aún no tiene presentaciones.</p> : <ul>{detail.units.map(unit => <li key={unit.id}>{unit.name} · Conversión exacta: {decimalLabel(unit.conversionToBase)} · {unit.isBaseUnit ? 'Unidad base' : 'Presentación comercial'} · {unit.isActive ? 'Activa' : 'Inactiva'}
-      <p>Precio minorista por presentación: S/ {decimalLabel(multiply(p.retailPrice, unit.conversionToBase), 2)}{p.wholesalePrice && ` · Mayorista: S/ ${decimalLabel(multiply(p.wholesalePrice, unit.conversionToBase), 2)}`}</p>
+      <p>Precio minorista por presentación: {displayUnitPrice('retail', unit, p.retailPrice)} · Mayorista: {displayUnitPrice('wholesale', unit, p.wholesalePrice)}</p>
     </li>)}</ul>}
     <Button disabled={write.locked} onClick={() => onEdit('units')}>Configurar presentaciones</Button></>}
     {tab === 'stock' && <><p>Las existencias y los vencimientos pertenecen a los lotes de cada sucursal.</p><Link className="button secondary" to={w.base + '/inventario'}>Consultar inventario de {w.branch.name}</Link><Link className="text-link" to={w.base + '/compras'}>Registrar recepción en Compras</Link></>}
   </section>
 }
+function displayUnitPrice(kind: 'retail' | 'wholesale', unit: ProductUnit, legacy: JsonNumber | null) {
+  const price = priceFor(kind, unit.presentationPrice, unit.conversionToBase, legacy)
+  return price ? 'S/ ' + decimalLabel(price.review ? price.amount : multiply(price.amount, unit.conversionToBase), 2) : 'No disponible'
+}
+
 export function EditPrices({ detail, write, onDirty }: { detail: ProductDetail; write: CatalogWrite; onDirty?: (dirty: boolean) => void }) {
   const w = useWorkspace(); const { http } = useRuntime(); const p = detail.product
   const [value, setValue] = useState({ retail: decimalLabel(p.retailPrice), wholesale: p.wholesalePrice ? decimalLabel(p.wholesalePrice) : '' })

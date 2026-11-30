@@ -9,6 +9,7 @@ using MediPOS.Api.Authentication;
 using MediPOS.Application.Modules.IdentityAccess;
 using MediPOS.Application.Modules.IdentityAccess.Authentication;
 using MediPOS.Application.Modules.IdentityAccess.Directory;
+using MediPOS.Application.Modules.IdentityAccess.Invitations;
 using MediPOS.Application.Modules.IdentityAccess.OperationalAccess;
 using MediPOS.Application.Modules.IdentityAccess.UpsertGoogleUser;
 using MediPOS.Application.Tenancy;
@@ -29,9 +30,7 @@ using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using Microsoft.IdentityModel.JsonWebTokens;
-using Microsoft.IdentityModel.Protocols.OpenIdConnect;
-using Microsoft.IdentityModel.Tokens;
+using Provider = MediPOS.TestSupport.SyntheticOidcProvider;
 
 namespace MediPOS.UnitTests.Api;
 
@@ -123,6 +122,53 @@ public sealed class GoogleAuthenticationHttpTests
         Assert.Equal(HttpStatusCode.Unauthorized, result.StatusCode);
     }
 
+    [Theory]
+    [InlineData(false, true, false)]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, true)]
+    public async Task GmailDesignationDiscoveryRequiresOptInAndVerifiedGoogleIdentity(bool enabled, bool verified, bool discover)
+    {
+        const string email = "synthetic-mb02@gmail.com";
+        var discovered = new List<(Guid Actor, string Subject, string Email)>();
+        var store = DispatchProxy.Create<IGmailDesignationStore, InvitationLookupProxy>();
+        ((InvitationLookupProxy)store).OnDiscover = (actor, subject, address) => discovered.Add((actor, subject, address));
+        var initialOwners = DispatchProxy.Create<IInitialOwnerInvitationStore, InvitationLookupProxy>();
+        await using var host = await Host.CreateAsync(
+            configure: config => config["Authentication:Google:PreauthorizedEmployeeInvitations"] = enabled ? "true" : "false",
+            configureServices: services =>
+            {
+                services.AddSingleton(store);
+                services.AddSingleton(initialOwners);
+            });
+        host.Provider.Email = email;
+        host.Provider.EmailVerified = verified;
+        using var callback = await host.Callback(await host.StartLogin());
+        Assert.Equal(HttpStatusCode.Redirect, callback.StatusCode);
+        var profile = host.Users.BySubject[host.Provider.Subject];
+        Assert.Equal(verified, profile.GoogleEmailVerified);
+        using var session = await host.Client.GetAsync("/auth/me", Token);
+        Assert.Equal(HttpStatusCode.OK, session.StatusCode);
+        if (discover)
+            Assert.Equal((profile.Id, host.Provider.Subject, email), Assert.Single(discovered));
+        else
+            Assert.Empty(discovered);
+    }
+
+    public class InvitationLookupProxy : DispatchProxy
+    {
+        internal Action<Guid, string, string>? OnDiscover { get; set; }
+
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
+        {
+            if (targetMethod?.Name == nameof(IInitialOwnerInvitationStore.PendingTenantsAsync))
+                return Task.FromResult<IReadOnlyList<Guid>>([]);
+            if (targetMethod?.Name != nameof(IGmailDesignationStore.DiscoverAsync) || args is not [Guid actor, string subject, string email, _, _])
+                throw new InvalidOperationException("Only invitation discovery is expected in this HTTP test.");
+            OnDiscover!(actor, subject, email);
+            return Task.FromResult(Array.Empty<Guid>());
+        }
+    }
+
     [Fact]
     public async Task PrivilegedSessionActivityRequiresAnExactOriginCsrfAndCurrentOwnership()
     {
@@ -156,6 +202,37 @@ public sealed class GoogleAuthenticationHttpTests
         Assert.Equal("auth.activity_denied", await Code(revoked));
         using var session = await host.Client.GetAsync("/auth/me", Token);
         Assert.Equal(HttpStatusCode.OK, session.StatusCode); // loss of one role is not global logout
+    }
+
+    [Fact]
+    public async Task AllowlistedPlatformSessionUsesPrivilegedLimitsWithoutOwnerMembership()
+    {
+        var seeded = User.Create("subject-one", "same@example.test", "Usuario sintético", DateTimeOffset.UtcNow);
+        var ownership = new ActiveOwnership { Allowed = false };
+        await using var host = await Host.CreateAsync(
+            configure: config =>
+            {
+                config["Authentication:Google:ExtendedPrivilegedSessions"] = "true";
+                config["PlatformAdministration:Enabled"] = "true";
+                config["PlatformAdministration:AdministratorUserIds:0"] = seeded.Id.ToString("D");
+            },
+            seedUsers: users => users.BySubject[seeded.GoogleSubject] = seeded,
+            configureServices: services => services.AddSingleton<IActiveOwnerDirectory>(ownership));
+        using var callback = await host.Callback(await host.StartLogin());
+        Assert.Equal(HttpStatusCode.Redirect, callback.StatusCode);
+        using var me = await host.Client.GetAsync("/auth/me", Token);
+        Assert.Equal(HttpStatusCode.OK, me.StatusCode);
+        using var response = JsonDocument.Parse(await me.Content.ReadAsStringAsync(Token));
+        var now = response.RootElement.GetProperty("serverTimeUtc").GetDateTimeOffset();
+        var absolute = response.RootElement.GetProperty("expiresAtUtc").GetDateTimeOffset();
+        var idle = response.RootElement.GetProperty("activityExpiresAtUtc").GetDateTimeOffset();
+        Assert.Equal(seeded.Id, response.RootElement.GetProperty("userId").GetGuid());
+        Assert.Equal(TimeSpan.FromHours(6), absolute - idle);
+        Assert.InRange(now.AddHours(4) - idle, TimeSpan.Zero, TimeSpan.FromSeconds(30));
+        Assert.Null(ownership.LastChecked);
+        using var activity = await host.Post("/auth/activity", await host.Csrf());
+        Assert.Equal(HttpStatusCode.NoContent, activity.StatusCode);
+        Assert.Null(ownership.LastChecked);
     }
 
     private sealed class ActiveOwnership : IActiveOwnerDirectory
@@ -357,7 +434,7 @@ public sealed class GoogleAuthenticationHttpTests
             await File.WriteAllBytesAsync(certPath, generated.Export(X509ContentType.Pfx, password), Token);
             // Windows Schannel requires a key container for the test TLS server; disposal removes this temporary key.
             var certificate = X509CertificateLoader.LoadPkcs12FromFile(certPath, password, X509KeyStorageFlags.UserKeySet);
-            var provider = new Provider(); var users = new Users();
+            var provider = new Provider("https://medipos.example.test/auth/google/callback"); var users = new Users();
             seedUsers?.Invoke(users);
             var config = Configuration(directory, certPath, password);
             configure?.Invoke(config);
@@ -367,13 +444,7 @@ public sealed class GoogleAuthenticationHttpTests
                 services.Configure<KestrelServerOptions>(options => options.Listen(IPAddress.Loopback, 0, listen => listen.UseHttps(certificate)));
                 services.Configure<OpenIdConnectOptions>(GoogleAuthenticationRegistration.GoogleScheme, options =>
                 {
-                    options.Configuration = new OpenIdConnectConfiguration
-                    {
-                        Issuer = "https://accounts.google.com",
-                        AuthorizationEndpoint = "https://accounts.google.com/o/oauth2/v2/auth",
-                        TokenEndpoint = "https://oauth2.googleapis.com/token"
-                    };
-                    options.Configuration.SigningKeys.Add(provider.SigningKey);
+                    options.Configuration = provider.Configuration();
                     options.Backchannel = new HttpClient(provider);
                 });
                 configureServices?.Invoke(services);
@@ -449,59 +520,6 @@ public sealed class GoogleAuthenticationHttpTests
             ? Users!.Upsert((User)args![0]!) : throw new InvalidOperationException("Unexpected user persistence call in HTTP unit test.");
     }
 
-    internal sealed class Provider : HttpMessageHandler
-    {
-        internal const string ClientId = "synthetic-client.apps.googleusercontent.com";
-        internal const string AccessToken = "synthetic_private_google_access_token";
-        internal const string RefreshToken = "synthetic_private_google_refresh_token";
-        private readonly RSA _key = RSA.Create(2048);
-        internal RsaSecurityKey SigningKey => new(_key) { KeyId = "synthetic-key" };
-        internal string Nonce = "";
-        internal string Challenge = "";
-        internal string Subject = "subject-one";
-        internal string? Defect;
-        internal bool PkceVerified;
-        internal TaskCompletionSource? ExchangeEntered;
-        internal TaskCompletionSource? ReleaseExchange;
-        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-        {
-            ExchangeEntered?.TrySetResult();
-            if (ReleaseExchange is not null) await ReleaseExchange.Task.WaitAsync(cancellationToken);
-            Assert.Equal("https://oauth2.googleapis.com/token", request.RequestUri!.AbsoluteUri);
-            var fields = QueryHelpers.ParseQuery(await request.Content!.ReadAsStringAsync(cancellationToken));
-            Assert.Equal("https://medipos.example.test/auth/google/callback", fields["redirect_uri"].ToString());
-            Assert.Equal(ClientId, fields["client_id"].ToString());
-            var verifier = fields["code_verifier"].ToString();
-            PkceVerified = Base64UrlEncoder.Encode(SHA256.HashData(System.Text.Encoding.ASCII.GetBytes(verifier))) == Challenge;
-            Assert.True(PkceVerified);
-            var claims = new Dictionary<string, object> { ["sub"] = Subject, ["email"] = "same@example.test", ["name"] = "Usuario sintético", ["nonce"] = Defect == "nonce" ? "synthetic_private_wrong_nonce" : Nonce };
-            if (Defect == "missing_nonce") claims.Remove("nonce");
-            if (Defect == "missing_sub") claims.Remove("sub");
-            using var wrongKey = RSA.Create(2048);
-            var token = new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
-            {
-                Issuer = Defect == "issuer" ? "https://synthetic_private_invalid_issuer" : "https://accounts.google.com",
-                Audience = Defect == "audience" ? "synthetic_private_wrong_client" : ClientId,
-                IssuedAt = DateTime.UtcNow.AddHours(-3),
-                NotBefore = Defect == "future" ? DateTime.UtcNow.AddHours(2) : DateTime.UtcNow.AddHours(-3),
-                Expires = Defect == "expired" ? DateTime.UtcNow.AddHours(-2) : DateTime.UtcNow.AddHours(3),
-                Claims = claims,
-                SigningCredentials = new SigningCredentials(Defect == "signature" ? new RsaSecurityKey(wrongKey) { KeyId = "synthetic-key" } : SigningKey, SecurityAlgorithms.RsaSha256),
-            });
-            return new(HttpStatusCode.OK)
-            {
-                Content = new StringContent(JsonSerializer.Serialize(new
-                {
-                    id_token = token,
-                    access_token = AccessToken,
-                    refresh_token = RefreshToken,
-                    token_type = "Bearer",
-                    expires_in = 3600
-                }), System.Text.Encoding.UTF8, "application/json")
-            };
-        }
-        protected override void Dispose(bool disposing) { if (disposing) _key.Dispose(); base.Dispose(disposing); }
-    }
 }
 
 internal static class AuthTestProxyExtensions

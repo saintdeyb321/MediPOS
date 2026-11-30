@@ -8,6 +8,7 @@ using MediPOS.Domain.Modules.Commissions;
 using MediPOS.Domain.Modules.IdentityAccess;
 using MediPOS.Domain.Modules.OfflineSync;
 using MediPOS.Domain.Modules.SalesPos;
+using MediPOS.UnitTests.Modules.SalesPos;
 
 namespace MediPOS.UnitTests.Modules.OfflineSync;
 

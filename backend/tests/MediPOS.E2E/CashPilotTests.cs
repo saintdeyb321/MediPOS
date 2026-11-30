@@ -29,7 +29,7 @@ public sealed partial class CashPilotTests(ITestOutputHelper output)
         await using var database = new PostgreSqlFixture();
         await database.StartForBrowserAsync();
         await using var host = new BrowserHost();
-        await host.StartAsync(database, build, Token);
+        await host.StartAsync(database, build, Token, pricing: mode == "pricing", access: mode == "access");
         output.WriteLine($"B02 POSTGRES {database.BrowserServerVersion} ORIGIN {host.Origin} ROLE medipos_test_runtime");
         var (origin, destination, other) = await SeedAsync(database);
 
@@ -39,6 +39,21 @@ public sealed partial class CashPilotTests(ITestOutputHelper output)
         var page = await browser.NewPageAsync();
         var stranger = await foreign.NewPageAsync();
         await P0Async(host, browser, page, origin, foreign, stranger, other, database);
+        if (mode == "access")
+        {
+            await RunAccessAsync(host, browser, database, origin, destination, foreign);
+            return;
+        }
+        if (mode == "opening")
+        {
+            await RunOpeningAsync(host, page, database, origin, foreign);
+            return;
+        }
+        if (mode == "pricing")
+        {
+            await RunPricingAsync(host, browser, database, origin, foreign);
+            return;
+        }
         if (mode == "direct")
         {
             await RunDirectAsync(host, browser, page, database, origin, foreign);

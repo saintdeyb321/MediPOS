@@ -7,7 +7,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace MediPOS.Infrastructure.Modules.Catalog.Persistence;
 
-public sealed class CatalogDirectoryReader(MediPosDbContext context) : ICatalogDirectoryReader
+public sealed class CatalogDirectoryReader(MediPosDbContext context, PresentationPricingOptions? pricing = null) : ICatalogDirectoryReader
 {
     public async Task<IReadOnlyList<CategoryDetails>> CategoriesAsync(int offset, int limit, CancellationToken token) =>
         (await context.Categories.AsNoTracking().Where(value => value.IsActive).OrderBy(value => value.Id).Skip(offset).Take(limit).ToListAsync(token).ConfigureAwait(false))
@@ -47,10 +47,18 @@ public sealed class CatalogDirectoryReader(MediPosDbContext context) : ICatalogD
     public async Task<CatalogProductView?> ProductAsync(Guid tenantId, Guid productId, CancellationToken token)
     {
         context.SelectTenant(tenantId);
-        var snapshot = await context.BusinessProducts.AsNoTracking().Where(value => value.Id == productId).Select(value => new { Product = value, Version = EF.Property<uint>(value, "Version") }).SingleOrDefaultAsync(token).ConfigureAwait(false);
-        var product = snapshot?.Product;
-        if (product is null) return null;
-        var units = await context.ProductUnits.AsNoTracking().Where(value => value.BusinessProductId == productId).OrderBy(value => value.Id).ToListAsync(token).ConfigureAwait(false);
-        return new(BusinessProductDetails.From(product), units.Select(ProductUnitDetails.From).ToArray(), snapshot!.Version.ToString(CultureInfo.InvariantCulture));
+        var snapshot = await context.BusinessProducts.AsNoTracking().Where(value => value.Id == productId).AsSingleQuery()
+            .Select(value => new
+            {
+                Product = value,
+                Version = EF.Property<uint>(value, "Version"),
+                Units = context.ProductUnits.Where(unit => unit.TenantId == tenantId && unit.BusinessProductId == value.Id)
+                    .OrderBy(unit => unit.Id).ToList(),
+            }).SingleOrDefaultAsync(token).ConfigureAwait(false);
+        if (snapshot is null) return null;
+        var units = snapshot.Units.Select(unit => pricing?.Enabled == true
+            ? ProductUnitDetails.From(unit) with { PresentationPrice = PresentationPriceView.From(unit, snapshot.Version) }
+            : ProductUnitDetails.From(unit)).ToArray();
+        return new(BusinessProductDetails.From(snapshot.Product), units, snapshot.Version.ToString(CultureInfo.InvariantCulture));
     }
 }

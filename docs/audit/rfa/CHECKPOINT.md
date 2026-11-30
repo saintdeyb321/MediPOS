@@ -1,5 +1,14 @@
 # Checkpoint RFA
 
+## Ejecución activa
+
+- Base: `052030547f445404a05cbc81acf51db0cfc533d6` + delta local A–C en `ci/postgres-diagnostics-8bc6b4c`; MD del operador conservados.
+- Circuito: Control MB02. A–C implementados y verificados localmente según alcance. Gates integrales pendientes.
+- Archivos/símbolos: review de precios online/offline v2, outbox, diagnóstico DIRECT CHECKOUT, upgrades/rollback, apertura y arnés pricing/opening/access.
+- Evidencia: [RUN-40](VALIDATION.md#run-40), 201 .NET focalizadas, 8 arquitectura, 9 preflight, 49 Vitest más 2 checkout directo, EF offline y builds legacy/direct PASS.
+- Riesgo/bloqueo: Docker ausente, PG18/E4 NOT_RUN. Checkout histórico de `2655004` sin causa acreditada. Flags off; producción NO-GO.
+- Siguiente: operador publica un SHA, verifica B-02 automático legacy/direct, despacha backend-validation una vez y ejecuta pricing/opening/access en el runner aislado del README; decidir Control MB02 con los resultados.
+
 ## MB02 · Control integrado
 
 Base `a435500cc5f0c0c5911010335317b9a4da891237`. RUN-34 acredita los gates del candidato parcial MB01.

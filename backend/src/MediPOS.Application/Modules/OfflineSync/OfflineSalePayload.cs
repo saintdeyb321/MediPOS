@@ -8,7 +8,7 @@ using MediPOS.SharedKernel;
 
 namespace MediPOS.Application.Modules.OfflineSync;
 
-// Version is carried by offline_sale.v1 / schema_version=1. All prices are per base unit, as in SalesPos.
+// V1 snapshots price per base unit. V2 can snapshot a reviewed presentation price.
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record OfflineSalePayload(
     [property: JsonRequired] Guid BranchId, [property: JsonRequired] Guid CashSessionId,
@@ -21,7 +21,27 @@ public sealed record OfflineSaleLine(
     [property: JsonRequired] Guid BusinessProductId, [property: JsonRequired] Guid ProductUnitId,
     [property: JsonRequired] decimal Quantity, [property: JsonRequired] decimal ConversionToBaseSnapshot,
     [property: JsonRequired] decimal UnitPriceSnapshot, [property: JsonRequired] string PriceKind,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] uint? PresentationPriceVersion = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [property: JsonConverter(typeof(OfflinePriceVersionJsonConverter))] uint? PresentationPriceVersion = null);
+
+internal sealed class OfflinePriceVersionJsonConverter : JsonConverter<uint?>
+{
+    public override uint? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        // Canonical numbers use an exponent even for integers. Verify the exact decimal
+        // before converting, without changing the signed payload or its hash.
+        if (reader.TokenType != JsonTokenType.Number || !reader.TryGetDecimal(out var value) ||
+            value is < 1 or > uint.MaxValue || decimal.Truncate(value) != value)
+            throw new JsonException();
+        return (uint)value;
+    }
+
+    public override void Write(Utf8JsonWriter writer, uint? value, JsonSerializerOptions options)
+    {
+        if (value is { } version) writer.WriteNumberValue(version);
+        else writer.WriteNullValue();
+    }
+}
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record OfflineSalePayment([property: JsonRequired] string Method, [property: JsonRequired] decimal Amount);

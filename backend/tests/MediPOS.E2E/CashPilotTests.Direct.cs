@@ -52,67 +52,110 @@ public sealed partial class CashPilotTests
         Assert.Equal(1, receipts());
         output.WriteLine("B02 DIRECT RECEIPT PASS");
 
-        output.WriteLine("B02 DIRECT CHECKOUT START");
-        await using var buyer = await host.NewBrowserContextAsync();
-        await host.SignInAsync(buyer, actor.UserId);
-        var page = await buyer.NewPageAsync();
-        var workspace = host.Origin + Workspace(actor);
-        var api = BranchApi(actor);
-        await GoToAsync(page, workspace + "/caja");
-        var cash = await OpenFromUiAsync(page, actor, "10.0001");
-        await GoToAsync(page, workspace + "/ventas");
-        await AddPackAsync();
-        await page.GetByRole(AriaRole.Link, new() { Name = "Caja", Exact = true }).ClickAsync();
-        await page.GetByRole(AriaRole.Link, new() { Name = "Punto de venta", Exact = true }).ClickAsync();
-        await Expect(page.GetByText("Ver carrito · 1 líneas", new() { Exact = true })).ToBeAttachedAsync();
-        await page.ReloadAsync();
-        await Expect(page.GetByText("Ver carrito · 0 líneas", new() { Exact = true })).ToBeAttachedAsync();
-        await using (var before = database.CreateContext(actor.TenantId))
-            Assert.False(await before.Sales.AnyAsync(Token));
+        await RunDirectCheckoutAsync(host, database, actor, product, pack, originalLot, outsideTenant);
+    }
 
-        await AddPackAsync();
-        await page.GetByLabel("Efectivo (S/)").FillAsync("5.0001");
-        await page.GetByLabel("Yape (S/)").FillAsync("16.2499");
-        Guid sale = default;
-        var checkout = await LosePostAfterCommitAsync(page, host.Origin + api + "/checkout",
-            Button(page, "Confirmar venta y registrar pagos"), result => sale = result.GetProperty("id").GetGuid(), 201);
-        Assert.NotEqual(Guid.Empty, sale);
-        await Expect(Button(page, "Consultar constancia del cobro original")).ToBeEnabledAsync();
-        await page.ReloadAsync();
-        await Button(page, "Ver venta confirmada y ticket").ClickAsync();
-        var ticket = page.GetByRole(AriaRole.Article, new() { Name = "Ticket interno" });
-        await Expect(ticket).ToContainTextAsync("CONFIRMADA");
-        await using (var persisted = database.CreateContext(actor.TenantId))
+    private async Task RunDirectCheckoutAsync(BrowserHost host, PostgreSqlFixture database, IdentityAccessTestSetup.Setup actor,
+        Guid product, Guid pack, Guid originalLot, IBrowserContext outsideTenant)
+    {
+        output.WriteLine("B02 DIRECT CHECKOUT START");
+        var phase = DirectCheckoutStep.Drawer;
+        output.WriteLine($"B02 DIRECT CHECKOUT PHASE {PhaseCode(phase)} START");
+        try
         {
-            Assert.Equal(sale, await persisted.Sales.Select(row => row.Id).SingleAsync(Token));
-            Assert.Equal(17m, await persisted.InventoryLots.Where(row => row.BusinessProductId == product).SumAsync(row => row.QuantityAvailableBase, Token));
-            var payments = await persisted.SalePayments.Where(row => row.SaleId == sale).ToListAsync(Token);
-            Assert.Equal(5.0001m, Assert.Single(payments, row => row.Method == PaymentMethod.Cash).Amount);
-            Assert.Equal(16.2499m, Assert.Single(payments, row => row.Method == PaymentMethod.Yape).Amount);
+            await CheckoutAsync();
+            output.WriteLine($"B02 DIRECT CHECKOUT PHASE {PhaseCode(phase)} PASS");
         }
-        await GetAsync(host, outsideTenant, api + $"/sales/{sale:D}", 403);
-        var closing = await CloseViaApiAsyncAfterVoid(host, buyer, page, actor, cash, api + $"/sales/{sale:D}");
-        await Expect(ticket).ToContainTextAsync("ANULADA");
-        Assert.Equal(10.0001m, closing.GetProperty("expectedCashAmount").GetDecimal());
-        await using var after = database.CreateContext(actor.TenantId);
-        Assert.Equal(27m, await after.InventoryLots.Where(row => row.BusinessProductId == product).SumAsync(row => row.QuantityAvailableBase, Token));
-        Assert.Equal(25m, await after.InventoryLots.Where(row => row.Id == originalLot).Select(row => row.QuantityAvailableBase).SingleAsync(Token));
-        Assert.Equal(2, await after.SalePaymentReversals.CountAsync(row => row.SaleId == sale, Token));
-        var debit = await after.StockMovements.SingleAsync(row => row.BusinessProductId == product && row.MovementType == StockMovementType.Sale, Token);
-        var credit = await after.StockMovements.SingleAsync(row => row.ReversesStockMovementId == debit.Id, Token);
-        credit.ValidateSaleReversal(debit);
-        Assert.Equal(1, await after.AuditLogs.CountAsync(row => row.EntityId == sale && row.Action == AuditAction.SaleVoided && row.ActorId == actor.UserId, Token));
-        Assert.Equal(1, checkout());
+        catch
+        {
+            output.WriteLine($"B02 DIRECT CHECKOUT PHASE {PhaseCode(phase)} FAIL");
+            throw;
+        }
         output.WriteLine("B02 DIRECT CHECKOUT PASS");
 
-        async Task AddPackAsync()
+        void Enter(DirectCheckoutStep next)
         {
-            await page.GetByRole(AriaRole.Searchbox).FillAsync("POS-B02");
-            await Button(page, "Elegir presentación").ClickAsync();
-            var chooser = page.GetByRole(AriaRole.Dialog, new() { Name = "Agregar al ticket" });
-            await chooser.GetByRole(AriaRole.Combobox).SelectOptionAsync(pack.ToString("D"));
-            await chooser.GetByRole(AriaRole.Textbox, new() { NameRegex = new("Cantidad a agregar") }).FillAsync("1");
-            await chooser.GetByRole(AriaRole.Button, new() { Name = "Seleccionar " + PosProduct, Exact = true }).ClickAsync();
+            output.WriteLine($"B02 DIRECT CHECKOUT PHASE {PhaseCode(phase)} PASS");
+            phase = next;
+            output.WriteLine($"B02 DIRECT CHECKOUT PHASE {PhaseCode(phase)} START");
+        }
+
+        async Task CheckoutAsync()
+        {
+            await using var buyer = await host.NewBrowserContextAsync();
+            await host.SignInAsync(buyer, actor.UserId);
+            var page = await buyer.NewPageAsync();
+            var workspace = host.Origin + Workspace(actor);
+            var api = BranchApi(actor);
+            await GoToAsync(page, workspace + "/caja");
+            var cash = await OpenFromUiAsync(page, actor, "10.0001");
+            await GoToAsync(page, workspace + "/ventas");
+            Enter(DirectCheckoutStep.Choice);
+            await AddPackAsync();
+            Enter(DirectCheckoutStep.Navigation);
+            await page.GetByRole(AriaRole.Link, new() { Name = "Caja", Exact = true }).ClickAsync();
+            await page.GetByRole(AriaRole.Link, new() { Name = "Punto de venta", Exact = true }).ClickAsync();
+            await Expect(page.GetByText("Ver carrito · 1 líneas", new() { Exact = true })).ToBeAttachedAsync();
+            Enter(DirectCheckoutStep.UnsentReload);
+            await page.ReloadAsync();
+            await Expect(page.GetByText("Ver carrito · 0 líneas", new() { Exact = true })).ToBeAttachedAsync();
+            await using (var before = database.CreateContext(actor.TenantId))
+                Assert.False(await before.Sales.AnyAsync(Token));
+
+            Enter(DirectCheckoutStep.Payment);
+            await AddPackAsync();
+            await page.GetByLabel("Efectivo (S/)").FillAsync("5.0001");
+            await page.GetByLabel("Yape (S/)").FillAsync("16.2499");
+            Enter(DirectCheckoutStep.LostAck);
+            Guid sale = default;
+            var checkout = await LosePostAfterCommitAsync(page, host.Origin + api + "/checkout",
+                Button(page, "Confirmar venta y registrar pagos"), result => sale = result.GetProperty("id").GetGuid(), 201);
+            Assert.NotEqual(Guid.Empty, sale);
+            await Expect(Button(page, "Consultar constancia del cobro original")).ToBeEnabledAsync();
+            Enter(DirectCheckoutStep.Recovery);
+            await page.ReloadAsync();
+            await Button(page, "Ver venta confirmada y ticket").ClickAsync();
+            Enter(DirectCheckoutStep.Ticket);
+            var ticket = page.GetByRole(AriaRole.Article, new() { Name = "Ticket interno" });
+            await Expect(ticket).ToContainTextAsync("CONFIRMADA");
+            Enter(DirectCheckoutStep.Persistence);
+            await using (var persisted = database.CreateContext(actor.TenantId))
+            {
+                Assert.Equal(sale, await persisted.Sales.Select(row => row.Id).SingleAsync(Token));
+                Assert.Equal(17m, await persisted.InventoryLots.Where(row => row.BusinessProductId == product).SumAsync(row => row.QuantityAvailableBase, Token));
+                var payments = await persisted.SalePayments.Where(row => row.SaleId == sale).ToListAsync(Token);
+                Assert.Equal(5.0001m, Assert.Single(payments, row => row.Method == PaymentMethod.Cash).Amount);
+                Assert.Equal(16.2499m, Assert.Single(payments, row => row.Method == PaymentMethod.Yape).Amount);
+            }
+            Enter(DirectCheckoutStep.Denial);
+            await GetAsync(host, outsideTenant, api + $"/sales/{sale:D}", 403);
+            Enter(DirectCheckoutStep.VoidClose);
+            var closing = await CloseViaApiAsyncAfterVoid(host, buyer, page, actor, cash, api + $"/sales/{sale:D}");
+            await Expect(ticket).ToContainTextAsync("ANULADA");
+            Assert.Equal(10.0001m, closing.GetProperty("expectedCashAmount").GetDecimal());
+            Enter(DirectCheckoutStep.Reversed);
+            await using var after = database.CreateContext(actor.TenantId);
+            Assert.Equal(27m, await after.InventoryLots.Where(row => row.BusinessProductId == product).SumAsync(row => row.QuantityAvailableBase, Token));
+            Assert.Equal(25m, await after.InventoryLots.Where(row => row.Id == originalLot).Select(row => row.QuantityAvailableBase).SingleAsync(Token));
+            Assert.Equal(2, await after.SalePaymentReversals.CountAsync(row => row.SaleId == sale, Token));
+            var debit = await after.StockMovements.SingleAsync(row => row.BusinessProductId == product && row.MovementType == StockMovementType.Sale, Token);
+            var credit = await after.StockMovements.SingleAsync(row => row.ReversesStockMovementId == debit.Id, Token);
+            credit.ValidateSaleReversal(debit);
+            Assert.Equal(1, await after.AuditLogs.CountAsync(row => row.EntityId == sale && row.Action == AuditAction.SaleVoided && row.ActorId == actor.UserId, Token));
+            Assert.Equal(1, checkout());
+
+            async Task AddPackAsync()
+            {
+                await page.GetByRole(AriaRole.Searchbox).FillAsync("POS-B02");
+                await Button(page, "Elegir presentación").ClickAsync();
+                var chooser = page.GetByRole(AriaRole.Dialog, new() { Name = "Agregar al ticket" });
+                await chooser.GetByRole(AriaRole.Combobox, new() { Name = "Presentación de " + PosProduct, Exact = true }).SelectOptionAsync(pack.ToString("D"));
+                await chooser.GetByRole(AriaRole.Textbox, new() { NameRegex = new("Cantidad a agregar") }).FillAsync("1");
+                await chooser.GetByRole(AriaRole.Button, new() { Name = "Seleccionar " + PosProduct, Exact = true }).ClickAsync();
+            }
         }
     }
+
+    private enum DirectCheckoutStep { Drawer, Choice, Navigation, UnsentReload, Payment, LostAck, Recovery, Ticket, Persistence, Denial, VoidClose, Reversed }
+    private static string PhaseCode(DirectCheckoutStep phase) => phase.ToString().ToUpperInvariant();
 }

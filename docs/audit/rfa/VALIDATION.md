@@ -1,5 +1,18 @@
 # RFA2 · Validación conductual y persistencia
 
+<a id="run-40"></a>
+## RUN-40 · Control local MB02 A–C
+
+Base `052030547f445404a05cbc81acf51db0cfc533d6` más cambios locales. B-02 46228596666 pertenece a `2655004`. Acredita legacy P0–P5 y recepción directa. Checkout quedó en START. Su aserción fallida sigue indeterminada. El selector de presentaciones del piloto se acotó por nombre accesible y se añadieron fases saneadas sin reducir aserciones.
+
+- **A/B.** El entero de revisión v2 canónico con exponente provocaba dos rechazos locales antes de revisar precio. El lector acepta solo valores enteros exactos dentro del rango. Conserva JSON/hash e interpretación v1. El detalle usa la revisión y las unidades de una sola lectura. La cola procesa v1 y v2 por separado para que la suspensión del segundo no bloquee el primero. Se prepararon los casos reales de delta, checkout obsoleto 409, precio independiente, factor fraccionario, stock, v2/replay y anulación.
+- **C.** RED de visualización a dos decimales y GREEN a cuatro en el documento manual y Excel. Ambas pruebas DOM exigen el mismo importe/JSON, ninguna escritura antes de confirmar y un solo POST. Las dos pruebas HTTPS con correo verificado fallaron primero porque el doble de usuario dejaba activo el lector del primer Owner. El doble acotado de consulta permite aislar ese límite. El lote final acredita callback, CSRF, revisión Gmail y sesiones de Owner/allowlist con proveedor sintético. La prueba de apertura PostgreSQL obliga a verificar rollback entre SaveChanges y commit externo.
+- **PASS local.** Compilar solución y arnés, 201/201 .NET focalizadas, 8/8 arquitectura, 9/9 preflight del arnés, 49/49 Vitest focalizadas y 2/2 DOM de checkout directo del circuito A. Los lotes finales tienen cero fallos u omitidas. Windows con SDK 10.0.401 y Node 24.18.1. Builds React legacy/direct, ESLint y formato .NET focalizados, YAML con allowlist acotada, sintaxis Bash del runbook y diff check pasaron. Las pruebas DOM usan dobles de transporte. El arnés preflight no conecta al motor.
+- **EF offline PASS.** Modelo sin cambios pendientes. 44→45 SHA-256 `6351f5107fea637f1d5bb6709df045a777820e91d74bae39afeaf41a44ca9d6d`. 45→44 `76af842423ec7de5c5d734a3936755a74b9df861ed9554fcacf899806d3d03b4`. Up cambia la restricción y la proyección. Down rechaza eliminar el soporte si existe v2 en el inbox o en los deltas. Regresión preparada de conservación de deltas y de evento v1.
+- **NOT_RUN.** No hay Docker local. Pendientes 34→37 y 40→41, reversión de comisión, 43→44 y 44→45, concurrencia y rollback comercial bajo runtime, Gmail/RLS y E4 legacy/direct/pricing/opening/access sobre el SHA final. La prueba `pricing` ejerce el envío v2 por HTTP en el navegador aislado. El modo desconectado con service worker sigue requiriendo verificación PWA propia. El modo `access` usa el callback firmado en memoria, sin Google externo. Sin nueva evidencia E3/E4 para los UC.
+
+**Control MB02.** Publicar un solo SHA. Revisar B-02 automático legacy/direct y despachar una vez backend-validation sobre ese SHA. Ejecutar `pricing opening access` en el runner aislado. Flags desactivados hasta GO. Producción NO-GO. [Operación del arnés](../../../backend/tests/MediPOS.E2E/README.md)
+
 <a id="run-34"></a>
 ## RUN-34 · Control B de MB01
 

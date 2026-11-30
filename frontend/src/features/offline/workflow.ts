@@ -118,10 +118,12 @@ export async function synchronizeOutbox(scope: OfflineScope, service: MediPosSer
     if (await offlineStorage.revocation(scope)) throw new Error('La revocación original debe conciliarse antes de enviar esta cola.')
     const all = await offlineStorage.outbox(scope, true)
     const eligible = all.filter(row => row.status === 'pending' && (manual || row.attempts < 6 && row.nextAttemptAt <= Date.now()))
-    const first = eligible[0]; if (!first || signal.aborted) return false
+    // Drain v1 independently when v2 processing is paused by server configuration.
+    const first = eligible.find(row => row.envelope.schemaVersion === 1) ?? eligible[0]; if (!first || signal.aborted) return false
     const session = await service.session(signal); const access = await service.access(scope.tenantId, scope.branchId, signal)
     if (session?.userId !== scope.userId || !access.isAllowed || access.context?.membershipId !== scope.membershipId) { await offlineStorage.lock(); throw new Error('La sincronización requiere la misma cuenta y membresía vigentes.') }
-    const rows = eligible.filter(row => row.envelope.deviceId === first.envelope.deviceId).slice(0, 50)
+    const rows = eligible.filter(row => row.envelope.deviceId === first.envelope.deviceId &&
+      row.envelope.schemaVersion === first.envelope.schemaVersion).slice(0, 50)
     try {
       const result = await offlineApi(http).batch(scope, first.envelope.deviceId, rows.map(row => row.envelope), signal)
       await offlineStorage.acknowledge(scope, result.results)

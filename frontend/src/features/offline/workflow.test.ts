@@ -69,3 +69,42 @@ it('replays the original event and payload after a lost batch response', async (
   expect(sent[0]?.batchRequestId).not.toBe(sent[1]?.batchRequestId) // Transport tracing only.
   expect((await offlineStorage.outbox(l))[0]).toMatchObject({ status: 'accepted', envelope: e })
 })
+
+it('keeps paused v2 pending without rewriting its hash or blocking v1', async () => {
+  const l = { ...lease(), catalogVersion: 2 as const }
+  const product = item()
+  const unit = product.product!.units[0]!
+  unit.conversionToBase = new JsonNumber('10.125')
+  unit.presentationPrice = { version: 17, retail: new JsonNumber('1.0001'), wholesaleMode: 'unavailable', wholesale: null }
+  await offlineStorage.prepare(l, [product], true)
+  const cached = (await offlineStorage.catalog(l))[0]!
+  const v2 = await queueOfflineSale(l, [{ item: cached, unitId: id(9), quantity: '2' }], 'cash', '2.0002', l.preparedAt)
+  expect(v2.schemaVersion).toBe(2)
+  const body = parseExactJson(v2.payload) as { lines: { presentationPriceVersion: JsonNumber }[]; totalAmountSnapshot: JsonNumber }
+  expect(body.lines[0]!.presentationPriceVersion.literal).toBe('17e0')
+  expect(body.totalAmountSnapshot.literal).toBe('20002e-4')
+  const v1 = envelope()
+  await offlineStorage.enqueue(l, v1)
+
+  const sent: unknown[][] = []
+  const fetcher = vi.fn<typeof fetch>().mockImplementation(async (path, init) => {
+    if (String(path) === '/auth/csrf') return Response.json({ requestToken: 'unit-csrf' })
+    const { events } = JSON.parse(String(init?.body))
+    sent.push(events)
+    if (events[0].schemaVersion === 2) return Response.json({ code: 'sync.pricing_unavailable' }, { status: 409 })
+    return Response.json({ protocolVersion: 1, deviceId: l.device.deviceId, serverReceivedAtUtc: new Date().toISOString(),
+      results: [{ eventId: v1.eventId, status: 'accepted', resultCode: 'sync.sale_accepted', receiptId: id(12), resultReferenceId: id(13),
+        receivedAtUtc: new Date().toISOString(), processedAtUtc: new Date().toISOString(), isReplay: true, retryable: false }],
+      pendingCount: 0, acceptedCount: 1, conflictCount: 0, rejectedCount: 0 })
+  })
+  const http = new HttpClient(fetcher); const service = createMediPosService(http)
+  vi.spyOn(service, 'session').mockResolvedValue({ userId: l.userId })
+  vi.spyOn(service, 'access').mockResolvedValue({ isAllowed: true, code: 'access.allowed', context: { ...workspace.access, userId: l.userId, tenantId: l.tenantId, branchId: l.branchId, membershipId: l.membershipId } })
+  const signal = new AbortController().signal
+  await expect(synchronizeOutbox(l, service, http, signal, true)).resolves.toBe(true)
+  await expect(synchronizeOutbox(l, service, http, signal, true)).rejects.toMatchObject({ status: 409, code: 'sync.pricing_unavailable' })
+  expect(sent).toEqual([[v1], [v2]])
+  const rows = await offlineStorage.outbox(l)
+  expect(rows.find(row => row.id === v2.eventId)).toMatchObject({ status: 'pending', envelope: v2 })
+  expect(rows.find(row => row.id === v1.eventId)).toMatchObject({ status: 'accepted', envelope: v1 })
+})

@@ -1,13 +1,16 @@
 using System.Data;
 using System.Security.Cryptography;
 using MediPOS.Application.Errors;
+using MediPOS.Application.Modules.AuditSupport;
 using MediPOS.Application.Modules.IdentityAccess;
 using MediPOS.Application.Modules.IdentityAccess.Authentication;
 using MediPOS.Application.Modules.IdentityAccess.Invitations;
 using MediPOS.Application.Modules.IdentityAccess.OperationalAccess;
 using MediPOS.Application.Modules.SalesPos.VoidSale;
 using MediPOS.Application.Modules.TenancyLicensing;
+using MediPOS.Domain.Modules.AuditSupport;
 using MediPOS.Domain.Modules.IdentityAccess;
+using MediPOS.Domain.Modules.OfflineSync;
 using MediPOS.Domain.Modules.SalesPos;
 using MediPOS.Infrastructure.Persistence;
 using MediPOS.IntegrationTests.Modules.TenancyLicensing;
@@ -152,6 +155,60 @@ public sealed class RecoveryPostgreSqlTests(PostgreSqlFixture fixture)
                        OR retail_price_per_presentation IS NOT NULL OR wholesale_price_per_presentation IS NOT NULL)
             """, owner);
         Assert.Equal(true, await check.ExecuteScalarAsync(Token));
+    }
+
+    [Fact]
+    public async Task Upgrade44To45PreservesLegacyInboxAndCatalogDeltasAndRejectsLossyDowngrade()
+    {
+        const string schema44 = "20261129050340_AddPresentationPriceSnapshots";
+        const string schema45 = "20261129053314_AddOfflinePresentationPricing";
+        await using var harness = await CreateAsync();
+        await MigrateFixtureAsync(harness, schema44);
+        var seller = harness.Dataset.Tenants[0].Operators[0];
+        var now = PerformanceDataset.BusinessTime;
+        var date = DateOnly.FromDateTime(now.Date);
+        var payload = SyncPayload.Canonicalize("""{"quantity":1}""");
+        var device = SyncDevice.Register(seller.TenantId, seller.MembershipId, seller.BranchId, "Historical offline fixture", now);
+        await using var context = RecoveryInspection.ModelContext(harness.OwnerConnection);
+        context.SelectTenant(seller.TenantId);
+        var eventId = Guid.CreateVersion7();
+        await using (var seed = await context.Database.BeginTransactionAsync(Token))
+        {
+            context.SyncDevices.Add(device);
+            context.AuditLogs.Add(AuditTrail.Record(seller.TenantId, seller.UserId, AuditAction.SyncDeviceRegistered,
+                device.Id, device.RegisteredAtUtc, null, """{"status":"active"}"""));
+            context.SyncEvents.Add(SyncEvent.Receive(seller.TenantId, device.Id, eventId, SyncEvent.OfflineSaleV1, 1,
+                payload.Json, payload.Hash, now, date, "America/Lima", now));
+            await context.SaveChangesAsync(Token);
+            await seed.CommitAsync(Token);
+        }
+
+        await using var owner = new NpgsqlConnection(harness.OwnerConnection);
+        await owner.OpenAsync(Token);
+        const string inbox = "SELECT to_jsonb(r)::text FROM public.sync_events r ORDER BY id";
+        const string catalog = "SELECT to_jsonb(r)::text FROM public.branch_catalog_changes r ORDER BY tenant_id, branch_id, version";
+        var legacy = Assert.Single(await RecoveryInspection.StringsAsync(owner, null, inbox, Token));
+        var changes = await RecoveryInspection.StringsAsync(owner, null, catalog, Token);
+        Assert.NotEmpty(changes);
+
+        await MigrateFixtureAsync(harness, schema45);
+        Assert.Equal(legacy, Assert.Single(await RecoveryInspection.StringsAsync(owner, null, inbox, Token)));
+        Assert.Equal(changes, await RecoveryInspection.StringsAsync(owner, null, catalog, Token));
+        var history = await context.SyncEvents.AsNoTracking().SingleAsync(row => row.EventId == eventId, Token);
+        Assert.Equal((1, payload.Hash, "pending"), (history.SchemaVersion, history.PayloadHash, history.ProcessingStatus));
+
+        await using (var seed = await context.Database.BeginTransactionAsync(Token))
+        {
+            context.SyncEvents.Add(SyncEvent.Receive(seller.TenantId, device.Id, Guid.CreateVersion7(), SyncEvent.OfflineSaleV2, 2,
+                payload.Json, payload.Hash, now, date, "America/Lima", now));
+            await context.SaveChangesAsync(Token);
+            await seed.CommitAsync(Token);
+        }
+        var refused = await Assert.ThrowsAsync<PostgresException>(() => MigrateFixtureAsync(harness, schema44));
+        Assert.Equal(PostgresErrorCodes.RaiseException, refused.SqlState);
+        Assert.Contains("downgrade is forbidden", refused.MessageText, StringComparison.Ordinal);
+        Assert.Equal(2, (await RecoveryInspection.StringsAsync(owner, null, inbox, Token)).Length);
+        Assert.Equal(schema45, (await context.Database.GetAppliedMigrationsAsync(Token)).Last());
     }
 
     private static Task<string[]> ReadLotOriginsAsync(NpgsqlConnection owner, bool upgraded) =>

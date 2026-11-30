@@ -44,6 +44,7 @@ using MediPOS.IntegrationTests.Modules.Catalog;
 using MediPOS.IntegrationTests.Modules.IdentityAccess;
 using MediPOS.IntegrationTests.Modules.TenancyLicensing;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
@@ -572,6 +573,56 @@ public sealed class RecoverableOperationPostgreSqlTests(PostgreSqlFixture fixtur
     }
 
     [Fact]
+    public async Task OpeningRollsBackPersistedRowsAndReceiptWhenSaveAcknowledgementFailsBeforeCommit()
+    {
+        var data = await Prepare();
+        var owner = data.Owner;
+        var key = Guid.CreateVersion7();
+        var input = new InventoryOpeningInput("Conteo de rollback sintético", [new("RECOVERY", 1.125m, 0.4321m, "ROLLBACK", null)]);
+        var fault = new FailAfterOpeningSave();
+        await using (var services = Runtime(fault))
+        await using (var scope = services.CreateAsyncScope())
+        {
+            var source = Authenticate(scope.ServiceProvider, owner.UserId);
+            await Assert.ThrowsAsync<IOException>(() => source.GetRequiredService<InventoryOpeningHandler>()
+                .ReceiveAsync(owner.TenantId, owner.BranchId, owner.UserId, key, input, Token));
+            Assert.Equal(1, fault.Observed);
+        }
+
+        await using var db = fixture.CreateContext(owner.TenantId);
+        Assert.Empty(await db.InventoryOpenings.ToListAsync(Token));
+        Assert.Empty(await db.InventoryOpeningLines.ToListAsync(Token));
+        Assert.False(await db.InventoryLots.AnyAsync(row => row.SourceOpeningLineId != null, Token));
+        Assert.False(await db.StockMovements.AnyAsync(row => row.MovementType == StockMovementType.Opening, Token));
+        Assert.False(await db.AuditLogs.AnyAsync(row => row.Action == AuditAction.InventoryOpened, Token));
+
+        await using var healthy = Runtime();
+        await using var fresh = healthy.CreateAsyncScope();
+        var current = Authenticate(fresh.ServiceProvider, owner.UserId);
+        var missing = await Assert.ThrowsAsync<ApplicationErrorException>(() => current.GetRequiredService<IRecoverableOperations>()
+            .ReadAsync(owner.TenantId, owner.BranchId, key, Token));
+        Assert.Equal(ErrorCategory.NotFound, missing.Error.Category);
+        var posted = await current.GetRequiredService<InventoryOpeningHandler>()
+            .ReceiveAsync(owner.TenantId, owner.BranchId, owner.UserId, key, input, Token);
+        Assert.Equal(posted.Id, (await db.InventoryOpenings.SingleAsync(Token)).Id);
+    }
+
+    private sealed class FailAfterOpeningSave : SaveChangesInterceptor
+    {
+        public int Observed { get; private set; }
+
+        public override ValueTask<int> SavedChangesAsync(SaveChangesCompletedEventData eventData, int result, CancellationToken cancellationToken = default)
+        {
+            if (eventData.Context!.ChangeTracker.Entries<InventoryOpening>().Any())
+            {
+                Observed++;
+                throw new IOException("Synthetic failure after saving the opening inside the transaction.");
+            }
+            return ValueTask.FromResult(result);
+        }
+    }
+
+    [Fact]
     public async Task DirectCheckoutsInDifferentDrawersCannotOversellOrLeaveAnUnconfirmedSale()
     {
         var data = await Prepare();
@@ -625,12 +676,13 @@ public sealed class RecoverableOperationPostgreSqlTests(PostgreSqlFixture fixtur
         ((IdentityAccessTestSetup.TestServerSession)source.GetRequiredService<IAuthenticatedMediPosUser>()).UserId = userId;
         return source;
     }
-    private ServiceProvider Runtime()
+    private ServiceProvider Runtime(IInterceptor? fault = null)
     {
         var services = new ServiceCollection();
         services.AddSingleton<TimeProvider>(new IdentityAccessTestSetup.Clock());
         services.AddInfrastructure(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:MediPosDatabase"] = fixture.ConnectionString }).Build());
         services.AddIdentityAuthentication<IdentityAccessTestSetup.TestGoogleIdentitySource, IdentityAccessTestSetup.TestServerSession>();
+        if (fault is not null) services.AddDbContext<MediPosDbContext>(builder => builder.AddInterceptors(fault));
         return services.BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
     }
     private async Task<Data> Prepare()

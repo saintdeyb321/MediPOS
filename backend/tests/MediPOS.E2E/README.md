@@ -22,16 +22,16 @@ run_dir="$(mktemp -d)"
   dotnet restore tests/MediPOS.E2E/MediPOS.E2E.csproj --locked-mode &&
   dotnet build tests/MediPOS.E2E/MediPOS.E2E.csproj --no-restore &&
   pwsh tests/MediPOS.E2E/bin/Debug/net10.0/playwright.ps1 install --with-deps chromium)
-for mode in legacy direct; do
+for mode in legacy direct pricing opening access; do
   export MEDIPOS_E2E_MODE="$mode"
   export MEDIPOS_E2E_BUILD="$run_dir/frontend-$mode"
   flag=false
-  if [[ "$mode" == direct ]]; then flag=true; fi
+  if [[ "$mode" == direct || "$mode" == pricing ]]; then flag=true; fi
   (cd frontend && VITE_MB02_DIRECT_POSTING="$flag" npm run build -- --outDir "$MEDIPOS_E2E_BUILD")
   report="$run_dir/b02-$mode.log"
   code=0
   (cd backend && dotnet tests/MediPOS.E2E/bin/Debug/net10.0/MediPOS.E2E.dll -showLiveOutput) >"$report" 2>&1 || code=$?
-  grep -Eo 'B02 (SHA [a-f0-9]{40} BUILD [a-f0-9]{64} MODE (legacy|direct)|POSTGRES 18[0-9]{4} ORIGIN https://localhost:[0-9]{1,5} ROLE medipos_test_runtime|P[0-5] START|P[0-2] PASS|P3 PASS CASH_HISTORY_AND_RECOVERY|P4 PASS POS_PAY_TICKET_VOID|P5 PASS CATALOG_SEARCH_WRITE_IMPORT|DIRECT (RECEIPT|CHECKOUT) (START|PASS))$' "$report" >"$run_dir/$mode.summary" || true
+  grep -Eo 'B02 (SHA [a-f0-9]{40} BUILD [a-f0-9]{64} MODE (legacy|direct|pricing|opening|access)|POSTGRES 18[0-9]{4} ORIGIN https://localhost:[0-9]{1,5} ROLE medipos_test_runtime|P[0-5] START|P[0-2] PASS|P3 PASS CASH_HISTORY_AND_RECOVERY|P4 PASS POS_PAY_TICKET_VOID|P5 PASS CATALOG_SEARCH_WRITE_IMPORT|(PRICING|OPENING|ACCESS) (START|PASS)|DIRECT (RECEIPT|CHECKOUT) (START|PASS)|DIRECT CHECKOUT PHASE (DRAWER|CHOICE|NAVIGATION|UNSENTRELOAD|PAYMENT|LOSTACK|RECOVERY|TICKET|PERSISTENCE|DENIAL|VOIDCLOSE|REVERSED) (START|PASS|FAIL))$' "$report" >"$run_dir/$mode.summary" || true
   rm -f -- "$report"
   cat "$run_dir/$mode.summary"
   test "$code" -eq 0
@@ -42,14 +42,26 @@ for mode in legacy direct; do
     grep -Fxq 'B02 P3 PASS CASH_HISTORY_AND_RECOVERY' "$run_dir/$mode.summary"
     grep -Fxq 'B02 P4 PASS POS_PAY_TICKET_VOID' "$run_dir/$mode.summary"
     grep -Fxq 'B02 P5 PASS CATALOG_SEARCH_WRITE_IMPORT' "$run_dir/$mode.summary"
-  else
+  elif [[ "$mode" == direct ]]; then
     grep -Fxq 'B02 DIRECT RECEIPT PASS' "$run_dir/$mode.summary"
     grep -Fxq 'B02 DIRECT CHECKOUT PASS' "$run_dir/$mode.summary"
+  elif [[ "$mode" == pricing ]]; then
+    grep -Fxq 'B02 PRICING PASS' "$run_dir/$mode.summary"
+  elif [[ "$mode" == opening ]]; then
+    grep -Fxq 'B02 OPENING PASS' "$run_dir/$mode.summary"
+  else
+    grep -Fxq 'B02 ACCESS PASS' "$run_dir/$mode.summary"
   fi
 done
 ```
 
 Los hitos identifican SHA, manifiesto SHA-256 (rutas ordenadas y hashes), versión PostgreSQL, origen y última fase completada. El workflow solo publica esos hitos. Al investigar localmente, mantener cualquier salida de fallo bajo control del operador. Borrar el build de la carpeta temporal una vez registrada la evidencia.
+
+El operador puede limitar el bucle a `for mode in pricing opening access; do` si el workflow ya acreditó legacy/direct en el mismo SHA. Solo `pricing` activa `Commerce:PresentationPricing:Enabled` en el host efímero. El piloto exige lectura de la proyección publicada, 409 de edición/cobro obsoletos, cobro en React, sincronización v2 por HTTP, replay, aislamiento, ticket y reversión. El envío v2 usa la API real del mismo contexto. La cola IndexedDB se caracteriza por separado y este runner mantiene bloqueados los service workers.
+
+El modo `opening` usa React y la API real para revisar y registrar un conteo manual, recuperar la constancia tras perder el acuse, y contrastar lote, costo, movimiento, auditoría y ausencia de una compra nueva. El caso Excel se verifica en DOM y con el analizador existente. La prueba PostgreSQL `OpeningRollsBackPersistedRowsAndReceiptWhenSaveAcknowledgementFailsBeforeCommit` añade la negativa de rollback.
+
+El modo `access` activa únicamente en el host de prueba los flags Gmail y sesiones extendidas. Reutiliza el proveedor OIDC firmado en memoria de las pruebas HTTPS, sin acceso externo, y valida reclamo por callback en PostgreSQL con usuario sin verificar y luego verificado. Exige membresía/horario/rol esperados, rechazo de otra sede y de operaciones Owner, acceso en React y fechas de sesión privilegiada sin renovación por GET. Carrera, revocación y rollback se comprueban en `GmailDesignationPostgreSqlTests`, y los bordes 4h/10h y el fin exclusivo de turno con el reloj de pruebas en la suite .NET focal.
 
 ## Fronteras del piloto
 

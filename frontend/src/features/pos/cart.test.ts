@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { expect, it } from 'vitest'
 import { JsonNumber } from '../../shared/api/exactJson'
-import { decimalInput, maximumMoney, maximumQuantity, roundEven4 } from '../../shared/api/decimal'
+import { compare, decimalInput, maximumMoney, maximumQuantity, roundEven4 } from '../../shared/api/decimal'
 import { addSelection, cartError, estimateTotal, lineAmounts, matchesSaved, restoreCart, saleInputs } from './cart'
 import type { SaleState } from './sales.api'
 import type { ProductMatch } from '../catalog'
@@ -67,4 +67,22 @@ it('requires explicit review when the persisted price or conversion differs for 
   expect(matchesSaved(lines, sale)).toBe(true)
   expect(matchesSaved([{ ...lines[0]!, basePrice: n('0.1001') }], sale)).toBe(false)
   expect(matchesSaved([{ ...lines[0]!, units: [{ ...lines[0]!.units[0]!, conversionToBase: n('10.125') }] }], sale)).toBe(false)
+})
+
+it('reviews an independent presentation price and keeps fractional stock separate from money', () => {
+  const unit = { ...product.units[1]!, conversionToBase: n('3'),
+    presentationPrice: { version: 17, retail: n('1'), wholesaleMode: 'unavailable' as const, wholesale: null } }
+  const priced = { ...product, wholesalePrice: n('0.05'), units: [product.units[0]!, unit] }
+  const lines = addSelection([], { product: priced, unit, quantity: n('2') })
+  expect(lineAmounts(lines[0]!)).toMatchObject({ base: n('6'), total: n('2') })
+  expect(saleInputs(lines)[0]?.presentationPrice).toEqual({ version: 17, amount: n('1'), conversion: n('3') })
+  expect(() => addSelection([], { product: priced, unit, priceKind: 'wholesale' })).toThrow(/mayorista/)
+  const revised = { ...unit, presentationPrice: { ...unit.presentationPrice, version: 18 } }
+  expect(() => addSelection(lines, { product: { ...priced, units: [revised] }, unit: revised })).toThrow(/precio cambió/)
+  const fractional = { ...unit, conversionToBase: n('10.125'), presentationPrice: { ...unit.presentationPrice,
+    retail: n('1.0001'), wholesaleMode: 'override' as const, wholesale: n('0.75') } }
+  const wholesale = addSelection([], { product: { ...priced, units: [fractional] }, unit: fractional, quantity: n('0.2'), priceKind: 'wholesale' })
+  const amounts = lineAmounts(wholesale[0]!)!
+  expect(compare(amounts.base, n('2.025'))).toBe(0)
+  expect(compare(amounts.total, n('0.15'))).toBe(0)
 })
