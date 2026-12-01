@@ -3,6 +3,7 @@ using MediPOS.Application.Modules.IdentityAccess.Invitations;
 using MediPOS.Application.Modules.TenancyLicensing;
 using MediPOS.Application.Modules.TenancyLicensing.CreateTenant;
 using MediPOS.Domain.Modules.IdentityAccess;
+using MediPOS.Domain.Modules.TenancyLicensing;
 using MediPOS.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -10,24 +11,33 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace MediPOS.Infrastructure.Modules.TenancyLicensing.Persistence;
 
-internal sealed class PlatformDirectoryReader(MediPosDbContext context, IServiceScopeFactory scopes, IPlatformAdministration administration) : IPlatformDirectoryReader
+internal sealed class PlatformDirectoryReader(MediPosDbContext context, IServiceScopeFactory scopes, IPlatformAdministration administration, TimeProvider clock) : IPlatformDirectoryReader
 {
-    public async Task<PlatformTenantPage> TenantsAsync(Guid? afterTenantId, int limit, CancellationToken token)
+    public async Task<PlatformTenantPage> TenantsAsync(Guid? afterTenantId, int limit, CancellationToken token, string? search = null, bool overview = false)
     {
         var actor = await PlatformAdministrationAccess.RequireAsync(administration, null, token).ConfigureAwait(false);
         // Resolve the page of platform roots before opening any selected-tenant scope.
-        var rows = await context.Tenants.AsNoTracking().Where(t => !afterTenantId.HasValue || t.Id.CompareTo(afterTenantId.Value) > 0)
+        var now = clock.GetUtcNow();
+        var directory = context.Tenants.AsNoTracking();
+        int? total = overview ? await directory.CountAsync(token).ConfigureAwait(false) : null;
+        if (search is not null)
+        {
+            var pattern = "%" + search.Replace("!", "!!", StringComparison.Ordinal)
+                .Replace("%", "!%", StringComparison.Ordinal).Replace("_", "!_", StringComparison.Ordinal) + "%";
+            directory = directory.Where(tenant => EF.Functions.ILike(tenant.TradingName, pattern, "!"));
+        }
+        var rows = await directory.Where(t => !afterTenantId.HasValue || t.Id.CompareTo(afterTenantId.Value) > 0)
             .OrderBy(t => t.Id).Take(limit + 1).Select(t => new PlatformTenantSummary(t.Id, t.TradingName, t.CreatedAt))
             .ToListAsync(token).ConfigureAwait(false);
         var page = new List<PlatformTenantSummary>();
         foreach (var row in rows.Take(limit))
         {
-            page.Add(row with { Administration = await AdministrationAsync(row.TenantId, actor, token).ConfigureAwait(false) });
+            page.Add(row with { Administration = await AdministrationAsync(row.TenantId, actor, now, token).ConfigureAwait(false) });
         }
-        return new(page, rows.Count > limit ? rows[limit - 1].TenantId : null);
+        return new(page, rows.Count > limit ? rows[limit - 1].TenantId : null, now, total);
     }
 
-    private async Task<PlatformTenantAdministration?> AdministrationAsync(Guid tenantId, Guid actor, CancellationToken token)
+    private async Task<PlatformTenantAdministration?> AdministrationAsync(Guid tenantId, Guid actor, DateTimeOffset now, CancellationToken token)
     {
         // TenantDataContext permits one selected tenant for its entire lifetime.
         await using var scope = scopes.CreateAsyncScope();
@@ -52,7 +62,8 @@ internal sealed class PlatformDirectoryReader(MediPosDbContext context, IService
             : null;
         return new(Configurations.LicenseCodes.StatusToCode(entry.Status), entry.ExpiresAt, entry.MaxBranches,
             entry.Owner is { } owner ? owner.IsActive ? "active" : "inactive" : invitation?.Status ?? "unassigned",
-            entry.Owner?.Email ?? invitation?.Email, entry.Owner?.DisplayName, entry.StartsAt, invitation?.CreatedAt);
+            entry.Owner?.Email ?? invitation?.Email, entry.Owner?.DisplayName, entry.StartsAt, invitation?.CreatedAt,
+            License.ValidityAt(entry.Status, entry.StartsAt, entry.ExpiresAt, now).ToString().ToLowerInvariant());
     }
 
     public async Task<PlatformTenantDetails?> TenantAsync(Guid tenantId, CancellationToken token)

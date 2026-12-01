@@ -137,7 +137,8 @@ public sealed class PlatformLicenseHttpTests
         Assert.Equal(state.License.TenantId, dto.RootElement.GetProperty("tenantId").GetGuid());
         Assert.Equal(state.License.Id, dto.RootElement.GetProperty("licenseId").GetGuid());
         Assert.Equal("active", dto.RootElement.GetProperty("status").GetString());
-        Assert.Equal(6, dto.RootElement.EnumerateObject().Count());
+        Assert.Equal("current", dto.RootElement.GetProperty("validity").GetString());
+        Assert.Equal(7, dto.RootElement.EnumerateObject().Count());
         using var retry = await Send(host, state, "renew", csrf, JsonSerializer.Serialize(new { expiresAt = expiration })); Assert.Equal(HttpStatusCode.OK, retry.StatusCode);
         using var suspend = await Send(host, state, "suspend", csrf); Assert.Equal(HttpStatusCode.OK, suspend.StatusCode);
         using var repeat = await Send(host, state, "suspend", csrf); Assert.Equal(HttpStatusCode.OK, repeat.StatusCode);

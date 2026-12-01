@@ -32,6 +32,24 @@ public sealed class PlatformDirectoryHttpTests
         using var response = await host.Client.SendAsync(request, Token);
         Assert.Equal(expected, response.StatusCode); Assert.Equal(0, reader.Calls);
     }
+    [Fact]
+    public async Task OverviewAndLiteralNameSearchUseTheExistingReadBoundary()
+    {
+        var reader = new Reader();
+        await using var host = await Host(reader);
+        await PlatformLicenseHttpTests.Login(host);
+        using var overview = await Get(host, "/platform/tenants?overview=true");
+        Assert.Equal(HttpStatusCode.OK, overview.StatusCode);
+        using var json = JsonDocument.Parse(await overview.Content.ReadAsStringAsync(Token));
+        Assert.Equal(37, json.RootElement.GetProperty("totalTenants").GetInt32());
+        Assert.True(reader.Overview);
+        using var search = await Get(host, "/platform/tenants?q=%20QA%20%25%20%20");
+        Assert.Equal(HttpStatusCode.OK, search.StatusCode);
+        Assert.Equal("QA %", reader.Search);
+        Assert.False(reader.Overview);
+        Assert.Equal(2, reader.Calls);
+    }
+
     private static readonly string[] SummaryFields = ["tenantId", "tradingName", "createdAt", "administration"];
 
     [Theory]
@@ -118,6 +136,11 @@ public sealed class PlatformDirectoryHttpTests
     [InlineData("?role=owner")]
     [InlineData("?actorId=arbitrary")]
     [InlineData("?afterTenantId=bad")]
+    [InlineData("?overview=yes")]
+    [InlineData("?overview=true&q=abc")]
+    [InlineData("?q=abc&q=def")]
+    [InlineData("?q=%00")]
+    [InlineData("?q=%20")]
     public async Task InvalidOrUnboundedQueriesNeverReadPersistence(string query)
     {
         var reader = new Reader(); await using var host = await Host(reader); await PlatformLicenseHttpTests.Login(host);
@@ -322,15 +345,17 @@ public sealed class PlatformDirectoryHttpTests
     {
         internal MediPOS.Domain.Modules.IdentityAccess.User Operator { get; } = PlatformLicenseHttpTests.Operator();
         internal Guid Tenant { get; } = Guid.NewGuid(); internal Guid User { get; } = Guid.NewGuid();
-        internal int Calls, Limit; internal Guid ReceiptActor; internal bool Missing;
+        internal int Calls, Limit; internal Guid ReceiptActor; internal bool Missing, Overview; internal string? Search;
         private LicenseDetails License => new(Tenant, Guid.NewGuid(), LicenseStatus.Trial, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddDays(30), 2);
         internal Func<CancellationToken, Task>? BeforePage { get; init; }
-        public async Task<PlatformTenantPage> TenantsAsync(Guid? afterTenantId, int limit, CancellationToken token)
+        public async Task<PlatformTenantPage> TenantsAsync(Guid? afterTenantId, int limit, CancellationToken token, string? search = null, bool overview = false)
         {
             Interlocked.Increment(ref Calls);
             Limit = limit;
+            Search = search;
+            Overview = overview;
             if (BeforePage is not null) await BeforePage(token);
-            return new([new(Tenant, "Synthetic QA tenant", DateTimeOffset.UtcNow)], null);
+            return new([new(Tenant, "Synthetic QA tenant", DateTimeOffset.UtcNow)], null, DateTimeOffset.UtcNow, overview ? 37 : null);
         }
         public Task<PlatformTenantDetails?> TenantAsync(Guid tenantId, CancellationToken token)
         { Calls++; return Task.FromResult<PlatformTenantDetails?>(new(new(Tenant, "Synthetic QA tenant", DateTimeOffset.UtcNow), License, null)); }

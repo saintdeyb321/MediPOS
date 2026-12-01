@@ -125,7 +125,7 @@ internal sealed class OfficialCatalogCurationStore(MediPosDbContext context, IOf
             catch (InvalidOperationException error) { throw DomainError(error); }
             var saved = await context.OfficialCatalogPublications.SingleAsync(origin => origin.CurationId == candidate.Id && origin.GlobalProductId == candidate.PublishedGlobalProductId, token).ConfigureAwait(false);
             await ReauthorizeAsync(actor, token).ConfigureAwait(false); await transaction.CommitAsync(token).ConfigureAwait(false);
-            return new(candidate.Id, saved.GlobalProductId, candidate.Version, true);
+            return new(candidate.Id, saved.GlobalProductId, candidate.Version, true, saved.Id, saved.ApprovedVersion);
         }
         try { candidate.RequirePublishable(command.ApprovedVersion, candidate.DuplicateEvidence); }
         catch (Exception error) when (error is ArgumentException or InvalidOperationException) { throw DomainError(error); }
@@ -158,7 +158,7 @@ internal sealed class OfficialCatalogCurationStore(MediPosDbContext context, IOf
         try { await context.SaveChangesAsync(token).ConfigureAwait(false); await transaction.CommitAsync(token).ConfigureAwait(false); }
         catch (DbUpdateException error) when (error.InnerException is PostgresException { SqlState: "23505" })
         { throw OfficialCatalogErrors.Error("curation_identity_conflict", ErrorCategory.Conflict); }
-        return new(candidate.Id, globalId, candidate.Version, false);
+        return new(candidate.Id, globalId, candidate.Version, false, origin.Id, origin.ApprovedVersion);
     }
     private async Task<IReadOnlyList<OfficialDuplicateEvidence>> MatchAsync(OfficialCatalogProposal proposal, string source, int offset, int take, CancellationToken token)
     {

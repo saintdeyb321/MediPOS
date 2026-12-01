@@ -13,7 +13,7 @@ public interface IOfficialCatalogSourceRegistry
 public sealed record StageOfficialCatalogImportCommand(string SourceCode, string SourceVersion, DateTimeOffset? PublishedAtUtc,
     string FileName, string InputFormat, Stream InputStream);
 public sealed record GetOfficialCatalogImportBatchCommand(Guid BatchId);
-public sealed record GetOfficialCatalogStagingRowsCommand(Guid BatchId, string? Status = null, string? ErrorCode = null, int Offset = 0, int Limit = 100);
+public sealed record GetOfficialCatalogStagingRowsCommand(Guid BatchId, string? Status = null, string? ErrorCode = null, int Offset = 0, int Limit = 100, string? DuplicateSignal = null);
 public sealed record OfficialCatalogBatchResult(Guid Id, string SourceCode, string SourceVersion, string SourceFileName,
     string SourceChecksumSha256, DateTimeOffset? SourcePublishedAtUtc, string InputFormat, string SourceInstitution,
     string OfficialReference, string ReuseAuthorization, string Coverage, string RecordIdentifierDescription,
@@ -22,7 +22,7 @@ public sealed record OfficialCatalogBatchResult(Guid Id, string SourceCode, stri
 public sealed record OfficialCatalogStagingRowResult(Guid Id, int RowNumber, string? SourceRecordId, string OriginalName,
     string? OriginalLaboratory, string? OriginalRegistration, string? OriginalPresentation, string? OriginalIngredientsText,
     string? OriginalStrengthText, string? OriginalDosageFormText, string? OriginalRouteText, IReadOnlyDictionary<string, string> RawFields,
-    string ValidationStatus, IReadOnlyList<string> ValidationErrorCodes, IReadOnlyList<string> DuplicateSignals, int? DuplicateOfRowNumber, DateTimeOffset CreatedAtUtc);
+    string ValidationStatus, IReadOnlyList<string> ValidationErrorCodes, IReadOnlyList<string> DuplicateSignals, int? DuplicateOfRowNumber, DateTimeOffset CreatedAtUtc, string RowChecksumSha256);
 public sealed record OfficialCatalogStagingPage(OfficialCatalogBatchResult Batch, IReadOnlyList<OfficialCatalogStagingRowResult> Rows, int Offset, int Limit, bool HasMore);
 
 public sealed record OfficialCatalogImportOptions

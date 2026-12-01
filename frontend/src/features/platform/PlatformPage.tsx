@@ -7,7 +7,6 @@ import { Notice } from '../../shared/ui/Notice'
 import { PageHeader } from '../../shared/ui/PageHeader'
 import { Modal } from '../../shared/ui/Modal'
 import { DateText } from '../../shared/ui/DateText'
-import { licenseLabel } from '../../shared/ui/licenseLabel'
 import { licensePlanMonths } from './api'
 import type { LicenseAction, LicenseChangeInput, PlanMonths } from './api'
 import { usePlatformAdmission } from './usePlatformAdmission'
@@ -18,7 +17,7 @@ import { PlatformReadError } from './PlatformAdmissionError'
 import { PlatformTenantDirectory } from './PlatformTenantDirectory'
 import { PlatformTenantDetails } from './PlatformTenantDetails'
 import { PlatformRecovery } from './PlatformRecovery'
-import { licenseActions, platformDestination } from './presentation'
+import { licenseActions, platformDestination, platformLicenseLabel } from './presentation'
 import '../../shared/styles/operations.css'
 
 const sections = {
@@ -135,7 +134,7 @@ function PlatformConsole({ http, userId, expiresAt, serverTime, admitted }: { ht
         const input: LicenseChangeInput = action === 'renew' && termMonths ? { termMonths, expectedExpiresAt: p.data.license.expiresAt } : action === 'reactivate' ? { status } : {}
         void p.change(action, input).then(saved => { if (saved) operationRecovered() })
       }}>
-        <div><h3>{p.data.tenant.tradingName}</h3><p>Licencia {licenseLabel(p.data.license.status, p.data.license.expiresAt, serverTime)} · vence <DateText value={p.data.license.expiresAt} /></p></div>
+        <div><h3>{p.data.tenant.tradingName}</h3><p>Licencia {platformLicenseLabel(p.data.license.status, p.data.license.validity, p.data.license.expiresAt, serverTime)} · vence <DateText value={p.data.license.expiresAt} /></p></div>
         <label>Operación<select aria-label="Operación de licencia" value={action} disabled={p.locked} onChange={event => setAction(event.target.value as LicenseAction)}>
           <option value="renew" disabled={!actions.renew}>Renovar</option><option value="suspend" disabled={!actions.suspend}>Suspender</option><option value="reactivate" disabled={!actions.reactivate}>Reactivar</option>
         </select></label>

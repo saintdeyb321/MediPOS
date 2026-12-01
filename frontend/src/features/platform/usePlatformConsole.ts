@@ -26,6 +26,7 @@ export function usePlatformConsole(http: HttpClient, userId: string, sessionExpi
 
   const tenantId = params.get('tenant') ?? ''
   const after = area === 'home' ? undefined : params.get('after-' + area) ?? params.get('after') ?? undefined
+  const search = area === 'home' ? undefined : params.get('q-' + area) ?? undefined
   const pending = params.get('platformPending')
   const creationKey = params.get('creationKey')
   const categoryPending = params.get('categoryPending')
@@ -39,7 +40,7 @@ export function usePlatformConsole(http: HttpClient, userId: string, sessionExpi
   const [authorityLost, setAuthorityLost] = useState(false)
   const canRead = admitted && !authorityLost
   const directory = ['home', 'businesses', 'owners', 'licenses'].includes(area)
-  const list = useQuery({ ...queryOptions, queryKey: [...listKey, after], queryFn: ({ signal }) => api.tenants(after, signal), enabled: canRead && directory })
+  const list = useQuery({ ...queryOptions, queryKey: [...listKey, after, search], queryFn: ({ signal }) => api.tenants(after, signal, search), enabled: canRead && directory })
   const detail = useQuery({ ...queryOptions, queryKey: detailKey, queryFn: ({ signal }) => api.tenant(tenantId, signal), enabled: canRead && showDetail && isUuid(tenantId) })
   const initialOwner = useQuery({ ...queryOptions, queryKey: ownerKey, queryFn: ({ signal }) => api.initialOwner(tenantId, signal), enabled: canRead && showOwner && detail.isSuccess && isUuid(tenantId) })
   const categories = useQuery({ ...queryOptions, queryKey: categoryKey, queryFn: ({ signal }) => api.categories(signal), enabled: canRead && area === 'catalog' && !categoryPending })
@@ -195,7 +196,7 @@ export function usePlatformConsole(http: HttpClient, userId: string, sessionExpi
       await cancelReads(detailKey)
       signal.throwIfAborted()
       client.setQueryData(detailKey, { ...observed, license: updated })
-      patchDirectory({ licenseStatus: updated.status, startsAt: updated.startsAt, expiresAt: updated.expiresAt, maxBranches: updated.maxBranches })
+      patchDirectory({ licenseStatus: updated.status, startsAt: updated.startsAt, expiresAt: updated.expiresAt, maxBranches: updated.maxBranches, validity: updated.validity })
       mark({ platformPending: null })
       report('El servidor confirmó el cambio de licencia.')
       return true
@@ -211,7 +212,7 @@ export function usePlatformConsole(http: HttpClient, userId: string, sessionExpi
       signal.throwIfAborted()
       if (!current || !pending && client.getQueryState(detailKey)?.status !== 'success') return
       client.setQueryData(detailKey, current)
-      patchDirectory({ licenseStatus: current.license.status, startsAt: current.license.startsAt, expiresAt: current.license.expiresAt, maxBranches: current.license.maxBranches })
+      patchDirectory({ licenseStatus: current.license.status, startsAt: current.license.startsAt, expiresAt: current.license.expiresAt, maxBranches: current.license.maxBranches, validity: current.license.validity })
       if (!pendingLicense) {
         const owner = pending ? await api.initialOwner(tenantId, signal) : (await initialOwner.refetch({ cancelRefetch: false })).data
         signal.throwIfAborted()
@@ -245,6 +246,10 @@ export function usePlatformConsole(http: HttpClient, userId: string, sessionExpi
 
   useNavigationProtection({ busy, pending: hasPending })
   return { list, detail, initialOwner, changeOwner, data, tenantId, after, busy, locked, error, notice, failedAt, cooldown, pending, creationKey, denied, admitted, reconciliationRead, refresh,
+    search,
+    searchDirectory: (value: string) => {
+      if (admitted && !busy && !denied) mark({ ['q-' + area]: value.trim(), ['after-' + area]: null, after: null })
+    },
     pendingLicense, categories, categoriesRead, categoryPending, readCategories, createCategory,
     acknowledgeCategory: () => {
       if (!admitted || busy || !categoryPending || !categoriesRead || categories.data?.filter(row => categoryNameKey(row.name) === categoryNameKey(categoryPending)).length !== 1) return

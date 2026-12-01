@@ -65,12 +65,14 @@ public sealed class OfficialCatalogStagingRow
             CreatedAtUtc = now,
         };
     }
+    public static bool IsDuplicateSignal(string value) => value is "source_id" or "exact_row" or "potential";
+
     // Only while assembling a new row, before persistence. Source text and existing rows never change.
     public void MarkDuplicate(int originalRowNumber, IEnumerable<string> signals)
     {
         if (originalRowNumber < 2 || originalRowNumber >= RowNumber || DuplicateSignals.Length != 0) throw new ArgumentException("Invalid duplicate anchor.");
         var supplied = signals.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
-        if (supplied.Length == 0 || supplied.Any(value => value is not ("source_id" or "exact_row" or "potential"))) throw new ArgumentException("Unknown duplicate signal.");
+        if (supplied.Length == 0 || supplied.Any(value => !IsDuplicateSignal(value))) throw new ArgumentException("Unknown duplicate signal.");
         DuplicateSignals = supplied; DuplicateOfRowNumber = originalRowNumber;
         ValidationErrorCodes = ValidationErrorCodes.Concat(supplied.Where(value => value != "potential").Select(value => "official_catalog.duplicate_" + value)).Distinct(StringComparer.Ordinal).ToArray();
         RequireCodes(ValidationErrorCodes); ValidationStatus = ValidationErrorCodes.Length == 0 ? OfficialCatalogStates.Valid : OfficialCatalogStates.Invalid;

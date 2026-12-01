@@ -2,6 +2,12 @@
 
 ## Ejecución activa
 
+- MB04 · Control diferencial R sobre `837a8925b3a04530a5197d3b90c8716273ebb750`, árbol inicial limpio. [RUN-49](VALIDATION.md#run-49). B-02 #46562147538: legacy/direct/pricing/opening/access PASS; PWA `PWA_POS_SESSION FAIL ASSERT`, sin código HTTP ni aserción individual. Se conservan renovación, deltas, resync y las tres variantes E4. Causa sin acreditar; control MB03/L3 abierto, flags off.
+- A/B · Dashboard de plataforma y directorio implementados sobre el GET protegido existente. Total global de boticas bajo opción de resumen; indicadores de licencias/propietarios acotados a la página y etiquetados. Búsqueda literal de razón comercial antes del cursor, vigencia derivada por el servidor y transiciones de licencia existentes. RED de UI confirmado, GREEN 29 Vitest, lint y build frontend PASS. Regresión PostgreSQL preparada.
+- A/B · Catálogo: RED demuestra que refresh aceptaba otra fila con la misma huella. GREEN exige identidad de lote/fila más checksums; la publicación devuelve su ID y revisión aprobada y staging expone SHA de fila y filtro de duplicados. Se conservan las autorizaciones independientes y los snapshots comerciales.
+- **MB04_AVANCE_INDEPENDIENTE.** L1: 156 pruebas .NET focalizadas y 29 Vitest, sin fallos ni omitidas; builds, ESLint focalizado, formato .NET focalizado y diff check PASS. L2: 133 pruebas HTTPS con dobles de identidad y persistencia PASS; PostgreSQL/E4 local NOT_RUN sin Docker.
+- Siguiente acción del operador: publicar el candidato y acreditar L3 sobre su SHA con Backend validation y B-02. Mantener separado el fallo PWA de MB03, que requiere la aserción saneada de preparación de sesión. Exportación, purga y restore fuera de alcance. Flags off. Producción NO-GO.
+
 - **MB03_CANDIDATO_INTEGRADO** sobre `36fb6f437c0c373cb0606330b04815ed4baa735d`, rama diagnóstica, árbol inicial limpio. [RUN-48](VALIDATION.md#run-48), RUN-47 intacto.
 - B-02 de la base: cinco modos PASS y PWA_POS_PREPARE FAIL ASSERT. Se agregó diagnóstico por frontera. Backend 4361/4361 pertenece a 69aa72a.
 - Renovación y deltas en integratedPosControls/workflow/api: RED/GREEN, TTL limitado, lock por navegador, catálogo y cursor atómicos, eventos intactos.

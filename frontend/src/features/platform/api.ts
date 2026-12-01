@@ -1,9 +1,10 @@
 import { array, boolean, nullable, object, oneOf, text, uint, utc, uuid } from '../../shared/api/contracts'
 import { ApiError, HttpClient } from '../../shared/api/http'
 
-const license = object({ tenantId: uuid, licenseId: uuid, status: oneOf('trial', 'active', 'grace', 'suspended', 'cancelled', 'purge_pending', 'purged'), startsAt: utc, expiresAt: utc, maxBranches: uint })
+const validity = (value: unknown) => value === undefined ? null : nullable(oneOf('current', 'scheduled', 'expired', 'restricted'))(value)
+const license = object({ validity, tenantId: uuid, licenseId: uuid, status: oneOf('trial', 'active', 'grace', 'suspended', 'cancelled', 'purge_pending', 'purged'), startsAt: utc, expiresAt: utc, maxBranches: uint })
 const optionalDate = (value: unknown) => value === undefined ? null : nullable(utc)(value)
-const administration = object({ startsAt: optionalDate, ownerAssignedAt: optionalDate, licenseStatus: text, expiresAt: utc, maxBranches: uint, ownerStatus: oneOf('active', 'inactive', 'pending', 'claimed', 'revoked', 'unassigned'), ownerEmail: nullable(text), ownerName: nullable(text) })
+const administration = object({ validity, startsAt: optionalDate, ownerAssignedAt: optionalDate, licenseStatus: text, expiresAt: utc, maxBranches: uint, ownerStatus: oneOf('active', 'inactive', 'pending', 'claimed', 'revoked', 'unassigned'), ownerEmail: nullable(text), ownerName: nullable(text) })
 const summary = object({ tenantId: uuid, tradingName: text, createdAt: utc, administration: nullable(administration) })
 const details = object({ tenant: summary, license, initialOwnerUserId: nullable(uuid) })
 const category = object({ id: uuid, name: text, isActive: boolean, createdAt: utc })
@@ -39,8 +40,14 @@ export function platformApi(http: HttpClient) {
       if (!valid || result.userId !== null) throw new Error('owner invitation response mismatch')
       return result
     }, signal),
-    async tenants(after?: string, signal?: AbortSignal) {
-      const result = object({ items: array(summary), nextAfterTenantId: nullable(uuid) })(await http.request('/platform/tenants?limit=20' + (after ? '&afterTenantId=' + uuid(after) : ''), { signal, exactNumbers: true }))
+    async tenants(after?: string, signal?: AbortSignal, search?: string) {
+      const query = new URLSearchParams({ limit: '20' })
+      if (after) query.set('afterTenantId', uuid(after))
+      if (search) query.set('q', search)
+      if (!after && !search) query.set('overview', 'true')
+      const parsePage = object({ items: array(summary), nextAfterTenantId: nullable(uuid), evaluatedAt: optionalDate,
+        totalTenants: value => value === undefined ? null : uint(value) })
+      const result = parsePage(await http.request('/platform/tenants?' + query, { signal, exactNumbers: true }))
       if (result.items.length > 20) throw new ApiError(0, 'client.unexpected_response'); return result
     },
     async tenant(tenantId: string, signal?: AbortSignal) {

@@ -101,6 +101,7 @@ public sealed class GetOfficialCatalogStagingRowsHandler(IOfficialCatalogAdminis
     {
         ArgumentNullException.ThrowIfNull(command); await OfficialCatalogErrors.RequireActorAsync(administration, token).ConfigureAwait(false);
         if (command.BatchId == Guid.Empty || command.Offset < 0 || command.Limit is < 1 or > 100 || command.Status is not (null or OfficialCatalogStates.Valid or OfficialCatalogStates.Invalid) ||
+            command.DuplicateSignal is { } signal && !OfficialCatalogStagingRow.IsDuplicateSignal(signal) ||
             command.ErrorCode is { } error && (error.Length is < 1 or > 96 || error.Any(c => !char.IsAsciiLetterLower(c) && c is not ('_' or '.'))))
             throw OfficialCatalogErrors.Error("query_invalid");
         var page = await store.ReadPageAsync(command, command.Limit + 1, token).ConfigureAwait(false);
@@ -118,5 +119,5 @@ internal static class OfficialCatalogMapping
     internal static OfficialCatalogStagingRowResult Row(OfficialCatalogStagingRow row) => new(row.Id, row.RowNumber, row.SourceRecordId, row.OriginalName,
         row.OriginalLaboratory, row.OriginalRegistration, row.OriginalPresentation, row.OriginalIngredientsText, row.OriginalStrengthText, row.OriginalDosageFormText,
         row.OriginalRouteText, JsonSerializer.Deserialize<Dictionary<string, string>>(row.RawFieldsJson)!, row.ValidationStatus, row.ValidationErrorCodes,
-        row.DuplicateSignals, row.DuplicateOfRowNumber, row.CreatedAtUtc);
+        row.DuplicateSignals, row.DuplicateOfRowNumber, row.CreatedAtUtc, row.RowChecksumSha256);
 }

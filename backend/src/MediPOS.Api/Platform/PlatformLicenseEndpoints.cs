@@ -126,7 +126,7 @@ public static partial class PlatformLicenseEndpoints
     private static IResult CreationResponse(HttpContext context, TenantCreationResult result)
     {
         context.Response.Headers["Idempotency-Replayed"] = result.Replayed ? "true" : "false";
-        return Results.Json(Response(result.License), statusCode: result.Replayed ? 200 : 201);
+        return Results.Json(Response(result.License, context), statusCode: result.Replayed ? 200 : 201);
     }
 
     private static DateTimeOffset ParseDate(string? value) =>
@@ -150,10 +150,15 @@ public static partial class PlatformLicenseEndpoints
             throw new HttpBoundaryException(400, "platform.invalid_identifier");
         var request = await Read<T>(context);
         var result = await execute(request, tenant, license, actor, token);
-        return Results.Json(Response(result));
+        return Results.Json(Response(result, context));
     }
 
-    private static LicenseResponse Response(LicenseDetails result) => new(result.TenantId, result.LicenseId, Code(result.Status), result.StartsAt, result.ExpiresAt, result.MaxBranches);
+    private static LicenseResponse Response(LicenseDetails result, HttpContext context)
+    {
+        var now = context.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow();
+        var validity = License.ValidityAt(result.Status, result.StartsAt, result.ExpiresAt, now);
+        return new(result.TenantId, result.LicenseId, Code(result.Status), result.StartsAt, result.ExpiresAt, result.MaxBranches, validity.ToString().ToLowerInvariant());
+    }
 
     private static async Task<T> Read<T>(HttpContext context)
     {
@@ -206,5 +211,5 @@ public static partial class PlatformLicenseEndpoints
     private sealed record BootstrapOwnerRequest([property: JsonRequired] string UserId);
     private sealed record CategoryRequest([property: JsonRequired] string Name);
     private sealed record BootstrapOwnerResponse(Guid MembershipId, Guid TenantId, Guid UserId, string Role, bool IsActive, DateTimeOffset CreatedAt);
-    private sealed record LicenseResponse(Guid TenantId, Guid LicenseId, string Status, DateTimeOffset StartsAt, DateTimeOffset ExpiresAt, int MaxBranches);
+    private sealed record LicenseResponse(Guid TenantId, Guid LicenseId, string Status, DateTimeOffset StartsAt, DateTimeOffset ExpiresAt, int MaxBranches, string Validity);
 }

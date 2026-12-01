@@ -1,5 +1,7 @@
 # Estado actual de MediPOS
 
+**MB04_AVANCE_INDEPENDIENTE.** Base `837a8925`. Plataforma incorpora total global de boticas, búsqueda antes de paginar y vigencia evaluada por servidor. Indicadores de licencias y propietarios acotados a la página. Catálogo oficial incorpora huellas por fila, filtro de duplicados, constancia de versión aprobada y validación de la identidad del insumo en reintentos. MB03 sigue pendiente por `PWA_POS_SESSION FAIL ASSERT` en B-02 #46562147538. L3 pendiente, flags off y producción NO-GO. [RUN-49](audit/rfa/VALIDATION.md#run-49) · [Checkpoint](audit/rfa/CHECKPOINT.md#ejecución-activa)
+
 **MB03_CANDIDATO_INTEGRADO.** Base `36fb6f4`. Renovación verificada por servidor y catálogo incremental con compatibilidad v1/v2. Tres variantes E4 preparadas y compiladas, pendientes de ejecución aislada. B-02 de la base acredita cinco modos comerciales y la fase PWA no pasó. L3 del candidato pendiente. Flags off. Producción NO-GO. [RUN-48](audit/rfa/VALIDATION.md#run-48) · [Checkpoint](audit/rfa/CHECKPOINT.md#ejecución-activa)
 
 **MB03_PARCIAL_CON_BLOQUEOS.** Candidato sobre `69aa72aa`. Access corregido y verificado por traducción SQL offline. POS offline integrado bajo opt-in y piloto PWA ampliado. L1 focal pasó. PostgreSQL/Chromium del candidato y variantes E4 complementarias pendientes. Control MB02, aceptación y activación esperan el gate integral del mismo SHA. Producción NO-GO. [Checkpoint](audit/rfa/CHECKPOINT.md#ejecución-activa) · [RUN-47](audit/rfa/VALIDATION.md#run-47)

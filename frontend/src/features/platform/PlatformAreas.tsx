@@ -16,17 +16,23 @@ import { expiresSoon } from './presentation'
 import type { PlatformConsoleState } from './PlatformTenantDirectory'
 
 export function PlatformHome({ p, destination }: { p: PlatformConsoleState; destination: (area: string) => string }) {
-  const rows = p.list.data?.items
-  const metrics = rows && [
-    { label: 'Boticas', count: rows.length, icon: Building2 },
-    { label: 'Propietarios pendientes', count: rows.filter(row => row.administration?.ownerStatus === 'pending').length, icon: UserRoundCheck },
-    ...(p.serverTime ? [{ label: 'Licencias por vencer en 7 días', count: rows.filter(row => row.administration && expiresSoon(row.administration.expiresAt, Date.parse(p.serverTime!))).length, icon: KeyRound }] : []),
+  const directory = p.list.data
+  const rows = directory?.items
+  const asOf = Date.parse(directory?.evaluatedAt ?? '')
+  const metrics = directory && [
+    ...(directory.totalTenants === null ? [] : [{ label: 'Total de boticas', count: directory.totalTenants, icon: Building2 }]),
+    { label: 'Propietarios pendientes en esta página', count: directory.items.filter(row => row.administration?.ownerStatus === 'pending').length, icon: UserRoundCheck },
+    ...(directory.evaluatedAt ? [
+      { label: 'Licencias vencidas en esta página', count: directory.items.filter(row => row.administration?.validity === 'expired').length, icon: KeyRound },
+      { label: 'Licencias por vencer en 7 días en esta página', count: directory.items.filter(row =>
+        row.administration?.validity === 'current' && expiresSoon(row.administration.expiresAt, asOf)).length, icon: KeyRound },
+    ] : []),
   ]
   return <>
     <PlatformReadError error={p.list.error} failedAt={p.list.errorUpdatedAt} fetching={p.list.isFetching} retry={p.admitted ? () => void p.list.refetch() : undefined} />
     {p.list.isFetching && <p role="status">{rows ? 'Actualizando indicadores…' : 'Consultando indicadores…'}</p>}
-    {metrics && <section aria-label="Indicadores de la primera página">
-      <p className="platform-note">Primera página del directorio, hasta 20 boticas.{(p.list.isError || !p.admitted) && ' Datos de la última lectura.'}</p>
+    {metrics && <section aria-label="Indicadores de plataforma">
+      <p className="platform-note">Indicadores de licencias y propietarios sobre {rows?.length} boticas de la primera página.{(p.list.isError || !p.admitted) && ' Datos de la última lectura.'}</p>
       <dl className="platform-kpis">{metrics.map(({ label, count, icon: Icon }) =>
         <div key={label}><Icon aria-hidden="true" size={21} /><dt>{label}</dt><dd>{count}</dd></div>)}</dl>
       {rows?.length === 0 && <Notice>Crea la primera botica para que su propietario pueda reclamar el acceso con Google.</Notice>}

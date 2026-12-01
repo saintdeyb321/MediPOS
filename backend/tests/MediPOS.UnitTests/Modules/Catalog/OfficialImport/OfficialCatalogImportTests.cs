@@ -144,6 +144,9 @@ public sealed class OfficialCatalogImportTests
         var errors = await handler.HandleAsync(new(batch.Id, "invalid", "official_catalog.strength_ambiguous"), Token); Assert.Single(errors.Rows);
         await Assert.ThrowsAsync<ApplicationErrorException>(() => handler.HandleAsync(new(batch.Id, Limit: 101), Token));
         await Assert.ThrowsAsync<ApplicationErrorException>(() => handler.HandleAsync(new(batch.Id, Offset: -1), Token));
+        var unknownSignal = await Assert.ThrowsAsync<ApplicationErrorException>(() => handler.HandleAsync(new(batch.Id, DuplicateSignal: "unknown"), Token));
+        Assert.Equal("official_catalog.query_invalid", unknownSignal.Error.Code);
+        Assert.Equal(setup.Store.Rows[0].RowChecksumSha256, first.Rows[0].RowChecksumSha256);
         Assert.Equal(3, first.Batch.TotalRows); Assert.DoesNotContain("Ingredients", JsonSerializer.Serialize(Assert.Single(setup.Observer.Items)), StringComparison.Ordinal);
     }
     [Fact]

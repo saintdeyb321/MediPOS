@@ -14,9 +14,9 @@ const time = '2026-10-17T12:00:00Z'
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } })
 type Invitation = { invitationId: string; email: string; status: 'pending' | 'claimed' | 'revoked'; createdAt: string; userId: string | null }
 function fixture() {
-  const state = { admission: 200, serverTime: undefined as string | undefined, categoryFailure: 0, mismatchedCategory: false, lost: false, invisible: false, reject: 0, listFailure: 0, afterReceiptListFailure: 0, detailFailure: 0, ownerReadFailure: 0, nextTenant: null as string | null, receipt: false, owner: null as string | null, invitation: null as Invitation | null, status: 'trial', expiresAt: '2026-11-16T12:00:00Z', categories: [] as { id: string; name: string; isActive: boolean; createdAt: string }[] }
+  const state = { admission: 200, serverTime: undefined as string | undefined, evaluatedAt: undefined as string | undefined, totalTenants: undefined as number | undefined, validity: undefined as string | undefined, categoryFailure: 0, mismatchedCategory: false, lost: false, invisible: false, reject: 0, listFailure: 0, afterReceiptListFailure: 0, detailFailure: 0, ownerReadFailure: 0, nextTenant: null as string | null, receipt: false, owner: null as string | null, invitation: null as Invitation | null, status: 'trial', expiresAt: '2026-11-16T12:00:00Z', categories: [] as { id: string; name: string; isActive: boolean; createdAt: string }[] }
   const license = () => ({ tenantId: id(2), licenseId: id(3), status: state.status, startsAt: time, expiresAt: state.expiresAt, maxBranches: 2 })
-  const tenant = () => ({ tenantId: id(2), tradingName: 'Synthetic QA botica', createdAt: time, administration: { licenseStatus: state.status, expiresAt: license().expiresAt, maxBranches: 2, ownerStatus: state.invitation?.status ?? (state.owner ? 'active' : 'unassigned'), ownerEmail: state.invitation?.email ?? null, ownerName: null } })
+  const tenant = () => ({ tenantId: id(2), tradingName: 'Synthetic QA botica', createdAt: time, administration: { licenseStatus: state.status, validity: state.validity, expiresAt: license().expiresAt, maxBranches: 2, ownerStatus: state.invitation?.status ?? (state.owner ? 'active' : 'unassigned'), ownerEmail: state.invitation?.email ?? null, ownerName: null } })
   const fetcher = vi.fn<typeof fetch>().mockImplementation(async (path, init) => {
     const p = String(path).split('?')[0]; const method = init?.method ?? 'GET'
     if (p === '/auth/me') return json({ userId: id(1), ...(state.serverTime ? { serverTimeUtc: state.serverTime, expiresAtUtc: null } : {}) })
@@ -39,7 +39,7 @@ function fixture() {
       if (state.lost) throw new TypeError('Synthetic lost response'); return json(state.mismatchedCategory ? { ...row, name: 'Otro nombre' } : row, 201)
     }
     if (p === '/platform/catalog/categories') return state.categoryFailure ? json({ code: 'platform.rate_limited' }, state.categoryFailure) : json(state.invisible ? [] : state.categories)
-    if (p === '/platform/tenants') return state.listFailure ? json({ code: state.listFailure === 409 ? 'tenant.scope_conflict' : 'unit.read_failed' }, state.listFailure) : json({ items: [tenant()], nextAfterTenantId: String(path).includes('afterTenantId=') ? null : state.nextTenant })
+    if (p === '/platform/tenants') return state.listFailure ? json({ code: state.listFailure === 409 ? 'tenant.scope_conflict' : 'unit.read_failed' }, state.listFailure) : json({ items: [tenant()], evaluatedAt: state.evaluatedAt, totalTenants: state.totalTenants, nextAfterTenantId: String(path).includes('afterTenantId=') ? null : state.nextTenant })
     if (p?.endsWith('/details')) return state.detailFailure ? json({ code: 'access.platform_denied' }, state.detailFailure) : json({ tenant: tenant(), license: license(), initialOwnerUserId: state.owner })
     if (p?.endsWith('/initial-owner')) return state.ownerReadFailure ? json({ code: 'unit.read_failed' }, state.ownerReadFailure) : json({ invitation: state.invitation })
     if (p?.endsWith('/initial-owner/change') || p?.endsWith('/initial-owner/revoke')) {
@@ -264,6 +264,24 @@ it('shows an expired Trial against server time without replacing its stored stat
   expect(fake.writes()).toHaveLength(0)
 })
 
+it('shows the server total independently of page metrics and searches the directory through the server', async () => {
+  const fake = fixture(); fake.state.totalTenants = 36; fake.state.evaluatedAt = '2026-11-16T12:00:00Z'; fake.state.validity = 'expired'
+  mount(fake)
+  const metrics = within(await screen.findByRole('region', { name: 'Indicadores de plataforma' }))
+  expect(metrics.getByText('36')).toBeInTheDocument()
+  expect(metrics.getByText('1')).toBeInTheDocument()
+  expect(metrics.getByText('Licencias vencidas en esta página')).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('link', { name: 'Boticas' }))
+  const search = screen.getByRole('textbox', { name: 'Buscar botica' })
+  fireEvent.change(search, { target: { value: 'QA & %' } })
+  expect(fake.reads('/platform/tenants')).toHaveLength(1)
+  fireEvent.click(screen.getByRole('button', { name: 'Buscar' }))
+  await waitFor(() => expect(fake.reads('/platform/tenants')).toHaveLength(2))
+  const path = String(fake.reads('/platform/tenants')[1]?.[0])
+  expect(new URL(path, 'https://example.invalid').searchParams.get('q')).toBe('QA & %')
+  expect(fake.writes()).toHaveLength(0)
+})
+
 it('navigates all six areas using one shared directory read and a scoped category read', async () => {
   const fake = fixture(); fake.state.invitation = pending()
   const fetch = fake.fetcher.getMockImplementation()!
@@ -275,7 +293,7 @@ it('navigates all six areas using one shared directory read and a scoped categor
     return fetch(path, init)
   })
   mount(fake)
-  await screen.findByRole('region', { name: 'Indicadores de la primera página' })
+  await screen.findByRole('region', { name: 'Indicadores de plataforma' })
   const navigation = within(screen.getByRole('navigation', { name: 'Navegación de plataforma' }))
   for (const area of ['Boticas', 'Propietarios pendientes', 'Licencias']) {
     fireEvent.click(navigation.getByRole('link', { name: area }))

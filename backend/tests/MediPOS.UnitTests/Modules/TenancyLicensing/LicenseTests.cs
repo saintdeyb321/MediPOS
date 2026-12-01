@@ -8,6 +8,16 @@ public sealed class LicenseTests
     private static readonly Guid Actor = Guid.Parse("018e0100-0000-7000-8000-000000000001");
 
     [Theory]
+    [InlineData(LicenseStatus.Trial, -1, LicenseValidity.Scheduled)]
+    [InlineData(LicenseStatus.Grace, 0, LicenseValidity.Current)]
+    [InlineData(LicenseStatus.Active, 30, LicenseValidity.Expired)]
+    [InlineData(LicenseStatus.Suspended, 30, LicenseValidity.Restricted)]
+    public void EffectiveValidityUsesTheOperatingIntervalAndPreservesTheStoredStatus(LicenseStatus status, int days, LicenseValidity expected)
+    {
+        Assert.Equal(expected, License.ValidityAt(status, Start, Start.AddDays(30), Start.AddDays(days)));
+    }
+
+    [Theory]
     [InlineData(0, 2, 8)]
     [InlineData(1, 3, 1)]
     [InlineData(3, 5, 1)]

@@ -68,6 +68,10 @@ public sealed class OfficialCurationPersistenceTests(PostgreSqlFixture fixture)
         var detail = await source.GetRequiredService<GetOfficialCatalogCandidateHandler>().HandleAsync(new(candidate.Id), Token);
         Assert.Equal("published", detail.Curation.Status); Assert.Equal(result.GlobalProductId, detail.Publication!.GlobalProductId);
         Assert.Equal(detail.Batch.SourceVersion, (await source.GetRequiredService<GetOfficialCatalogCandidateHandler>().HandleAsync(new(candidate.Id), Token)).Batch.SourceVersion);
+        Assert.Equal(detail.Publication.Id, result.PublicationId);
+        Assert.Equal(detail.Publication.ApprovedVersion, result.ApprovedVersion);
+        var replay = await Publish(source, candidate);
+        Assert.Equal(result, replay with { AlreadyPublished = false });
         Assert.Equal(detail.Original.Id, detail.Publication.StagingRowId); Assert.Equal(detail.Batch.Id, detail.Publication.ImportBatchId);
         Assert.Equal(detail.Batch.SourceCode, detail.Publication.SourceCode); Assert.Equal(detail.Original.SourceRecordId, detail.Publication.OfficialIdentity);
         Assert.Equal(["normalized", "save_correction", "approve", "published"], detail.Decisions.Select(decision => decision.Action));

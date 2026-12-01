@@ -92,7 +92,8 @@ internal sealed class OfficialCatalogTestSetup
         }
         public Task<OfficialCatalogImportBatch?> FindAsync(Guid id, CancellationToken token) => Task.FromResult(Batches.GetValueOrDefault(id));
         public Task<OfficialCatalogStoredPage> ReadPageAsync(GetOfficialCatalogStagingRowsCommand query, int take, CancellationToken token) => Task.FromResult(new OfficialCatalogStoredPage(Batches.GetValueOrDefault(query.BatchId),
-            Rows.Where(row => row.ImportBatchId == query.BatchId && (query.Status is null || row.ValidationStatus == query.Status) && (query.ErrorCode is null || row.ValidationErrorCodes.Contains(query.ErrorCode, StringComparer.Ordinal)))
+            Rows.Where(row => row.ImportBatchId == query.BatchId && (query.Status is null || row.ValidationStatus == query.Status) && (query.ErrorCode is null || row.ValidationErrorCodes.Contains(query.ErrorCode, StringComparer.Ordinal)) &&
+                (query.DuplicateSignal is null || row.DuplicateSignals.Contains(query.DuplicateSignal, StringComparer.Ordinal)))
                 .OrderBy(row => row.RowNumber).ThenBy(row => row.Id).Skip(query.Offset).Take(take).ToArray()));
     }
 }

@@ -1,5 +1,13 @@
 namespace MediPOS.Domain.Modules.TenancyLicensing;
 
+public enum LicenseValidity
+{
+    Current,
+    Scheduled,
+    Expired,
+    Restricted,
+}
+
 public sealed class License
 {
     private readonly List<LicenseChange> _changes = [];
@@ -64,7 +72,14 @@ public sealed class License
 
     // BR-017: the valid interval includes its start and excludes its expiration.
     public bool AllowsOperation(DateTimeOffset at) =>
-        IsOperationalStatus(Status) && at >= StartsAt && at < ExpiresAt;
+        ValidityAt(Status, StartsAt, ExpiresAt, at) == LicenseValidity.Current;
+
+    public static LicenseValidity ValidityAt(LicenseStatus status, DateTimeOffset startsAt, DateTimeOffset expiresAt, DateTimeOffset at)
+    {
+        if (!IsOperationalStatus(status)) return LicenseValidity.Restricted;
+        if (at < startsAt) return LicenseValidity.Scheduled;
+        return at < expiresAt ? LicenseValidity.Current : LicenseValidity.Expired;
+    }
 
     public void Renew(DateTimeOffset expiresAt, Guid actorId, DateTimeOffset occurredAt)
     {

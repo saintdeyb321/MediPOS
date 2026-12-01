@@ -107,6 +107,7 @@ internal sealed class OfficialCatalogImportStore(MediPosDbContext context) : IOf
         var rows = context.OfficialCatalogStagingRows.AsNoTracking().Where(row => row.ImportBatchId == query.BatchId);
         if (query.Status is not null) rows = rows.Where(row => row.ValidationStatus == query.Status);
         if (query.ErrorCode is not null) rows = rows.Where(row => row.ValidationErrorCodes.Contains(query.ErrorCode));
+        if (query.DuplicateSignal is not null) rows = rows.Where(row => row.DuplicateSignals.Contains(query.DuplicateSignal));
         var page = await rows.OrderBy(row => row.RowNumber).ThenBy(row => row.Id).Skip(query.Offset).Take(take).ToArrayAsync(token).ConfigureAwait(false);
         return new(batch, page);
     }

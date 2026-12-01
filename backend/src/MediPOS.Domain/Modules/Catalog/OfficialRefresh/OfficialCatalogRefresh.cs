@@ -75,8 +75,8 @@ public sealed class OfficialCatalogRefresh
     }
     public void RequireSameInput(OfficialCatalogImportBatch batch, OfficialCatalogStagingRow? row)
     {
-        if (batch.SourceCode != SourceCode || batch.SourceVersion != SourceVersion || batch.SourceChecksumSha256 != SourceChecksumSha256 ||
-            row?.RowChecksumSha256 != RowChecksumSha256) throw new InvalidOperationException("refresh_source_version_conflict");
+        if (batch.Id != ImportBatchId || batch.SourceCode != SourceCode || batch.SourceVersion != SourceVersion ||
+            batch.SourceChecksumSha256 != SourceChecksumSha256 || row?.Id != StagingRowId || row?.RowChecksumSha256 != RowChecksumSha256) throw new InvalidOperationException("refresh_source_version_conflict");
     }
     public void Review(long expectedVersion, string action, OfficialCatalogProposal? correction, string reason,
         string? referredIdentity, OfficialCatalogProductSnapshot current, long currentProductVersion, Guid actor, DateTimeOffset now)

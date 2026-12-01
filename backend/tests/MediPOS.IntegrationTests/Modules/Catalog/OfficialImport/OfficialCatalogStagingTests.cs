@@ -39,6 +39,11 @@ public sealed class OfficialCatalogStagingTests(PostgreSqlFixture fixture)
         Assert.True(first.HasMore); Assert.Equal([2, 3], first.Rows.Select(row => row.RowNumber));
         var duplicate = await query.HandleAsync(new(batch.Id, ErrorCode: "official_catalog.duplicate_source_id"), Token);
         Assert.Equal("S-000001", Assert.Single(duplicate.Rows).SourceRecordId); Assert.Equal(2, duplicate.Rows[0].DuplicateOfRowNumber);
+        var flagged = await query.HandleAsync(new(batch.Id, Limit: 1, DuplicateSignal: "source_id"), Token);
+        Assert.False(flagged.HasMore);
+        var flaggedRow = Assert.Single(flagged.Rows);
+        Assert.Equal(duplicate.Rows[0].Id, flaggedRow.Id);
+        Assert.Equal(64, flaggedRow.RowChecksumSha256.Length);
         var invalid = await query.HandleAsync(new(batch.Id, Status: "invalid"), Token); Assert.Equal(2, invalid.Rows.Count);
         Assert.Equal("500 mg/5 mL", first.Rows[0].OriginalStrengthText); Assert.Equal("Solución", first.Rows[0].RawFields["DosageForm"]);
         var last = await query.HandleAsync(new(batch.Id, Offset: 4, Limit: 2), Token); Assert.False(last.HasMore); Assert.Single(last.Rows);

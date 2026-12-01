@@ -128,11 +128,38 @@ public sealed class PlatformDirectoryPersistenceTests(PostgreSqlFixture fixture)
         Assert.Empty(await ctx.Licenses.IgnoreQueryFilters().Where(license => expected.Contains(license.TenantId)).ToListAsync(Token));
     }
 
-    private static async Task<LicenseDetails> Create(ServiceProvider services, Guid actor, Guid key, string? ownerEmail = null)
+    [Fact]
+    public async Task WholeDirectoryNameSearchFiltersBeforePagingAndTreatsPatternCharactersLiterally()
+    {
+        await using var identityServices = IdentityAccessTestSetup.CreateServices(fixture, TimeProvider.System);
+        await using var identityScope = identityServices.CreateAsyncScope();
+        var actor = (await IdentityAccessTestSetup.CreateUserAsync(identityScope.ServiceProvider)).Id;
+        await using var services = Services(actor);
+        var prefix = "QA-" + Guid.NewGuid().ToString("N");
+        var unfiltered = await Create(services, actor, Guid.NewGuid(), tradingName: prefix + " plain");
+        var match = await Create(services, actor, Guid.NewGuid(), tradingName: prefix + " %_!");
+        await using var scope = services.CreateAsyncScope();
+        var queries = scope.ServiceProvider.GetRequiredService<PlatformDirectoryQueries>();
+        var page = await queries.TenantsAsync(null, 1, Token, prefix.ToLowerInvariant() + " %_!");
+        var row = Assert.Single(page.Items);
+        Assert.Equal(match.TenantId, row.TenantId);
+        Assert.NotEqual(unfiltered.TenantId, row.TenantId);
+        Assert.Null(page.NextAfterTenantId);
+        Assert.Equal("current", row.Administration?.Validity);
+        Assert.NotNull(page.EvaluatedAt);
+        Assert.Null(page.TotalTenants);
+        var overview = await queries.TenantsAsync(null, 1, Token, overview: true);
+        Assert.True(overview.TotalTenants >= 2);
+        Assert.Single(overview.Items);
+        Assert.Null(scope.ServiceProvider.GetRequiredService<ITenantDataContext>().TenantId);
+    }
+
+    private static async Task<LicenseDetails> Create(ServiceProvider services, Guid actor, Guid key, string? ownerEmail = null,
+        string tradingName = "Synthetic QA directory tenant")
     {
         await using var scope = services.CreateAsyncScope(); var now = DateTimeOffset.UtcNow;
         return (await scope.ServiceProvider.GetRequiredService<CreateTenantIdempotentlyHandler>().HandleAsync(
-            new("Synthetic QA directory tenant", now, now.AddDays(30), 2, LicenseStatus.Trial, actor, ownerEmail), key, Token)).License;
+            new(tradingName, now, now.AddDays(30), 2, LicenseStatus.Trial, actor, ownerEmail), key, Token)).License;
     }
 
     private ServiceProvider Services(Guid actor, DirectoryReads? meter = null)

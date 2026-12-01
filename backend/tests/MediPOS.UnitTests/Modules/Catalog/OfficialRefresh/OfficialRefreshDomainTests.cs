@@ -137,6 +137,23 @@ public sealed class OfficialRefreshDomainTests
         data.Refresh.Apply(data.Refresh.Version, data.Product, current, 1, Actor, Now); Assert.Equal(2, data.Refresh.AppliedProductVersion);
     }
     [Fact]
+    public void AnIdenticalDuplicateRowCannotReplayARefreshPreparedFromTheOriginalRow()
+    {
+        var data = new OfficialRefreshTestData();
+        var fields = JsonSerializer.Deserialize<Dictionary<string, string>>(data.Row.RawFieldsJson)!;
+        var duplicate = MediPOS.Application.Modules.Catalog.OfficialImport.OfficialCatalogInput.Validate(new(3, fields), data.Batch.Id, Now);
+        Assert.Equal(data.Row.RowChecksumSha256, duplicate.RowChecksumSha256);
+        Assert.NotEqual(data.Row.Id, duplicate.Id);
+        data.Refresh.RequireSameInput(data.Batch, data.Row);
+        Assert.Equal("refresh_source_version_conflict",
+            Assert.Throws<InvalidOperationException>(() => data.Refresh.RequireSameInput(data.Batch, duplicate)).Message);
+        var differentBatch = Import("v2", 'b');
+        Assert.Equal(data.Batch.SourceChecksumSha256, differentBatch.Batch.SourceChecksumSha256);
+        Assert.Equal("refresh_source_version_conflict",
+            Assert.Throws<InvalidOperationException>(() => data.Refresh.RequireSameInput(differentBatch.Batch, differentBatch.Row)).Message);
+    }
+
+    [Fact]
     public void InputChecksumsAndUnicodeRemainExactAndDifferentContentConflicts()
     {
         var data = new OfficialRefreshTestData(); var raw = data.Row.RawFieldsJson; var source = data.Batch.SourceChecksumSha256;

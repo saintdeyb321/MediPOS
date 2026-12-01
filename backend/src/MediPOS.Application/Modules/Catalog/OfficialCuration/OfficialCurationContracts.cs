@@ -23,7 +23,7 @@ public sealed record OfficialCatalogCandidateResult(OfficialCatalogCuration Cura
     bool HasMoreDecisions, IReadOnlyList<OfficialCatalogPlatformAudit> Audits, bool HasMoreAudits);
 public sealed record OfficialCatalogCurationPage(IReadOnlyList<OfficialCatalogCuration> Candidates, bool HasMore);
 public sealed record OfficialCatalogDuplicatePage(IReadOnlyList<OfficialDuplicateEvidence> Matches, bool HasMore);
-public sealed record OfficialCatalogPublishResult(Guid CandidateId, Guid GlobalProductId, long Version, bool AlreadyPublished);
+public sealed record OfficialCatalogPublishResult(Guid CandidateId, Guid GlobalProductId, long Version, bool AlreadyPublished, Guid PublicationId, long ApprovedVersion);
 public interface IOfficialCatalogCurationStore
 {
     Task<OfficialCatalogCuration> PrepareAsync(Guid stagingRowId, OfficialCatalogActor actor, DateTimeOffset now, CancellationToken token);

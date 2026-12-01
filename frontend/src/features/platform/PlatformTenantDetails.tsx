@@ -3,7 +3,7 @@ import { Button } from '../../shared/ui/Button'
 import { DateText } from '../../shared/ui/DateText'
 import { Drawer } from '../../shared/ui/Modal'
 import { Notice } from '../../shared/ui/Notice'
-import { licenseLabel } from '../../shared/ui/licenseLabel'
+import { platformLicenseLabel } from './presentation'
 import { licenseActions, ownerLabel } from './presentation'
 import type { PlatformConsoleState } from './PlatformTenantDirectory'
 
@@ -18,7 +18,7 @@ export function PlatformTenantDetails({ p, open, close, manage }: { p: PlatformC
       <PlatformReadError error={p.detail.error} failedAt={p.detail.errorUpdatedAt} fetching={p.detail.isFetching} retry={p.admitted ? () => void p.detail.refetch() : undefined} />
       {detail && <><h3>{detail.tenant.tradingName}</h3>
         {p.detail.isError && <p>Datos de la última lectura o del último cambio confirmado.</p>}
-        <dl className="summary-grid"><div><dt>Licencia</dt><dd>{licenseLabel(detail.license.status, detail.license.expiresAt, p.serverTime)}</dd></div><div><dt>Inicio</dt><dd><DateText value={detail.license.startsAt} /></dd></div><div><dt>Vencimiento</dt><dd><DateText value={detail.license.expiresAt} /></dd></div><div><dt>Máximo de sucursales</dt><dd>{detail.license.maxBranches}</dd></div></dl>
+        <dl className="summary-grid"><div><dt>Licencia</dt><dd>{platformLicenseLabel(detail.license.status, detail.license.validity, detail.license.expiresAt, p.serverTime)}</dd></div><div><dt>Inicio</dt><dd><DateText value={detail.license.startsAt} /></dd></div><div><dt>Vencimiento</dt><dd><DateText value={detail.license.expiresAt} /></dd></div><div><dt>Máximo de sucursales</dt><dd>{detail.license.maxBranches}</dd></div></dl>
         <h3>Primer propietario</h3>
         {p.initialOwner.isFetching && <p role="status">Consultando propietario…</p>}
         <PlatformReadError error={p.initialOwner.error} failedAt={p.initialOwner.errorUpdatedAt} fetching={p.initialOwner.isFetching} retry={p.admitted ? () => void p.initialOwner.refetch() : undefined} />
