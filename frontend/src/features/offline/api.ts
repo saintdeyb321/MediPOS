@@ -9,7 +9,12 @@ const count = uint
 const device = object({ deviceId: uuid, branchId: uuid, deviceLabel: text, status: oneOf('active', 'revoked'), registeredAtUtc: utc, revokedAtUtc: nullable(utc) })
 export type Device = ReturnType<typeof device>
 interface OfflineUnit { productUnitId: string; name: string; conversionToBase: JsonNumber; isBaseUnit: boolean; isActive: boolean; presentationPrice?: PresentationPrice }
-const unit = object<OfflineUnit>({ productUnitId: uuid, name: text, conversionToBase: decimal, isBaseUnit: boolean, isActive: boolean, presentationPrice: optionalPresentationPrice })
+const readUnit = object<OfflineUnit>({ productUnitId: uuid, name: text, conversionToBase: decimal, isBaseUnit: boolean, isActive: boolean, presentationPrice: optionalPresentationPrice })
+function unit(value: unknown): OfflineUnit {
+  const { presentationPrice, ...base } = readUnit(value)
+  // Omitted legacy prices stay omitted in the exact JSON catalog persisted by IndexedDB.
+  return presentationPrice === undefined ? base : { ...base, presentationPrice }
+}
 const medicine = object({ activeIngredients: array(text), normalizedStrength: text, dosageForm: text, route: nullable(text), sanitaryRegistration: nullable(text), canonicalDosageForm: nullable(text), canonicalRoute: nullable(text), equivalenceKey: nullable(text), components: array(object({ ingredient: text, strengthNormalized: text })) })
 const product = object({ businessProductId: uuid, internalCode: text, name: text, productType: oneOf('medicine', 'retail'), categoryId: uuid, categoryName: text, brandOrLaboratory: text, barcode: nullable(text), retailPrice: decimal, wholesalePrice: nullable(decimal), isActive: boolean, globalProductId: nullable(uuid), medicine: nullable(medicine), units: array(unit) })
 const stock = object({ physicalStockBase: decimal, sellableStockBase: decimal, expiredStockBase: decimal, stockAsOfUtc: utc })

@@ -30,6 +30,7 @@ internal sealed class BrowserHost : IAsyncDisposable
     private readonly ConcurrentDictionary<IBrowserContext, CsrfEntry> _csrf = new();
     private sealed record CsrfEntry(string Session, string Cookie, string Token);
     private WebApplication? _app;
+    private Func<bool, WebApplication>? _apiFactory;
     private IPlaywright? _playwright;
     private IBrowser? _browser;
     private TcpListener? _deadProxy;
@@ -95,7 +96,7 @@ internal sealed class BrowserHost : IAsyncDisposable
         _certificate = request.CreateSelfSigned(now.AddMinutes(-5), now.AddHours(2));
         await File.WriteAllBytesAsync(certificatePath, _certificate.Export(X509ContentType.Pfx, password), token);
 
-        _app = global::Program.CreateApplication(
+        _apiFactory = enablePricing => global::Program.CreateApplication(
         [
             "--environment=Production", "--contentRoot=" + content, "--AllowedHosts=localhost",
             "--preventHostingStartup=true", "--ForwardedHeaders_Enabled=false",
@@ -103,7 +104,7 @@ internal sealed class BrowserHost : IAsyncDisposable
             "--PublishedFrontend:Enabled=true", "--PublishedFrontend:RootPath=" + build, "--LocalFrontend:Enabled=false",
             "--TenantApi:Enabled=true", "--PlatformAdministration:Enabled=false", "--PlatformApi:Enabled=false",
             "--Notifications:ExpirationAlerts:Enabled=false",
-            $"--Commerce:PresentationPricing:Enabled={pricing}",
+            $"--Commerce:PresentationPricing:Enabled={enablePricing}",
             "--Authentication:Google:Enabled=true", "--Authentication:Google:ClientId=" + SyntheticOidcProvider.ClientId,
             $"--Authentication:Google:PreauthorizedEmployeeInvitations={access}",
             $"--Authentication:Google:ExtendedPrivilegedSessions={access}",
@@ -120,13 +121,10 @@ internal sealed class BrowserHost : IAsyncDisposable
             if (_identityProvider is { } provider)
                 ConfigureSyntheticOidc(services, provider);
             else
-                services.PostConfigure<OpenIdConnectOptions>(GoogleAuthenticationRegistration.GoogleScheme,
+                services.Configure<OpenIdConnectOptions>(GoogleAuthenticationRegistration.GoogleScheme,
                     options => options.Backchannel = new HttpClient(new DenyExternalHttp()));
         });
-        _app.MapPost("/auth/b02-session", IssueSessionAsync);
-        await _app.StartAsync(token);
-        var addresses = _app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()?.Addresses;
-        Assert.Equal($"https://127.0.0.1:{port}", Assert.Single(addresses!));
+        await StartApiAsync(pricing, token);
 
         // A local sink proxy plus request-level exact-origin enforcement prevents browser egress.
         _deadProxy = new TcpListener(IPAddress.Loopback, 0);
@@ -151,6 +149,30 @@ internal sealed class BrowserHost : IAsyncDisposable
             },
             Args = arguments,
         });
+    }
+
+    internal async Task StartApiAsync(bool pricing, CancellationToken token)
+    {
+        if (_app is not null || _apiFactory is null) throw new InvalidOperationException("The isolated API cannot be started.");
+        var app = _apiFactory(pricing);
+        _app = app;
+        app.MapPost("/auth/b02-session", IssueSessionAsync);
+        await app.StartAsync(token);
+        var addresses = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()?.Addresses;
+        Assert.Equal($"https://127.0.0.1:{new Uri(Origin).Port}", Assert.Single(addresses!));
+    }
+
+    internal async Task StopApiAsync(CancellationToken token)
+    {
+        var app = _app ?? throw new InvalidOperationException("The isolated API is not running.");
+        try { await app.StopAsync(token); }
+        finally
+        {
+            await app.DisposeAsync();
+            _app = null;
+            _tickets.Clear();
+            _csrf.Clear();
+        }
     }
 
     internal async Task<IBrowserContext> NewBrowserContextAsync(bool touch = false, bool serviceWorkers = false)
@@ -230,7 +252,7 @@ internal sealed class BrowserHost : IAsyncDisposable
         finally { await start.DisposeAsync(); }
     }
 
-    internal async Task SignInPageAsync(IPage page, Guid userId)
+    internal async Task SignInPageAsync(IPage page, Guid userId, Action<int>? observeStatus = null)
     {
         // The exact-port Chromium proxy boundary stays in place. Use the page's same-origin fetch,
         // not APIRequestContext's separate Node proxy client.
@@ -248,6 +270,7 @@ internal sealed class BrowserHost : IAsyncDisposable
                     headers: { 'X-B02-Ticket': ticket, 'X-CSRF-TOKEN': requestToken } })).status;
                 }
                 """, once);
+            observeStatus?.Invoke(status);
             Assert.Equal(204, status);
         }
         finally { _tickets.TryRemove(once, out _); }
@@ -329,9 +352,7 @@ internal sealed class BrowserHost : IAsyncDisposable
             {
                 _playwright?.Dispose();
                 _deadProxy?.Stop();
-                if (_app is not null)
-                    try { await _app.StopAsync(); }
-                    finally { await _app.DisposeAsync(); }
+                if (_app is not null) await StopApiAsync(CancellationToken.None);
             }
             finally
             {

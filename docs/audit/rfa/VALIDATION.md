@@ -1,5 +1,18 @@
 # RFA2 · Validación conductual y persistencia
 
+<a id="run-48"></a>
+## RUN-48 · Cierre funcional MB03-C
+
+Base `36fb6f437c0c373cb0606330b04815ed4baa735d`, rama diagnóstica, árbol inicial limpio. [Backend 46518361856](https://github.com/saintdeyb321/MediPOS/actions/runs/46518361856) acredita 4361/4361, cero fallos/omisos, únicamente para `69aa72a`. [B-02 46527692094](https://github.com/saintdeyb321/MediPOS/actions/runs/46527692094) acredita legacy, direct, pricing, opening y access en 36fb6f4. PWA job 142233025093 acreditó el recorrido de shell hasta aislamiento y falló en `PWA_POS_PREPARE` con ASSERT. Su primera aserción exacta no está publicada. El arnés ahora distingue seed, sesión, caja y preparación con estados saneados.
+
+| Frontera | Evidencia diferencial |
+|---|---|
+| Renovación | RED por vigencia que no aumentaba en caja montada. GREEN con preparación cerca del vencimiento, tres reintentos transitorios y espera mínima tras cada acuse. Web Lock, abort de contexto y verificación de sesión, rol, licencia, turno, sede, caja y reloj. Una revalidación temprana puede reducir la vigencia y aplica cambios sin ampliar el plazo. El servidor debe volver a confirmar cualquier renovación. |
+| Catálogo | RED por cursor y versión sin actualizar. GREEN con páginas incrementales y resync en una transacción de IndexedDB. La regresión v1→v2 conserva UUID, payload y hash. El decodificador omite el precio opcional ausente para que JSON exacto pueda guardar unidades legacy y unidades v2 con precio heredado. Ese defecto se reprodujo localmente y no se atribuye al ASSERT remoto. |
+| E4 por variante | El arnés detiene y reinicia la API HTTPS real conservando origen, PostgreSQL y navegador. Prueba F5 con servidor detenido, reautenticación y v1→v2, y verifica la venta online por constancia tras ocultar el acuse. Comprueba carrito no enviado, falta de un tercer evento offline, stock, pagos, auditoría y ticket. El verificador exige los tres marcadores. Los escenarios previos de ámbito y revocación siguen en el piloto. |
+
+**L1 PASS** 33 Vitest, 11 preflight .NET, 9 pruebas del verificador, build React opt-in, build E2E, ESLint, formato focal y diff check. **E4 NOT_RUN** Docker ausente. **L3 pendiente** para el SHA que publique el operador. Conservar Control MB02, EXPLAIN y alertas reales según RUN-47. Flags off y producción NO-GO.
+
 <a id="run-47"></a>
 ## RUN-47 · Access y continuidad POS de MB03
 

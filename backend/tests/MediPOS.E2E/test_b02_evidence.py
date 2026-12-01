@@ -45,6 +45,13 @@ class EvidenceTests(unittest.TestCase):
         lines = [line for line in evidence("pwa") if "PWA POS" not in line]
         self.assertEqual("EXPECTED_UNIQUE_MARKER B02 PWA POS START", inspect(report(lines), SHA, "pwa", 0)[1])
 
+    def test_requires_each_cutover_scenario(self):
+        lines = evidence("pwa")
+        for variant in ("RESTART", "UPGRADE", "ONLINE_ACK"):
+            expected = f"B02 PWA POS {variant} PASS"
+            self.assertEqual("EXPECTED_UNIQUE_MARKER " + expected,
+                             inspect(report([line for line in lines if line != expected]), SHA, "pwa", 0)[1])
+
     def test_wrong_checkout_build_mode_and_database_fail(self):
         lines = evidence("pwa")
         changed = [

@@ -71,3 +71,5 @@ python3 tests/MediPOS.E2E/b02_evidence.py "$evidence_dir/test.xml" "$MEDIPOS_E2E
 ```
 
 Para aprobar este recorrido, comprueba el SHA, hash del build, modo, motor y runtime en el resumen. Este modo instala el worker real, prueba fallback sin conectividad y rechaza salidas a otro puerto. Usa un proxy sumidero, el único origen efímero y una clave TLS sintética fijada. Un contexto nuevo debe carecer de esa caché. El modo también exige PWA POS START/PASS con preparación automática, F5, pérdida de acuse, replay, conflicto de stock entre dos instalaciones, revocación y efectos leídos en PostgreSQL.
+
+El mismo modo exige PWA POS RESTART/UPGRADE/ONLINE_ACK PASS. Detiene y reinicia la API efímera en el mismo origen conservando PostgreSQL, su TLS y el navegador. La sesión se vuelve a emitir con el fixture, el cursor v1 se verifica inválido para v2 y el outbox conserva UUID, payload y hash. Un acuse de checkout online ocultado después del HTTP real bloquea nuevas ventas offline hasta recuperar el ticket original.

@@ -25,7 +25,7 @@ public sealed partial class CashPilotTests
     private const string PosProduct = "Producto sintético B02";
 
     private static async Task<(IdentityAccessTestSetup.Setup Cashier, Guid Product, Guid Pack, Guid Lot)> SeedPosAsync(
-        PostgreSqlFixture database, IdentityAccessTestSetup.Setup owner)
+        PostgreSqlFixture database, IdentityAccessTestSetup.Setup owner, string categoryName = "Categoría POS B02")
     {
         await using var seed = IdentityAccessTestSetup.CreateServices(database, TimeProvider.System);
         await using var scope = seed.CreateAsyncScope();
@@ -34,7 +34,7 @@ public sealed partial class CashPilotTests
         await services.GetRequiredService<ReplaceWorkScheduleHandler>().HandleAsync(
             new(owner.TenantId, cashier.MembershipId, Enum.GetValues<DayOfWeek>()
                 .Select(day => new WorkWindow(day, TimeOnly.MinValue, new TimeOnly(23, 59, 59))).ToArray(), owner.ActorId), Token);
-        var category = await services.GetRequiredService<CreateCategoryHandler>().HandleAsync(new("Categoría POS B02"), Token);
+        var category = await services.GetRequiredService<CreateCategoryHandler>().HandleAsync(new(categoryName), Token);
         var product = await services.GetRequiredService<CreateLocalBusinessProductHandler>().HandleAsync(
             new(owner.TenantId, "POS-B02", ProductType.Retail, PosProduct, category.Id, "Marca B02", null,
                 null, 2.125m, null, owner.ActorId), Token);

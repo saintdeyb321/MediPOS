@@ -1,16 +1,18 @@
 import { IDBFactory } from 'fake-indexeddb'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, renderHook, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { MemoryRouter } from 'react-router'
 import { RuntimeProvider } from '../../app/providers/runtime'
 import { AppRoutes } from '../../app/router/routes'
 import { checkoutStorageKey } from '../../shared/api/posOffline'
 import { ApiError, HttpClient } from '../../shared/api/http'
-import { createMediPosService } from '../access'
-import { offlinePosPath } from './integratedPosControls'
+import { createMediPosService, WorkspaceContext } from '../access'
+import { offlinePosPath, useAutomaticPosPreparation } from './integratedPosControls'
 import { offlineStorage } from './storage'
 import { id, item, lease } from './offline.test.support'
 import { queuePosOfflineSale } from './workflow'
+import * as workflow from './workflow'
+import { workspace } from '../../test/operations'
 
 beforeEach(() => {
   vi.stubEnv('VITE_MB03_POS_OFFLINE', 'true')
@@ -91,4 +93,38 @@ it('keeps the original online intention and rejects an explicit 403 without addi
   await expect(attempt()).rejects.toMatchObject({ status: 403 })
   expect(await offlineStorage.lease()).toBeNull()
   expect(await offlineStorage.outbox(l, true)).toEqual([])
+})
+
+it('refreshes before expiry with bounded transient retries and cancels on a cash change', async () => {
+  vi.useFakeTimers()
+  const sw = Object.assign(new EventTarget(), { controller: {} })
+  vi.stubGlobal('navigator', Object.create(navigator, { serviceWorker: { value: sw }, onLine: { value: true } }))
+  const app = runtime()
+  const results = vi.spyOn(workflow, 'prepareOffline')
+    .mockResolvedValueOnce({ ...lease(), expiresAt: Date.now() + 90_000 })
+    .mockRejectedValue(new ApiError(0, 'client.network_error'))
+  const hook = renderHook(({ cashId }) => useAutomaticPosPreparation(cashId), {
+    initialProps: { cashId: id(5) as string | null },
+    wrapper: ({ children }) => <RuntimeProvider runtime={app}>
+      <WorkspaceContext.Provider value={workspace}>{children}</WorkspaceContext.Provider>
+    </RuntimeProvider>,
+  })
+  try {
+    await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+    expect(results).toHaveBeenCalledTimes(1)
+    await act(async () => { await vi.advanceTimersByTimeAsync(30_000) })
+    expect(results).toHaveBeenCalledTimes(2)
+    await act(async () => { await vi.advanceTimersByTimeAsync(65_000) })
+    expect(results).toHaveBeenCalledTimes(5)
+    await act(async () => { await vi.advanceTimersByTimeAsync(65_000) })
+    expect(results).toHaveBeenCalledTimes(5)
+    hook.rerender({ cashId: null })
+    await act(async () => { window.dispatchEvent(new Event('online')); await vi.advanceTimersByTimeAsync(60_000) })
+    expect(results).toHaveBeenCalledTimes(5)
+    expect(hook.result.current).toBeNull()
+  } finally {
+    hook.unmount()
+    results.mockRestore()
+    vi.useRealTimers()
+  }
 })

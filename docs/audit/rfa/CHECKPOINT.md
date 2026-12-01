@@ -2,12 +2,12 @@
 
 ## Ejecución activa
 
-- **MB03_PARCIAL_CON_BLOQUEOS** sobre `69aa72aa250cd7c9697b9074717d84246a0522a8`, rama diagnóstica, árbol inicial limpio. L1/L2/L3 en protocolo v1.1. [RUN-47](VALIDATION.md#run-47).
-- Access corregido en CashPilotTests.Access/BrowserPreflight: EF RED en EndsNextDay → GREEN StartTime > EndTime. 11 preflight PASS y formato E2E PASS. Horarios persistidos NOT_RUN local.
-- C bajo flags: IntegratedPos, workflow, storage y WorkspaceOutboxSync integran preparación, POS en la misma ruta, cola durable, stock conservador, recuperación y conflictos. Cobro directo y legacy bloquean duplicaciones de la intención original.
-- L1 PASS: 26 Vitest offline, 78 router/POS en verificación focal, 8 tests del verificador, build React opt-in y .NET E2E, lint, formato, YAML y diff check.
-- E4 NOT_RUN sin Docker. Piloto PWA POS preparado; pendientes variantes de reinicio API, upgrade v1/v2 en mismo navegador y pérdida de acuse online durante transición. EXPLAIN/alertas reales pendientes. Flags off. Producción NO-GO.
-- Siguiente acción: operador publica un SHA, recoge B-02 automático y ejecuta Backend validation manual sobre ese SHA. Exigir Access y PWA POS más controles originales. No activar ni iniciar MB04.
+- **MB03_CANDIDATO_INTEGRADO** sobre `36fb6f437c0c373cb0606330b04815ed4baa735d`, rama diagnóstica, árbol inicial limpio. [RUN-48](VALIDATION.md#run-48), RUN-47 intacto.
+- B-02 de la base: cinco modos PASS y PWA_POS_PREPARE FAIL ASSERT. Se agregó diagnóstico por frontera. Backend 4361/4361 pertenece a 69aa72a.
+- Renovación y deltas en integratedPosControls/workflow/api: RED/GREEN, TTL limitado, lock por navegador, catálogo y cursor atómicos, eventos intactos.
+- E4 preparado en BrowserHost/CashPilotTests y gate XML: reinicio real, v1→v2 y acuse online durante corte. L1 33 Vitest, 11 preflight, 9 del verificador; builds, lint, formato y diff check PASS.
+- E4 NOT_RUN sin Docker. L3 pendiente para el mismo SHA final. Flags off y producción NO-GO. Alertas/EXPLAIN conservan sus límites anteriores.
+- Próxima acción: operador publica un solo SHA para el cierre del macrobloque, recoge B-02 automático y ejecuta Backend validation sobre ese SHA. Exigir PWA POS y sus tres variantes antes de aceptar o activar.
 
 ## MB02 · Control integrado
 

@@ -12,23 +12,29 @@ namespace MediPOS.E2E;
 
 public sealed partial class CashPilotTests
 {
+    private static readonly decimal[] CutoverSaleTotals = [2.125m, 2.125m, 21.25m];
+
     private async Task RunIntegratedOfflinePosAsync(BrowserHost host, PostgreSqlFixture database, PilotTrace trace)
     {
         output.WriteLine("B02 PWA POS START");
-        trace.Enter("PWA_POS_PREPARE");
+        trace.Enter("PWA_POS_SEED");
         var (owner, _, other) = await SeedAsync(database);
         var (cashier, product, _, lot) = await SeedPosAsync(database, owner);
         var workspace = host.Origin + Workspace(cashier);
         var pos = workspace + "/ventas";
         await using var browser = await host.NewBrowserContextAsync(serviceWorkers: true);
-        var page = await ClientAsync(browser);
-        var cash = await OpenFromUiAsync(page, cashier, "10");
+        trace.Enter("PWA_POS_SESSION");
+        var page = await PreparePwaClientAsync(host, browser, cashier.UserId, trace);
+        await GoToAsync(page, workspace + "/caja");
+        trace.Enter("PWA_POS_DRAWER");
+        var cash = await OpenFromUiAsync(page, cashier, "10", trace.Http);
+        trace.Enter("PWA_POS_PREPARE");
         await GoToAsync(page, pos);
         await Expect(page.GetByText("Contingencia preparada", new() { Exact = true })).ToBeVisibleAsync();
 
         // An independent installation keeps its own valid download before the first one consumes the last stock.
         await using var second = await host.NewBrowserContextAsync(serviceWorkers: true);
-        var conflicting = await ClientAsync(second);
+        var conflicting = await PreparePwaClientAsync(host, second, cashier.UserId, trace);
         await GoToAsync(conflicting, pos);
         await Expect(conflicting.GetByText("Contingencia preparada", new() { Exact = true })).ToBeVisibleAsync();
 
@@ -68,23 +74,7 @@ public sealed partial class CashPilotTests
             Assert.Equal(2, envelope.GetProperty("schemaVersion").GetInt32());
             attempts.Enqueue((envelope.GetProperty("eventId").GetGuid(), envelope.GetProperty("payloadHash").GetString()!));
         };
-        // Keep the real browser/TLS/proxy transport. Suppress only delivery of the first successful response to React.
-        await page.EvaluateAsync("""
-            endpoint => {
-              const send = window.fetch.bind(window);
-              let lost = false;
-              window.fetch = async (input, init) => {
-                const response = await send(input, init);
-                if (!lost && response.status === 200 && (init?.method === 'POST' || input?.method === 'POST') &&
-                    new URL(input?.url ?? input, location.origin).href === endpoint) {
-                  lost = true;
-                  sessionStorage.setItem('b02-offline-ack-lost', 'true');
-                  throw new TypeError('Synthetic loss after real server response');
-                }
-                return response;
-              };
-            }
-            """, endpoint);
+        await DropFirstResponseAsync(page, endpoint, 200, "b02-offline-ack-lost");
         var responseTask = page.WaitForResponseAsync(response => response.Url == endpoint && response.Request.Method == "POST");
         await browser.SetOfflineAsync(false);
         var upstream = await responseTask;
@@ -130,23 +120,216 @@ public sealed partial class CashPilotTests
         Assert.Equal(2, await persisted.SyncEvents.CountAsync(Token));
         output.WriteLine("B02 PWA POS PASS");
 
-        async Task<IPage> ClientAsync(IBrowserContext context)
-        {
-            var client = await context.NewPageAsync();
-            await GoToAsync(client, host.Origin + "/");
-            await client.WaitForFunctionAsync("() => navigator.serviceWorker.getRegistration('/').then(r => r?.active?.state === 'activated')");
-            await client.ReloadAsync();
-            Assert.True(await client.EvaluateAsync<bool>("() => navigator.serviceWorker.controller !== null"));
-            await host.SignInPageAsync(client, cashier.UserId);
-            await GoToAsync(client, workspace + "/caja");
-            return client;
-        }
     }
 
-    private static async Task AddLineAsync(IPage page, string quantity)
+    private async Task RunOfflineCutoverAsync(BrowserHost host, PostgreSqlFixture database, PilotTrace trace)
+    {
+        trace.Enter("PWA_POS_RESTART");
+        await host.StopApiAsync(Token);
+        await host.StartApiAsync(pricing: false, Token);
+        var (owner, _, _) = await SeedAsync(database);
+        var (cashier, product, pack, lot) = await SeedPosAsync(database, owner, "Categoría POS B02 transición");
+        var workspace = host.Origin + Workspace(cashier);
+        var pos = workspace + "/ventas";
+        var root = $"/api/tenants/{cashier.TenantId:D}/sync";
+        await using var browser = await host.NewBrowserContextAsync(serviceWorkers: true);
+        var page = await PreparePwaClientAsync(host, browser, cashier.UserId, trace);
+        await GoToAsync(page, workspace + "/caja");
+        var cash = await OpenFromUiAsync(page, cashier, "10", trace.Http);
+        await GoToAsync(page, pos);
+        await Expect(page.GetByText("Contingencia preparada", new() { Exact = true })).ToBeVisibleAsync();
+        await browser.SetOfflineAsync(true);
+        await AddLineAsync(page, "1", version: 1);
+        await QueueAsync(page, "2.125");
+        var before = await InspectLocalOutboxAsync(page);
+        var v1 = Assert.Single(before.GetProperty("rows").EnumerateArray());
+        var original = v1.GetProperty("envelope");
+        Assert.Equal(1, original.GetProperty("schemaVersion").GetInt32());
+        var stored = before.GetProperty("lease");
+        Assert.Equal(1, stored.GetProperty("catalogVersion").GetInt32());
+        var device = stored.GetProperty("device").GetProperty("deviceId").GetGuid();
+
+        await host.StopApiAsync(Token);
+        await browser.SetOfflineAsync(false);
+        // Chromium has a network interface, but the real loopback listener is stopped.
+        Assert.True(await page.EvaluateAsync<bool>("""
+            async () => {
+              try { await fetch('/health/ready', { cache: 'no-store' }); return false; }
+              catch { return true; }
+            }
+            """));
+        var fallback = await page.ReloadAsync();
+        Assert.NotNull(fallback);
+        Assert.True(fallback.FromServiceWorker);
+        await Expect(page.GetByRole(AriaRole.Cell, new() { Name = "Pendiente: sin confirmar", Exact = true })).ToHaveCountAsync(1);
+        Assert.Equal(original.GetRawText(),
+            Assert.Single((await InspectLocalOutboxAsync(page)).GetProperty("rows").EnumerateArray()).GetProperty("envelope").GetRawText());
+        await using (var stopped = database.CreateContext(cashier.TenantId))
+            Assert.Empty(await stopped.Sales.ToArrayAsync(Token));
+        output.WriteLine("B02 PWA POS RESTART PASS");
+
+        trace.Enter("PWA_POS_UPGRADE");
+        await host.StartApiAsync(pricing: true, Token);
+        // The in-memory session store is new. Reauthenticate the same actor in the same browser profile.
+        await GoToAsync(page, host.Origin + "/");
+        var expired = await page.EvaluateAsync<int>("async () => (await fetch('/auth/me', { cache: 'no-store' })).status");
+        Assert.Equal(401, expired);
+        await host.SignInPageAsync(page, cashier.UserId, trace.Http);
+        var cursor = Uri.EscapeDataString(stored.GetProperty("cursor").GetString()!);
+        var changePath = root + $"/devices/{device:D}/catalog/changes?branchId={cashier.BranchId:D}&pageSize=100&catalogVersion=2&cursor={cursor}";
+        var change = await page.EvaluateAsync<JsonElement>("""
+            async path => {
+              const response = await fetch(path, { cache: 'no-store' });
+              const { schemaVersion, requiresFullResync } = await response.json();
+              return { status: response.status, schemaVersion, requiresFullResync };
+            }
+            """, changePath);
+        Assert.Equal(200, change.GetProperty("status").GetInt32());
+        Assert.Equal(2, change.GetProperty("schemaVersion").GetInt32());
+        Assert.True(change.GetProperty("requiresFullResync").GetBoolean());
+        await GoToAsync(page, pos);
+        await Expect(page.GetByText("Contingencia preparada", new() { Exact = true })).ToBeVisibleAsync();
+        var upgraded = await InspectLocalOutboxAsync(page);
+        Assert.Equal(2, upgraded.GetProperty("lease").GetProperty("catalogVersion").GetInt32());
+        Assert.Equal(device, upgraded.GetProperty("lease").GetProperty("device").GetProperty("deviceId").GetGuid());
+        Assert.Equal(original.GetRawText(), Assert.Single(upgraded.GetProperty("rows").EnumerateArray()).GetProperty("envelope").GetRawText());
+        await GoToAsync(page, workspace + "/sincronizacion");
+        var accepted = page.GetByRole(AriaRole.Cell, new() { Name = "Aceptada por el servidor", Exact = true });
+        await Expect(accepted).ToHaveCountAsync(1, new() { Timeout = 20_000 });
+
+        await GoToAsync(page, pos);
+        await Expect(page.GetByText("Contingencia preparada", new() { Exact = true })).ToBeVisibleAsync();
+        await browser.SetOfflineAsync(true);
+        await AddLineAsync(page, "1");
+        await QueueAsync(page, "2.125");
+        var after = (await InspectLocalOutboxAsync(page)).GetProperty("rows").EnumerateArray().Select(row => row.GetProperty("envelope")).ToArray();
+        var v2 = Assert.Single(after, row => row.GetProperty("schemaVersion").GetInt32() == 2);
+        Assert.NotEqual(original.GetProperty("eventId").GetGuid(), v2.GetProperty("eventId").GetGuid());
+        Assert.Equal(original.GetRawText(), Assert.Single(after, row => row.GetProperty("schemaVersion").GetInt32() == 1).GetRawText());
+        await browser.SetOfflineAsync(false);
+        await GoToAsync(page, workspace + "/sincronizacion");
+        await Expect(accepted).ToHaveCountAsync(2, new() { Timeout = 20_000 });
+        output.WriteLine("B02 PWA POS UPGRADE PASS");
+
+        trace.Enter("PWA_POS_ONLINE_ACK");
+        await GoToAsync(page, pos);
+        await Expect(page.GetByText("Contingencia preparada", new() { Exact = true })).ToBeVisibleAsync();
+        await AddOnlinePackAsync(page, pack);
+        await browser.SetOfflineAsync(true);
+        await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Punto de venta sin conexión", Exact = true })).ToBeVisibleAsync();
+        await Expect(page.GetByLabel("Cantidad 1", new() { Exact = true })).ToHaveCountAsync(0);
+        Assert.Equal(2, (await InspectLocalOutboxAsync(page)).GetProperty("rows").GetArrayLength());
+        await browser.SetOfflineAsync(false);
+        await GoToAsync(page, pos);
+        await Expect(page.GetByText("Ver carrito · 0 líneas", new() { Exact = true })).ToBeAttachedAsync();
+        await AddOnlinePackAsync(page, pack);
+        await page.GetByLabel("Efectivo (S/)").FillAsync("21.25");
+        var checkoutPath = BranchApi(cashier) + "/checkout";
+        var endpoint = host.Origin + checkoutPath;
+        var posts = 0;
+        page.Request += (_, request) => { if (request.Url == endpoint && request.Method == "POST") Interlocked.Increment(ref posts); };
+        await DropFirstResponseAsync(page, endpoint, 201, "b02-online-ack-lost");
+        var checkout = await ResponseAsync(page, checkoutPath, Button(page, "Confirmar venta y registrar pagos").ClickAsync);
+        Assert.Equal(201, checkout.Status);
+        var saleId = (await checkout.JsonAsync())!.Value.GetProperty("id").GetGuid();
+        await page.WaitForFunctionAsync("() => sessionStorage.getItem('b02-online-ack-lost') === 'true'");
+        await browser.SetOfflineAsync(true);
+        await page.ReloadAsync();
+        await Expect(page.GetByText("Cobro original por conciliar.", new() { Exact = false })).ToBeVisibleAsync();
+        await AddLineAsync(page, "1");
+        await page.GetByLabel("Importe declarado, sin procesamiento externo", new() { Exact = true }).FillAsync("2.125");
+        await page.GetByRole(AriaRole.Checkbox, new() { NameRegex = new("autorizo guardar este evento") }).CheckAsync();
+        await Expect(Button(page, "Guardar una vez en outbox local")).ToBeDisabledAsync();
+        Assert.Equal(2, (await InspectLocalOutboxAsync(page)).GetProperty("rows").GetArrayLength());
+        await browser.SetOfflineAsync(false);
+        await GoToAsync(page, pos);
+        await Button(page, "Ver venta confirmada y ticket").ClickAsync();
+        await Expect(page.GetByRole(AriaRole.Article, new() { Name = "Ticket interno" })).ToContainTextAsync("CONFIRMADA");
+        Assert.Equal(1, posts);
+
+        await using var confirmed = database.CreateContext(cashier.TenantId);
+        var sales = await confirmed.Sales.ToArrayAsync(Token);
+        Assert.Equal(CutoverSaleTotals, sales.Select(sale => sale.TotalAmount).Order().ToArray());
+        Assert.All(sales, sale => Assert.Equal(cash, sale.CashSessionId));
+        Assert.Contains(sales, sale => sale.Id == saleId);
+        var events = await confirmed.SyncEvents.ToArrayAsync(Token);
+        Assert.Equal(2, events.Length);
+        foreach (var envelope in new[] { original, v2 })
+        {
+            var outcome = Assert.Single(events, entry => entry.EventId == envelope.GetProperty("eventId").GetGuid());
+            Assert.Equal(envelope.GetProperty("payloadHash").GetString(), outcome.PayloadHash);
+            Assert.Equal(envelope.GetProperty("payload").GetString(), outcome.Payload);
+            Assert.Equal("accepted", outcome.ProcessingStatus);
+            Assert.NotNull(outcome.ResultReferenceId);
+            Assert.NotEqual(saleId, outcome.ResultReferenceId.Value);
+        }
+        Assert.Equal(13m, await confirmed.InventoryLots.Where(row => row.Id == lot).Select(row => row.QuantityAvailableBase).SingleAsync(Token));
+        Assert.Equal(-12m, await confirmed.StockMovements.Where(row => row.BusinessProductId == product && row.MovementType == StockMovementType.Sale)
+            .SumAsync(row => row.QuantityDeltaBase, Token));
+        Assert.Equal(25.5m, await confirmed.SalePayments.SumAsync(row => row.Amount, Token));
+        Assert.Equal(3, await confirmed.AuditLogs.CountAsync(row => row.Action == AuditAction.SaleConfirmed && row.ActorId == cashier.UserId, Token));
+        output.WriteLine("B02 PWA POS ONLINE_ACK PASS");
+    }
+
+    private static Task<JsonElement> InspectLocalOutboxAsync(IPage page) => page.EvaluateAsync<JsonElement>("""
+        () => new Promise((resolve, reject) => {
+          const open = indexedDB.open('medipos-contingency-v1', 1);
+          open.onupgradeneeded = () => open.transaction.abort();
+          open.onerror = () => reject(open.error);
+          open.onsuccess = () => {
+            const db = open.result;
+            const tx = db.transaction(['meta', 'outbox'], 'readonly');
+            const lease = tx.objectStore('meta').get('active');
+            const rows = tx.objectStore('outbox').getAll();
+            tx.onabort = () => { db.close(); reject(tx.error); };
+            tx.oncomplete = () => { db.close(); resolve({ lease: lease.result, rows: rows.result }); };
+          };
+        })
+        """);
+
+    private static async Task<IPage> PreparePwaClientAsync(BrowserHost host, IBrowserContext context, Guid userId, PilotTrace trace)
+    {
+        var client = await context.NewPageAsync();
+        await GoToAsync(client, host.Origin + "/");
+        await client.WaitForFunctionAsync("() => navigator.serviceWorker.getRegistration('/').then(r => r?.active?.state === 'activated')");
+        await client.ReloadAsync();
+        Assert.True(await client.EvaluateAsync<bool>("() => navigator.serviceWorker.controller !== null"));
+        await host.SignInPageAsync(client, userId, trace.Http);
+        return client;
+    }
+
+    // The browser makes the real request. Only the first successful response is withheld from React.
+    private static Task<JsonElement?> DropFirstResponseAsync(IPage page, string endpoint, int status, string marker) => page.EvaluateAsync("""
+        ({ endpoint, status, marker }) => {
+          const send = window.fetch.bind(window);
+          let lost = false;
+          window.fetch = async (input, init) => {
+            const response = await send(input, init);
+            if (!lost && response.status === status && (init?.method === 'POST' || input?.method === 'POST') &&
+                new URL(input?.url ?? input, location.origin).href === endpoint) {
+              lost = true;
+              sessionStorage.setItem(marker, 'true');
+              throw new TypeError('Synthetic loss after real server response');
+            }
+            return response;
+          };
+        }
+        """, new { endpoint, status, marker });
+
+    private static async Task AddOnlinePackAsync(IPage page, Guid pack)
+    {
+        await page.GetByRole(AriaRole.Searchbox).FillAsync("POS-B02");
+        await Button(page, "Elegir presentación").ClickAsync();
+        var chooser = page.GetByRole(AriaRole.Dialog, new() { Name = "Agregar al ticket" });
+        await chooser.GetByRole(AriaRole.Combobox, new() { Name = "Presentación de " + PosProduct, Exact = true }).SelectOptionAsync(pack.ToString("D"));
+        await chooser.GetByRole(AriaRole.Button, new() { Name = "Seleccionar " + PosProduct, Exact = true }).ClickAsync();
+    }
+
+    private static async Task AddLineAsync(IPage page, string quantity, int version = 2)
     {
         await page.GetByLabel("Buscar en catálogo descargado", new() { Exact = true }).FillAsync("POS-B02");
-        await page.GetByRole(AriaRole.Button, new() { NameRegex = new("^Unidad · minorista") }).ClickAsync();
+        var unit = version == 2 ? page.GetByRole(AriaRole.Button, new() { NameRegex = new("^Unidad · minorista") }) : Button(page, "Unidad");
+        await unit.ClickAsync();
         await page.GetByLabel("Cantidad 1", new() { Exact = true }).FillAsync(quantity);
     }
 

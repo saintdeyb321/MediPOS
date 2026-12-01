@@ -1,5 +1,7 @@
 # Estado actual de MediPOS
 
+**MB03_CANDIDATO_INTEGRADO.** Base `36fb6f4`. Renovación verificada por servidor y catálogo incremental con compatibilidad v1/v2. Tres variantes E4 preparadas y compiladas, pendientes de ejecución aislada. B-02 de la base acredita cinco modos comerciales y la fase PWA no pasó. L3 del candidato pendiente. Flags off. Producción NO-GO. [RUN-48](audit/rfa/VALIDATION.md#run-48) · [Checkpoint](audit/rfa/CHECKPOINT.md#ejecución-activa)
+
 **MB03_PARCIAL_CON_BLOQUEOS.** Candidato sobre `69aa72aa`. Access corregido y verificado por traducción SQL offline. POS offline integrado bajo opt-in y piloto PWA ampliado. L1 focal pasó. PostgreSQL/Chromium del candidato y variantes E4 complementarias pendientes. Control MB02, aceptación y activación esperan el gate integral del mismo SHA. Producción NO-GO. [Checkpoint](audit/rfa/CHECKPOINT.md#ejecución-activa) · [RUN-47](audit/rfa/VALIDATION.md#run-47)
 
 **MB02_CANDIDATO_PILOTOS.** Base `277fc417`. Backend integral y cuatro modos B-02 acreditados en la base. Candidato local corrige selectores de apertura y el registro del proveedor OIDC sintético. Chrome con doble, preflight y HTTPS sintético pasan. Opening/Access E4 esperan B-02 del mismo SHA que backend. POS offline y MB04 pendientes. Producción NO-GO. [Checkpoint](audit/rfa/CHECKPOINT.md#ejecución-activa) · [RUN-46](audit/rfa/VALIDATION.md#run-46)

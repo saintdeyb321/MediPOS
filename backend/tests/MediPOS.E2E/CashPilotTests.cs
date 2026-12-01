@@ -42,6 +42,7 @@ public sealed partial class CashPilotTests(ITestOutputHelper output)
             {
                 await RunServiceWorkerAsync(host, trace);
                 await RunIntegratedOfflinePosAsync(host, database, trace);
+                await RunOfflineCutoverAsync(host, database, trace);
                 output.WriteLine("B02 PWA PASS");
                 return;
             }
@@ -333,11 +334,12 @@ public sealed partial class CashPilotTests(ITestOutputHelper output)
     private static Task<IReadOnlyList<string>> SelectCashAsync(IPage page, Guid cash) =>
         page.GetByLabel("Caja para sencillo").SelectOptionAsync(cash.ToString("D"));
 
-    private static async Task<Guid> OpenFromUiAsync(IPage page, IdentityAccessTestSetup.Setup scope, string amount)
+    private static async Task<Guid> OpenFromUiAsync(IPage page, IdentityAccessTestSetup.Setup scope, string amount, Action<int>? observeStatus = null)
     {
         await Button(page, "Abrir caja").ClickAsync();
         await page.GetByLabel("Monto inicial de caja (S/)").FillAsync(amount);
         var response = await ResponseAsync(page, BranchApi(scope) + "/cash-sessions", Button(page, "Confirmar apertura").ClickAsync);
+        observeStatus?.Invoke(response.Status);
         Assert.Equal(201, response.Status);
         return (await response.JsonAsync())!.Value.GetProperty("cashSessionId").GetGuid();
     }

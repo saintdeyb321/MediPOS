@@ -18,47 +18,37 @@ export function offlineLeaseExpiry(requestStarted: number, serverTime: number, s
   return requestStarted + lifetime
 }
 
+export const preparationRenewalLead = 60_000
+
 export async function prepareOffline(w: Workspace, service: MediPosService, http: HttpClient, signal: AbortSignal, automaticCashId?: string): Promise<OfflineLease> {
-  const scope = { ...w, userId: w.session.userId, membershipId: w.access.membershipId }
+  const scope = { userId: w.session.userId, membershipId: w.access.membershipId, tenantId: w.tenantId, branchId: w.branchId }
   const work = async () => {
-    if (signal.aborted) throw new Error('La preparación se canceló.')
-    if (await offlineStorage.revocation(scope)) throw new Error('Concilia primero la revocación original.')
-    const current = await offlineStorage.lease()
-    if (automaticCashId && current && scopeKey(current) === scopeKey(scope) &&
-      current.cashSessionId === automaticCashId && leaseValid(current)) {
-      try {
-        const requestStarted = Date.now()
-        const { session, access } = await verifyPreparation(w, service, http, signal, automaticCashId)
-        // Revalidate the device on re-entry/reconnection without extending the existing lease.
-        await offlineApi(http).catalog(w, current.device.deviceId, 'changes', current.cursor, signal)
-        const expiry = offlineLeaseExpiry(requestStarted, Date.parse(session.serverTimeUtc),
-          session.activityExpiresAtUtc ?? session.expiresAtUtc, access)
-        if (signal.aborted) throw signal.reason
-        return expiry < current.expiresAt ? offlineStorage.limitLease(current, expiry) : current
-      } catch (error) {
-        if (error instanceof ApiError && [401, 403, 404].includes(error.status)) await offlineStorage.lock()
-        throw error
-      }
+    if (signal.aborted) throw signal.reason
+    const generation = offlineStorage.generation()
+    const mayCommit = () => !signal.aborted && offlineStorage.generation() === generation
+    try {
+      if (await offlineStorage.revocation(scope)) throw new Error('Concilia primero la revocación original.')
+      return await prepare(w, scope, service, http, signal, mayCommit, automaticCashId)
+    } catch (error) {
+      if (mayCommit() && error instanceof ApiError && [401, 403, 404].includes(error.status)) await offlineStorage.lock()
+      throw error
     }
-    return prepare(w, service, http, signal, automaticCashId)
   }
   if (automaticCashId && !navigator.locks) throw new Error('El navegador no puede coordinar la preparación entre pestañas.')
   return navigator.locks ? navigator.locks.request('medipos-offline-prepare', { signal }, work) : work()
 }
 
-async function prepare(w: Workspace, service: MediPosService, http: HttpClient, signal: AbortSignal, automaticCashId?: string): Promise<OfflineLease> {
-  const generation = offlineStorage.generation()
-  const mayCommit = () => !signal.aborted && offlineStorage.generation() === generation
-  if (await offlineStorage.revocation({ ...w, userId: w.session.userId, membershipId: w.access.membershipId })) throw new Error('Concilia primero la revocación original. Una lectura aún activa no demuestra que la revocación falló.')
+async function prepare(w: Workspace, scope: OfflineScope, service: MediPosService, http: HttpClient, signal: AbortSignal,
+  mayCommit: () => boolean, automaticCashId?: string): Promise<OfflineLease> {
   if (!('serviceWorker' in navigator) || !navigator.serviceWorker.controller) throw new Error('La PWA aún no controla esta página. Recarga con conexión y comprueba que el navegador permite Service Worker antes de preparar contingencia.')
   const api = offlineApi(http); const old = await offlineStorage.lease()
   if (automaticCashId) await verifyPreparation(w, service, http, signal, automaticCashId)
-  const same = old && scopeKey(old) === scopeKey({ ...w, userId: w.session.userId, membershipId: w.access.membershipId })
+  const same = old && scopeKey(old) === scopeKey(scope)
   let device = same ? old.device : null
   if (!device) {
-    const reserved = await offlineStorage.registration({ ...w, userId: w.session.userId, membershipId: w.access.membershipId })
+    const reserved = await offlineStorage.registration(scope)
     const label = reserved ?? 'MediPOS navegador ' + crypto.randomUUID()
-    await offlineStorage.reserveRegistration({ ...w, userId: w.session.userId, membershipId: w.access.membershipId }, label)
+    await offlineStorage.reserveRegistration(scope, label)
     if (reserved) {
       for (let offset = 0; offset < 10000; offset += 100) {
         const page = await api.devices(w, offset, signal); device = page.find(row => row.deviceLabel === label) ?? null
@@ -70,12 +60,12 @@ async function prepare(w: Workspace, service: MediPosService, http: HttpClient, 
       try { device = await api.register(w, label, signal) }
       catch (error) {
         // Known pre-send/HTTP rejection is distinct from a lost receipt. Only the former releases this intention.
-        if (error instanceof ApiError && !error.outcomeUnknown) await offlineStorage.releaseUnsentRegistration({ ...w, userId: w.session.userId, membershipId: w.access.membershipId }, label)
+        if (error instanceof ApiError && !error.outcomeUnknown) await offlineStorage.releaseUnsentRegistration(scope, label)
         throw error
       }
     }
   }
-  if (device.status !== 'active') throw new Error('Este dispositivo fue revocado. No puede volver a operar offline.')
+  if (device.status !== 'active') throw new ApiError(403, 'sync.device_denied')
   let kind: 'snapshot' | 'changes' = same ? 'changes' : 'snapshot'; let cursor: string | null = same ? old.cursor : null
   let reset = !same; let catalogVersion: 1 | 2 | undefined; let items: CatalogItem[] = []; let resynced = false; let complete = false
   for (let pages = 0; pages < 200; pages++) {
@@ -98,10 +88,16 @@ async function prepare(w: Workspace, service: MediPosService, http: HttpClient, 
   const { session, access, cash } = await verifyPreparation(w, service, http, signal, automaticCashId)
   const now = Date.now(); const server = Date.parse(session.serverTimeUtc)
   if (Math.abs(now - server) > 60_000) throw new Error('Corrige la hora del equipo antes de preparar la contingencia.')
-  const expiresAt = offlineLeaseExpiry(requestStarted, server, session.activityExpiresAtUtc ?? session.expiresAtUtc, access)
-  if (expiresAt <= now || signal.aborted) throw new Error('La sesión/licencia ya no permite preparar contingencia.')
-  const lease: OfflineLease = { userId: session.userId, tenantId: w.tenantId, branchId: w.branchId, membershipId: w.access.membershipId,
-    device, tenantName: w.tenantName, branchName: w.branch.name, cashSessionId: cash.cashSessionId, expiresAt, preparedAt: now, lastObservedAt: now, nonce: crypto.randomUUID(), cursor, catalogVersion }
+  if (same && now < old.lastObservedAt - 1000) throw new Error('Corrige la hora del equipo antes de renovar la contingencia.')
+  const deadline = offlineLeaseExpiry(requestStarted, server, session.activityExpiresAtUtc ?? session.expiresAtUtc, access)
+  // After taking the lock and confirming current authority, another tab's recent renewal still wins.
+  const keep = automaticCashId && same && old.cashSessionId === cash.cashSessionId && leaseValid(old, now) &&
+    old.expiresAt - now > preparationRenewalLead
+  const expiresAt = keep ? Math.min(old.expiresAt, deadline) : deadline
+  if (expiresAt <= now || !mayCommit()) throw new Error('La sesión/licencia ya no permite preparar contingencia.')
+  const lease: OfflineLease = { ...scope, device, tenantName: w.tenantName, branchName: w.branch.name, cashSessionId: cash.cashSessionId,
+    expiresAt, preparedAt: keep ? old.preparedAt : now, lastObservedAt: same ? Math.max(old.lastObservedAt, now) : now,
+    nonce: keep && !reset && items.length === 0 ? old.nonce : crypto.randomUUID(), cursor, catalogVersion }
   await offlineStorage.prepare(lease, items, reset, mayCommit)
   return lease
 }
@@ -111,7 +107,8 @@ async function verifyPreparation(w: Workspace, service: MediPosService, http: Ht
   if (!session?.expiresAtUtc || !session.serverTimeUtc || session.userId !== w.session.userId)
     throw new ApiError(401, 'auth.session_required')
   const access = await service.access(w.tenantId, w.branchId, signal)
-  if (!access.isAllowed || access.context?.membershipId !== w.access.membershipId || access.context.userId !== session.userId)
+  if (!access.isAllowed || access.context?.membershipId !== w.access.membershipId || access.context.userId !== session.userId ||
+    access.context.role !== w.access.role)
     throw new ApiError(403, 'access.context_changed')
   const cash = (await cashApi(http).current(w, signal)).session
   if (!cash || cash.membershipId !== w.access.membershipId || cash.openedByActorId !== session.userId || cashId && cash.cashSessionId !== cashId)
