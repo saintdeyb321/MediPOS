@@ -19,6 +19,7 @@ public interface ITenantStructureSnapshotReader
 {
     Task<TenantStructureSnapshot> ReadAsync(Guid tenantId, CancellationToken token);
     Task<byte[]> ReadCommercialAsync(TenantExportKey key, CancellationToken token);
+    Task WriteCommercialPartsAsync(TenantExportKey key, Stream destination, CancellationToken token) => throw new NotSupportedException();
 }
 
 public sealed class TenantStructureExport(ITenantOperationAuthorizer authorization, IRecoverableOperations receipts,

@@ -163,8 +163,9 @@ public sealed class TenantBoundaryFilter : IEndpointFilter
             .Select(property => JsonNamingPolicy.CamelCase.ConvertName(property.Name)).ToHashSet(StringComparer.Ordinal) ?? [];
         if (http.Request.Query.Any(pair => !allowedQuery.Contains(pair.Key) || pair.Value.Count != 1))
             throw new HttpBoundaryException(400, "api.invalid_query");
+        var policy = http.GetEndpoint()?.Metadata.GetMetadata<TenantRequestPolicy>();
         using var lease = http.RequestServices.GetRequiredService<TenantApiRateLimiter>().Acquire(actor, HttpMethods.IsGet(http.Request.Method),
-            http.GetEndpoint()?.Metadata.GetMetadata<TenantRequestPolicy>()?.Heavy == true, http.GetEndpoint()?.Metadata.GetMetadata<TenantRequestPolicy>()?.Sync == true);
+            policy?.Heavy == true, policy?.Sync == true, policy?.ExportPart == true);
         if (!lease.IsAcquired) throw new HttpBoundaryException(429, "api.rate_limited");
         if (!HttpMethods.IsGet(http.Request.Method))
         {
@@ -175,4 +176,4 @@ public sealed class TenantBoundaryFilter : IEndpointFilter
     }
 }
 
-public sealed record TenantRequestPolicy(int MaximumBodyBytes, bool Heavy, bool Sync = false);
+public sealed record TenantRequestPolicy(int MaximumBodyBytes, bool Heavy, bool Sync = false, bool ExportPart = false);

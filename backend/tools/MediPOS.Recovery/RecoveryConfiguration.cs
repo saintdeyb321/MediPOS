@@ -44,6 +44,7 @@ public sealed record RecoveryConfiguration
     public required string TechnicalIdentity { get; init; }
     public required RecoveryEndpoint Source { get; init; }
     public required string ExpectedSourceClusterSha256 { get; init; }
+    public RetirementRegistrySettings? RetirementRegistry { get; init; }
     public RecoveryEndpoint? Target { get; init; }
     public RecoveryEndpoint? Runtime { get; init; }
     public string? IsolatedClusterSha256 { get; init; }

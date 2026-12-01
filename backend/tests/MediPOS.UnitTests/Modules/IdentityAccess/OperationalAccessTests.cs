@@ -1,3 +1,4 @@
+using MediPOS.Application.Errors;
 using MediPOS.Application.Modules.IdentityAccess.Authentication;
 using MediPOS.Application.Modules.IdentityAccess.OperationalAccess;
 using MediPOS.Application.Tenancy;
@@ -161,6 +162,40 @@ public sealed class OperationalAccessTests
         var handler = new ResolveAccessContextHandler(new Session(setup.Membership.UserId), reader, new TenantDataContext());
         Assert.True((await handler.HandleAsync(setup.Membership.TenantId, setup.BranchId, Now, TestContext.Current.CancellationToken)).IsAllowed);
         Assert.Equal((setup.Membership.UserId, setup.Membership.TenantId, (Guid?)setup.BranchId), reader.Selection);
+    }
+
+    [Theory]
+    [InlineData(LicenseStatus.Active)]
+    [InlineData(LicenseStatus.Suspended)]
+    public async Task InactiveExportReleaseIsBoundToCurrentOwnerTenantBranchAndServerTime(LicenseStatus status)
+    {
+        var setup = Create(TenantRole.Owner, status);
+        var tenant = setup.Membership.TenantId;
+        var actor = setup.Membership.UserId;
+        var branch = setup.BranchId;
+        var instant = setup.Snapshot.License!.ExpiresAt;
+        var release = new InactiveExportRelease(tenant, actor, instant.AddHours(1));
+        var token = TestContext.Current.CancellationToken;
+        var authorizer = Authorizer(release);
+        var context = await authorizer.RequireAsync(tenant, branch, actor, TenantOperation.ExportParts, token);
+        Assert.Equal(actor, context.UserId);
+        await Assert.ThrowsAsync<ApplicationErrorException>(() => authorizer.RequireAsync(tenant, branch, actor, TenantOperation.Administration, token));
+        await Assert.ThrowsAsync<ApplicationErrorException>(() => authorizer.RequireAsync(tenant, branch, Guid.NewGuid(), TenantOperation.ExportParts, token));
+        await Assert.ThrowsAsync<ApplicationErrorException>(() => Authorizer(release with { ExpiresAt = instant }).RequireAsync(tenant, branch, actor, TenantOperation.ExportParts, token));
+        await Assert.ThrowsAsync<ApplicationErrorException>(() => Authorizer(release with { TenantId = Guid.NewGuid() }).RequireAsync(tenant, branch, actor, TenantOperation.ExportParts, token));
+        await Assert.ThrowsAsync<ApplicationErrorException>(() => Authorizer(release, false).RequireAsync(tenant, branch, actor, TenantOperation.ExportParts, token));
+        await Assert.ThrowsAsync<ApplicationErrorException>(() => authorizer.RequireAsync(tenant, null, actor, TenantOperation.ExportParts, token));
+        setup.Membership.Deactivate(instant);
+        await Assert.ThrowsAsync<ApplicationErrorException>(() => authorizer.RequireAsync(tenant, branch, actor, TenantOperation.ExportParts, token));
+
+        TenantOperationAuthorizer Authorizer(InactiveExportRelease config, bool validBranch = true) =>
+            new(new(new Session(actor), new RecordingReader(setup.Snapshot with { BranchBelongsToTenant = validBranch }), new TenantDataContext()),
+                new FixedTime(instant), config);
+    }
+
+    private sealed class FixedTime(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
     }
 
     [Fact]

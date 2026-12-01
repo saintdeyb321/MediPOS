@@ -229,6 +229,32 @@ public sealed partial class TenantCommercialContractTests
         using var pos = limiter.Acquire(user, false); Assert.True(pos.IsAcquired);
     }
 
+    [Fact]
+    public void ExportPartsCanBeDownloadedWithinTheirLeaseAndKeepSharedHeavyConcurrency()
+    {
+        using var limiter = new TenantApiRateLimiter();
+        var user = Guid.NewGuid();
+        using (var first = limiter.Acquire(user, read: true, heavy: true, exportPart: true))
+        using (var second = limiter.Acquire(Guid.NewGuid(), read: true, heavy: true, exportPart: true))
+        using (var competingWrite = limiter.Acquire(Guid.NewGuid(), read: false, heavy: true))
+        {
+            Assert.True(first.IsAcquired);
+            Assert.True(second.IsAcquired);
+            Assert.False(competingWrite.IsAcquired);
+        }
+
+        for (var part = 1; part < 8; part++)
+        {
+            using var download = limiter.Acquire(user, read: true, heavy: true, exportPart: true);
+            Assert.True(download.IsAcquired);
+        }
+        using var capped = limiter.Acquire(user, read: true, heavy: true, exportPart: true);
+        Assert.False(capped.IsAcquired);
+        using var manifest = limiter.Acquire(user, read: true, heavy: true);
+        Assert.True(manifest.IsAcquired);
+        Assert.Throws<InvalidOperationException>(() => limiter.Acquire(user, read: false, heavy: true, exportPart: true));
+    }
+
     [Theory]
     [InlineData("GET", "same-origin", 200)]
     [InlineData("GET", "none", 200)]

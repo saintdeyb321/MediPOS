@@ -60,12 +60,25 @@ internal sealed partial class TenantStructureSnapshotReader
     private const int MaxRowsPerCommercialTable = 10_000;
     private const int ByteBudget = TenantCommercialExport.MaximumArchiveBytes - 256 * 1024;
     private static readonly byte[] Newline = [(byte)'\n'];
+    private static ApplicationErrorException ArchiveTooLarge() =>
+        new(new("export.too_large", ErrorCategory.Validation, "The export exceeds its size limit."));
+
     private static readonly JsonSerializerOptions ManifestJson = new(JsonSerializerDefaults.Web);
     private static readonly string[] Exclusions =
         ["global_identities", "authentication_material", "private_contact_fields", "raw_audit_payloads", "raw_fiscal_documents",
          "sync_transport", "internal_receipts_and_custody"];
 
     public async Task<byte[]> ReadCommercialAsync(TenantExportKey key, CancellationToken token)
+    {
+        using var output = new MemoryStream();
+        await WriteCommercialAsync(key, output, multipart: false, token).ConfigureAwait(false);
+        return output.ToArray();
+    }
+
+    public Task WriteCommercialPartsAsync(TenantExportKey key, Stream destination, CancellationToken token) =>
+        WriteCommercialAsync(key, destination, multipart: true, token);
+
+    private async Task WriteCommercialAsync(TenantExportKey key, Stream destination, bool multipart, CancellationToken token)
     {
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<MediPosDbContext>();
@@ -80,9 +93,10 @@ internal sealed partial class TenantStructureSnapshotReader
         var schema = db.GetService<IDesignTimeModel>().Model.GetRelationalModel();
         var relations = ResolveRelations(schema);
         var digests = new List<TableDigest>(CommercialTables.Count);
-        var bytes = 0;
-        using var output = new MemoryStream();
-        using (var archive = new ZipArchive(output, ZipArchiveMode.Create, true))
+        long bytes = 0;
+        const long multipartUncompressedLimit = 512L * 1024 * 1024;
+        await using (var archive = await ZipArchive.CreateAsync(destination, ZipArchiveMode.Create, leaveOpen: true,
+            entryNameEncoding: null, cancellationToken: token).ConfigureAwait(false))
         {
             foreach (var pair in CommercialTables)
             {
@@ -94,22 +108,29 @@ internal sealed partial class TenantStructureSnapshotReader
                 var fields = string.Join(", ", pair.Value.Select(Quote));
                 var order = string.Join(", ", table.PrimaryKey.Columns.Select(column => Quote(column.Name)));
                 await using var command = new NpgsqlCommand($"""
-                    SELECT row_to_json(projected)::text FROM (
-                        SELECT {fields}{ActorMembershipField(pair.Key)} FROM public.{Quote(pair.Key)}
-                        WHERE tenant_id=@tenant ORDER BY {order} LIMIT {MaxRowsPerCommercialTable + 1}
-                    ) projected
+                    SELECT CASE WHEN octet_length(encoded.payload) < @row_limit THEN encoded.payload END FROM (
+                        SELECT row_to_json(projected)::text AS payload FROM (
+                            SELECT {fields}{ActorMembershipField(pair.Key)} FROM public.{Quote(pair.Key)}
+                            WHERE tenant_id=@tenant ORDER BY {order} LIMIT {(multipart ? 1_000_001 : MaxRowsPerCommercialTable + 1)}
+                        ) projected
+                    ) encoded
                     """, connection, transaction);
                 command.Parameters.AddWithValue("tenant", key.TenantId);
+                command.Parameters.AddWithValue("row_limit", multipart ? TenantExportParts.PartBytes : ByteBudget);
                 await using var rows = await command.ExecuteReaderAsync(CommandBehavior.SequentialAccess, token).ConfigureAwait(false);
                 var filename = pair.Key + ".jsonl";
-                await using var member = Entry(archive, filename).Open();
+                await using var member = await Entry(archive, filename).OpenAsync(token).ConfigureAwait(false);
                 using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
                 var count = 0;
                 while (await rows.ReadAsync(token).ConfigureAwait(false))
                 {
+                    if (await rows.IsDBNullAsync(0, token).ConfigureAwait(false)) throw ArchiveTooLarge();
                     var row = await rows.GetFieldValueAsync<string>(0, token).ConfigureAwait(false);
-                    if (++count > MaxRowsPerCommercialTable || Encoding.UTF8.GetByteCount(row) + 1 > ByteBudget - bytes)
-                        throw new ApplicationErrorException(new("export.too_large", ErrorCategory.Validation, "The export exceeds its size limit."));
+                    var rowBytes = Encoding.UTF8.GetByteCount(row) + 1L;
+                    if (++count > (multipart ? 1_000_000 : MaxRowsPerCommercialTable) ||
+                        rowBytes > (multipart ? TenantExportParts.PartBytes : ByteBudget) ||
+                        rowBytes > (multipart ? multipartUncompressedLimit : ByteBudget) - bytes)
+                        throw ArchiveTooLarge();
                     var encoded = Encoding.UTF8.GetBytes(row);
                     bytes += encoded.Length + 1;
                     hash.AppendData(encoded);
@@ -124,7 +145,7 @@ internal sealed partial class TenantStructureSnapshotReader
             if (digests[0].Rows != 1) throw new InvalidOperationException("Export tenant root is absent.");
             await ValidateRelationsAsync(relations, key.TenantId, connection, transaction, token).ConfigureAwait(false);
             using var totals = await ReadLedgerTotalsAsync(key.TenantId, connection, transaction, token).ConfigureAwait(false);
-            await using var manifest = Entry(archive, "manifest.json").Open();
+            await using var manifest = await Entry(archive, "manifest.json").OpenAsync(token).ConfigureAwait(false);
             await JsonSerializer.SerializeAsync(manifest, new
             {
                 format = "medipos.tenant.commercial",
@@ -144,7 +165,6 @@ internal sealed partial class TenantStructureSnapshotReader
             }, ManifestJson, token).ConfigureAwait(false);
         }
         await snapshot.CommitAsync(token).ConfigureAwait(false);
-        return output.ToArray();
     }
 
     private static ZipArchiveEntry Entry(ZipArchive archive, string name)

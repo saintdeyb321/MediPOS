@@ -6,4 +6,6 @@ public interface IRecoverableOperations
     Task<OperationReceipt> ExecuteAsync(Guid tenantId, Guid branchId, Guid requestId, string kind, string payloadHash,
         Func<CancellationToken, Task<string>> execute, CancellationToken token);
     Task<OperationReceipt> ReadAsync(Guid tenantId, Guid branchId, Guid requestId, CancellationToken token);
+    Task<OperationReceipt> ReadExportPartsAsync(Guid tenantId, Guid branchId, Guid requestId, CancellationToken token) =>
+        ReadAsync(tenantId, branchId, requestId, token);
 }

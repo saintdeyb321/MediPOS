@@ -23,6 +23,7 @@ internal sealed class RecoverableOperations(MediPosDbContext db, ITenantOperatio
     private static TenantOperation Policy(string kind) => kind switch
     {
         "supplier" or "minimum" or "product-import" or InventoryOpeningHandler.ReceiptKind or TenantStructureExport.ReceiptKind or TenantCommercialExport.ReceiptKind => TenantOperation.Administration,
+        TenantExportParts.ReceiptKind => TenantOperation.ExportParts,
         "adjustment" => TenantOperation.Inventory,
         "sale-draft" or "transfer-request" or DirectCheckoutHandler.ReceiptKind => TenantOperation.ProductSearch,
         "purchase-draft" or DirectPurchaseHandler.ReceiptKind => TenantOperation.Purchasing,
@@ -31,11 +32,19 @@ internal sealed class RecoverableOperations(MediPosDbContext db, ITenantOperatio
     };
     private static ApplicationErrorException Conflict() => new(new("operation.intention_conflict", ErrorCategory.Conflict, "The original intention is bound to another request."));
     private static ApplicationErrorException Missing() => new(new("operation.not_observed", ErrorCategory.NotFound, "No committed receipt is visible yet; this does not prove rollback."));
-    public async Task<OperationReceipt> ReadAsync(Guid tenantId, Guid branchId, Guid requestId, CancellationToken token)
+    public Task<OperationReceipt> ReadAsync(Guid tenantId, Guid branchId, Guid requestId, CancellationToken token) =>
+        ReadCoreAsync(tenantId, branchId, requestId, parts: false, token);
+
+    public Task<OperationReceipt> ReadExportPartsAsync(Guid tenantId, Guid branchId, Guid requestId, CancellationToken token) =>
+        ReadCoreAsync(tenantId, branchId, requestId, parts: true, token);
+
+    private async Task<OperationReceipt> ReadCoreAsync(Guid tenantId, Guid branchId, Guid requestId, bool parts, CancellationToken token)
     {
-        var access = await authorization.RequireAsync(tenantId, branchId, RequireActor(), TenantOperation.ProductSearch, token);
+        var access = await authorization.RequireAsync(tenantId, branchId, RequireActor(),
+            parts ? TenantOperation.ExportParts : TenantOperation.ProductSearch, token);
         db.SelectTenant(tenantId);
         var row = await db.Set<OperationReceiptRow>().AsNoTracking().SingleOrDefaultAsync(x => x.TenantId == tenantId && x.BranchId == branchId && x.ActorId == access.UserId && x.MembershipId == access.MembershipId && x.RequestId == requestId, token) ?? throw Missing();
+        if (parts != (row.Kind == TenantExportParts.ReceiptKind)) throw Missing();
         var current = await authorization.RequireAsync(tenantId, branchId, access.UserId, Policy(row.Kind), token);
         if (current.MembershipId != row.MembershipId) throw Missing();
         return new(row.RequestId, row.Kind, row.ResultJson);
@@ -50,7 +59,7 @@ internal sealed class RecoverableOperations(MediPosDbContext db, ITenantOperatio
         await db.Database.OpenConnectionAsync(token);
         var branchLock = LockId($"{tenantId:D}/{branchId:D}/{access.UserId:D}/{requestId:D}");
         var cashDispatch = kind == DispatchCashTransferHandler.ReceiptKind;
-        var bindToFirstBranch = cashDispatch || kind is "transfer-request" or DirectPurchaseHandler.ReceiptKind or DirectCheckoutHandler.ReceiptKind or InventoryOpeningHandler.ReceiptKind or TenantStructureExport.ReceiptKind or TenantCommercialExport.ReceiptKind;
+        var bindToFirstBranch = cashDispatch || kind is "transfer-request" or DirectPurchaseHandler.ReceiptKind or DirectCheckoutHandler.ReceiptKind or InventoryOpeningHandler.ReceiptKind or TenantStructureExport.ReceiptKind or TenantCommercialExport.ReceiptKind or TenantExportParts.ReceiptKind;
         // A transfer intention binds to its first branch, even when its actor is authorized elsewhere.
         long[] lockIds = bindToFirstBranch ? [LockId($"{kind}/{tenantId:D}/{access.UserId:D}/{requestId:D}"), branchLock] : [branchLock];
         var acquired = 0;

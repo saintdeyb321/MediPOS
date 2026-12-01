@@ -1,4 +1,7 @@
 using System.Data.Common;
+using System.Net;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using MediPOS.Application.Errors;
 using MediPOS.Application.Modules.Catalog;
 using MediPOS.Application.Modules.IdentityAccess.Authentication;
@@ -14,6 +17,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
 
 namespace MediPOS.IntegrationTests.Modules.TenancyLicensing;
 
@@ -202,6 +206,81 @@ public sealed class PlatformDirectoryPersistenceTests(PostgreSqlFixture fixture)
         Assert.Equal(baseline.ExpiredLicenses + 1, summary.ExpiredLicenses);
         Assert.Equal(baseline.PendingOwners + 1, summary.PendingOwners);
         Assert.Equal(baseline.TenantsWithActiveOwner + 1, summary.TenantsWithActiveOwner);
+    }
+
+    [Fact]
+    public async Task DedicatedOverviewReaderUsesVerifiedTlsAndNoPlatformGuc()
+    {
+        var now = DateTimeOffset.UtcNow;
+        using var caKey = RSA.Create(2048);
+        var caRequest = new CertificateRequest("CN=MediPOS Synthetic PostgreSQL CA", caKey, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        caRequest.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, false, 0, true));
+        caRequest.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.KeyCertSign, true));
+        using var issuer = caRequest.CreateSelfSigned(now.AddMinutes(-5), now.AddHours(1));
+        using var key = RSA.Create(2048);
+        var certificateRequest = new CertificateRequest("CN=localhost", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        var names = new SubjectAlternativeNameBuilder();
+        names.AddDnsName("localhost");
+        names.AddIpAddress(IPAddress.Loopback);
+        certificateRequest.CertificateExtensions.Add(names.Build());
+        certificateRequest.CertificateExtensions.Add(new X509BasicConstraintsExtension(false, false, 0, true));
+        using var certificate = certificateRequest.Create(issuer, now.AddMinutes(-2), now.AddMinutes(30), RandomNumberGenerator.GetBytes(16));
+        var directory = Directory.CreateTempSubdirectory("medipos-platform-tls-test-");
+        var publicCertificate = Path.Combine(directory.FullName, "ca.pem");
+        var certificatePem = certificate.ExportCertificatePem();
+        await File.WriteAllTextAsync(publicCertificate, issuer.ExportCertificatePem(), Token);
+        try
+        {
+            await using var pg = new PostgreSqlFixture();
+            await pg.StartForPlatformTlsAsync(certificatePem, key.ExportPkcs8PrivateKeyPem());
+            await using var admin = pg.CreateConstraintContext();
+            using var script = new StreamReader(typeof(PlatformDirectoryPersistenceTests).Assembly.GetManifestResourceStream("platform-global-overview.sql")!);
+            await admin.Database.ExecuteSqlRawAsync(await script.ReadToEndAsync(Token), Token);
+            var password = Convert.ToHexString(RandomNumberGenerator.GetBytes(24));
+            await using var connection = new NpgsqlConnection(admin.Database.GetConnectionString());
+            await connection.OpenAsync(Token);
+            // The role exists only in this disposable database cluster.
+            await using (var provision = new NpgsqlCommand(
+                "ALTER ROLE medipos_platform_overview_reader LOGIN PASSWORD '" + password + "'", connection))
+                await provision.ExecuteNonQueryAsync(Token);
+            var options = new NpgsqlConnectionStringBuilder(pg.ConnectionString)
+            {
+                Username = "medipos_platform_overview_reader",
+                Password = password,
+                Pooling = false,
+                SslMode = SslMode.VerifyFull,
+                RootCertificate = publicCertificate
+            };
+
+            await using var reader = new NpgsqlConnection(options.ConnectionString);
+            await reader.OpenAsync(Token);
+            await using (var check = new NpgsqlCommand("""
+                SELECT session_user='medipos_platform_overview_reader' AND ssl FROM pg_stat_ssl WHERE pid=pg_backend_pid()
+                """, reader))
+                Assert.True(Assert.IsType<bool>(await check.ExecuteScalarAsync(Token)));
+            await using (var summary = new NpgsqlCommand("""
+                SELECT count(*) FROM public.platform_global_overview(now(), ARRAY['trial','active','grace'])
+                """, reader))
+                Assert.Equal(1L, Assert.IsType<long>(await summary.ExecuteScalarAsync(Token)));
+            await using (var denied = new NpgsqlCommand("SELECT status FROM public.licenses", reader))
+                Assert.Equal(PostgresErrorCodes.InsufficientPrivilege,
+                    (await Assert.ThrowsAsync<PostgresException>(() => denied.ExecuteScalarAsync(Token))).SqlState);
+
+            using var wrongKey = RSA.Create(2048);
+            var wrongRequest = new CertificateRequest("CN=wrong-root", wrongKey, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+            using var wrongRoot = wrongRequest.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddHours(1));
+            var wrongPath = Path.Combine(directory.FullName, "wrong-ca.pem");
+            await File.WriteAllTextAsync(wrongPath, wrongRoot.ExportCertificatePem(), Token);
+            options.RootCertificate = wrongPath;
+            await using var wrongReader = new NpgsqlConnection(options.ConnectionString);
+            await Assert.ThrowsAsync<NpgsqlException>(() => wrongReader.OpenAsync(Token));
+        }
+        finally
+        {
+            File.Delete(publicCertificate);
+            File.Delete(Path.Combine(directory.FullName, "wrong-ca.pem"));
+            directory.Delete();
+        }
     }
 
     private static async Task<PlatformOverview> ReadOverviewAsync(MediPosDbContext admin, DateTimeOffset clock)

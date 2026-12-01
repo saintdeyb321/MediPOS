@@ -8,14 +8,24 @@ public sealed class ResolveAccessContextHandler(
 {
     // Tenant/branch are selection requests only. Identity comes exclusively from the validated server session.
     // Re-evaluate per protected operation with server time; this result is not a durable authorization token.
-    public async Task<OperationalAccessResult> HandleAsync(
-        Guid tenantId, Guid? branchId, DateTimeOffset serverInstant, CancellationToken cancellationToken)
+    public Task<OperationalAccessResult> HandleAsync(
+        Guid tenantId, Guid? branchId, DateTimeOffset serverInstant, CancellationToken cancellationToken) =>
+        ResolveAsync(tenantId, branchId, serverInstant, null, cancellationToken);
+
+    internal Task<OperationalAccessResult> HandleExportAsync(Guid tenantId, Guid? branchId, DateTimeOffset serverInstant,
+        InactiveExportRelease? release, CancellationToken cancellationToken) =>
+        ResolveAsync(tenantId, branchId, serverInstant, release, cancellationToken);
+
+    private async Task<OperationalAccessResult> ResolveAsync(Guid tenantId, Guid? branchId, DateTimeOffset serverInstant,
+        InactiveExportRelease? release, CancellationToken cancellationToken)
     {
         var userId = authenticatedUser.UserId;
         if (!userId.HasValue || userId == Guid.Empty)
             return OperationalAccessResult.Denied("access.unauthenticated");
         tenantDataContext.SelectTenant(tenantId);
         var snapshot = await reader.ReadAsync(userId.Value, tenantId, branchId, cancellationToken).ConfigureAwait(false);
-        return EvaluateOperationalAccess.Evaluate(userId.Value, tenantId, branchId, serverInstant, snapshot);
+        var closureExport = release is not null && release.TenantId == tenantId &&
+            release.OwnerId == userId.Value && serverInstant < release.ExpiresAt;
+        return EvaluateOperationalAccess.Evaluate(userId.Value, tenantId, branchId, serverInstant, snapshot, closureExport);
     }
 }

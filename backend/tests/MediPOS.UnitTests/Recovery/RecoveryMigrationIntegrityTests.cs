@@ -107,7 +107,8 @@ public sealed class RecoveryMigrationIntegrityTests
         Assert.DoesNotContain("GRANT UPDATE (resolved_at)", correction, StringComparison.Ordinal);
         Assert.DoesNotContain("ALTER TABLE", correction, StringComparison.Ordinal);
         Assert.StartsWith(model.GetService<IMigrator>().GenerateScript(RecoveryMigrationIntegrity.Source34, RecoveryMigrationIntegrity.Target37), script, StringComparison.Ordinal);
-        Assert.Equal(14, script.Split("INSERT INTO \"__EFMigrationsHistory\"", StringSplitOptions.None).Length - 1);
+        Assert.Contains("ALTER TABLE public.tenant_export_parts FORCE ROW LEVEL SECURITY", script, StringComparison.Ordinal);
+        Assert.Equal(15, script.Split("INSERT INTO \"__EFMigrationsHistory\"", StringSplitOptions.None).Length - 1);
         Assert.Contains("CREATE TABLE employee_invitations", script, StringComparison.Ordinal);
         Assert.Contains("CREATE OR REPLACE FUNCTION official_refresh_global_guard", script, StringComparison.Ordinal);
         Assert.Contains("CREATE OR REPLACE FUNCTION official_refresh_guard", script, StringComparison.Ordinal);

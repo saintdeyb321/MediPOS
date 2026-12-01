@@ -294,7 +294,7 @@ public sealed class RecoveryPostgreSqlTests(PostgreSqlFixture fixture)
         var before = await RecoveryWorkflow.InspectAsync(owner, current: false, Token);
         Assert.Equal(source, before.Migrations.Last());
         await MigrateFixtureAsync(harness, target);
-        var upgraded = await RecoveryWorkflow.InspectAsync(owner, current: true, Token);
+        var upgraded = await RecoveryWorkflow.InspectAsync(owner, current: false, Token);
         Assert.Equal(before.Migrations.Append(target), upgraded.Migrations);
         Assert.Equal("ALL_EXISTING_TABLES_47_TO_48", RecoveryMigrationIntegrity.Verify(before, upgraded));
         Assert.Equal(0L, upgraded.Tables["tenant_export_artifacts"].Rows);
@@ -307,7 +307,50 @@ public sealed class RecoveryPostgreSqlTests(PostgreSqlFixture fixture)
             FROM pg_class c WHERE c.oid='public.tenant_export_artifacts'::regclass
             """, Token);
         await Assert.ThrowsAsync<NotSupportedException>(() => MigrateFixtureAsync(harness, source));
+        RecoveryInspection.Compare(upgraded, await RecoveryWorkflow.InspectAsync(owner, current: false, Token));
+    }
+
+    [Fact]
+    public async Task Upgrade48To49PreservesHistoryAndCreatesEmptyCustodyWithoutRuntimeGrants()
+    {
+        const string source = RecoveryMigrationIntegrity.ExportCustody48;
+        const string target = RecoveryMigrationIntegrity.ExportParts49;
+        await using var harness = await CreateAsync(0, throughMigration: source);
+        await using var owner = new NpgsqlConnection(harness.OwnerConnection);
+        await owner.OpenAsync(Token);
+        var before = await RecoveryWorkflow.InspectAsync(owner, current: false, Token);
+        Assert.Equal(source, before.Migrations.Last());
+        await MigrateFixtureAsync(harness, target);
+        var upgraded = await RecoveryWorkflow.InspectAsync(owner, current: true, Token);
+        Assert.Equal(before.Migrations.Append(target), upgraded.Migrations);
+        Assert.Equal("ALL_EXISTING_TABLES_48_TO_49", RecoveryMigrationIntegrity.Verify(before, upgraded));
+        Assert.Equal(0L, upgraded.Tables["tenant_export_parts"].Rows);
+        await RecoveryDatabaseGuard.RequireAsync(owner, """
+            SELECT c.relrowsecurity AND c.relforcerowsecurity
+                AND NOT has_table_privilege('medipos_test_runtime', c.oid, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE')
+                AND NOT has_any_column_privilege('medipos_test_runtime', c.oid, 'INSERT,UPDATE')
+                AND EXISTS (SELECT 1 FROM pg_constraint f WHERE f.conrelid=c.oid AND f.contype='f'
+                    AND f.confrelid='public.tenant_operation_receipts'::regclass AND f.condeferrable AND f.condeferred)
+            FROM pg_class c WHERE c.oid='public.tenant_export_parts'::regclass
+            """, Token);
+        await Assert.ThrowsAsync<NotSupportedException>(() => MigrateFixtureAsync(harness, source));
         RecoveryInspection.Compare(upgraded, await RecoveryWorkflow.InspectAsync(owner, current: true, Token));
+    }
+
+    [Fact]
+    public async Task RetiredTenantRegistryRejectsRestoredTenantWithoutChangingItsData()
+    {
+        await using var harness = await CreateAsync(2);
+        await using var owner = new NpgsqlConnection(harness.OwnerConnection);
+        await owner.OpenAsync(Token);
+        var tenantIds = await RecoveryInspection.StringsAsync(owner, null, "SELECT tenant_id::text FROM public.tenants ORDER BY tenant_id", Token);
+        var before = await RecoveryWorkflow.InspectAsync(owner, current: true, Token);
+        var now = DateTimeOffset.UtcNow;
+        var empty = new RetirementRegistrySnapshot(1, new string('A', 64), "synthetic", 1, now, now.AddHours(1), []);
+        await RetirementRegistry.RequireNoRetiredTenantAsync(owner, empty, Token);
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            RetirementRegistry.RequireNoRetiredTenantAsync(owner, empty with { RetiredTenants = [Guid.Parse(tenantIds[0])] }, Token));
+        RecoveryInspection.Compare(before, await RecoveryWorkflow.InspectAsync(owner, current: true, Token));
     }
 
     [Fact]
@@ -603,7 +646,7 @@ public sealed class RecoveryPostgreSqlTests(PostgreSqlFixture fixture)
         // Schema-owned tables still belong in the SQL inventory and must have verified RLS.
         var expected = model.Model.GetEntityTypes().Where(entity => !entity.IsOwned() && entity.FindProperty("TenantId") is not null)
             .Select(entity => entity.GetTableName()!).Distinct(StringComparer.Ordinal)
-            .Concat(["gmail_employee_designations", "tenant_export_artifacts"]).Order(StringComparer.Ordinal).ToArray();
+            .Concat(["gmail_employee_designations", "tenant_export_artifacts", "tenant_export_parts"]).Order(StringComparer.Ordinal).ToArray();
         Assert.Equal(expected, tables);
         Assert.DoesNotContain("tenants", tables);
         Assert.DoesNotContain("platform_tenant_creation_requests", tables);

@@ -1,3 +1,5 @@
+using System.Text;
+using DotNet.Testcontainers.Configurations;
 using MediPOS.Application.Tenancy;
 using MediPOS.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -49,7 +51,20 @@ public sealed class PostgreSqlFixture : IAsyncLifetime
 
     internal ValueTask StartForBrowserAsync() => StartAsync(isolatedBrowser: true);
 
-    private async ValueTask StartAsync(bool isolatedBrowser)
+    internal ValueTask StartForPlatformTlsAsync(string certificatePem, string keyPem) =>
+        StartAsync(isolatedBrowser: false, builder => builder
+            .WithCreateParameterModifier(request =>
+            {
+                var bindings = request.HostConfig?.PortBindings ?? throw new InvalidOperationException("TLS fixture requires loopback.");
+                bindings["5432/tcp"].Single().HostIP = "127.0.0.1";
+            })
+            .WithResourceMapping(Encoding.ASCII.GetBytes(certificatePem), "/tmp/medipos-postgres.crt", uid: 70, gid: 70,
+                UnixFileModes.UserRead)
+            .WithResourceMapping(Encoding.ASCII.GetBytes(keyPem), "/tmp/medipos-postgres.key", uid: 70, gid: 70,
+                UnixFileModes.UserRead)
+            .WithCommand("-c", "ssl=on", "-c", "ssl_cert_file=/tmp/medipos-postgres.crt", "-c", "ssl_key_file=/tmp/medipos-postgres.key"));
+
+    private async ValueTask StartAsync(bool isolatedBrowser, Func<PostgreSqlBuilder, PostgreSqlBuilder>? customize = null)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         timeout.CancelAfter(TimeSpan.FromMinutes(2));
@@ -67,7 +82,7 @@ public sealed class PostgreSqlFixture : IAsyncLifetime
                     binding.HostIP = "127.0.0.1";
                 });
         }
-        _container = builder.Build();
+        _container = (customize?.Invoke(builder) ?? builder).Build();
         await _container.StartAsync(timeout.Token);
 
         if (isolatedBrowser)
@@ -101,6 +116,9 @@ public sealed class PostgreSqlFixture : IAsyncLifetime
             GRANT SELECT, INSERT ON tenant_export_artifacts TO medipos_test_runtime;
             GRANT UPDATE (branch_id, actor_id, request_id, expires_at, protected_content)
                 ON tenant_export_artifacts TO medipos_test_runtime;
+            GRANT SELECT, INSERT ON tenant_export_parts TO medipos_test_runtime;
+            GRANT UPDATE (branch_id, actor_id, request_id, expires_at, protected_content)
+                ON tenant_export_parts TO medipos_test_runtime;
             GRANT SELECT, INSERT ON audit_logs, tenant_operation_receipts, inventory_openings, inventory_opening_lines TO medipos_test_runtime;
             GRANT SELECT, INSERT, UPDATE (status, claimed_user_id, membership_id, claimed_at, revoked_by, revoked_at)
                 ON initial_owner_invitations TO medipos_test_runtime;

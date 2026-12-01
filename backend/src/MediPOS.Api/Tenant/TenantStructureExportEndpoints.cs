@@ -36,7 +36,48 @@ public static partial class TenantEndpoints
         services.AddSingleton(new TenantExportSettings(TimeSpan.FromHours(hours)));
         services.AddScoped<ITenantExportProtector, TenantExportProtection>();
         services.AddScoped<TenantCommercialExport>();
+        if (!CommercialPartsEnabled(configuration)) return;
+        services.AddScoped<TenantExportParts>();
+        var release = configuration.GetSection("TenantApi:InactiveExportRelease");
+        if (release.GetChildren().Any())
+        {
+            if (!Guid.TryParseExact(release["TenantId"], "D", out var tenantId) || tenantId == Guid.Empty ||
+                !Guid.TryParseExact(release["OwnerId"], "D", out var ownerId) || ownerId == Guid.Empty ||
+                !DateTimeOffset.TryParseExact(release["ExpiresAt"], "O", CultureInfo.InvariantCulture, DateTimeStyles.None, out var expiry) ||
+                expiry.Offset != TimeSpan.Zero)
+                throw new InvalidOperationException("Invalid private inactive export release.");
+            services.AddSingleton(new MediPOS.Application.Modules.IdentityAccess.OperationalAccess.InactiveExportRelease(tenantId, ownerId, expiry));
+        }
     }
+
+    internal static bool CommercialPartsEnabled(IConfiguration configuration) =>
+        bool.TryParse(configuration["TenantApi:CommercialParts"], out var enabled) && enabled;
+
+    private static void MapCommercialParts(RouteGroupBuilder tenants)
+    {
+        const string route = "/branches/{branchId}/exports/commercial-parts";
+        tenants.MapPost(route, async (HttpContext context, TenantExportParts export) =>
+            await ExportManifestAsync(context, export, await ExportRequestAsync(context), create: true))
+            .Produces<ExportPartManifest>().WithName("tenant.commercial_parts.create").WithMetadata(new TenantRequestPolicy(TenantHttp.MaximumBodyBytes, true));
+        tenants.MapGet(route + "/{requestId}", (HttpContext context, TenantExportParts export) =>
+            ExportManifestAsync(context, export, TenantHttp.Id(context, "requestId"), create: false))
+            .Produces<ExportPartManifest>().WithName("tenant.commercial_parts.manifest").WithMetadata(new TenantRequestPolicy(0, true));
+        tenants.MapGet(route + "/{requestId}/parts/{part:int}", async (HttpContext context, int part, TenantExportParts export) =>
+        {
+            context.Response.Headers.CacheControl = "private, no-store";
+            var bytes = await export.ReadPartAsync(ExportKey(context, TenantHttp.Id(context, "requestId")), part, context.RequestAborted);
+            return Results.File(bytes, "application/octet-stream");
+        }).Produces<byte[]>(200, contentType: "application/octet-stream").WithName("tenant.commercial_parts.read").WithMetadata(new TenantRequestPolicy(0, true, ExportPart: true));
+    }
+
+    private static async Task<IResult> ExportManifestAsync(HttpContext context, TenantExportParts export, Guid requestId, bool create)
+    {
+        context.Response.Headers.CacheControl = "private, no-store";
+        return Results.Ok(await export.ManifestAsync(ExportKey(context, requestId), create, context.RequestAborted));
+    }
+
+    private static TenantExportKey ExportKey(HttpContext context, Guid requestId) =>
+        new(TenantHttp.Tenant(context), TenantHttp.Branch(context), TenantHttp.Actor(context), requestId);
 
     private static void MapCommercialExport(RouteGroupBuilder tenants)
     {
@@ -60,7 +101,7 @@ public static partial class TenantEndpoints
     private static async Task<IResult> DownloadCommercialAsync(HttpContext context, TenantCommercialExport export, Guid requestId, bool create)
     {
         context.Response.Headers.CacheControl = "private, no-store";
-        var key = new TenantExportKey(TenantHttp.Tenant(context), TenantHttp.Branch(context), TenantHttp.Actor(context), requestId);
+        var key = ExportKey(context, requestId);
         return Results.File(await export.HandleAsync(key, create, context.RequestAborted), "application/zip", "medipos-commercial-v2.zip");
     }
 }

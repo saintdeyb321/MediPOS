@@ -9,10 +9,13 @@ public static class RecoveryMigrationIntegrity
     public const string NotificationResolutionGrants47 = "20261130182500_RestrictNotificationResolutionGrants";
     public const string ExportCustody48 = "20261130220000_AddTenantExportCustody";
 
+    public const string ExportParts49 = "20261201010000_AddTenantExportParts";
+
     internal static bool RequiresLegacyNotificationComparison(RecoverySnapshot before, RecoverySnapshot after) =>
         (after.Migrations.LastOrDefault() == NotificationEpisodes46 ||
             after.Migrations is [.., NotificationEpisodes46, NotificationResolutionGrants47] or
-            [.., NotificationEpisodes46, NotificationResolutionGrants47, ExportCustody48]) &&
+            [.., NotificationEpisodes46, NotificationResolutionGrants47, ExportCustody48] or
+            [.., NotificationEpisodes46, NotificationResolutionGrants47, ExportCustody48, ExportParts49]) &&
         !before.Migrations.Contains(NotificationEpisodes46, StringComparer.Ordinal) && before.Tables.ContainsKey("notifications");
 
     // Whole-row histories; mutable document/job states are checked separately for the reviewed 34 -> 37 plan.
@@ -22,7 +25,7 @@ public static class RecoveryMigrationIntegrity
         "commission_entries", "transfer_events", "electronic_document_attempts", "notifications",
         "notification_read_states", "import_row_results", "official_catalog_revisions", "official_catalog_publications",
         "official_catalog_platform_audits", "official_catalog_version_history", "supplier_ubl_purchase_line_links", "sync_events",
-        "tenant_operation_receipts", "inventory_openings", "inventory_opening_lines", "tenant_export_artifacts"
+        "tenant_operation_receipts", "inventory_openings", "inventory_opening_lines", "tenant_export_artifacts", "tenant_export_parts"
     ];
 
     public static string Verify(RecoverySnapshot before, RecoverySnapshot after, TableDigest? legacyNotificationsAfter = null)
@@ -55,6 +58,18 @@ public static class RecoveryMigrationIntegrity
                 !after.Tables.Keys.ToHashSet(StringComparer.Ordinal).SetEquals(before.Tables.Keys.Append("tenant_export_artifacts")))
                 throw new InvalidOperationException("The reviewed upgrade must add only empty export custody.");
             return "ALL_EXISTING_TABLES_47_TO_48";
+        }
+
+        if (before.Migrations.LastOrDefault() == ExportCustody48 &&
+            after.Migrations.Length == before.Migrations.Length + 1 && after.Migrations[^1] == ExportParts49)
+        {
+            foreach (var table in before.Tables.Keys.Where(table => table != "__EFMigrationsHistory"))
+                RequireUnchanged(table, before, after);
+            if (before.Tables.ContainsKey("tenant_export_parts") ||
+                !after.Tables.TryGetValue("tenant_export_parts", out var parts) || parts.Rows != 0 ||
+                !after.Tables.Keys.ToHashSet(StringComparer.Ordinal).SetEquals(before.Tables.Keys.Append("tenant_export_parts")))
+                throw new InvalidOperationException("The reviewed upgrade must add only empty multipart export custody.");
+            return "ALL_EXISTING_TABLES_48_TO_49";
         }
 
         var compareLegacyNotifications = RequiresLegacyNotificationComparison(before, after);

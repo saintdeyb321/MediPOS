@@ -128,6 +128,14 @@ public static class RecoveryWorkflow
             migrationDataCoverage = RecoveryMigrationIntegrity.Verify(before, after, legacyNotificationsAfter);
             timings.Add("PostUpgradeIntegrity", stage.ElapsedMilliseconds); stage.Restart();
         }
+        var registryStatus = "NOT_RECONCILED";
+        if (config.RetirementRegistry is { } registry)
+        {
+            var snapshot = await RetirementRegistry.LoadAsync(registry, config.Workspace, manifest.SourceClusterSha256,
+                config.Source.Database, DateTimeOffset.UtcNow, token).ConfigureAwait(false);
+            await RetirementRegistry.RequireNoRetiredTenantAsync(target, snapshot, token).ConfigureAwait(false);
+            registryStatus = "VERIFIED_NO_RETIRED_TENANTS";
+        }
         var runtime = await RuntimeRecoveryProbe.ValidateAsync(config, target, token).ConfigureAwait(false);
         var pending = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var pair in RecoveryRules.PendingQueries.Where(pair => after.Tables.ContainsKey(pair.Key)))
@@ -138,12 +146,12 @@ public static class RecoveryWorkflow
         timings.Add("RuntimeAndPendingStateValidation", stage.ElapsedMilliseconds);
         await WriteTimingsAsync(directory, timings, total.ElapsedMilliseconds, token).ConfigureAwait(false);
         await RecoveryFiles.WriteNewAsync(Path.Combine(directory, "result.json"),
-            CreateResult(rehearse, manifest, config.RunId, before.Migrations, after.Migrations, runtime, pending, migrationDataCoverage), token).ConfigureAwait(false);
+            CreateResult(rehearse, manifest, config.RunId, before.Migrations, after.Migrations, runtime, pending, migrationDataCoverage, registryStatus), token).ConfigureAwait(false);
     }
 
     public static object CreateResult(bool rehearse, BackupManifest manifest, string runId, string[] beforeMigrations,
         string[] afterMigrations, RuntimeRecoveryEvidence runtime, Dictionary<string, string> pending,
-        string migrationDataCoverage = "NOT_RECORDED") => new
+        string migrationDataCoverage = "NOT_RECORDED", string registryStatus = "NOT_RECONCILED") => new
         {
             State = rehearse ? "RESTORE_AND_MIGRATION_VERIFIED" : "RESTORE_VERIFIED",
             ProcedureVersion = BackupManifest.Version,
@@ -165,7 +173,7 @@ public static class RecoveryWorkflow
             runtime.PendingVerifications,
             PendingOperations = pending,
             RegressionSuite = "PENDING_EXTERNAL_EXECUTION",
-            RetirementRegistry = "NOT_RECONCILED",
+            RetirementRegistry = registryStatus,
             PendingOperationsReconciliation = "NOT_COMPLETED",
             ExternalEffects = "KEEP_DISABLED",
             TrafficCutover = "BLOCKED",

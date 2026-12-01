@@ -161,6 +161,7 @@ public static class DependencyInjection
         services.AddScoped<ITenantStructureSnapshotReader, TenantStructureSnapshotReader>();
         services.AddScoped<TenantStructureExport>();
         services.AddScoped<ITenantExportArtifactStore, TenantExportArtifactStore>();
+        services.AddScoped<ITenantExportPartStore, TenantExportPartStore>();
         services.AddScoped<PlatformDirectoryQueries>();
         services.AddScoped<CreateTenantHandler>();
         services.AddScoped<ITenantCreationRequests, TenantCreationRequests>();

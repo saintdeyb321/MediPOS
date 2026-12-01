@@ -20,7 +20,7 @@ public static class EvaluateOperationalAccess
     private static readonly TimeZoneInfo Lima = TimeZoneInfo.FindSystemTimeZoneById("America/Lima");
 
     public static OperationalAccessResult Evaluate(
-        Guid userId, Guid tenantId, Guid? branchId, DateTimeOffset at, OperationalAccessSnapshot snapshot)
+        Guid userId, Guid tenantId, Guid? branchId, DateTimeOffset at, OperationalAccessSnapshot snapshot, bool closureExport = false)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         if (!snapshot.UserExists || userId == Guid.Empty)
@@ -45,7 +45,10 @@ public static class EvaluateOperationalAccess
             snapshot.BranchAssigned, license?.Status, license?.StartsAt, license?.ExpiresAt, withinSchedule, at.ToUniversalTime(), shiftEnd);
         if (!membership.IsActive)
             return OperationalAccessResult.Denied("access.membership_inactive", context);
-        if (license is null || license.TenantId != tenantId || !license.AllowsOperation(at))
+        if (license is null || license.TenantId != tenantId || (!license.AllowsOperation(at) &&
+            !(closureExport && membership.Role == TenantRole.Owner && branchId.HasValue &&
+              (license.Status == LicenseStatus.Suspended ||
+               License.ValidityAt(license.Status, license.StartsAt, license.ExpiresAt, at) == LicenseValidity.Expired))))
             return OperationalAccessResult.Denied("access.license_denied", context);
         if (!Enum.IsDefined(membership.Role))
             return OperationalAccessResult.Denied("access.role_denied", context);

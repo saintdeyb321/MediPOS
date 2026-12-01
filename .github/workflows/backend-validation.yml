@@ -2,6 +2,12 @@ name: Backend validation - PostgreSQL 18
 
 on:
   workflow_dispatch:
+    inputs:
+      scope:
+        description: "L3 completa o L2 PostgreSQL de plataforma, exportación y recuperación"
+        type: choice
+        default: full
+        options: [full, postgres-l2]
 
 permissions:
   contents: read
@@ -12,6 +18,7 @@ concurrency:
 
 jobs:
   backend:
+    if: ${{ inputs.scope != 'postgres-l2' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     defaults:
@@ -255,6 +262,7 @@ jobs:
           rm -rf -- "$RUNNER_TEMP/medipos-results"
 
   frontend:
+    if: ${{ inputs.scope != 'postgres-l2' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     defaults:
@@ -393,4 +401,91 @@ jobs:
               output.write(summary)
           if not approved:
               raise SystemExit('Frontend gate incomplete or failed.')
+          PY
+
+  postgres-l2:
+    if: ${{ inputs.scope == 'postgres-l2' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+        working-directory: backend
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_NOLOGO: '1'
+      NuGetAudit: 'true'
+      NuGetAuditMode: all
+      NuGetAuditLevel: low
+      TreatWarningsAsErrors: 'true'
+      Authentication__Google__Enabled: 'false'
+      PlatformAdministration__Enabled: 'false'
+      PlatformApi__Enabled: 'false'
+    steps:
+      - name: Read selected commit
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Install pinned .NET 10 SDK
+        uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
+        with:
+          dotnet-version: '10.0.402'
+      - name: Verify identity and prepare isolated PostgreSQL 18
+        run: |
+          [[ ! -e global.json && ! -L global.json ]]
+          (set -o noclobber; printf '%s\n' '{"sdk":{"version":"10.0.402","rollForward":"disable","allowPrerelease":false}}' > global.json)
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(dotnet --version)" = '10.0.402'
+          printf 'L2 commit %s, SDK %s\n' "$GITHUB_SHA" "$(dotnet --version)"
+          docker info --format 'Docker server {{.ServerVersion}}'
+          docker pull postgres:18-alpine
+          docker image inspect postgres:18-alpine --format 'PostgreSQL image {{.Id}}'
+      - name: Run selected real PostgreSQL regressions
+        run: |
+          root="$RUNNER_TEMP/medipos-postgres-l2"
+          mkdir -p "$root"
+          filter='FullyQualifiedName~PostgreSqlSmokeTests|FullyQualifiedName~PlatformDirectoryPersistenceTests|FullyQualifiedName~TenantStructureExportPersistenceTests|FullyQualifiedName~Upgrade47To48PreservesHistory|FullyQualifiedName~Upgrade48To49PreservesHistory|FullyQualifiedName~RetirementInventoryOnCurrentSyntheticSchema|FullyQualifiedName~SyntheticRetirementPersistenceTests|FullyQualifiedName~BackupReaderGuardRejectsColumnOnlyUpdatePrivilege|FullyQualifiedName~RetiredTenantRegistryRejectsRestoredTenant'
+          status=0
+          dotnet test tests/MediPOS.IntegrationTests --filter "$filter" --logger 'trx;LogFileName=l2.trx' --results-directory "$root" > "$root/console" 2>&1 || status=$?
+          python3 - "$status" <<'PY'
+          import os, re, sys, xml.etree.ElementTree as ET
+          from pathlib import Path
+
+          root = Path(os.environ['RUNNER_TEMP']) / 'medipos-postgres-l2'
+          expected = ('PostgreSqlSmokeTests', 'PlatformDirectoryPersistenceTests', 'TenantStructureExportPersistenceTests',
+                      'Upgrade47To48PreservesHistory', 'Upgrade48To49PreservesHistory',
+                      'RetirementInventoryOnCurrentSyntheticSchema', 'SyntheticRetirementPersistenceTests',
+                      'BackupReaderGuardRejectsColumnOnlyUpdatePrivilege', 'RetiredTenantRegistryRejectsRestoredTenant')
+          lines = ['# PostgreSQL L2', 'SHA ' + os.environ['GITHUB_SHA'], 'Certification L3 pending']
+          valid = False
+          try:
+              document = ET.parse(root / 'l2.trx').getroot()
+              namespace = {'t': document.tag.split('}')[0][1:]}
+              results = document.findall('.//t:UnitTestResult', namespace)
+              methods = {unit.attrib['id']: next(iter(unit.findall('t:TestMethod', namespace))).attrib
+                         for unit in document.findall('.//t:UnitTest', namespace)}
+              executed = [methods[result.attrib['testId']] for result in results if result.attrib['outcome'] == 'Passed']
+              counts = {label: sum(label in (method['className'] + '.' + method['name']) for method in executed)
+                        for label in expected}
+              failed = sum(result.attrib['outcome'] == 'Failed' for result in results)
+              skipped = len(results) - len(executed) - failed
+              versions = set(re.findall(r'MEDIPOS_POSTGRES_VERSION=(18\.[0-9]+(?:\.[0-9]+)?)\b',
+                                        (root / 'l2.trx').read_text(encoding='utf-8')))
+              lines += [f'PASS {len(executed)} FAIL {failed} OTHER/SKIP {skipped}']
+              lines += [f'{label} {count}' for label, count in counts.items()]
+              lines += ['PostgreSQL ' + (', '.join(sorted(versions)) if versions else 'NOT_VERIFIED')]
+              counters = document.find('.//t:ResultSummary/t:Counters', namespace)
+              complete = counters is not None and int(counters.attrib['total']) == int(counters.attrib['executed']) == len(results)
+              valid = (sys.argv[1] == '0' and complete and not failed and not skipped and all(counts.values())
+                       and sum(counts.values()) == len(executed) and bool(versions))
+          except (OSError, ET.ParseError, KeyError, StopIteration, IndexError, ValueError):
+              lines.append('Missing or malformed test evidence')
+          lines.append('Gate L2 PASS' if valid else 'Gate L2 NOT_APPROVED')
+          summary = '\n'.join(lines) + '\n'
+          print(summary)
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as output:
+              output.write(summary)
+          raise SystemExit(0 if valid else 1)
           PY
