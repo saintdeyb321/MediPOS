@@ -924,3 +924,11 @@ Base 622e5cad336b7f09c371c9adf07b4f125d0dd4a0, ci/postgres-diagnostics-8bc6b4c. 
 - Fence: el SQL anterior reprodujo 55006 por los eventos pendientes de la FK diferida y revierte roles y tabla al fallar. La carga al final del DDL confirmó dos filas, FORCE RLS y FK validada e inicialmente diferida. Replay de freeze, rechazo de escritura congelada y escritura del vecino PASS. Cluster sintético detenido y retirado.
 - Operación: el fence bloquea generar nuevos artefactos/constancias. La entrega de una custodia previa exige autorización y vigencia, y el retiro exige certificar drenaje, snapshot final, holds y custodia/restore. No se ejecutó mantenimiento sobre entornos existentes.
 - Validación local: build de integración con 0 errores y 0 advertencias, formato focalizado, YAML y diff PASS. El runner completo de L2 PostgreSQL 18.7 y L3 del candidato quedaron NOT_RUN. Publicar y ejecutar postgres-l2, luego full y B-02 sobre el mismo SHA tras 16/16 PASS. Flags off. Producción NO-GO.
+
+## RUN-55 · SQLSTATE de concurrencia en el arnés de retiro
+
+Base 5e6ecdc01a5712b5ef090d197ea06f67673d5b18. El L2 de esa base en PostgreSQL 18.7 ejecutó 16 casos: 15 PASS, 1 FAIL, 0 SKIP. Backup acreditado. El único FAIL fue Fence, con SQLSTATE 55P03 y una InvalidOperationException externa. [L2 46739314710](https://github.com/saintdeyb321/MediPOS/actions/runs/46739314710).
+
+- RED en PostgreSQL nativo 18.4 desechable: xUnit ejecutó el método completo hasta reproducir el fallo en la aserción de tipo exacto. EF envolvió PostgresException 55P03 en InvalidOperationException.
+- GREEN en un segundo cluster desechable 18.4: el mismo método pasó 1/1. Freeze observa el resultado con Npgsql directo, parámetros y la misma transacción del controlador. Se ejercitaron 55P03, el 40001 de la escritura con snapshot antiguo, replay, roles, RLS, aislamiento, inspección Recovery e inventario de triggers. Los dos clusters se detuvieron y retiraron. Se adaptó temporalmente el fixture de conexión local y se restauró por completo.
+- Build del proyecto con el fixture habitual y git diff --check PASS. Siguiente gate: publicar y ejecutar postgres-l2 en PG 18.7 sobre el nuevo SHA. L3 y los gates operativos conservan su estado pendiente. Flags off. Producción NO-GO.

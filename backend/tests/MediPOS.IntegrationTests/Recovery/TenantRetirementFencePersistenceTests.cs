@@ -102,12 +102,18 @@ public sealed class TenantRetirementFencePersistenceTests
         async Task<long> FreezeAsync(Guid tenant, Guid key, bool limitedWait = false)
         {
             await using var controller = isolated.CreateConstraintContext();
-            await using var transaction = await controller.Database.BeginTransactionAsync(Token);
-            await controller.Database.ExecuteSqlRawAsync("SET LOCAL SESSION AUTHORIZATION medipos_retirement_controller", Token);
+            var controllerConnection = (NpgsqlConnection)controller.Database.GetDbConnection();
+            await controllerConnection.OpenAsync(Token);
+            await using var transaction = await controllerConnection.BeginTransactionAsync(Token);
+            await RecoveryInspection.ExecuteAsync(controllerConnection, transaction, "SET LOCAL SESSION AUTHORIZATION medipos_retirement_controller", Token);
             if (limitedWait)
-                await controller.Database.ExecuteSqlRawAsync("SET LOCAL lock_timeout='250ms'", Token);
-            var generation = await controller.Database
-                .SqlQuery<long>($"SELECT public.freeze_tenant_retirement({tenant}, {key}) AS \"Value\"").SingleAsync(Token);
+                await RecoveryInspection.ExecuteAsync(controllerConnection, transaction, "SET LOCAL lock_timeout='250ms'", Token);
+
+            // Observe the server SQLSTATE directly, before EF's query execution strategy can wrap it.
+            await using var freeze = new NpgsqlCommand("SELECT public.freeze_tenant_retirement(@tenant, @operation)", controllerConnection, transaction);
+            freeze.Parameters.AddWithValue("tenant", tenant);
+            freeze.Parameters.AddWithValue("operation", key);
+            var generation = Assert.IsType<long>(await freeze.ExecuteScalarAsync(Token));
             await transaction.CommitAsync(Token);
             return generation;
         }

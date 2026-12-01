@@ -2,12 +2,9 @@
 
 ## Ejecución activa
 
-- Base 622e5cad336b7f09c371c9adf07b4f125d0dd4a0, árbol inicial limpio. RUN-53 conservado. B-02 46692799091 6/6 PASS, incluido PWA. L2 46693569785 PG 18.7 14 PASS/2 FAIL/0 SKIP.
-- Backup RED/GREEN PG 18.4 con esquema 49 sintético. Falla el predicado de escritura por INSERT y UPDATE de columnas heredados de pg_read_all_data en offline_sale_conflicts. Correctivo ACL preparado. La guarda acepta solo lectura después del correctivo y rechaza un nuevo UPDATE de columna.
-- Fence RED 55006 y rollback atómico reproducidos en PG 18.4. GREEN con carga después del DDL, FK diferida y FORCE RLS vigentes, replay y aislamiento del vecino. El cluster sintético fue detenido y retirado.
-- L1 PASS: build de integración (0 errores y 0 advertencias), formato focalizado, YAML y diff. Las sondas SQL reales de ambos cambios pasaron en PG 18.4. L2 integral del candidato en PG 18.7 y L3 NOT_RUN.
-- Pendiente operativo: acreditar drenaje, snapshot final y entrega antes de revocar, legal holds y ensayo de custodia/restore. El fence actual impide generar otra exportación tras congelar.
-- Próximo gate: publicar y ejecutar Backend validation - PostgreSQL 18 con scope=postgres-l2. Tras 16/16 PASS, ejecutar full y B-02 integral sobre el mismo SHA. Flags off, producción NO-GO.
+- RUN-55 sobre 5e6ecdc01a5712b5ef090d197ea06f67673d5b18, árbol inicial limpio. L2 46739314710: 15 PASS/1 FAIL/0 SKIP, backup acreditado.
+- RED/GREEN del método completo en PostgreSQL 18.4: EF envuelve 55P03 en InvalidOperationException. Freeze usa Npgsql directo con la misma transacción. GREEN 1/1, incluido 40001, restauración del fixture y cleanup de los clusters.
+- Publicar y ejecutar postgres-l2 en PG 18.7 sobre el nuevo SHA. No se modificó el SQL funcional. Flags off, producción NO-GO. [RUN-55](VALIDATION.md#run-55--sqlstate-de-concurrencia-en-el-arnés-de-retiro).
 
 ## Referencias anteriores
 
