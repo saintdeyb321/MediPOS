@@ -295,7 +295,7 @@ public sealed partial class CashPilotTests
         trace.Enter("PWA_POS_SESSION_NAVIGATION");
         await GoToAsync(client, host.Origin + "/", trace.Http);
         trace.Enter("PWA_POS_SESSION_ACTIVATION");
-        await client.WaitForFunctionAsync("() => navigator.serviceWorker.getRegistration('/').then(r => r?.active?.state === 'activated')");
+        await WaitForActivatedWorkerAsync(client);
         trace.Enter("PWA_POS_SESSION_RELOAD");
         await client.ReloadAsync();
         trace.Enter("PWA_POS_SESSION_CONTROL");

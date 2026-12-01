@@ -159,24 +159,33 @@ public sealed class PlatformDirectoryPersistenceTests(PostgreSqlFixture fixture)
     {
         await using var admin = fixture.CreateConstraintContext();
         using var script = new StreamReader(typeof(PlatformDirectoryPersistenceTests).Assembly.GetManifestResourceStream("platform-global-overview.sql")!);
-        var sql = (await script.ReadToEndAsync(Token)).Replace(":\"runtime_role\"", "medipos_test_runtime", StringComparison.Ordinal);
-        await admin.Database.ExecuteSqlRawAsync(sql, Token);
+        var provision = await script.ReadToEndAsync(Token);
+        await admin.Database.ExecuteSqlRawAsync(provision, Token);
+        await admin.Database.ExecuteSqlRawAsync(
+            "GRANT EXECUTE ON FUNCTION public.platform_global_overview(timestamptz,text[]) TO medipos_test_runtime", Token);
+        await admin.Database.ExecuteSqlRawAsync(provision, Token);
         await using var identity = IdentityAccessTestSetup.CreateServices(fixture, TimeProvider.System);
         await using var seedScope = identity.CreateAsyncScope();
         var actor = (await IdentityAccessTestSetup.CreateUserAsync(seedScope.ServiceProvider)).Id;
         var owner = (await IdentityAccessTestSetup.CreateUserAsync(seedScope.ServiceProvider)).Id;
-        var meter = new DirectoryReads();
-        await using var services = Services(actor, meter, overview: true);
-        await using var read = services.CreateAsyncScope();
-        var db = read.ServiceProvider.GetRequiredService<MediPosDbContext>();
-        Assert.Equal(0, await db.Database.SqlQuery<long>($"SELECT count(*) AS \"Value\" FROM public.platform_global_overview(now(), ARRAY['trial'])").SingleAsync(Token));
-        Assert.Equal(0, await db.Database.SqlQuery<long>($"SELECT count(*) AS \"Value\" FROM public.licenses").SingleAsync(Token));
-        var queries = read.ServiceProvider.GetRequiredService<PlatformDirectoryQueries>();
-        var baseline = Assert.IsType<PlatformOverview>((await queries.TenantsAsync(null, 20, Token, overview: true)).Overview);
-        var expiresSoon = DateTimeOffset.UtcNow.AddDays(5);
+        await using var services = Services(actor);
+        await using var runtime = fixture.CreateContext();
+        await using (var transaction = await runtime.Database.BeginTransactionAsync(Token))
+        {
+            await runtime.Database.ExecuteSqlInterpolatedAsync($"SELECT set_config('medipos.platform_actor_id', {actor.ToString("D")}, true)", Token);
+            var forbidden = await Assert.ThrowsAsync<Npgsql.PostgresException>(() =>
+                runtime.Database.ExecuteSqlRawAsync("SELECT * FROM public.platform_global_overview(now(), ARRAY['trial'])", Token));
+            Assert.Equal("42501", forbidden.SqlState);
+        }
+        Assert.False(await runtime.Database.SqlQuery<bool>($"SELECT pg_has_role(session_user, 'medipos_platform_overview', 'MEMBER') AS \"Value\"").SingleAsync(Token));
+        Assert.False(await runtime.Database.SqlQuery<bool>($"SELECT pg_has_role(session_user, 'medipos_platform_overview_reader', 'MEMBER') AS \"Value\"").SingleAsync(Token));
+        Assert.Equal(0, await runtime.Database.SqlQuery<long>($"SELECT count(*) AS \"Value\" FROM public.licenses").SingleAsync(Token));
+
+        var clock = DateTimeOffset.UtcNow;
+        var baseline = await ReadOverviewAsync(admin, clock.AddMinutes(15));
         for (var index = 0; index < 21; index++)
-            await Create(services, actor, Guid.NewGuid(), expiresAt: expiresSoon);
-        var pending = await Create(services, actor, Guid.NewGuid(), "synthetic-overview@example.invalid");
+            await Create(services, actor, Guid.NewGuid(), expiresAt: clock.AddDays(5));
+        await Create(services, actor, Guid.NewGuid(), "synthetic-overview@example.invalid");
         var assigned = await Create(services, actor, Guid.NewGuid());
         await using (var scope = services.CreateAsyncScope())
             await scope.ServiceProvider.GetRequiredService<CreateMembershipHandler>().BootstrapOwnerAsync(assigned.TenantId, owner, actor, Token);
@@ -184,22 +193,26 @@ public sealed class PlatformDirectoryPersistenceTests(PostgreSqlFixture fixture)
         await using (var scope = services.CreateAsyncScope())
             await scope.ServiceProvider.GetRequiredService<MediPOS.Application.Modules.TenancyLicensing.SuspendLicense.SuspendLicenseHandler>()
                 .HandleAsync(new(suspended.TenantId, suspended.LicenseId, actor), Token);
-        await Create(services, actor, Guid.NewGuid(), expiresAt: DateTimeOffset.UtcNow.AddDays(-2));
-        meter.Count = 0;
-        var page = await queries.TenantsAsync(null, 20, Token, overview: true);
-        Assert.Equal(20, page.Items.Count);
-        Assert.NotNull(page.NextAfterTenantId);
-        Assert.NotEqual(Guid.Empty, pending.TenantId);
-        var summary = Assert.IsType<PlatformOverview>(page.Overview);
+        await Create(services, actor, Guid.NewGuid(), expiresAt: clock.AddDays(-2));
+
+        var summary = await ReadOverviewAsync(admin, clock.AddMinutes(15));
         Assert.Equal(baseline.TotalTenants + 25, summary.TotalTenants);
         Assert.Equal(baseline.CurrentLicenses + 23, summary.CurrentLicenses);
         Assert.Equal(baseline.ExpiringLicenses + 21, summary.ExpiringLicenses);
         Assert.Equal(baseline.ExpiredLicenses + 1, summary.ExpiredLicenses);
         Assert.Equal(baseline.PendingOwners + 1, summary.PendingOwners);
         Assert.Equal(baseline.TenantsWithActiveOwner + 1, summary.TenantsWithActiveOwner);
-        AssertSelectBudget(page, meter.Count - 1);
-        Assert.Null(read.ServiceProvider.GetRequiredService<ITenantDataContext>().TenantId);
-        Assert.Equal(0, await db.Database.SqlQuery<long>($"SELECT count(*) AS \"Value\" FROM public.platform_global_overview(now(), ARRAY['trial'])").SingleAsync(Token));
+    }
+
+    private static async Task<PlatformOverview> ReadOverviewAsync(MediPosDbContext admin, DateTimeOffset clock)
+    {
+        await using var transaction = await admin.Database.BeginTransactionAsync(Token);
+        await admin.Database.ExecuteSqlRawAsync("SET LOCAL SESSION AUTHORIZATION medipos_platform_overview_reader", Token);
+        Assert.False(await admin.Database.SqlQuery<bool>($"SELECT has_column_privilege(session_user, 'public.licenses', 'status', 'SELECT') AS \"Value\"").SingleAsync(Token));
+        var result = await admin.Database.SqlQuery<PlatformOverview>(
+            $"SELECT * FROM public.platform_global_overview({clock}, ARRAY['trial','active','grace'])").SingleAsync(Token);
+        await transaction.RollbackAsync(Token);
+        return result;
     }
 
     private static async Task<LicenseDetails> Create(ServiceProvider services, Guid actor, Guid key, string? ownerEmail = null,
@@ -210,9 +223,9 @@ public sealed class PlatformDirectoryPersistenceTests(PostgreSqlFixture fixture)
             new(tradingName, expiresAt is { } end && end < now ? end.AddDays(-7) : now, expiresAt ?? now.AddDays(30), 2, LicenseStatus.Trial, actor, ownerEmail), key, Token)).License;
     }
 
-    private ServiceProvider Services(Guid actor, DirectoryReads? meter = null, bool overview = false)
+    private ServiceProvider Services(Guid actor, DirectoryReads? meter = null)
     {
-        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:MediPosDatabase"] = fixture.ConnectionString, ["PlatformApi:GlobalOverview"] = overview.ToString() }).Build();
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:MediPosDatabase"] = fixture.ConnectionString }).Build();
         var services = new ServiceCollection(); services.AddSingleton(TimeProvider.System); services.AddInfrastructure(configuration);
         if (meter is not null) services.ConfigureDbContext<MediPosDbContext>(options => options.AddInterceptors(meter));
         services.AddIdentityAuthentication<IdentityAccessTestSetup.TestGoogleIdentitySource, IdentityAccessTestSetup.TestServerSession>();

@@ -2,6 +2,12 @@
 
 ## Ejecución activa
 
+- MB04 Exportación y seguridad sobre `1a9b7cbfcadc9b99b869090a1dd8bec50532ff25`. Árbol inicial limpio. RUN-50 conservado.
+- R GREEN local: B-02 #46568326257 PWA_CONTROL FAIL ASSERT. Con precaché retenida, Chrome verificó fin prematuro de WaitForFunction con Promise y controller null; el predicado síncrono produjo controller activo. E4 completo NOT_RUN local.
+- A preparado: el runtime no recibe EXECUTE ni membresía. El resumen exige sesión del lector dedicado por TLS y la autorización vigente sigue en la aplicación. La regresión PostgreSQL intenta con una GUC simulada y el runtime restringido.
+- C1 implementado: 35 proyecciones comerciales con relaciones y custodia cifrada por intento. La migración 48 y sus grants quedan preparados. C2: política de preparación con fence, drenaje, revocación, retención, legal holds y tombstone externo; sin ejecución de retiro.
+- Próxima operación: compilar solución/E2E y ejecutar los tests focalizados. Flags off, producción NO-GO.
+
 - **MB04_CANDIDATO_PARCIAL** sobre `5cd2f8a741cf91482c28e9c4e327d0f7cd052355`, árbol inicial limpio. [RUN-50](VALIDATION.md#run-50), RUN-49 conservado.
 - R: Browse/GoTo/SignIn con etiquetas saneadas, 10 Python PASS. Dispatch `pwa-diagnostics` excluido de L3. No hay causa PWA acreditada.
 - A: SQL de conteos globales bajo RLS y rol dedicado NOLOGIN, API/React opt-in. C1: ZIP determinista de estructura y licencia con conteos, SHA-256, FK y constancia del hash. Un snapshot cambiado devuelve 409.

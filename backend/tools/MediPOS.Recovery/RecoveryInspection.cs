@@ -144,8 +144,14 @@ public static class RecoveryInspection
                 WHERE p.oid=to_regprocedure('public.platform_global_overview(timestamptz,text[])') AND
                     (r.rolname<>'medipos_platform_overview' OR r.rolcanlogin OR r.rolsuper OR r.rolbypassrls OR
                      r.rolcreatedb OR r.rolcreaterole OR r.rolreplication OR NOT p.prosecdef OR
+                     NOT coalesce(p.proconfig @> ARRAY['row_security=on'], false) OR
+                     NOT EXISTS (SELECT 1 FROM pg_roles reader WHERE reader.rolname='medipos_platform_overview_reader'
+                       AND NOT (reader.rolsuper OR reader.rolbypassrls OR reader.rolcreatedb OR reader.rolcreaterole OR reader.rolreplication)
+                       AND NOT EXISTS (SELECT 1 FROM pg_auth_members m WHERE m.member=reader.oid)
+                       AND has_function_privilege(reader.oid,p.oid,'EXECUTE')) OR
                      EXISTS (SELECT 1 FROM aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
-                        WHERE a.grantee=0 AND a.privilege_type='EXECUTE'))
+                        WHERE a.privilege_type='EXECUTE' AND a.grantee<>p.proowner AND
+                             a.grantee IS DISTINCT FROM to_regrole('medipos_platform_overview_reader')::oid))
             )
             """, token, transaction).ConfigureAwait(false);
         // Validate every stored CHECK and FK, including historical tables: restored data is not repaired.

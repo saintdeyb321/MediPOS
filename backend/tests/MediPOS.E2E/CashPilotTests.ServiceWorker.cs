@@ -16,10 +16,7 @@ public sealed partial class CashPilotTests
         await page.GotoAsync(host.Origin + "/");
         await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Ingresa a MediPOS" })).ToBeVisibleAsync();
         trace.Enter("PWA_ACTIVATION");
-        await page.WaitForFunctionAsync("""
-            () => navigator.serviceWorker.getRegistration('/')
-                .then(registration => registration?.active?.state === 'activated')
-            """);
+        await WaitForActivatedWorkerAsync(page);
         trace.Enter("PWA_CONTROL");
         await page.ReloadAsync();
         Assert.True(await page.EvaluateAsync<bool>("() => navigator.serviceWorker.controller !== null"));
@@ -87,4 +84,22 @@ public sealed partial class CashPilotTests
         await freshPage.GotoAsync(host.Origin + "/health");
         Assert.True(await freshPage.EvaluateAsync<bool>("async () => (await caches.keys()).length === 0"));
     }
+
+    private static Task<IJSHandle> WaitForActivatedWorkerAsync(IPage page) => page.WaitForFunctionAsync("""
+        () => {
+          // Playwright polls the immediate return value. A Promise is truthy even when it resolves to false.
+          if (!globalThis.b02ActivationObserved) {
+            globalThis.b02ActivationObserved = true;
+            void navigator.serviceWorker.ready.then(registration => {
+              const worker = registration.active;
+              if (!worker) return;
+              const observe = () => { globalThis.b02WorkerActivated = worker.state === 'activated'; };
+              worker.addEventListener('statechange', observe);
+              observe();
+            });
+          }
+          return globalThis.b02WorkerActivated === true;
+        }
+        """);
+
 }

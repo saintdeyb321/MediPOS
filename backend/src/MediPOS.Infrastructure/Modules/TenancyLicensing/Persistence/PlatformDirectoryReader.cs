@@ -8,6 +8,7 @@ using MediPOS.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
 
 namespace MediPOS.Infrastructure.Modules.TenancyLicensing.Persistence;
 
@@ -20,7 +21,7 @@ internal sealed class PlatformDirectoryReader(MediPosDbContext context, IService
         var now = clock.GetUtcNow();
         var directory = context.Tenants.AsNoTracking();
         var metrics = overview && settings.Enabled
-            ? await OverviewAsync(actor, now, token).ConfigureAwait(false) : null;
+            ? await OverviewAsync(now, token).ConfigureAwait(false) : null;
         int? total = overview && metrics is null ? await directory.CountAsync(token).ConfigureAwait(false) : null;
         if (search is not null)
         {
@@ -39,24 +40,20 @@ internal sealed class PlatformDirectoryReader(MediPosDbContext context, IService
         return new(page, rows.Count > limit ? rows[limit - 1].TenantId : null, now, total, metrics);
     }
 
-    private async Task<PlatformOverview> OverviewAsync(Guid actor, DateTimeOffset now, CancellationToken token)
+    private async Task<PlatformOverview> OverviewAsync(DateTimeOffset now, CancellationToken token)
     {
         var operational = Enum.GetValues<LicenseStatus>()
             .Where(status => License.ValidityAt(status, now, now.AddTicks(1), now) == LicenseValidity.Current)
             .Select(Configurations.LicenseCodes.StatusToCode).ToArray();
-        await using var transaction = await context.Database.BeginTransactionAsync(token).ConfigureAwait(false);
-        await using (var command = context.Database.GetDbConnection().CreateCommand())
-        {
-            command.Transaction = transaction.GetDbTransaction();
-            command.CommandText = "SET TRANSACTION READ ONLY";
-            await command.ExecuteNonQueryAsync(token).ConfigureAwait(false);
-        }
-        await context.Database.ExecuteSqlInterpolatedAsync(
-            $"SELECT set_config('medipos.platform_actor_id', {actor.ToString("D")}, true)", token).ConfigureAwait(false);
-        var overview = await context.Database.SqlQuery<PlatformOverview>(
-            $"SELECT * FROM public.platform_global_overview({now}, {operational})").SingleAsync(token).ConfigureAwait(false);
-        await transaction.RollbackAsync(token).ConfigureAwait(false);
-        return overview;
+        await using var connection = new NpgsqlConnection(settings.ConnectionString);
+        await connection.OpenAsync(token).ConfigureAwait(false);
+        await using var command = new NpgsqlCommand("SELECT * FROM public.platform_global_overview(@at, @operational)", connection);
+        command.Parameters.AddWithValue("at", now);
+        command.Parameters.AddWithValue("operational", operational);
+        await using var reader = await command.ExecuteReaderAsync(token).ConfigureAwait(false);
+        if (!await reader.ReadAsync(token).ConfigureAwait(false))
+            throw new InvalidOperationException("Platform aggregate database identity rejected.");
+        return new(reader.GetInt64(0), reader.GetInt64(1), reader.GetInt64(2), reader.GetInt64(3), reader.GetInt64(4), reader.GetInt64(5));
     }
 
     private async Task<PlatformTenantAdministration?> AdministrationAsync(Guid tenantId, Guid actor, DateTimeOffset now, CancellationToken token)
@@ -120,4 +117,26 @@ internal sealed class PlatformDirectoryReader(MediPosDbContext context, IService
     }
 }
 
-internal sealed record PlatformOverviewSettings(bool Enabled);
+internal sealed class PlatformOverviewSettings
+{
+    private PlatformOverviewSettings(string? connectionString) => ConnectionString = connectionString;
+    internal string? ConnectionString { get; }
+    internal bool Enabled => ConnectionString is not null;
+
+    internal static PlatformOverviewSettings Create(bool enabled, string runtime, string? configured)
+    {
+        if (!enabled) return new(null);
+        try
+        {
+            var operational = new NpgsqlConnectionStringBuilder(runtime);
+            var reader = new NpgsqlConnectionStringBuilder(configured ?? string.Empty);
+            if (reader.Username == "medipos_platform_overview_reader" &&
+                operational.Username != reader.Username && reader.SslMode == SslMode.VerifyFull &&
+                !string.IsNullOrEmpty(reader.Host) && !string.IsNullOrEmpty(reader.Database) &&
+                reader.Host == operational.Host && reader.Port == operational.Port && reader.Database == operational.Database)
+                return new(reader.ConnectionString);
+        }
+        catch (ArgumentException) { /* Never relay connection string parse details. */ }
+        throw new InvalidOperationException("Global overview requires its dedicated reader on the same PostgreSQL target with TLS verify-full.");
+    }
+}

@@ -539,7 +539,7 @@ public sealed class RecoveryPostgreSqlTests(PostgreSqlFixture fixture)
         // Schema-owned tables still belong in the SQL inventory and must have verified RLS.
         var expected = model.Model.GetEntityTypes().Where(entity => !entity.IsOwned() && entity.FindProperty("TenantId") is not null)
             .Select(entity => entity.GetTableName()!).Distinct(StringComparer.Ordinal)
-            .Append("gmail_employee_designations").Order(StringComparer.Ordinal).ToArray();
+            .Concat(["gmail_employee_designations", "tenant_export_artifacts"]).Order(StringComparer.Ordinal).ToArray();
         Assert.Equal(expected, tables);
         Assert.DoesNotContain("tenants", tables);
         Assert.DoesNotContain("platform_tenant_creation_requests", tables);

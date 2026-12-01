@@ -7,7 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace MediPOS.Infrastructure.Modules.TenancyLicensing.Persistence;
 
-internal sealed class TenantStructureSnapshotReader(IServiceScopeFactory scopes) : ITenantStructureSnapshotReader
+internal sealed partial class TenantStructureSnapshotReader(IServiceScopeFactory scopes) : ITenantStructureSnapshotReader
 {
     public async Task<TenantStructureSnapshot> ReadAsync(Guid tenantId, CancellationToken token)
     {

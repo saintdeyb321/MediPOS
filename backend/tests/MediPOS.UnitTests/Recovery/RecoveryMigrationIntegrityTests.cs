@@ -84,7 +84,7 @@ public sealed class RecoveryMigrationIntegrityTests
     }
 
     [Fact]
-    public void CurrentOfflinePlanPreservesTheHistoricalReviewedPrefixAndIncludesTheAdditiveMigrationsThrough47()
+    public void CurrentOfflinePlanPreservesTheHistoricalReviewedPrefixAndIncludesExportCustody()
     {
         var (before, _) = Snapshots();
         var manifest = new BackupManifest(new string('a', 32), DateTimeOffset.UtcNow, "RecoveryLab", "operator", "protected",
@@ -96,15 +96,18 @@ public sealed class RecoveryMigrationIntegrityTests
             "20261129053314_AddOfflinePresentationPricing"), script, StringComparison.Ordinal);
         Assert.StartsWith(model.GetService<IMigrator>().GenerateScript(RecoveryMigrationIntegrity.Source34,
             RecoveryMigrationIntegrity.NotificationEpisodes46), script, StringComparison.Ordinal);
-        Assert.Equal(model.GetService<IMigrator>().GenerateScript(RecoveryMigrationIntegrity.Source34,
-            RecoveryMigrationIntegrity.NotificationResolutionGrants47), script);
+        Assert.StartsWith(model.GetService<IMigrator>().GenerateScript(RecoveryMigrationIntegrity.Source34,
+            RecoveryMigrationIntegrity.NotificationResolutionGrants47), script, StringComparison.Ordinal);
+        Assert.Contains("CREATE TABLE public.tenant_export_artifacts", script, StringComparison.Ordinal);
+        Assert.Contains("DEFERRABLE INITIALLY DEFERRED", script, StringComparison.Ordinal);
+        Assert.Contains("ALTER TABLE public.tenant_export_artifacts FORCE ROW LEVEL SECURITY", script, StringComparison.Ordinal);
         var correction = model.GetService<IMigrator>().GenerateScript(RecoveryMigrationIntegrity.NotificationEpisodes46,
             RecoveryMigrationIntegrity.NotificationResolutionGrants47);
         Assert.Contains("REVOKE UPDATE (resolved_at)", correction, StringComparison.Ordinal);
         Assert.DoesNotContain("GRANT UPDATE (resolved_at)", correction, StringComparison.Ordinal);
         Assert.DoesNotContain("ALTER TABLE", correction, StringComparison.Ordinal);
         Assert.StartsWith(model.GetService<IMigrator>().GenerateScript(RecoveryMigrationIntegrity.Source34, RecoveryMigrationIntegrity.Target37), script, StringComparison.Ordinal);
-        Assert.Equal(13, script.Split("INSERT INTO \"__EFMigrationsHistory\"", StringSplitOptions.None).Length - 1);
+        Assert.Equal(14, script.Split("INSERT INTO \"__EFMigrationsHistory\"", StringSplitOptions.None).Length - 1);
         Assert.Contains("CREATE TABLE employee_invitations", script, StringComparison.Ordinal);
         Assert.Contains("CREATE OR REPLACE FUNCTION official_refresh_global_guard", script, StringComparison.Ordinal);
         Assert.Contains("CREATE OR REPLACE FUNCTION official_refresh_guard", script, StringComparison.Ordinal);

@@ -100,6 +100,7 @@ public sealed class TenantStructureExportTests
         }
 
         public Task<TenantStructureSnapshot> ReadAsync(Guid tenantId, CancellationToken token) => Task.FromResult(Snapshot);
+        public Task<byte[]> ReadCommercialAsync(TenantExportKey key, CancellationToken token) => throw new NotSupportedException();
     }
 
     private sealed class Authority(Source source) : ITenantOperationAuthorizer

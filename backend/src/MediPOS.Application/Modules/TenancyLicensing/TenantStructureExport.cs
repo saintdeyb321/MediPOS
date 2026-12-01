@@ -18,6 +18,7 @@ public sealed record TenantStructureSnapshot(ExportTenant Tenant, ExportLicense 
 public interface ITenantStructureSnapshotReader
 {
     Task<TenantStructureSnapshot> ReadAsync(Guid tenantId, CancellationToken token);
+    Task<byte[]> ReadCommercialAsync(TenantExportKey key, CancellationToken token);
 }
 
 public sealed class TenantStructureExport(ITenantOperationAuthorizer authorization, IRecoverableOperations receipts,
