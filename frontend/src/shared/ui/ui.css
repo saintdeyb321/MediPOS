@@ -68,8 +68,6 @@
 .button-lg { min-height: 3.25rem; padding: var(--space-4) var(--space-6); }
 .task-dialog-heading { background: var(--surface-muted); }
 .task-dialog-footer { background: var(--surface-muted); }
-.task-tabs { padding: var(--space-2); border: 1px solid var(--border); background: var(--surface-muted); border-radius: var(--radius-md); }
-.task-tabs .button[aria-pressed="true"] { background: var(--surface); box-shadow: var(--shadow); }
 .state-block { min-height: 17rem; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: var(--space-8) var(--space-6); gap: var(--space-4); }
 .state-block h1 { font-size: var(--text-title); }
 .state-block h2 { font-size: var(--text-lg); }
@@ -139,8 +137,8 @@
 .action-menu > summary::-webkit-details-marker { display: none; }
 .action-menu-content { position: absolute; inset: calc(100% + var(--space-2)) 0 auto auto; z-index: 25; display: grid; gap: var(--space-1); min-width: 14rem; max-width: calc(100vw - 2rem); padding: var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); box-shadow: var(--shadow-popover); }
 .action-menu-content .button { justify-content: flex-start; }
-.task-tabs { display: flex; flex-wrap: wrap; gap: var(--space-2); border-bottom: 1px solid var(--border); padding-bottom: var(--space-3); margin-bottom: var(--space-6); }
-.task-tabs .button[aria-pressed="true"] { background: var(--primary-soft); color: var(--primary); border-color: var(--primary); }
+.task-tabs { display: flex; flex-wrap: wrap; gap: var(--space-2); padding: var(--space-2) var(--space-2) var(--space-3); border: 1px solid var(--border); background: var(--surface-muted); border-radius: var(--radius-md); }
+.task-tabs .button[aria-pressed="true"] { box-shadow: var(--shadow); background: var(--primary-soft); color: var(--primary); border-color: var(--primary); }
 .summary-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: var(--space-4); }
 .summary-grid > div { padding: var(--space-4); background: var(--surface-muted); border-radius: var(--radius-md); min-width: 0; }
 .summary-grid dt { font-size: var(--text-sm); color: var(--text-muted); }

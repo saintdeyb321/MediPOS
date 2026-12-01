@@ -14,7 +14,8 @@ import { PageControls } from '../../shared/ui/PageControls'
 import { Notice } from '../../shared/ui/Notice'
 import { Modal } from '../../shared/ui/Modal'
 import { DateText } from '../../shared/ui/DateText'
-import { licenseLabel } from '../../shared/ui/licenseLabel'
+import { FormFooter } from '../../shared/ui/FormLayout'
+import { licenseExpired, licenseLabel } from '../../shared/ui/licenseLabel'
 import { LoadingState } from '../../shared/ui/States'
 import { useNavigationProtection } from '../../shared/ui/NavigationProtection'
 import { settingsApi } from './api'
@@ -54,7 +55,8 @@ export function TenantStructure({ access, session, tenantName, workspaceBase }: 
   const legalKey = [...keys, 'legal', offset]
   const legal = useQuery({ queryKey: legalKey, queryFn: ({ signal }) => api!.legal(scope, offset, signal),
     enabled: Boolean(api && (workspaceBase || branches.isSuccess || write.pending?.kind === 'legal')), retry: false })
-  const canUseLicense = license.isSuccess && ['trial', 'active', 'grace'].includes(license.data.status)
+  const expired = license.isSuccess && licenseExpired(license.data.expiresAt, access.evaluatedAtUtc)
+  const canUseLicense = license.isSuccess && !expired && ['trial', 'active', 'grace'].includes(license.data.status)
   const atLimit = license.isSuccess && branchRows.length >= license.data.maxBranches
   const locked = write.locked || Boolean(entry) || !canUseLicense || access.role !== 'owner' || !access.membershipIsActive
   const entities = legal.data ?? []
@@ -204,6 +206,7 @@ export function TenantStructure({ access, session, tenantName, workspaceBase }: 
     {api && branches.isPending && <LoadingState label="Consultando sucursales…" />}
     {branches.isError && <ApiErrorState error={branches.error} retry={() => void branches.refetch()} />}
     {legal.isError && <ApiErrorState error={legal.error} retry={() => void legal.refetch()} />}
+    {expired && <Notice tone="warning">La licencia venció. Puedes consultar la configuración, pero las altas requieren una licencia vigente.</Notice>}
     {atLimit && <Notice tone="warning">Límite de sucursales de la licencia alcanzado.</Notice>}
     {first && <Panel><form className="operation-body structure-first" onSubmit={e => { e.preventDefault(); submit(true, createsLegal ? 'legal' : 'branch') }}>
       <div className="structure-first-fields">
@@ -214,12 +217,12 @@ export function TenantStructure({ access, session, tenantName, workspaceBase }: 
         </fieldset>
         <fieldset><legend>Tu primera sucursal</legend>{branchField}<p className="structure-note">Cada local tiene su propio inventario y caja.</p></fieldset>
       </div>
-      <div className="structure-commit">
+      <FormFooter>
         {license.data && <p className="structure-note">{licenseLabel(license.data.status, license.data.expiresAt, access.evaluatedAtUtc)} · Hasta {license.data.maxBranches} {license.data.maxBranches === 1 ? 'sucursal' : 'sucursales'}</p>}
         <Button type="submit" pending={write.busy} disabled={!canCreate || !name.trim() || (createsLegal ? !validLegal : !selected)}>
           {write.busy ? write.saving === 'branch' ? 'Creando tu sucursal…' : 'Guardando los datos…' : 'Crear sucursal y comenzar'}{!write.busy && <ArrowRight aria-hidden="true" size={18} />}
         </Button>
-      </div>
+      </FormFooter>
     </form></Panel>}
     {showManagement && <div className="structure-directories">
       <Panel id="negocio" tabIndex={-1}><div className="operation-body">

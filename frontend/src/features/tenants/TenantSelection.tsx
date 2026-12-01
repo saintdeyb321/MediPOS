@@ -20,9 +20,12 @@ export function TenantSelection() {
     return <Navigate to={`/boticas/${rows[0]!.tenantId}/sucursales`} replace />
   if (tenants.isPending || !explicit && tenants.isFetching && rows.length <= 1)
     return <LoadingState label="Buscando tus boticas…" />
+  if (tenants.isError) return <>
+    <PageHeader title="Selecciona tu botica" />
+    <ApiErrorState error={tenants.error} retry={() => void tenants.refetch()} title="No pudimos recuperar tus boticas" />
+  </>
   return <>
     <PageHeader title="Selecciona tu botica" description={rows.length > 1 || tenants.hasNextPage ? 'Elige dónde vas a trabajar.' : undefined} />
-    {tenants.isError && <ApiErrorState error={tenants.error} retry={() => void tenants.refetch()} title="No pudimos recuperar tus boticas" />}
     {tenants.isSuccess && !rows.length && <Panel><EmptyState title="Aún no tienes una botica asignada"
       description="Usa la cuenta de Google que recibió la invitación o solicita acceso al responsable de la botica."
       icon={<Store />} /></Panel>}

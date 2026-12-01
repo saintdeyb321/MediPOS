@@ -1,5 +1,5 @@
 import { QueryClient } from '@tanstack/react-query'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
 import { createMemoryRouter, RouterProvider, Outlet, useLocation } from 'react-router'
 import { RuntimeProvider } from '../../app/providers/runtime'
@@ -211,17 +211,23 @@ it('returns an Owner with a pending first branch to the original operation befor
 
 it('retains the exact fiscal acknowledgement if saving the recovery state fails', async () => {
   const fake = fixture(); const view = fake.mount()
+  let recordReceiptFailure!: () => void
+  const receiptStorageFailed = new Promise<void>(resolve => { recordReceiptFailure = resolve })
   const setItem = Storage.prototype.setItem
   const store = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key, value) {
     if (this === localStorage && key.startsWith('medipos-structure-v1/')) {
       const state = JSON.parse(value)
-      if (state.entityId && (!state.pending || state.pending.acknowledgedId)) throw new Error('Synthetic storage write failure')
+      if (state.entityId && (!state.pending || state.pending.acknowledgedId)) {
+        if (state.pending?.acknowledgedId) recordReceiptFailure()
+        throw new Error('Synthetic storage write failure')
+      }
     }
     setItem.call(this, key, value)
   })
   try {
     await first()
-    await waitFor(() => expect(screen.getByTestId('address')).toHaveTextContent('settingsCreated=' + fake.management.legal[0]!.id))
+    await act(async () => { await receiptStorageFailed })
+    expect(screen.getByTestId('address')).toHaveTextContent('settingsCreated=' + fake.management.legal[0]!.id)
     expect(fake.writes()).toHaveLength(1)
   } finally { store.mockRestore() }
 

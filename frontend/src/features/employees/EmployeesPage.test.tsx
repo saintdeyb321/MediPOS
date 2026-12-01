@@ -204,3 +204,25 @@ it('also retires own allowed access immediately when a self-write is cancelled b
   expect(client.getQueryData(accessKey)).toBeUndefined(); await act(async () => { finish() })
   expect(screen.queryByText(/Cambio guardado y empleado consultado nuevamente/)).not.toBeInTheDocument(); expect(fake.writes()).toHaveLength(1)
 })
+
+it('restores a direct employee detail and keeps the directory page after closing it', async () => {
+  const fake = employeeServer()
+  mountEmployees(fake, <EmployeesPage />, '?employee=' + id(20) + '&employeePage=0')
+  const dialog = await screen.findByRole('dialog', { name: 'Trabajador unitario' })
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Cerrar Trabajador unitario' }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  expect(screen.getByTestId('location')).not.toHaveTextContent('employee=')
+  expect(screen.getByTestId('location')).toHaveTextContent('employeePage=0')
+  expect(fake.writes()).toHaveLength(0)
+})
+
+it('distinguishes a filtered page and offers to clear the filter without writing', async () => {
+  const fake = employeeServer()
+  mountEmployees(fake, <EmployeesPage />)
+  await screen.findByRole('button', { name: 'Ver Trabajador unitario' })
+  fireEvent.change(screen.getByRole('searchbox', { name: 'Filtrar nombres de esta página' }), { target: { value: ' ausente ' } })
+  expect(screen.getByText('No hay coincidencias en esta página.')).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: 'Limpiar filtro' }))
+  expect(screen.getByRole('button', { name: 'Ver Trabajador unitario' })).toBeVisible()
+  expect(fake.writes()).toHaveLength(0)
+})

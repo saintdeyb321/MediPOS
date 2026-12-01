@@ -51,6 +51,7 @@ describe('F1 navigation and access boundaries', () => {
     expect(screen.getByRole('link', { name: 'Reportes' })).toBeInTheDocument()
     await user.click(within(screen.getByRole('navigation', { name: 'Tareas frecuentes' })).getByRole('link', { name: 'Punto de venta' }))
     expect(await screen.findByRole('heading', { name: 'Punto de venta', level: 1 })).toBeInTheDocument()
+    expect(screen.getByRole('main')).toHaveFocus()
     expect(screen.queryByRole('button', { name: /^cobrar$/i })).not.toBeInTheDocument()
     expect(screen.getByRole('searchbox', { name: 'Buscar producto' })).toBeDisabled()
     expect(screen.getByRole('searchbox')).toHaveAccessibleDescription(/Requiere conexión HTTPS/)
@@ -143,6 +144,44 @@ describe('F1 navigation and access boundaries', () => {
     const retry = await screen.findByRole('button', { name: 'Volver a intentar' })
     await userEvent.click(retry)
     await waitFor(() => expect(tenants).toHaveBeenCalledTimes(2))
+  })
+  it('removes cached botica links when the directory returns an authorization error', async () => {
+    const service = createPreviewService('owner')
+    const tenants = vi.spyOn(service, 'tenants')
+    function Recheck() {
+      const client = useQueryClient()
+      return <button onClick={() => void client.invalidateQueries({ queryKey: ['tenants'] })}>Revalidar boticas</button>
+    }
+    render(<RuntimeProvider runtime={{ service, preview: true }}>
+      <MemoryRouter initialEntries={['/seleccionar-botica?elegir=1']}><Recheck /><AppRoutes /></MemoryRouter>
+    </RuntimeProvider>)
+    await screen.findByRole('link', { name: /^Entrar a / })
+    tenants.mockRejectedValue(new ApiError(403, 'access.membership_inactive'))
+    fireEvent.click(screen.getByRole('button', { name: 'Revalidar boticas' }))
+    await screen.findByText('Tu acceso a esta botica fue desactivado. Contacta al propietario.')
+    expect(screen.queryByRole('link', { name: /^Entrar a / })).not.toBeInTheDocument()
+  })
+  it('keeps the focused branch during a same-session refresh and removes it if revoked', async () => {
+    const service = createPreviewService('owner')
+    const branches = vi.spyOn(service, 'branches')
+    let rejectRefresh!: (reason: Error) => void
+    function Recheck() {
+      const client = useQueryClient()
+      return <button onClick={() => void client.invalidateQueries({ queryKey: ['tenant', tenantId, 'branches'] })}>Revalidar sucursales</button>
+    }
+    render(<RuntimeProvider runtime={{ service, preview: true }}>
+      <MemoryRouter initialEntries={['/boticas/' + tenantId + '/sucursales?elegir=1']}><Recheck /><AppRoutes /></MemoryRouter>
+    </RuntimeProvider>)
+    const branch = await screen.findByRole('link', { name: /sucursal principal/i })
+    branch.focus()
+    branches.mockImplementation(() => new Promise((_, reject) => { rejectRefresh = reject }))
+    fireEvent.click(screen.getByRole('button', { name: 'Revalidar sucursales' }))
+    await screen.findByText('Actualizando sucursales…')
+    expect(branch).toHaveFocus()
+    expect(screen.queryByRole('link', { name: 'Gestionar sucursales' })).not.toBeInTheDocument()
+    await act(async () => rejectRefresh(new ApiError(403, 'access.membership_inactive')))
+    await screen.findByText('Tu acceso a esta botica fue desactivado. Contacta al propietario.')
+    expect(screen.queryByRole('link', { name: /sucursal principal/i })).not.toBeInTheDocument()
   })
   it('announces loading before reporting an empty tenant directory', async () => {
     const service = createPreviewService('noTenants')

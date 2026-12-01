@@ -36,8 +36,9 @@ function WorkspaceForSession({ state, identity }: { state: ReturnType<typeof use
   const [admittedScope, setAdmittedScope] = useState<string | null>(null)
   const branch = branches.isSuccess ? branches.data.find(b => b.id === branchId) : undefined
   const context = verifiedAccess(access.data, identity, tenantId, branchId)
-  const denied = [access.error, branches.error, session.error].some(error =>
+  const denial = [session.error, access.error, branches.error].find(error =>
     error instanceof ApiError && (error.status === 401 || error.status === 403))
+  const denied = Boolean(denial)
   const revoked = denied || access.isSuccess && (!access.data.isAllowed || !context) ||
     branches.isSuccess && !branch || admittedScope !== null && context && admittedScope !== [context.membershipId, context.role].join('/')
   useEffect(() => { if (posOfflineEnabled() && revoked) lockOfflineAuthority() }, [revoked])
@@ -52,7 +53,7 @@ function WorkspaceForSession({ state, identity }: { state: ReturnType<typeof use
   const back = <BackLink to={`/boticas/${tenantId}/sucursales?elegir=1`}>Elegir otra sucursal</BackLink>
   // A known denial or a protocol/HTTP error takes precedence over any transport failure.
   const errors = [access.error, branches.error, session.error].filter(error => error != null)
-  const error = errors.find(error => !isTransportLoss(error)) ?? errors[0]
+  const error = denial ?? errors.find(error => !isTransportLoss(error)) ?? errors[0]
   if (posOfflineEnabled() && !revoked && isTransportLoss(error)) return <OfflinePosFallback
     error={error} userId={identity.userId} membershipId={context?.membershipId}
     retry={() => { void session.refetch(); void access.refetch(); void branches.refetch() }}
@@ -61,7 +62,7 @@ function WorkspaceForSession({ state, identity }: { state: ReturnType<typeof use
   if (access.isError || branches.isError || session.isError) return (
     <SelectionLayout>
       {back}
-      <ApiErrorState error={access.error ?? branches.error ?? session.error} retry={() => { void access.refetch(); void branches.refetch(); void session.refetch() }} />
+      <ApiErrorState error={error} retry={() => { void access.refetch(); void branches.refetch(); void session.refetch() }} />
     </SelectionLayout>
   )
   if (!access.data.isAllowed || !context || !branch) return (

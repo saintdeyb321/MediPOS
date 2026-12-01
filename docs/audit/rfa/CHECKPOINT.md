@@ -2,11 +2,12 @@
 
 ## Ejecución activa
 
-- RUN-56 sobre 10b93751ff0e125f4632c01d8fc731d10bdb08d4, árbol inicial limpio. L2 16/16 PASS. L3 PostgreSQL 933/938. Resto del gate PASS en la base.
-- Cambios listos en InterruptedProductImportMigrationTests, RecoveryPostgreSqlTests y RecoverySchema34Seed. Los cinco casos parten de 39, 40, 43, 44 o 45 y conservan comparaciones y downgrades explícitos.
-- GREEN definitivo 6/6 en PostgreSQL 18.4 real aislado: los cinco métodos completos y 34→37. Siembra final con precios legacy, fracción, paquete, vencimiento, ventas y anulaciones. Fixture restaurado y clusters retirados. Flags off, producción NO-GO.
-- Build de integración, formato focalizado y diff PASS. Publicar el candidato y ejecutar backend-validation full y B-02 sobre el mismo SHA. Retiro operativo, custodia y restore pendientes. [RUN-56](VALIDATION.md#run-56--regresiones-históricas-de-l3).
-
+- Base `055d8fe2e8fa93663e8c68c5aa01bd427317cd3f`, rama `ci/postgres-diagnostics-8bc6b4c`. Diferencial local de MF0 y plan del operador preservado.
+- **MF0_CANDIDATO_INTEGRADO**. A navegación y Blue Studio, B acceso y ámbito, C Personal/Gmail y configuración.
+- Símbolos: WorkspaceShell/WorkspaceHeader, WorkspaceLayout, TenantSelection/BranchSelection, EmployeesPage/GmailDesignationsPanel y TenantStructure. Primitivas y CSS compartidos.
+- PASS: `npm run build`, `npm run lint`, `npm run test` (701/701, cero omitidas), `git diff --check` y Chromium con transporte sintético. Seis filas completas y controles 236→228 px a 1366×768. [RUN-57](VALIDATION.md#run-57--mf0--fundaciones-frontend-y-acceso).
+- E4 integrado y L3 del diferencial NOT_RUN. RUN-56 y B-02 histórico conservan sus SHA respectivos. Flags off. Producción NO-GO.
+- Siguiente: el operador revisa y publica un SHA de MF0 y, cuando autorice L3, ejecuta Backend validation y B-02 completos sobre ese mismo SHA. Completar aceptación aislada de acceso/Google, Personal/estructura y POS/PWA según RUN-57.
 
 ## Referencias anteriores
 

@@ -7,13 +7,15 @@ import { scopedKey } from '../../shared/api/contracts'
 import { Button } from '../../shared/ui/Button'
 import { Notice } from '../../shared/ui/Notice'
 import { PageControls } from '../../shared/ui/PageControls'
+import { FormFooter } from '../../shared/ui/FormLayout'
+import { DateText } from '../../shared/ui/DateText'
 import { TextField } from '../../shared/ui/TextField'
 import { gmailApi } from './gmail.api'
 import type { Designation, DesignationTarget } from './gmail.api'
 import { dayLabels, days, timeInput, validSchedule, weekday, windowLabel } from './schedule'
 import type { Weekday, WorkWindow } from './schedule'
 
-export function GmailDesignationsPanel({ branches }: { branches: Branch[] }) {
+export function GmailDesignationsPanel({ branches, active = true }: { branches: Branch[]; active?: boolean }) {
   const w = useWorkspace(); const { http } = useRuntime(); const client = useQueryClient()
   const storageKey = `medipos.gmail-designation/${w.session.userId}/${w.tenantId}/${w.access.membershipId}`
   const [target, setTarget] = useState<DesignationTarget | null | false>(() => readPending(storageKey))
@@ -35,7 +37,7 @@ export function GmailDesignationsPanel({ branches }: { branches: Branch[] }) {
   }, [])
   const api = http ? gmailApi(http, w) : null
   const key = scopedKey(w, 'gmail-designations', w.session.userId, w.access.membershipId)
-  const list = useQuery({ queryKey: [...key, offset], queryFn: ({ signal }) => api!.list(signal, undefined, offset), enabled: Boolean(api), retry: false, refetchOnWindowFocus: false })
+  const list = useQuery({ queryKey: [...key, offset], queryFn: ({ signal }) => api!.list(signal, undefined, offset), enabled: active && Boolean(api), retry: false, refetchOnWindowFocus: false })
   const start = timeInput(from); const end = timeInput(to)
   const draft = start && end ? { dayOfWeek: day, startTime: start, endTime: end, endsNextDay: nextDay } : null
   const canSave = email.trim().toLowerCase().endsWith('@gmail.com') && selected.length > 0 &&
@@ -79,7 +81,7 @@ export function GmailDesignationsPanel({ branches }: { branches: Branch[] }) {
       if (mounted.current) setBusy(false)
     }
   }
-  return <section className="operation-body" aria-label="Designaciones Gmail">
+  return <section hidden={!active} className="operation-body" aria-label="Designaciones Gmail">
     <h2>Acceso por Gmail verificado</h2>
     <p>Asigna rol, sucursales y horario. La persona completa el ingreso con ese Gmail, sin una segunda aprobación.</p>
     {error != null && <ApiErrorState error={error} title="No pudimos completar la operación" />}
@@ -87,6 +89,7 @@ export function GmailDesignationsPanel({ branches }: { branches: Branch[] }) {
     {target === false && <Notice tone="warning">No se pudo leer el registro local de la operación. La lista sigue disponible para verificar designaciones.</Notice>}
     {target && <Notice tone="warning"><p>Hay una operación pendiente de verificar.</p>
       <Button variant="secondary" pending={busy} onClick={() => void run(target, false)}>Consultar operación original</Button></Notice>}
+    {!branches.length && <Notice tone="warning">Se necesita una lista completa de sucursales para autorizar un acceso nuevo. Puedes consultar las designaciones existentes.</Notice>}
     <form onSubmit={event => { event.preventDefault(); if (canSave && !target) void run({ kind: 'issue', id: crypto.randomUUID() }, true) }}>
       <fieldset disabled={busy || target !== null || !api}>
         <legend>Nueva designación</legend>
@@ -111,14 +114,14 @@ export function GmailDesignationsPanel({ branches }: { branches: Branch[] }) {
           <ul>{windows.map((window, index) => <li key={windowLabel(window)}>{windowLabel(window)}
             <Button variant="quiet" onClick={() => setWindows(current => current.filter((_, i) => i !== index))}>Quitar {windowLabel(window)}</Button></li>)}</ul>
         </fieldset>
-        <Button type="submit" disabled={!canSave} pending={busy}>Autorizar acceso por Gmail</Button>
+        <FormFooter><Button type="submit" disabled={!canSave} pending={busy}>Autorizar acceso por Gmail</Button></FormFooter>
       </fieldset>
     </form>
     {list.isLoading && <p role="status">Consultando designaciones…</p>}
     {list.isError && <ApiErrorState error={list.error} title="No pudimos consultar designaciones" retry={() => void list.refetch()} />}
     {list.isSuccess && !list.data.length && <p>No hay designaciones en esta página.</p>}
     {list.isSuccess && <ul>{list.data.map(row => <li key={row.id}>{row.email} · {roleLabels[row.role]} · {
-      { pending: 'Pendiente', expired: 'Vencida', claimed: 'Reclamada', revoked: 'Revocada' }[row.status]}
+      { pending: 'Pendiente', expired: 'Vencida', claimed: 'Reclamada', revoked: 'Revocada' }[row.status]} · Vence <DateText value={row.expiresAt} />
       {(row.status === 'pending' || row.status === 'expired') &&
         <Button variant="secondary" disabled={busy || target !== null} onClick={() => void run({ kind: 'revoke', id: row.id }, true)}>Revocar designación de {row.email}</Button>}
     </li>)}</ul>}

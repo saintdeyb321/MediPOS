@@ -17,6 +17,16 @@ it('loads actual license and entity/branch relationships and disables creation a
   expect(screen.queryByRole('button', { name: 'Nueva sucursal' })).not.toBeInTheDocument(); expect(screen.getByText(/Límite de sucursales de la licencia alcanzado/)).toBeInTheDocument(); expect(fake.writes()).toHaveLength(0)
   expect(screen.queryByRole('button', { name: /Renovar|Activar|Editar|Eliminar/ })).not.toBeInTheDocument()
 })
+it('shows server-observed expiration and disables new fiscal records and branches', async () => {
+  const fake = managementServer()
+  fake.management.license.maxBranches = 5
+  fake.management.license.expiresAt = workspace.access.evaluatedAtUtc
+  mountTransfers(fake, <SettingsPage />)
+  expect(await screen.findByText(/La licencia venció/)).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Nueva sucursal' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Registrar otros datos fiscales' })).toBeDisabled()
+  expect(fake.writes()).toHaveLength(0)
+})
 async function openLegal() { const open = await screen.findByRole('button', { name: 'Registrar otros datos fiscales' }); await waitFor(() => expect(open).toBeEnabled()); fireEvent.click(open) }
 async function prepareLegal() { fireEvent.change(screen.getByRole('textbox', { name: 'Razón social' }), { target: { value: 'Nueva entidad unitaria' } }); fireEvent.change(screen.getByRole('textbox', { name: 'RUC' }), { target: { value: 'UNIT-LEGAL-ONLY' } }) }
 it('sends only backend fields once and uses a valid response to close without redundant reads', async () => {

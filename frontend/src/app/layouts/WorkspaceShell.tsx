@@ -28,7 +28,22 @@ export function WorkspaceShell({ workspace }: { workspace: Workspace }) {
   const module = availableNavigation(workspace.access.role).find(item => item.id === (submodule?.parent ?? relative))
   const parentTo = submodule ? `${workspace.base}/${submodule.parent}` : workspace.base
   const crumbs = [{ label: 'Inicio', to: relative ? workspace.base : undefined }, ...(relative ? [{ label: module?.label ?? 'Módulo', to: submodule ? parentTo : undefined }] : []), ...(submodule ? [{ label: submodule.label }] : [])]
-  useEffect(() => { content.current?.focus({ preventScroll: true }) }, [pathname])
+  useEffect(() => {
+    if (mobile.current?.open) mobile.current.close()
+    content.current?.focus({ preventScroll: true })
+  }, [pathname])
+
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return
+    const desktop = window.matchMedia('(min-width: 1100px)')
+    function closeOnDesktop(event: MediaQueryListEvent) {
+      if (!event.matches || !mobile.current?.open) return
+      mobile.current.close()
+      content.current?.focus({ preventScroll: true })
+    }
+    desktop.addEventListener('change', closeOnDesktop)
+    return () => desktop.removeEventListener('change', closeOnDesktop)
+  }, [])
   useEffect(() => {
     const shortcut = (event: KeyboardEvent) => {
       const target = event.target
@@ -58,7 +73,7 @@ export function WorkspaceShell({ workspace }: { workspace: Workspace }) {
         <WorkspaceNavigation workspace={workspace} activeSection={activeSection} onNavigate={closeMenu} />
       </Dialog>
       <div className="workspace">
-        <WorkspaceHeader workspace={workspace} openMenu={() => mobile.current?.showModal()} />
+        <WorkspaceHeader workspace={workspace} sidebarShowsContext={!collapsed} openMenu={() => mobile.current?.showModal()} />
         <WorkspaceOutboxSync /><main ref={content} id="contenido" tabIndex={-1} className="workspace-main">{submodule && <Breadcrumbs items={crumbs.slice(1)} />}<Outlet /></main>
         {relative !== 'ventas' && <footer className="workspace-footer"><span>MediPOS · Perú</span></footer>}
       </div>

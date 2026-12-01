@@ -17,7 +17,7 @@ export function BranchSelection() {
   const { service } = useRuntime()
   const [params] = useSearchParams()
   const explicit = params.has('elegir')
-  const rows = branches.isSuccess && branches.isFetchedAfterMount && !branches.isFetching ? branches.data : undefined
+  const rows = branches.isSuccess && branches.isFetchedAfterMount ? branches.data : undefined
   const single = !explicit && rows?.length === 1 ? rows[0] : undefined
   const tenantDirectory = useTenantDirectory(session.data)
   const tenantName = tenantDirectory.data?.pages.flatMap(page => page.items).find(t => t.tenantId === tenantId)?.tradingName
@@ -32,21 +32,22 @@ export function BranchSelection() {
   const branchContext = single && verifiedAccess(access.data, session.data, tenantId, single.id)
   const root = `/boticas/${tenantId}`
   if (!valid) return <Notice tone="error">El identificador de botica no es válido.</Notice>
-  if (single && access.isSuccess && access.isFetchedAfterMount && !access.isFetching && access.data.isAllowed && branchContext) {
+  if (single && !branches.isFetching && access.isSuccess && access.isFetchedAfterMount && !access.isFetching && access.data.isAllowed && branchContext) {
     const pending = branchContext.role === 'owner' && hasPendingStructureRecovery(branchContext.userId, branchContext.membershipId, tenantId)
     return <Navigate to={pending ? `${root}/configuracion` : `${root}/sucursales/${single.id}`} replace />
   }
-  if (!explicit && rows?.length === 0 && owner)
+  if (!explicit && !branches.isFetching && rows?.length === 0 && owner)
     return <Navigate to={`${root}/configuracion`} replace />
 
   const back = <BackLink to="/seleccionar-botica?elegir=1">Cambiar botica</BackLink>
   if (branches.isError) return <>{back}<ApiErrorState error={branches.error} retry={() => void branches.refetch()} /></>
-  if (!rows || single && (access.isPending || access.isFetching) || rows.length === 0 && (tenantAccess.isPending || tenantAccess.isFetching))
+  if (!rows || single && (branches.isFetching || access.isPending || access.isFetching) || rows.length === 0 && (branches.isFetching || tenantAccess.isPending || tenantAccess.isFetching))
     return <LoadingState label={single ? 'Verificando acceso a la sucursal…' : 'Buscando tus sucursales…'} />
   return <>
     {back}
     <PageHeader title={single ? 'Acceso a la sucursal' : owner && rows.length ? 'Mis sucursales' : rows.length ? 'Selecciona una sucursal' : 'Sucursales'}
-      description={tenantName} action={owner && rows.length > 0 && <Link className="button primary" to={`${root}/configuracion#sucursales`}>Gestionar sucursales</Link>} />
+      description={tenantName} action={owner && !branches.isFetching && rows.length > 0 && <Link className="button primary" to={`${root}/configuracion#sucursales`}>Gestionar sucursales</Link>} />
+    {!single && branches.isFetching && <p role="status">Actualizando sucursales…</p>}
     {single ? (
       access.isError ? <ApiErrorState error={access.error} retry={() => void access.refetch()} /> :
         <Panel><EmptyState title="Tu acceso está restringido"

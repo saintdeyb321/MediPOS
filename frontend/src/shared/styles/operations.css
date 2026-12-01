@@ -75,6 +75,12 @@
 .report-result { grid-template-columns: minmax(0, 1fr); }
 .report-result > details { min-inline-size: 0; }
 .team-directory .page-toolbar-fields { flex: 0 1 25rem; }
+.operations > .page-heading + .team-directory { margin-top: var(--space-3); }
+.team-directory .data-section-toolbar { padding-block: var(--space-1); }
+@media (max-width: 480px) {
+  .team-directory .task-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .team-directory .task-tabs .button { min-inline-size: 0; padding-inline: var(--space-2); white-space: normal; }
+}
 .data-section .operation-table :is(th, td) { padding-block: var(--space-2); }
 .data-section .operation-table .table-action .button { white-space: nowrap; }
 .report-result { padding-block: var(--space-3); }

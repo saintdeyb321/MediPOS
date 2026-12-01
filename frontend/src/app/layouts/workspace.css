@@ -46,6 +46,8 @@
 .header-context strong { color: var(--text); }
 .workspace-main { flex: 1; padding: var(--space-5) var(--page-gutter); width: 100%; max-width: var(--content-width); margin-inline: auto; }
 .workspace-footer { display: flex; gap: var(--space-4); margin: auto var(--page-gutter) var(--space-4); padding-top: var(--space-4); border-top: 1px solid var(--border); color: var(--text-muted); font-size: var(--text-sm); }
-.mobile-menu-toggle { display: none; }
-@media (max-width: 1099px) { .desktop-sidebar { display: none; } .mobile-menu-toggle { display: inline-flex; } }
+@media (min-width: 1100px) {
+  .header-context-mobile, .workspace-header .mobile-menu-toggle { display: none; }
+}
+@media (max-width: 1099px) { .desktop-sidebar { display: none; } }
 @media (max-width: 740px) { .workspace-main { padding-block: var(--space-3); } .header-location { gap: var(--space-2); } }

@@ -37,7 +37,8 @@ function EmployeesWorkspace() {
   const selected = params.get('employee') ?? ''; const write = useEmployeeWrite(offset)
   const [reviewed, setReviewed] = useState(false)
   const [section, setSection] = useState<'team' | 'invitations' | 'gmail'>(params.has('invitationRequest') || params.has('invitationTarget') ? 'invitations' : 'team')
-  const [invitationOpen, setInvitationOpen] = useState(false); const [drawerOpen, setDrawerOpen] = useState(false)
+  const [invitationOpen, setInvitationOpen] = useState(false)
+  const [drawerOpen, setDrawerOpen] = useState(Boolean(selected) && !write.pending)
   const [tab, setTab] = useState<'profile' | 'branches' | 'schedule' | 'status'>('profile')
   const [task, setTask] = useState<'branches' | 'schedule' | 'status' | null>(null); const [dirty, setDirty] = useState(false)
   const [taskOpen, setTaskOpen] = useState(false)
@@ -50,13 +51,27 @@ function EmployeesWorkspace() {
   const complete = branches.isSuccess && !branches.isError && branches.data.length < 100
   const employee = !employees.isError ? employees.data?.find(row => sameId(row.membershipId, selected)) : undefined
   function select(id: string) { setReviewed(false); setTab('profile'); setDrawerOpen(true); setParams(current => { const next = new URLSearchParams(current); next.set('employee', id); return next }, { replace: true }) }
+  function closeDrawer() {
+    setDrawerOpen(false)
+    if (!write.pending) setParams(current => {
+      const next = new URLSearchParams(current)
+      next.delete('employee')
+      return next
+    }, { replace: true })
+  }
   function page(value: number) { setReviewed(false); setParams(current => { const next = new URLSearchParams(current); next.set('employeePage', String(value)); if (!write.pending) next.delete('employee'); return next }, { replace: true }) }
   function edit(value: 'branches' | 'schedule' | 'status') { setDrawerOpen(false); setDirty(false); setEditSnapshot(employee ?? null); setTask(value); setTaskOpen(true) }
   function closeTask() { setTaskOpen(false); setTask(null); setDirty(false); setEditSnapshot(null) }
   const taskEmployee = editSnapshot ?? employee
   const deactivationVerified = task === 'status' && editSnapshot?.isActive && write.observed?.isActive === false && sameId(write.observed.membershipId, editSnapshot.membershipId) && !write.pending && !write.busy
-  const visibleEmployees = employees.data?.filter(row => row.displayName.toLocaleLowerCase('es-PE').includes(filter.toLocaleLowerCase('es-PE')))
-  return <div className="operations"><PageHeader icon={UsersRound} eyebrow="" title="Personal" action={<Button disabled={!http || write.locked} onClick={() => {
+  const search = filter.trim().toLocaleLowerCase('es-PE')
+  const visibleEmployees = employees.data?.filter(row => row.displayName.toLocaleLowerCase('es-PE').includes(search))
+  const emptyDirectory = employees.isSuccess && !visibleEmployees?.length && (
+    <p role="status" className="loading-strip">{search && employees.data.length ? 'No hay coincidencias en esta página.' : 'No hay empleados en esta página.'}
+      {search && employees.data.length > 0 && <Button variant="quiet" onClick={() => setFilter('')}>Limpiar filtro</Button>}
+    </p>
+  )
+  return <div className="operations"><PageHeader icon={UsersRound} eyebrow="" title="Personal" action={section === 'team' && <Button disabled={!http || write.locked} onClick={() => {
     if (w.session.preauthorizedEmployeeInvitations) setSection('gmail')
     else { setSection('invitations'); setInvitationOpen(true) }
   }}>Invitar integrante</Button>} />
@@ -81,25 +96,26 @@ function EmployeesWorkspace() {
     toolbar={section === 'team' && <PageToolbar actions={<div className="segmented-control" role="group" aria-label="Vista de personal"><Button variant="quiet" aria-pressed={viewMode === 'cards'} onClick={() => setViewMode('cards')}><LayoutGrid size={18} aria-hidden="true" />Tarjetas</Button><Button variant="quiet" aria-pressed={viewMode === 'list'} onClick={() => setViewMode('list')}><List size={18} aria-hidden="true" />Lista</Button></div>}><SearchField label="Filtrar nombres de esta página" value={filter} onChange={event => setFilter(event.target.value)} /></PageToolbar>}
     footer={section === 'team' && <PageControls offset={offset} count={employees.isError ? undefined : employees.data?.length} busy={employees.isFetching || write.busy || Boolean(write.pending)} change={page} />}>
       <EmployeeInvitationsPanel active={section === 'invitations'} createOpen={invitationOpen} onCreateClose={() => setInvitationOpen(false)} onCreateOpen={() => { setSection('invitations'); setInvitationOpen(true) }} />
-      {w.session.preauthorizedEmployeeInvitations && section === 'gmail' && <GmailDesignationsPanel branches={complete ? branches.data : []} />}
+      {w.session.preauthorizedEmployeeInvitations && <GmailDesignationsPanel active={section === 'gmail'} branches={complete ? branches.data : []} />}
       <div hidden={section !== 'team'}>
       {employees.isFetching && <p role="status">Consultando empleados…</p>}
       {employees.isError && <ApiErrorState error={employees.error} title="No pudimos consultar empleados" retry={() => void employees.refetch()} />}
-      {visibleEmployees && !employees.isError && viewMode === 'cards' && <><div className="team-grid">{visibleEmployees.map(row => <article className="team-card" key={row.membershipId}>
+      {emptyDirectory}
+      {visibleEmployees && visibleEmployees.length > 0 && !employees.isError && viewMode === 'cards' && <div className="team-grid">{visibleEmployees.map(row => <article className="team-card" key={row.membershipId}>
         <div className="operation-actions"><span className="member-avatar"><UserRound size={24} aria-hidden="true" /></span><div><h3>{row.displayName}</h3><p className="data-caption">{roleLabels[row.role]}{sameId(row.membershipId, w.access.membershipId) ? ' · Tu membresía' : ''}</p></div><Badge tone={row.isActive ? 'success' : 'neutral'}>{row.isActive ? 'Activo' : 'Inactivo'}</Badge></div>
         <div className="member-assignment"><MapPin size={18} aria-hidden="true" /><div><strong>Sucursales asignadas</strong>{row.branchIds.length ? <div className="member-badges">{row.branchIds.map(id => <Badge key={id} tone="info">{branches.data?.find(branch => sameId(branch.id, id))?.name ?? 'No disponible en consulta'}</Badge>)}</div> : <p>Sin asignaciones registradas</p>}</div></div>
         <div className="member-assignment"><Clock3 size={18} aria-hidden="true" /><div><strong>Horario · Lima</strong><p>{row.schedule.length ? `${row.schedule.length} ventanas configuradas · consulta el detalle` : row.role === 'owner' ? 'Excepción de horario de Owner' : 'Sin horario: no habilita operaciones'}</p></div></div>
         <Button variant="secondary" disabled={write.busy || Boolean(write.pending && !sameId(row.membershipId, write.targetId))} onClick={() => select(row.membershipId)}>Ver integrante y accesos</Button>
-      </article>)}</div>{!visibleEmployees.length && <p className="loading-strip">No hay integrantes para el filtro de esta página.</p>}</>}
-      {employees.data && !employees.isError && viewMode === 'list' && <div className="operation-table" role="region" aria-label="Directorio del personal" tabIndex={0}><table><thead><tr><th>Integrante</th><th>Rol / estado</th><th>Sucursales asignadas</th><th>Horarios</th><th>Acción</th></tr></thead><tbody>{visibleEmployees?.map(row => <tr key={row.membershipId}>
+      </article>)}</div>}
+      {visibleEmployees && visibleEmployees.length > 0 && !employees.isError && viewMode === 'list' && <div className="operation-table" role="region" aria-label="Directorio del personal" tabIndex={0}><table><thead><tr><th scope="col">Integrante</th><th scope="col">Rol / estado</th><th scope="col">Sucursales asignadas</th><th scope="col">Horarios</th><th scope="col" className="table-action">Acción</th></tr></thead><tbody>{visibleEmployees.map(row => <tr key={row.membershipId}>
         <td>{row.displayName}{sameId(row.membershipId, w.access.membershipId) && <strong> · Tú</strong>}</td><td>{roleLabels[row.role]}<br /><Badge tone={row.isActive ? 'success' : 'neutral'}>{row.isActive ? 'Activo' : 'Inactivo'}</Badge></td>
         <td>{row.branchIds.length ? <ul>{row.branchIds.map(id => <li key={id}>{branches.data?.find(branch => sameId(branch.id, id))?.name ?? 'Sucursal no disponible en la consulta'}</li>)}</ul> : 'Sin asignaciones registradas'}</td>
         <td>{row.schedule.length ? `${row.schedule.length} ventanas · ver detalle` : 'Sin horario configurado'}</td>
-        <td><Button variant="quiet" disabled={write.busy || Boolean(write.pending && !sameId(row.membershipId, write.targetId))} aria-label={`Ver ${row.displayName}`} onClick={() => select(row.membershipId)}>Ver</Button></td>
-      </tr>)}</tbody></table>{!employees.data.length && <p>No hay empleados en esta página.</p>}</div>}
+        <td className="table-action"><Button variant="quiet" disabled={write.busy || Boolean(write.pending && !sameId(row.membershipId, write.targetId))} aria-label={`Ver ${row.displayName}`} onClick={() => select(row.membershipId)}>Ver</Button></td>
+      </tr>)}</tbody></table></div>}
       </div>
     </DataSection>
-    <Drawer open={drawerOpen && Boolean(employee)} title={employee ? employee.displayName : 'Detalle del integrante'} onClose={() => setDrawerOpen(false)}>
+    <Drawer open={section === 'team' && drawerOpen && Boolean(employee)} title={employee ? employee.displayName : 'Detalle del integrante'} onClose={closeDrawer}>
     {employee && <div className="operation-body"><p>{roleLabels[employee.role]} · {employee.isActive ? 'Activo' : 'Inactivo'}</p>
       <nav className="task-tabs" aria-label="Ficha del integrante">{([['profile', 'Perfil'], ['branches', 'Sucursales'], ['schedule', 'Horarios'], ['status', 'Estado']] as const).map(([id, label]) => <Button key={id} variant="quiet" aria-pressed={tab === id} onClick={() => setTab(id)}>{label}</Button>)}</nav>
       {sameId(employee.userId, w.session.userId) && <Notice>Estás modificando tu propia membresía. Se cancelará el contexto almacenado y se volverá a verificar el acceso antes de continuar operando.</Notice>}
