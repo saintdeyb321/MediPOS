@@ -74,22 +74,33 @@ public sealed partial class CashPilotTests
             Assert.Equal(2, envelope.GetProperty("schemaVersion").GetInt32());
             attempts.Enqueue((envelope.GetProperty("eventId").GetGuid(), envelope.GetProperty("payloadHash").GetString()!));
         };
+        trace.Enter("PWA_POS_REPLAY_ARM");
         await DropFirstResponseAsync(page, endpoint, 200, "b02-offline-ack-lost");
         var responseTask = page.WaitForResponseAsync(response => response.Url == endpoint && response.Request.Method == "POST");
+        trace.Enter("PWA_POS_REPLAY_RECONNECT");
         await browser.SetOfflineAsync(false);
+        trace.Enter("PWA_POS_REPLAY_POST");
         var upstream = await responseTask;
+        trace.Http(upstream.Status);
         Assert.Equal(200, upstream.Status);
+        trace.Enter("PWA_POS_REPLAY_RECEIPT");
         var accept = Assert.Single((await upstream.JsonAsync())!.Value.GetProperty("results").EnumerateArray());
         Assert.Equal("accepted", accept.GetProperty("status").GetString());
         var saleId = accept.GetProperty("resultReferenceId").GetGuid();
+        trace.Enter("PWA_POS_REPLAY_ACK");
         await page.WaitForFunctionAsync("() => sessionStorage.getItem('b02-offline-ack-lost') === 'true'");
-        await GoToAsync(page, workspace + "/sincronizacion");
+        trace.Enter("PWA_POS_REPLAY_SYNC_PAGE");
+        await GoToAsync(page, workspace + "/sincronizacion", trace.Http);
         // A manual consultation is also safe if the automatic backoff has not finished.
+        trace.Enter("PWA_POS_REPLAY_RECONCILE");
         await Button(page, "Conciliar pendientes originales").ClickAsync();
+        trace.Enter("PWA_POS_REPLAY_ACCEPTED");
         await Expect(page.GetByRole(AriaRole.Cell, new() { Name = "Aceptada por el servidor", Exact = true })).ToBeVisibleAsync(new() { Timeout = 20_000 });
+        trace.Enter("PWA_POS_REPLAY_ATTEMPTS");
         Assert.True(attempts.Count >= 2);
         Assert.True(attempts.TryPeek(out var original));
         Assert.All(attempts, attempt => Assert.Equal(original, attempt));
+        trace.Enter("PWA_POS_REPLAY_TICKET");
         await page.GetByRole(AriaRole.Link, new() { Name = "Consultar venta y ticket con conexión", Exact = true }).ClickAsync();
         await Expect(page.GetByRole(AriaRole.Article, new() { Name = "Ticket interno" })).ToContainTextAsync("CONFIRMADA");
 

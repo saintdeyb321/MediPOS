@@ -46,8 +46,11 @@ class EvidenceTests(unittest.TestCase):
         safe = ["B02 DIAG PWA_POS_SESSION_NAVIGATION HTTP 200",
                 "B02 DIAG PWA_POS_SESSION_CONTROL FAIL ASSERT",
                 "B02 DIAG PWA_POS_AUTH_CSRF HTTP 403",
-                "B02 DIAG PWA_POS_AUTH_SESSION HTTP 204"]
-        unsafe = ["B02 DIAG PWA_POS_AUTH_CSRF HTTP 403 https://private.invalid", "B02 DIAG PWA_POS_AUTH_TOKEN START"]
+                "B02 DIAG PWA_POS_AUTH_SESSION HTTP 204",
+                "B02 DIAG PWA_POS_REPLAY_POST HTTP 429",
+                "B02 DIAG PWA_POS_REPLAY_RECONCILE FAIL BROWSER"]
+        unsafe = ["B02 DIAG PWA_POS_AUTH_CSRF HTTP 403 https://private.invalid", "B02 DIAG PWA_POS_AUTH_TOKEN START",
+                  "B02 DIAG PWA_POS_REPLAY_EVENTID START", "B02 DIAG PWA_POS_REPLAY_POST HTTP 200 payload"]
         markers, failure = inspect(report(lines + safe + unsafe), SHA, "pwa", 1)
         self.assertEqual("EXECUTOR_FAILED", failure)
         self.assertTrue(all(line[4:] in markers for line in safe))

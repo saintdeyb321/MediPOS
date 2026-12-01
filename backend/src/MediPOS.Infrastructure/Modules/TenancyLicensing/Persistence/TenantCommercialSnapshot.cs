@@ -24,8 +24,9 @@ internal sealed partial class TenantStructureSnapshotReader
         ["licenses"] = "id tenant_id created_at expires_at max_branches starts_at status",
         ["license_changes"] = "id tenant_id kind license_id occurred_at new_expires_at new_max_branches new_starts_at new_status previous_expires_at previous_max_branches previous_starts_at previous_status",
         ["legal_entities"] = "id tenant_id created_at legal_name ruc",
+        ["memberships"] = "id tenant_id created_at is_active role",
         ["branches"] = "id tenant_id created_at is_main_hub legal_entity_id name",
-        ["business_products"] = "id tenant_id barcode brand_or_laboratory created_at internal_code is_active name product_type retail_price wholesale_price",
+        ["business_products"] = "id tenant_id barcode brand_or_laboratory category_id created_at global_product_id internal_code is_active name product_type retail_price wholesale_price",
         ["product_units"] = "id tenant_id business_product_id conversion_to_base is_active is_base_unit name retail_price_per_presentation wholesale_price_mode wholesale_price_per_presentation",
         ["suppliers"] = "id tenant_id created_at is_active name ruc",
         ["purchases"] = "id tenant_id branch_id confirmed_at created_at document_reference status supplier_id",
@@ -35,9 +36,9 @@ internal sealed partial class TenantStructureSnapshotReader
         ["inventory_lots"] = "id tenant_id batch_number branch_id business_product_id created_at expiration_date quantity_available_base source_opening_line_id source_purchase_line_id source_transfer_lot_allocation_id",
         ["stock_movements"] = "id tenant_id branch_id business_product_id inventory_lot_id movement_type occurred_at quantity_delta_base reverses_stock_movement_id source_purchase_line_id source_sale_line_id source_transfer_lot_allocation_id",
         ["branch_product_stock_thresholds"] = "id tenant_id branch_id business_product_id minimum_stock_base updated_at",
-        ["cash_sessions"] = "id tenant_id branch_id cash_difference closed_at counted_cash_amount expected_cash_amount opened_at opening_amount status",
+        ["cash_sessions"] = "id tenant_id branch_id cash_difference closed_at counted_cash_amount expected_cash_amount membership_id opened_at opening_amount status",
         ["cash_transfers"] = "id tenant_id amount destination_branch_id destination_cash_session_id dispatched_at received_at source_branch_id source_cash_session_id status",
-        ["sales"] = "id tenant_id branch_id cash_session_id commission_entry_count confirmed_at created_at status total_amount updated_at voided_at",
+        ["sales"] = "id tenant_id branch_id cash_session_id commission_entry_count confirmed_at created_at seller_membership_id status total_amount updated_at voided_at",
         ["sale_lines"] = "id tenant_id base_quantity business_product_id conversion_to_base_snapshot line_total presentation_price_version price_kind product_name_snapshot product_unit_id_snapshot quantity sale_id unit_name_snapshot unit_price_snapshot",
         ["sale_payments"] = "id tenant_id amount method sale_id",
         ["sale_payment_reversals"] = "id tenant_id amount method occurred_at sale_id sale_payment_id",
@@ -46,11 +47,11 @@ internal sealed partial class TenantStructureSnapshotReader
         ["transfer_lines"] = "id tenant_id business_product_id conversion_to_base_snapshot product_unit_id_snapshot requested_base_quantity requested_quantity transfer_id unit_name_snapshot",
         ["transfer_lot_allocations"] = "id tenant_id batch_number_snapshot business_product_id created_at destination_branch_id dispatched_quantity_base expiration_date_snapshot received_quantity_base source_branch_id source_inventory_lot_id source_opening_line_id source_purchase_line_id transfer_id transfer_line_id",
         ["commission_rules"] = "id tenant_id business_product_id created_at deactivated_at is_active rule_type valid_from valid_until value",
-        ["commission_entries"] = "id tenant_id amount business_product_id commission_rule_id entry_type occurred_at reverses_commission_entry_id rule_type_snapshot rule_value_snapshot sale_id sale_line_id",
+        ["commission_entries"] = "id tenant_id amount business_product_id commission_rule_id entry_type occurred_at reverses_commission_entry_id rule_type_snapshot rule_value_snapshot sale_id sale_line_id seller_membership_id",
         ["tenant_commission_settings"] = "tenant_id is_enabled updated_at",
         ["audit_logs"] = "id tenant_id action entity_id entity_type occurred_at",
         ["electronic_document_series"] = "id tenant_id code created_at_utc document_type is_active legal_entity_id next_number profile updated_at_utc",
-        ["electronic_documents"] = "id tenant_id branch_id created_at_utc currency document_number document_type legal_entity_id sale_id sequential_number series_code series_id status submitted_at_utc total updated_at_utc",
+        ["electronic_documents"] = "id tenant_id branch_id created_at_utc currency document_number document_type legal_entity_id requested_by_membership_id sale_id seller_membership_id sequential_number series_code series_id status submitted_at_utc total updated_at_utc",
         ["electronic_document_attempts"] = "id tenant_id document_id error_code finished_at_utc number outcome phase started_at_utc",
         ["supplier_ubl_imports"] = "id tenant_id branch_id correlative currency_code declared_total document_type imported_at_utc issue_date legal_entity_id original_document_id original_line_count related_purchase_id review_completed_at_utc series status supplier_approved supplier_id supplier_ruc xml_checksum_sha256",
         ["supplier_ubl_import_lines"] = "id tenant_id approved_conversion_to_base approved_unit_cost approved_unit_name business_product_id documentary_quantity documentary_unit import_id line_amount line_number product_unit_id received_quantity review_status tax unit_price",
@@ -60,6 +61,9 @@ internal sealed partial class TenantStructureSnapshotReader
     private const int ByteBudget = TenantCommercialExport.MaximumArchiveBytes - 256 * 1024;
     private static readonly byte[] Newline = [(byte)'\n'];
     private static readonly JsonSerializerOptions ManifestJson = new(JsonSerializerDefaults.Web);
+    private static readonly string[] Exclusions =
+        ["global_identities", "authentication_material", "private_contact_fields", "raw_audit_payloads", "raw_fiscal_documents",
+         "sync_transport", "internal_receipts_and_custody"];
 
     public async Task<byte[]> ReadCommercialAsync(TenantExportKey key, CancellationToken token)
     {
@@ -91,7 +95,7 @@ internal sealed partial class TenantStructureSnapshotReader
                 var order = string.Join(", ", table.PrimaryKey.Columns.Select(column => Quote(column.Name)));
                 await using var command = new NpgsqlCommand($"""
                     SELECT row_to_json(projected)::text FROM (
-                        SELECT {fields} FROM public.{Quote(pair.Key)}
+                        SELECT {fields}{ActorMembershipField(pair.Key)} FROM public.{Quote(pair.Key)}
                         WHERE tenant_id=@tenant ORDER BY {order} LIMIT {MaxRowsPerCommercialTable + 1}
                     ) projected
                     """, connection, transaction);
@@ -113,16 +117,30 @@ internal sealed partial class TenantStructureSnapshotReader
                     await member.WriteAsync(encoded, token).ConfigureAwait(false);
                     await member.WriteAsync(Newline, token).ConfigureAwait(false);
                 }
-                digests.Add(new(filename, count, Convert.ToHexString(hash.GetHashAndReset()), pair.Value));
+                var columns = pair.Key == "audit_logs" ? [.. pair.Value, "actor_membership_id"] : pair.Value;
+                digests.Add(new(filename, count, Convert.ToHexString(hash.GetHashAndReset()), columns));
             }
 
             if (digests[0].Rows != 1) throw new InvalidOperationException("Export tenant root is absent.");
             await ValidateRelationsAsync(relations, key.TenantId, connection, transaction, token).ConfigureAwait(false);
+            using var totals = await ReadLedgerTotalsAsync(key.TenantId, connection, transaction, token).ConfigureAwait(false);
             await using var manifest = Entry(archive, "manifest.json").Open();
             await JsonSerializer.SerializeAsync(manifest, new
             {
-                format = "medipos.tenant.commercial", version = 2, key.TenantId, key.RequestId, numericEncoding = "exact PostgreSQL JSON numeric",
-                tables = digests, relations
+                format = "medipos.tenant.commercial",
+                version = 2,
+                key.TenantId,
+                key.RequestId,
+                numericEncoding = "exact PostgreSQL JSON numeric",
+                tables = digests,
+                reconciliation = totals.RootElement,
+                relations = relations.Append(new("audit_logs", ["tenant_id", "actor_membership_id"], "memberships", ["tenant_id", "id"])),
+                externalReferences = new[]
+                {
+                    new { table = "business_products", column = "category_id", target = "categories" },
+                    new { table = "business_products", column = "global_product_id", target = "global_products" },
+                },
+                exclusions = Exclusions
             }, ManifestJson, token).ConfigureAwait(false);
         }
         await snapshot.CommitAsync(token).ConfigureAwait(false);
@@ -148,6 +166,7 @@ internal sealed partial class TenantStructureSnapshotReader
     private static async Task ValidateRelationsAsync(RelationalExportLink[] relations, Guid tenantId, NpgsqlConnection connection,
         NpgsqlTransaction transaction, CancellationToken token)
     {
+        if (relations.Length == 0) throw new InvalidOperationException("Export relationship inventory is empty.");
         var checks = relations.Select(link =>
         {
             var present = string.Join(" AND ", link.SourceColumns.Select(column => $"s.{Quote(column)} IS NOT NULL"));
@@ -161,6 +180,28 @@ internal sealed partial class TenantStructureSnapshotReader
         if (await command.ExecuteScalarAsync(token).ConfigureAwait(false) is not true)
             throw new ApplicationErrorException(new("export.snapshot_invalid", ErrorCategory.Conflict, "Export relations are inconsistent."));
     }
+
+    private static async Task<JsonDocument> ReadLedgerTotalsAsync(Guid tenantId, NpgsqlConnection connection,
+        NpgsqlTransaction transaction, CancellationToken token)
+    {
+        await using var command = new NpgsqlCommand("""
+            SELECT json_build_object(
+                'confirmedSales', (SELECT coalesce(sum(total_amount),0) FROM public.sales WHERE tenant_id=@tenant AND status='confirmed'),
+                'netPayments', (SELECT coalesce(sum(amount),0) FROM public.sale_payments WHERE tenant_id=@tenant)
+                    - (SELECT coalesce(sum(amount),0) FROM public.sale_payment_reversals WHERE tenant_id=@tenant),
+                'netCommissions', (SELECT coalesce(sum(amount),0) FROM public.commission_entries WHERE tenant_id=@tenant)
+            )::text
+            """, connection, transaction);
+        command.Parameters.AddWithValue("tenant", tenantId);
+        var totals = (string?)await command.ExecuteScalarAsync(token).ConfigureAwait(false) ??
+            throw new InvalidOperationException("Export ledger totals are absent.");
+        return JsonDocument.Parse(totals);
+    }
+
+    private static string ActorMembershipField(string table) => table == "audit_logs" ? """
+        , (SELECT m.id FROM public.memberships m WHERE m.tenant_id=audit_logs.tenant_id AND m.user_id=audit_logs.actor_id
+           ORDER BY m.created_at, m.id LIMIT 1) AS actor_membership_id
+        """ : string.Empty;
 
     private static string Quote(string identifier) => '"' + identifier.Replace(new string('"', 1), new string('"', 2), StringComparison.Ordinal) + '"';
     private sealed record TableDigest(string File, int Rows, string Sha256, string[] Columns);

@@ -3,13 +3,14 @@ using System.Text.Json;
 using MediPOS.Application.Errors;
 using MediPOS.Application.Modules.IdentityAccess.Authentication;
 using MediPOS.Application.Modules.IdentityAccess.OperationalAccess;
-using MediPOS.Domain.Modules.Catalog;
-using Microsoft.AspNetCore.DataProtection;
-using Microsoft.EntityFrameworkCore;
 using MediPOS.Application.Modules.TenancyLicensing;
+using MediPOS.Domain.Modules.Catalog;
 using MediPOS.Domain.Modules.IdentityAccess;
 using MediPOS.IntegrationTests.Modules.IdentityAccess;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
 
 namespace MediPOS.IntegrationTests.Modules.TenancyLicensing;
 
@@ -92,6 +93,23 @@ public sealed class TenantStructureExportPersistenceTests(PostgreSqlFixture fixt
         await Assert.ThrowsAsync<ApplicationErrorException>(() => Download(key with { ActorId = foreign.UserId }, false));
 
         using var archive = new ZipArchive(new MemoryStream(original));
+        await using (var manifestStream = archive.GetEntry("manifest.json")!.Open())
+        {
+            using var manifest = await JsonDocument.ParseAsync(manifestStream, cancellationToken: Token);
+            Assert.Equal(2, manifest.RootElement.GetProperty("version").GetInt32());
+            Assert.Contains(manifest.RootElement.GetProperty("exclusions").EnumerateArray(), value => value.GetString() == "global_identities");
+            Assert.Contains(manifest.RootElement.GetProperty("externalReferences").EnumerateArray(), value =>
+                value.GetProperty("column").GetString() == "global_product_id");
+            Assert.Contains(manifest.RootElement.GetProperty("relations").EnumerateArray(), value =>
+                value.GetProperty("source").GetString() == "audit_logs" && value.GetProperty("target").GetString() == "memberships");
+        }
+        await using (var membershipStream = archive.GetEntry("memberships.jsonl")!.Open())
+        using (var membershipReader = new StreamReader(membershipStream))
+        using (var membership = JsonDocument.Parse((await membershipReader.ReadLineAsync(Token))!))
+        {
+            Assert.Equal(own.MembershipId, membership.RootElement.GetProperty("id").GetGuid());
+            Assert.False(membership.RootElement.TryGetProperty("user_id", out _));
+        }
         await using var rows = archive.GetEntry("business_products.jsonl")!.Open();
         using var lines = new StreamReader(rows);
         using var json = JsonDocument.Parse((await lines.ReadLineAsync(Token))!);
@@ -102,6 +120,31 @@ public sealed class TenantStructureExportPersistenceTests(PostgreSqlFixture fixt
         Assert.Null(archive.GetEntry("tenant_export_artifacts.jsonl"));
         await using var check = fixture.CreateContext(own.TenantId);
         Assert.Equal(1, await check.Database.SqlQuery<long>($"SELECT count(*) AS \"Value\" FROM public.tenant_export_artifacts WHERE tenant_id={own.TenantId}").SingleAsync(Token));
+
+        await using (var overwrite = await check.Database.BeginTransactionAsync(Token))
+        {
+            var denied = await Assert.ThrowsAsync<PostgresException>(() => check.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE public.tenant_export_artifacts SET protected_content={new byte[] { 1 }} WHERE tenant_id={own.TenantId}", Token));
+            Assert.Equal(PostgresErrorCodes.CheckViolation, denied.SqlState);
+            await overwrite.RollbackAsync(Token);
+        }
+
+        var orphan = Guid.NewGuid();
+        await using (var incomplete = await check.Database.BeginTransactionAsync(Token))
+        {
+            var changed = await check.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO public.tenant_export_artifacts(tenant_id, slot, branch_id, actor_id, request_id, expires_at, protected_content)
+                VALUES ({own.TenantId}, 2, {own.BranchId}, {own.UserId}, {orphan}, {now.AddHours(1)}, {new byte[] { 1 }})
+                """, Token);
+            Assert.Equal(1, changed);
+            var denied = await Assert.ThrowsAsync<PostgresException>(() => incomplete.CommitAsync(Token));
+            Assert.Equal(PostgresErrorCodes.ForeignKeyViolation, denied.SqlState);
+        }
+        await using var persisted = fixture.CreateContext(own.TenantId);
+        Assert.Equal(0, await persisted.Database.SqlQuery<long>($"""
+            SELECT count(*) AS "Value" FROM public.tenant_export_artifacts WHERE request_id={orphan}
+            """).SingleAsync(Token));
+        Assert.Equal(original, await Download(key, false));
     }
 
     private async Task<Guid> AddProductAsync(Guid tenant, Guid category, decimal price, DateTimeOffset now)

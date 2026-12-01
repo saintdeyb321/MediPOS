@@ -165,6 +165,10 @@ public static class RecoveryWorkflow
             runtime.PendingVerifications,
             PendingOperations = pending,
             RegressionSuite = "PENDING_EXTERNAL_EXECUTION",
+            RetirementRegistry = "NOT_RECONCILED",
+            PendingOperationsReconciliation = "NOT_COMPLETED",
+            ExternalEffects = "KEEP_DISABLED",
+            TrafficCutover = "BLOCKED",
             ProductionRecovery = "NOT_AUTHORIZED"
         };
 

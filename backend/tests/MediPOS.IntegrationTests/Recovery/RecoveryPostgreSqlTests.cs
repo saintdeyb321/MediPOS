@@ -283,6 +283,70 @@ public sealed class RecoveryPostgreSqlTests(PostgreSqlFixture fixture)
         Assert.Equal(originalReads, await RecoveryInspection.StringsAsync(owner, null, reads, Token));
     }
 
+    [Fact]
+    public async Task Upgrade47To48PreservesHistoryAndCreatesEmptyCustodyWithoutRuntimeGrants()
+    {
+        const string source = RecoveryMigrationIntegrity.NotificationResolutionGrants47;
+        const string target = RecoveryMigrationIntegrity.ExportCustody48;
+        await using var harness = await CreateAsync(0, throughMigration: source);
+        await using var owner = new NpgsqlConnection(harness.OwnerConnection);
+        await owner.OpenAsync(Token);
+        var before = await RecoveryWorkflow.InspectAsync(owner, current: false, Token);
+        Assert.Equal(source, before.Migrations.Last());
+        await MigrateFixtureAsync(harness, target);
+        var upgraded = await RecoveryWorkflow.InspectAsync(owner, current: true, Token);
+        Assert.Equal(before.Migrations.Append(target), upgraded.Migrations);
+        Assert.Equal("ALL_EXISTING_TABLES_47_TO_48", RecoveryMigrationIntegrity.Verify(before, upgraded));
+        Assert.Equal(0L, upgraded.Tables["tenant_export_artifacts"].Rows);
+        await RecoveryDatabaseGuard.RequireAsync(owner, """
+            SELECT c.relrowsecurity AND c.relforcerowsecurity
+                AND NOT has_table_privilege('medipos_test_runtime', c.oid, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE')
+                AND NOT has_any_column_privilege('medipos_test_runtime', c.oid, 'INSERT,UPDATE')
+                AND EXISTS (SELECT 1 FROM pg_constraint f WHERE f.conrelid=c.oid AND f.contype='f'
+                    AND f.confrelid='public.tenant_operation_receipts'::regclass AND f.condeferrable AND f.condeferred)
+            FROM pg_class c WHERE c.oid='public.tenant_export_artifacts'::regclass
+            """, Token);
+        await Assert.ThrowsAsync<NotSupportedException>(() => MigrateFixtureAsync(harness, source));
+        RecoveryInspection.Compare(upgraded, await RecoveryWorkflow.InspectAsync(owner, current: true, Token));
+    }
+
+    [Fact]
+    public async Task RetirementInventoryOnCurrentSyntheticSchemaPreservesGlobalObjectsAndBlocksImmutableHistory()
+    {
+        await using var harness = await CreateAsync(0);
+        await using var owner = new NpgsqlConnection(harness.OwnerConnection);
+        await owner.OpenAsync(Token);
+        var before = await RecoveryWorkflow.InspectAsync(owner, current: true, Token);
+        var scoped = await RecoveryInspection.StringsAsync(owner, null, RecoveryInspection.TenantPrivateTablesQuery, Token);
+        string[] preserved = ["__EFMigrationsHistory", "users", "categories", "global_products", "medicine_profiles",
+            "official_catalog_curations", "official_catalog_import_batches", "official_catalog_platform_audits",
+            "official_catalog_publications", "official_catalog_refreshes", "official_catalog_revisions",
+            "official_catalog_staging_rows", "official_catalog_version_history"];
+        var references = await RecoveryInspection.StringsAsync(owner, null, """
+            SELECT c.relname || ':' || p.relname FROM pg_constraint f
+            JOIN pg_class c ON c.oid=f.conrelid JOIN pg_class p ON p.oid=f.confrelid
+            JOIN pg_namespace n ON n.oid=c.relnamespace
+            WHERE f.contype='f' AND n.nspname='public'
+            """, Token);
+        var guarded = await RecoveryInspection.StringsAsync(owner, null, """
+            SELECT c.relname FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid
+            JOIN pg_namespace n ON n.oid=c.relnamespace
+            WHERE n.nspname='public' AND NOT t.tgisinternal AND (t.tgtype & 8) <> 0 AND t.tgenabled <> 'D'
+            """, Token);
+        var review = TenantRetirementDryRun.Inspect(scoped.Concat(["tenants", "platform_tenant_creation_requests"]), preserved,
+            before.Tables.Keys, references.Select(value =>
+            {
+                var edge = value.Split(':', 2);
+                return new RetirementForeignKey(edge[0], edge[1]);
+            }), guarded);
+        Assert.Contains("users", review.Preserved);
+        Assert.DoesNotContain("users", review.LeafFirst);
+        Assert.Contains("IMMUTABLE_OR_GUARDED:tenant_operation_receipts", review.Blockers);
+        Assert.DoesNotContain(review.Blockers, blocker => blocker.StartsWith("UNCLASSIFIED_TABLE:", StringComparison.Ordinal));
+        Assert.False(review.ExecutionEnabled);
+        RecoveryInspection.Compare(before, await RecoveryWorkflow.InspectAsync(owner, current: true, Token));
+    }
+
     private static Task<string[]> ReadLotOriginsAsync(NpgsqlConnection owner, bool upgraded) =>
         RecoveryInspection.StringsAsync(owner, null, upgraded
             ? "SELECT (to_jsonb(l) - 'source_opening_line_id')::text FROM public.inventory_lots l ORDER BY l.id"

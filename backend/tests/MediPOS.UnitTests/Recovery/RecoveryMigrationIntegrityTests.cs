@@ -131,16 +131,21 @@ public sealed class RecoveryMigrationIntegrityTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void AlertUpgradeRequiresLegacyPayloadAndExactOriginalReadHistory(bool correctionApplied)
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void AlertUpgradeRequiresLegacyPayloadAndExactOriginalReadHistory(int additiveTail)
     {
         var (before, after) = Snapshots();
         after = after with
         {
-            Migrations = correctionApplied
-                ? [.. before.Migrations, RecoveryMigrationIntegrity.NotificationEpisodes46, RecoveryMigrationIntegrity.NotificationResolutionGrants47]
-                : [.. before.Migrations, RecoveryMigrationIntegrity.NotificationEpisodes46],
+            Migrations = additiveTail switch
+            {
+                0 => [.. before.Migrations, RecoveryMigrationIntegrity.NotificationEpisodes46],
+                1 => [.. before.Migrations, RecoveryMigrationIntegrity.NotificationEpisodes46, RecoveryMigrationIntegrity.NotificationResolutionGrants47],
+                _ => [.. before.Migrations, RecoveryMigrationIntegrity.NotificationEpisodes46, RecoveryMigrationIntegrity.NotificationResolutionGrants47,
+                    RecoveryMigrationIntegrity.ExportCustody48],
+            },
         };
         var legacy = new TableDigest(2, new string('A', 64));
         before.Tables["notifications"] = legacy;
@@ -152,6 +157,26 @@ public sealed class RecoveryMigrationIntegrityTests
         Assert.Equal("HISTORIES_AND_LEGACY_NOTIFICATION_PAYLOAD", RecoveryMigrationIntegrity.Verify(before, after, legacy));
         after.Tables["notification_read_states"] = new(1, new string('D', 64));
         Assert.Throws<InvalidOperationException>(() => RecoveryMigrationIntegrity.Verify(before, after, legacy));
+    }
+
+    [Fact]
+    public void CustodyUpgradeRequiresEmptyStorageAndEveryOriginalTableUnchanged()
+    {
+        var (before, after) = Snapshots();
+        before = before with { Migrations = [RecoveryMigrationIntegrity.NotificationResolutionGrants47] };
+        after = after with
+        {
+            Migrations = [.. before.Migrations, RecoveryMigrationIntegrity.ExportCustody48],
+            Tables = new(before.Tables, StringComparer.Ordinal),
+        };
+        after.Tables["tenant_export_artifacts"] = new(0, new string('A', 64));
+        Assert.Equal("ALL_EXISTING_TABLES_47_TO_48", RecoveryMigrationIntegrity.Verify(before, after));
+        after.Tables["tenant_export_artifacts"] = after.Tables["tenant_export_artifacts"] with { Rows = 1 };
+        Assert.Throws<InvalidOperationException>(() => RecoveryMigrationIntegrity.Verify(before, after));
+        after.Tables["tenant_export_artifacts"] = after.Tables["tenant_export_artifacts"] with { Rows = 0 };
+        before.Tables["business_products"] = new(1, new string('B', 64));
+        after.Tables["business_products"] = new(1, new string('C', 64));
+        Assert.Throws<InvalidOperationException>(() => RecoveryMigrationIntegrity.Verify(before, after));
     }
 
     [Fact]

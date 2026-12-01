@@ -861,3 +861,26 @@ Candidato local MB04 sobre `5cd2f8a741cf91482c28e9c4e327d0f7cd052355`, sin atrib
 | D1 | Guarda de backup incluye permisos efectivos de columna. Recovery comprueba identidad de la función global opcional y conserva huellas de esquema/datos. Regresión aislada de UPDATE por columna compilada. | PostgreSQL backup/restore, cifrado y reconciliación de propiedad tras restore NOT_RUN. |
 
 Build solución, E2E y frontend, formato .NET focalizado, ESLint focalizado, 110 pruebas .NET, 10 Python y diff check PASS. Primera ejecución de plataforma 29/30 con timeout de espera del botón de revocación. Ejecución aislada de indicadores y ambos casos de invitación 3/3 PASS, 27 casos fuera del filtro; el timeout inicial permanece registrado. Sin instalación, aprovisionamiento operativo, publicación ni activación.
+
+## RUN-51 · Cierre backend diferencial
+
+Base publicada `142bab2283f1bd9704b1a0e43002a2422fa37ede`; el candidato de esta entrega incluye cambios locales. B-02 [46671501338](https://github.com/saintdeyb321/MediPOS/actions/runs/46671501338), job PWA 142727665635, PostgreSQL 18.7 y build `d88f3d75f061ffe65fbf015b71912646a7578badd0ac801bdb02bcc4f2e8e91d`. Legacy/direct/pricing/opening/access PASS. PWA alcanzó control (401 de aislamiento), precaché, fallback, sesión (204), caja, preparación y cola. `PWA_POS_REPLAY FAIL BROWSER`; la aserción no está en la evidencia. El candidato delimita reconexión, POST, recibo, acuse, conciliación, intentos y ticket. El allowlist nuevo pasó 10 verificaciones Python tras RED focal, sin cambiar los criterios del XML.
+
+R/A/C1/C2 publicados: el build local de la base y 48 pruebas .NET focalizadas pasaron. C1 local añade 36 proyecciones con relaciones de actor local, referencias externas, exclusiones declaradas y tres netos exactos de origen. La regresión PostgreSQL añade rechazo de sobrescritura vigente, una FK diferida que impide un commit huérfano y relectura del ZIP original. El dry-run de retiro ordena dependencias e impide ejecución; el fixture previsto se compara por huellas. Recovery RED reprodujo rechazo indebido en el tercer caso del upgrade de avisos por terminar en 48. El correctivo mantiene la evidencia legacy en la cola revisada y exige toda la historia previa para 47→48.
+
+**L1 final PASS:** 80 .NET focalizadas, 8 arquitectura, 10 Python; cero omitidas en estas ejecuciones. Solución y E2E compilaron, formato focal y `git diff --check` pasaron. La prueba offline verificó modelo EF y SQL aditivo; las 36 proyecciones se contrastaron con el snapshot EF. El RED 45→48 falló solo en la variante nueva y pasó tras el correctivo. **L2 NOT_RUN:** migración 47→48, agregado/TLS, exportación/rollback, dry-run contra el esquema real, backup/restore y E4 del candidato no se ejecutaron en PostgreSQL/Chromium aislados.
+
+### MB05 · Matriz de certificación
+
+| Fase | Evidencia disponible | Gate que falta |
+|---|---|---|
+| B0 | RUN-34 sobre `a435500`, F-009, F-010 y Compras revalidados en los escenarios ejecutados. | L3 del candidato definitivo. |
+| B1 | Access PASS sobre `142bab2`; configuración del lector global focal en el candidato. | Separación efectiva de roles, TLS y negativos PostgreSQL sobre el SHA final. |
+| B2 | Pricing y legacy PASS sobre `142bab2`; catálogo oficial RUN-49 y delta posterior sin modificaciones productivas. | Pipeline oficial con fuente autorizada y ninguna publicación real en este encargo. |
+| B3 | Opening y recepción directa en modos PASS sobre `142bab2`. | Revalidar integridad de custodia, históricos y export con PG del candidato. |
+| B4 | Direct PASS sobre `142bab2`. | L3 del candidato y contención/rollback comercial focal cuando aplique. |
+| B5 | RUN-41 documenta traducción de ranking, datos netos y presupuesto local; RUN-43 y posteriores preservan avisos. Backend integral 4361/4361 se mantiene atribuido a `69aa72a`. | EXPLAIN y concurrencia representativas en PostgreSQL aislado. |
+| B6 | Shell, sesión y cola acreditados hasta la frontera del replay en B-02 46671501338. | Replay y variantes de reinicio, cutover v1/v2 y pérdida de acuse; B-02 selectivo antes de L3. |
+| B7 | Export acotado, custodia, preparación de retiro y revisión 48+; resultados técnicos locales aparte de PG. | Export por partes, autoridad separada de retiro, fence/holds/tombstone, mantenimiento de históricos, backup/restore, cifrado y medición reales. |
+
+Producción NO-GO. No PG ni E4 integral locales sin Docker. No autorizar operación a partir de la traducción SQL, inspección del catálogo o resultados de ancestros.

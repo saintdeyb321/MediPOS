@@ -154,6 +154,10 @@ public sealed class RuntimeRecoveryEvidenceTests
         Assert.Equal(tenants, root.GetProperty("TenantsExamined").GetInt32());
         Assert.Equal(isolation, root.GetProperty("TenantIsolation").GetString());
         Assert.Equal("CHECKED", root.GetProperty("RuntimeRole").GetString());
+        Assert.Equal("NOT_RECONCILED", root.GetProperty("RetirementRegistry").GetString());
+        Assert.Equal("NOT_COMPLETED", root.GetProperty("PendingOperationsReconciliation").GetString());
+        Assert.Equal("KEEP_DISABLED", root.GetProperty("ExternalEffects").GetString());
+        Assert.Equal("BLOCKED", root.GetProperty("TrafficCutover").GetString());
         Assert.Equal("NOT_AUTHORIZED", root.GetProperty("ProductionRecovery").GetString());
         Assert.Equal("PENDING_EXTERNAL_EXECUTION", root.GetProperty("RegressionSuite").GetString());
         Assert.NotEmpty(root.GetProperty("PendingVerifications").EnumerateArray());

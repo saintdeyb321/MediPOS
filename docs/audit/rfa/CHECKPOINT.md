@@ -2,6 +2,13 @@
 
 ## Ejecución activa
 
+- **BACKEND_PARCIAL_CON_BLOQUEOS** sobre `142bab2283f1bd9704b1a0e43002a2422fa37ede` con cambios locales. Encargo local preservado. [RUN-51](VALIDATION.md#run-51--cierre-backend-diferencial), RUN-50 intacto.
+- R/A: B-02 46671501338 cinco modos PASS y `PWA_POS_REPLAY FAIL BROWSER`. Se etiquetaron subpasos sin cambiar el comportamiento ni el gate. Config de roles PASS local; negativo PG y TLS dedicado pendientes.
+- C1: 36 proyecciones con actores internos, referencias externas, netos y custodia acotada. Regresiones PG de commit huérfano, sobrescritura, aislamiento y replay preparadas. Volumen >8 MiB y autoridad de entrega con licencia inactiva pendientes.
+- C2/D: dry-run no ejecutable bloquea históricos/dudas. Recovery GREEN 45→48 y cobertura 47→48; informe mantiene tráfico bloqueado. Faltan fence, registro/tombstones externos, autoridades/retención/holds y ensayo de backup/cifrado/restore.
+- L1 PASS: 80 .NET, 8 arquitectura, 10 Python, build solución/E2E, formato, EF offline y diff. L2 NOT_RUN sin Docker. Catálogo oficial conserva RUN-49, sin cambios posteriores en sus fuentes ni publicación real.
+- Próxima acción: operador recoge `pwa-diagnostics` del candidato y ejecuta los casos sintéticos indicados en BACKUP_RECOVERY_RUNBOOK. Después resolver los gates restantes de MB05 y ejecutar L3 consolidada sobre el SHA final. Flags off. Producción NO-GO.
+
 - MB04 Exportación y seguridad sobre `1a9b7cbfcadc9b99b869090a1dd8bec50532ff25`. Árbol inicial limpio. RUN-50 conservado.
 - R GREEN local: B-02 #46568326257 PWA_CONTROL FAIL ASSERT. Con precaché retenida, Chrome verificó fin prematuro de WaitForFunction con Promise y controller null; el predicado síncrono produjo controller activo. E4 completo NOT_RUN local.
 - A preparado: el runtime no recibe EXECUTE ni membresía. El resumen exige sesión del lector dedicado por TLS y la autorización vigente sigue en la aplicación. La regresión PostgreSQL intenta con una GUC simulada y el runtime restringido.

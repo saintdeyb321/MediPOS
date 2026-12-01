@@ -12,10 +12,10 @@ public static partial class TenantEndpoints
         tenants.MapPost(route, async (HttpContext context, TenantStructureExport export) =>
         {
             return await DownloadStructureAsync(context, export, await ExportRequestAsync(context), create: true);
-        }).WithName("tenant.structure_export.create").WithMetadata(new TenantRequestPolicy(TenantHttp.MaximumBodyBytes, true));
+        }).Produces<byte[]>(200, contentType: "application/zip").WithName("tenant.structure_export.create").WithMetadata(new TenantRequestPolicy(TenantHttp.MaximumBodyBytes, true));
         tenants.MapGet(route + "/{requestId}", (HttpContext context, TenantStructureExport export) =>
             DownloadStructureAsync(context, export, TenantHttp.Id(context, "requestId"), create: false))
-            .WithName("tenant.structure_export.download").WithMetadata(new TenantRequestPolicy(0, true));
+            .Produces<byte[]>(200, contentType: "application/zip").WithName("tenant.structure_export.download").WithMetadata(new TenantRequestPolicy(0, true));
     }
 
     private static async Task<IResult> DownloadStructureAsync(HttpContext context, TenantStructureExport export, Guid requestId, bool create)
@@ -43,10 +43,10 @@ public static partial class TenantEndpoints
         const string route = "/branches/{branchId}/exports/commercial";
         tenants.MapPost(route, async (HttpContext context, TenantCommercialExport export) =>
             await DownloadCommercialAsync(context, export, await ExportRequestAsync(context), create: true))
-            .WithName("tenant.commercial_export.create").WithMetadata(new TenantRequestPolicy(TenantHttp.MaximumBodyBytes, true));
+            .Produces<byte[]>(200, contentType: "application/zip").WithName("tenant.commercial_export.create").WithMetadata(new TenantRequestPolicy(TenantHttp.MaximumBodyBytes, true));
         tenants.MapGet(route + "/{requestId}", (HttpContext context, TenantCommercialExport export) =>
             DownloadCommercialAsync(context, export, TenantHttp.Id(context, "requestId"), create: false))
-            .WithName("tenant.commercial_export.download").WithMetadata(new TenantRequestPolicy(0, true));
+            .Produces<byte[]>(200, contentType: "application/zip").WithName("tenant.commercial_export.download").WithMetadata(new TenantRequestPolicy(0, true));
     }
 
     private static async Task<Guid> ExportRequestAsync(HttpContext context)
