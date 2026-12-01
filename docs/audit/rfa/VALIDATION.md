@@ -900,3 +900,18 @@ Base d54233e3e201705c8c39cbf72b89f9e8f04396cf, ci/postgres-diagnostics-8bc6b4c. 
 L1: 105 pruebas .NET focalizadas y 8 de arquitectura PASS, 0 fallos/omitidas en la ejecución final. Build de solución, formato focalizado y comprobación offline de EF y plan de migraciones PASS. El testhost bloqueado en sandbox se ejecutó con IPC de loopback autorizado, sin PostgreSQL. YAML y lógica L2 PASS con seis TRX sintéticos (completo, omitido, familia ausente, runner fallido, motor distinto e incompleto). El workflow L2 no certifica L3.
 
 Operador: publicar el candidato y seleccionar scope=postgres-l2 en Backend validation - PostgreSQL 18 sobre el SHA exacto publicado. Conservar informe y ejecutar después la certificación completa y el diagnóstico selectivo PWA en destinos acreditados. [B-02 46677931301](https://github.com/saintdeyb321/MediPOS/actions/runs/46677931301)
+
+## RUN-53 · PWA, fence operativo y L2
+
+Base 04123333532a299936d53d05ec32b08c00badf20, ci/postgres-diagnostics-8bc6b4c, árbol inicial limpio. El candidato local todavía no tiene SHA publicado. RUN-52 permanece válido para sus escenarios y su base.
+
+| Circuito | Evidencia y límite |
+| --- | --- |
+| C1/A | CI L2 46687396609, job 142785053814, del SHA exacto. PG 18.7, 14 PASS/1 FAIL/0 SKIP. Pasaron humo (1), plataforma (5, incluye TLS, CA errónea y GUC falsa), exportación (3), upgrades 47→48 y 48→49 (2), inventario y purga sintética de retiro (2) y rechazo del registro en una copia (1). No se acredita L3. Se mantienen límites, permisos y contratos de exportación de la base. |
+| L2 Backup | Único faltante: BackupReaderGuardRejectsColumnOnlyUpdatePrivilege. El reporte previo no ofrece etapa, aserción ni SQLSTATE. Se conserva la guarda y expectativa. El nuevo reporte identifica etapas fijas y reutiliza saneamiento de TRX. YAML, 12 pruebas del parser y cinco casos sintéticos del reporte PASS. |
+| R | B-02 46677931301 localizó RECEIPT FAIL BROWSER después de HTTP 200. El arnés observa response.clone() antes de devolver un TypeError a la aplicación. Sonda real Chromium/Playwright con servidor de loopback sintético PASS (cuerpo dividido, primer acuse rechazado, cuerpo original observado y segundo envío idéntico). El E4 comprueba además evento, UUID/hash y venta en un contexto PostgreSQL independiente y conserva replay, stock, pagos y auditoría. E4 NOT_RUN sin Docker. No se atribuye la excepción original al producto. |
+| C2 | Estado durable y fence opt-in sobre el esquema 49 real. El script instala guardas de escritura y TRUNCATE, verifica inventario y separa el controlador NOLOGIN del runtime. Bloquea promoción con despacho fiscal en curso o sin resolver. Regresión PG preparada para transacción previa, snapshot obsoleto, intento de falsificar GUC, idempotencia, aislamiento y restauración de la huella. No afirma drenaje, retención ni revocación operativa. La purga sigue confinada al fixture. PG NOT_RUN. |
+| D | Recovery comprueba estado, cobertura de triggers, propietario de funciones y prohibición de acceso runtime. Registro firmado preservado y corte bloqueado. Runbook actualizado con custodias separadas, preflight, ensayo de dos clusters, reatribución aprobada de propietarios y verificación de descifrado. Ensayo real NOT_RUN. |
+| MB05 | E2E, integración y referencias compilados sin errores o advertencias. 70 pruebas .NET focalizadas PASS, 0 fallos/omitidas. Formato focalizado PASS. Ejecutar primero L2 y el modo PWA del nuevo SHA. Después L3 completa en ambos workflows sobre el mismo SHA y el ensayo especializado. No se modificaron B0–B5. Producción NO-GO. |
+
+Fuentes: [L2 PostgreSQL 46687396609](https://github.com/saintdeyb321/MediPOS/actions/runs/46687396609) · [B-02 46677931301](https://github.com/saintdeyb321/MediPOS/actions/runs/46677931301).

@@ -84,11 +84,18 @@ public sealed partial class CashPilotTests
         trace.Http(upstream.Status);
         Assert.Equal(200, upstream.Status);
         trace.Enter("PWA_POS_REPLAY_RECEIPT");
-        var accept = Assert.Single((await upstream.JsonAsync())!.Value.GetProperty("results").EnumerateArray());
+        var receipt = await ObserveDroppedResponseAsync(page, "b02-offline-ack-lost");
+        var accept = Assert.Single(receipt.GetProperty("results").EnumerateArray());
         Assert.Equal("accepted", accept.GetProperty("status").GetString());
         var saleId = accept.GetProperty("resultReferenceId").GetGuid();
         trace.Enter("PWA_POS_REPLAY_ACK");
-        await page.WaitForFunctionAsync("() => sessionStorage.getItem('b02-offline-ack-lost') === 'true'");
+        Assert.True(attempts.TryPeek(out var original));
+        await using (var committed = database.CreateContext(cashier.TenantId))
+        {
+            var acceptedEvent = Assert.Single(await committed.SyncEvents.Where(row => row.EventId == original.Id).ToArrayAsync(Token));
+            Assert.Equal((original.Hash, "accepted", saleId), (acceptedEvent.PayloadHash, acceptedEvent.ProcessingStatus, acceptedEvent.ResultReferenceId!.Value));
+            Assert.Single(await committed.Sales.Where(row => row.Id == saleId).ToArrayAsync(Token));
+        }
         trace.Enter("PWA_POS_REPLAY_SYNC_PAGE");
         await GoToAsync(page, workspace + "/sincronizacion", trace.Http);
         // A manual consultation is also safe if the automatic backoff has not finished.
@@ -98,7 +105,6 @@ public sealed partial class CashPilotTests
         await Expect(page.GetByRole(AriaRole.Cell, new() { Name = "Aceptada por el servidor", Exact = true })).ToBeVisibleAsync(new() { Timeout = 20_000 });
         trace.Enter("PWA_POS_REPLAY_ATTEMPTS");
         Assert.True(attempts.Count >= 2);
-        Assert.True(attempts.TryPeek(out var original));
         Assert.All(attempts, attempt => Assert.Equal(original, attempt));
         trace.Enter("PWA_POS_REPLAY_TICKET");
         await page.GetByRole(AriaRole.Link, new() { Name = "Consultar venta y ticket con conexión", Exact = true }).ClickAsync();
@@ -243,8 +249,7 @@ public sealed partial class CashPilotTests
         await DropFirstResponseAsync(page, endpoint, 201, "b02-online-ack-lost");
         var checkout = await ResponseAsync(page, checkoutPath, Button(page, "Confirmar venta y registrar pagos").ClickAsync);
         Assert.Equal(201, checkout.Status);
-        var saleId = (await checkout.JsonAsync())!.Value.GetProperty("id").GetGuid();
-        await page.WaitForFunctionAsync("() => sessionStorage.getItem('b02-online-ack-lost') === 'true'");
+        var saleId = (await ObserveDroppedResponseAsync(page, "b02-online-ack-lost")).GetProperty("id").GetGuid();
         await browser.SetOfflineAsync(true);
         await page.ReloadAsync();
         await Expect(page.GetByText("Cobro original por conciliar.", new() { Exact = false })).ToBeVisibleAsync();
@@ -325,13 +330,32 @@ public sealed partial class CashPilotTests
             if (!lost && response.status === status && (init?.method === 'POST' || input?.method === 'POST') &&
                 new URL(input?.url ?? input, location.origin).href === endpoint) {
               lost = true;
-              sessionStorage.setItem(marker, 'true');
+              try {
+                sessionStorage.setItem(marker, JSON.stringify({ body: await response.clone().json() }));
+              } catch {
+                sessionStorage.setItem(marker, 'capture-failed');
+              }
               throw new TypeError('Synthetic loss after real server response');
             }
             return response;
           };
         }
         """, new { endpoint, status, marker });
+
+    private static async Task<JsonElement> ObserveDroppedResponseAsync(IPage page, string marker)
+    {
+        await page.WaitForFunctionAsync("marker => sessionStorage.getItem(marker) !== null", marker);
+        var body = await page.EvaluateAsync<JsonElement>("""
+            marker => {
+              const capture = sessionStorage.getItem(marker);
+              if (capture === 'capture-failed') return null;
+              const { body } = JSON.parse(capture);
+              return body;
+            }
+            """, marker);
+        Assert.Equal(JsonValueKind.Object, body.ValueKind);
+        return body;
+    }
 
     private static async Task AddOnlinePackAsync(IPage page, Guid pack)
     {

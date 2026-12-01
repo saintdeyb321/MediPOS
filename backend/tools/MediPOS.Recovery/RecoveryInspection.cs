@@ -154,6 +154,37 @@ public static class RecoveryInspection
                              a.grantee IS DISTINCT FROM to_regrole('medipos_platform_overview_reader')::oid))
             )
             """, token, transaction).ConfigureAwait(false);
+        if (snapshot.Tables.ContainsKey("tenant_retirement_state"))
+            await RecoveryDatabaseGuard.RequireAsync(connection, """
+                SELECT NOT EXISTS (
+                    SELECT tenant_id FROM public.tenants
+                    EXCEPT SELECT tenant_id FROM public.tenant_retirement_state
+                ) AND (
+                    SELECT count(*)=2 AND bool_and(p.prosecdef AND r.rolname='medipos_retirement_fence_owner'
+                        AND NOT (r.rolcanlogin OR r.rolinherit OR r.rolsuper OR r.rolbypassrls OR
+                                 r.rolcreatedb OR r.rolcreaterole OR r.rolreplication)
+                        AND NOT EXISTS (SELECT 1 FROM pg_auth_members m WHERE m.member=r.oid OR m.roleid=r.oid)
+                        AND coalesce(p.proconfig @> ARRAY['search_path=pg_catalog, pg_temp'], false)
+                        AND NOT EXISTS (
+                            SELECT 1 FROM aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
+                            WHERE a.privilege_type='EXECUTE' AND a.grantee<>p.proowner
+                              AND (p.proname='tenant_retirement_guard' OR
+                                   a.grantee IS DISTINCT FROM to_regrole('medipos_retirement_controller')::oid)
+                        ))
+                    FROM pg_proc p JOIN pg_roles r ON p.proowner=r.oid
+                    WHERE p.oid IN (to_regprocedure('public.tenant_retirement_guard()'), to_regprocedure('public.freeze_tenant_retirement(uuid,uuid)'))
+                ) AND NOT EXISTS (
+                    SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+                    WHERE n.nspname='public' AND c.relkind IN ('r','p','f') AND c.oid<>'public.tenant_retirement_state'::regclass
+                      AND EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid=c.oid AND a.attname='tenant_id' AND NOT a.attisdropped)
+                      AND (c.relkind<>'r' OR c.relispartition OR 2<>(
+                        SELECT count(*) FROM pg_trigger t WHERE t.tgrelid=c.oid AND t.tgenabled='A'
+                          AND t.tgfoid=to_regprocedure('public.tenant_retirement_guard()') AND
+                           ((t.tgname='tenant_retirement_write_fence' AND t.tgtype=31) OR
+                            (t.tgname='tenant_retirement_truncate_fence' AND t.tgtype=34))
+                      ))
+                )
+                """, token, transaction).ConfigureAwait(false);
         // Validate every stored CHECK and FK, including historical tables: restored data is not repaired.
         foreach (var query in await StringsAsync(connection, transaction, ConstraintQueries, token).ConfigureAwait(false))
             await RecoveryDatabaseGuard.RequireAsync(connection, query, token, transaction).ConfigureAwait(false);

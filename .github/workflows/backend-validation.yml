@@ -446,17 +446,20 @@ jobs:
         run: |
           root="$RUNNER_TEMP/medipos-postgres-l2"
           mkdir -p "$root"
-          filter='FullyQualifiedName~PostgreSqlSmokeTests|FullyQualifiedName~PlatformDirectoryPersistenceTests|FullyQualifiedName~TenantStructureExportPersistenceTests|FullyQualifiedName~Upgrade47To48PreservesHistory|FullyQualifiedName~Upgrade48To49PreservesHistory|FullyQualifiedName~RetirementInventoryOnCurrentSyntheticSchema|FullyQualifiedName~SyntheticRetirementPersistenceTests|FullyQualifiedName~BackupReaderGuardRejectsColumnOnlyUpdatePrivilege|FullyQualifiedName~RetiredTenantRegistryRejectsRestoredTenant'
+          filter='FullyQualifiedName~PostgreSqlSmokeTests|FullyQualifiedName~PlatformDirectoryPersistenceTests|FullyQualifiedName~TenantStructureExportPersistenceTests|FullyQualifiedName~Upgrade47To48PreservesHistory|FullyQualifiedName~Upgrade48To49PreservesHistory|FullyQualifiedName~RetirementInventoryOnCurrentSyntheticSchema|FullyQualifiedName~SyntheticRetirementPersistenceTests|FullyQualifiedName~TenantRetirementFencePersistenceTests|FullyQualifiedName~BackupReaderGuardRejectsColumnOnlyUpdatePrivilege|FullyQualifiedName~RetiredTenantRegistryRejectsRestoredTenant'
           status=0
           dotnet test tests/MediPOS.IntegrationTests --filter "$filter" --logger 'trx;LogFileName=l2.trx' --results-directory "$root" > "$root/console" 2>&1 || status=$?
           python3 - "$status" <<'PY'
           import os, re, sys, xml.etree.ElementTree as ET
           from pathlib import Path
 
+          sys.path.insert(0, str(Path.cwd().parent / '.github' / 'scripts'))
+          from safe_test_diagnostics import failure_diagnostics
+
           root = Path(os.environ['RUNNER_TEMP']) / 'medipos-postgres-l2'
           expected = ('PostgreSqlSmokeTests', 'PlatformDirectoryPersistenceTests', 'TenantStructureExportPersistenceTests',
                       'Upgrade47To48PreservesHistory', 'Upgrade48To49PreservesHistory',
-                      'RetirementInventoryOnCurrentSyntheticSchema', 'SyntheticRetirementPersistenceTests',
+                      'RetirementInventoryOnCurrentSyntheticSchema', 'SyntheticRetirementPersistenceTests', 'TenantRetirementFencePersistenceTests',
                       'BackupReaderGuardRejectsColumnOnlyUpdatePrivilege', 'RetiredTenantRegistryRejectsRestoredTenant')
           lines = ['# PostgreSQL L2', 'SHA ' + os.environ['GITHUB_SHA'], 'Certification L3 pending']
           valid = False
@@ -475,6 +478,18 @@ jobs:
                                         (root / 'l2.trx').read_text(encoding='utf-8')))
               lines += [f'PASS {len(executed)} FAIL {failed} OTHER/SKIP {skipped}']
               lines += [f'{label} {count}' for label, count in counts.items()]
+              phases = r'^[ \t]*MEDIPOS_L2_BACKUP_PHASE=(SETUP_READER|VERIFY_READ_ONLY|GRANT_COLUMN|VERIFY_COLUMN_ONLY|VERIFY_DENIAL)\s*$'
+              for result in [result for result in results if result.attrib['outcome'] == 'Failed'][:10]:
+                  method = methods[result.attrib['testId']]
+                  label = next((label for label in expected if label in (method['className'] + '.' + method['name'])), None)
+                  if label is None:
+                      continue
+                  lines.append('FAILED ' + label)
+                  lines.extend('DIAGNOSTIC ' + item for item in failure_diagnostics(result, Path.cwd()))
+                  if label == 'BackupReaderGuardRejectsColumnOnlyUpdatePrivilege':
+                      stdout = result.findtext('t:Output/t:StdOut', '', namespace)
+                      observed = re.findall(phases, stdout, flags=re.MULTILINE)
+                      lines.append('BACKUP_PHASE ' + (observed[-1] if observed else 'UNAVAILABLE'))
               lines += ['PostgreSQL ' + (', '.join(sorted(versions)) if versions else 'NOT_VERIFIED')]
               counters = document.find('.//t:ResultSummary/t:Counters', namespace)
               complete = counters is not None and int(counters.attrib['total']) == int(counters.attrib['executed']) == len(results)

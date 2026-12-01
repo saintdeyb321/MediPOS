@@ -28,7 +28,7 @@ namespace MediPOS.IntegrationTests.Recovery;
 // Adversarial mutations use only fresh marked synthetic databases; cross-connection RLS faults are restored in finally.
 [Collection("PostgreSQL")]
 [Trait("Category", "PostgreSql")]
-public sealed class RecoveryPostgreSqlTests(PostgreSqlFixture fixture)
+public sealed class RecoveryPostgreSqlTests(PostgreSqlFixture fixture, ITestOutputHelper output)
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
@@ -683,21 +683,26 @@ public sealed class RecoveryPostgreSqlTests(PostgreSqlFixture fixture)
         await connection.OpenAsync(Token);
         await using var transaction = await connection.BeginTransactionAsync(Token);
         const string reader = "medipos_test_backup_column";
+        output.WriteLine("MEDIPOS_L2_BACKUP_PHASE=SETUP_READER");
         await RecoveryInspection.ExecuteAsync(connection, transaction, $"""
             CREATE ROLE {reader} NOLOGIN NOSUPERUSER BYPASSRLS NOCREATEDB NOCREATEROLE;
             GRANT pg_read_all_data TO {reader};
             SET LOCAL SESSION AUTHORIZATION {reader};
             """, Token);
+        output.WriteLine("MEDIPOS_L2_BACKUP_PHASE=VERIFY_READ_ONLY");
         await RecoveryDatabaseGuard.RequireBackupReaderAsync(connection, Token, transaction);
+        output.WriteLine("MEDIPOS_L2_BACKUP_PHASE=GRANT_COLUMN");
         await RecoveryInspection.ExecuteAsync(connection, transaction, $"""
             RESET SESSION AUTHORIZATION;
             GRANT UPDATE (status) ON public.licenses TO {reader};
             SET LOCAL SESSION AUTHORIZATION {reader};
             """, Token);
+        output.WriteLine("MEDIPOS_L2_BACKUP_PHASE=VERIFY_COLUMN_ONLY");
         Assert.True((await RecoveryInspection.StringsAsync(connection, transaction, """
             SELECT (NOT has_table_privilege('public.licenses','UPDATE')
                 AND has_column_privilege('public.licenses','status','UPDATE'))::text
             """, Token)).Single() == "true");
+        output.WriteLine("MEDIPOS_L2_BACKUP_PHASE=VERIFY_DENIAL");
         await Assert.ThrowsAsync<InvalidOperationException>(() => RecoveryDatabaseGuard.RequireBackupReaderAsync(connection, Token, transaction));
         await transaction.RollbackAsync(Token);
     }

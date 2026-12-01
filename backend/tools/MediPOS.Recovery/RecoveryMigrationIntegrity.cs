@@ -25,7 +25,7 @@ public static class RecoveryMigrationIntegrity
         "commission_entries", "transfer_events", "electronic_document_attempts", "notifications",
         "notification_read_states", "import_row_results", "official_catalog_revisions", "official_catalog_publications",
         "official_catalog_platform_audits", "official_catalog_version_history", "supplier_ubl_purchase_line_links", "sync_events",
-        "tenant_operation_receipts", "inventory_openings", "inventory_opening_lines", "tenant_export_artifacts", "tenant_export_parts"
+        "tenant_operation_receipts", "inventory_openings", "inventory_opening_lines", "tenant_export_artifacts", "tenant_export_parts", "tenant_retirement_state"
     ];
 
     public static string Verify(RecoverySnapshot before, RecoverySnapshot after, TableDigest? legacyNotificationsAfter = null)

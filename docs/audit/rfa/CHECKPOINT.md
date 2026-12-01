@@ -2,16 +2,12 @@
 
 ## Ejecución activa
 
-- Candidato en curso sobre `d54233e3e201705c8c39cbf72b89f9e8f04396cf`, árbol inicial limpio. RUN-51 conservado.
-- R: B-02 46677931301 sobre d54233e3, legacy/direct/pricing/opening/access PASS. PWA POST replay 200, RECEIPT FAIL BROWSER al leer el cuerpo por Playwright. La sonda local de Chromium no reprodujo la pérdida del cuerpo. Producto y piloto sin cambios en R.
-- C1: el límite común de 2 descargas/minuto no cubría 128 partes en 1 h. Límite dedicado 8/minuto, conserva la concurrencia pesada compartida. Prueba L1 añadida.
-- C1: compilación inicial PASS. ZIP segmentado, custodia transaccional y entrega inactiva limitada al Owner vigente autorizado. Migración 49 aditiva y regresiones en preparación. Docker no disponible.
-- C2: fixture Testcontainers con fence transaccional, generación de drenaje incl. confirmación de dispositivos, revocación, aprobación independiente, retención, hold y purga por lotes reanudable. Preserva el ledger, los principales y la botica vecina. PostgreSQL NOT_RUN. Trasladar a circuito operativo exige inventario y protocolo de todos los escritores y efectos externos, fuente de holds/retención y evidencia de outbox ausente o conciliado.
-- D: Recovery comprueba una lista firmada de retiros, con clave pública fijada, generación mínima, vigencia y origen. Si encuentra un tenant retirado en la copia falla. El corte de tráfico conserva su bloqueo. Custodia externa, clave y ejercicio íntegro pendientes.
-- MB05: YAML, modo L2 y seis entradas TRX sintéticas verificados. Pendientes comprobaciones finales focalizadas y registrar RUN-52. No usar DEV. Flags off.
-
-- **BACKEND_PARCIAL_CON_BLOQUEOS.** Build solución 0 errores/advertencias. 105 pruebas .NET focalizadas y 8 arquitectura PASS, 0 fallos/omitidas. Formato C# focal, EF offline, YAML, seis comprobaciones TRX y diff PASS. L2/L3, medición de rendimiento y restore extremo a extremo NOT_RUN. [RUN-52](VALIDATION.md#run-52--exportación-por-partes-retiro-sintético-y-recovery).
-- Siguiente operación exacta: el operador publica este candidato y despacha Backend validation - PostgreSQL 18 con scope=postgres-l2 sobre el SHA publicado. Revisar cada familia y el motor real antes de L3. Para R, usar pwa-diagnostics y obtener la clase saneada exacta del fallo de lectura antes de cambiar producto. Para C2/D, acreditar el registro externo y los límites operativos descritos en el runbook. Producción NO-GO.
+- Base 04123333532a299936d53d05ec32b08c00badf20, árbol inicial limpio. RUN-52 conservado.
+- R: sonda Chromium/Playwright PASS con respuesta dividida, rechazo del primer fetch y replay exacto. El arnés contrasta evento/hash/venta en contexto PostgreSQL independiente. E4 NOT_RUN.
+- L2 consultado: run 46687396609 del SHA exacto, PG 18.7, 14 PASS/1 FAIL/0 SKIP. Único faltante BackupReaderGuardRejectsColumnOnlyUpdatePrivilege. No hay aserción ni SQLSTATE publicados.
+- C2: SQL opt-in con rol dedicado, estado y candado por tenant, guardas de escritura y protección de dispatch fiscal no resuelto. Recovery comprueba inventario, definer y denegaciones. Regresión en esquema real preparada, NOT_RUN.
+- PASS local: 70 .NET focalizadas, build E2E e integración, formato C#, 12 tests del parser, cinco TRX sintéticos, YAML y diff. PG/E4, custodia de restauración y L3 del candidato NOT_RUN.
+- Próximo paso: publicar el candidato y ejecutar scope=postgres-l2 y pwa-diagnostics sobre el SHA exacto. Aislar la etapa de backup si vuelve a fallar. Tras PASS, ejecutar L3 completa sobre un mismo SHA y el ensayo del runbook. Estado BACKEND_PARCIAL_CON_BLOQUEOS. Flags off. Producción NO-GO.
 
 ## Referencias anteriores
 

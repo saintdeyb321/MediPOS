@@ -30,6 +30,18 @@ public static class RuntimeRecoveryProbe
             await RecoveryInspection.ExecuteAsync(connection, transaction, "SET TRANSACTION READ ONLY", token).ConfigureAwait(false);
             foreach (var table in tables)
             {
+                if (table == "tenant_retirement_state")
+                {
+                    await RecoveryDatabaseGuard.RequireAsync(connection, """
+                        SELECT NOT has_table_privilege(session_user, 'public.tenant_retirement_state',
+                            'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+                          AND NOT has_any_column_privilege(session_user, 'public.tenant_retirement_state',
+                            'SELECT,INSERT,UPDATE,REFERENCES')
+                          AND NOT has_function_privilege(session_user, 'public.freeze_tenant_retirement(uuid,uuid)', 'EXECUTE')
+                        """, token, transaction).ConfigureAwait(false);
+                    checks[table].Add(new(tenant is null ? null : index + 1, 0, 0, 0));
+                    continue;
+                }
                 var quoted = "public." + RecoveryInspection.Quote(table);
                 long ownRows = 0;
                 if (tenant is not null)
@@ -72,7 +84,7 @@ public static class RuntimeRecoveryProbe
     {
         ArgumentOutOfRangeException.ThrowIfNegative(storedTenantRows);
         // Snapshot comparison verifies stored rows. This probe never fabricates an Owner or ticket scope.
-        return table is "employee_invitations" or "gmail_employee_designations" ? 0 : storedTenantRows;
+        return table is "employee_invitations" or "gmail_employee_designations" or "tenant_retirement_state" ? 0 : storedTenantRows;
     }
 }
 
@@ -80,8 +92,14 @@ public static class RuntimeRecoveryProbe
 public sealed record RuntimeVisibility(int? TenantOrdinal, long ExpectedRows, long VisibleRows, long ForeignRows);
 public sealed record RuntimeTableEvidence(string Table, RuntimeVisibility[] Checks)
 {
-    public string ReadScope => Table is "employee_invitations" or "gmail_employee_designations" ? "ACTORLESS_DENIAL_ONLY" : "TENANT_ROWS";
-    public string CrossTenantCoverage => ReadScope == "ACTORLESS_DENIAL_ONLY" ? "ACTOR_CONTEXT_NOT_EXERCISED" : Checks.Length == 2 ?
+    public string ReadScope => Table switch
+    {
+        "employee_invitations" or "gmail_employee_designations" => "ACTORLESS_DENIAL_ONLY",
+        "tenant_retirement_state" => "MAINTENANCE_ONLY_DENIAL",
+        _ => "TENANT_ROWS"
+    };
+    public string CrossTenantCoverage => ReadScope == "MAINTENANCE_ONLY_DENIAL" ? "DENIED_BY_PRIVILEGES" :
+        ReadScope == "ACTORLESS_DENIAL_ONLY" ? "ACTOR_CONTEXT_NOT_EXERCISED" : Checks.Length == 2 ?
         (Checks.All(check => check.ExpectedRows > 0) ? "SELECTED_PAIR_ROWS_PRESENT" : "SELECTED_PAIR_ROWS_INCOMPLETE") :
         (Checks[0].TenantOrdinal is null ? "NO_TENANTS" : "SINGLE_TENANT_ONLY");
 }
@@ -103,12 +121,12 @@ public sealed record RuntimeRecoveryEvidence(long TenantsAvailable, int TenantsE
             {
                 var check = table.Checks[index];
                 if (check.TenantOrdinal != (examined == 0 ? (int?)null : index + 1) || (examined == 0 && check.ExpectedRows != 0) ||
-                    (table.ReadScope == "ACTORLESS_DENIAL_ONLY" && check.ExpectedRows != 0))
+                    (table.ReadScope != "TENANT_ROWS" && check.ExpectedRows != 0))
                     throw new InvalidOperationException("Runtime evidence has an incorrect tenant context.");
                 RuntimeRecoveryProbe.RequireVisibility(check);
             }
         }
-        var gaps = tables.Any(table => table.CrossTenantCoverage != "SELECTED_PAIR_ROWS_PRESENT");
+        var gaps = tables.Any(table => table.CrossTenantCoverage is not ("SELECTED_PAIR_ROWS_PRESENT" or "DENIED_BY_PRIVILEGES"));
         var pending = new List<string> { "EXTERNAL_SECURITY_AND_TRANSACTION_REGRESSIONS" };
         if (tables.Any(table => table.ReadScope == "ACTORLESS_DENIAL_ONLY")) pending.Add("INVITATION_OWNER_AND_TICKET_RLS");
         if (examined < 2) pending.Add("REPRESENTATIVE_TWO_TENANT_REHEARSAL");
