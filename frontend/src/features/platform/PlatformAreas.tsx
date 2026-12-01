@@ -19,7 +19,15 @@ export function PlatformHome({ p, destination }: { p: PlatformConsoleState; dest
   const directory = p.list.data
   const rows = directory?.items
   const asOf = Date.parse(directory?.evaluatedAt ?? '')
-  const metrics = directory && [
+  const overview = directory?.overview
+  const metrics = overview ? [
+    { label: 'Total de boticas', count: overview.totalTenants, icon: Building2 },
+    { label: 'Boticas con Owner activo', count: overview.tenantsWithActiveOwner, icon: UserRoundCheck },
+    { label: 'Propietarios pendientes', count: overview.pendingOwners, icon: UserRoundCheck },
+    { label: 'Licencias vigentes', count: overview.currentLicenses, icon: KeyRound },
+    { label: 'Licencias por vencer en 7 días', count: overview.expiringLicenses, icon: KeyRound },
+    { label: 'Licencias vencidas', count: overview.expiredLicenses, icon: KeyRound },
+  ] : directory && [
     ...(directory.totalTenants === null ? [] : [{ label: 'Total de boticas', count: directory.totalTenants, icon: Building2 }]),
     { label: 'Propietarios pendientes en esta página', count: directory.items.filter(row => row.administration?.ownerStatus === 'pending').length, icon: UserRoundCheck },
     ...(directory.evaluatedAt ? [
@@ -32,10 +40,11 @@ export function PlatformHome({ p, destination }: { p: PlatformConsoleState; dest
     <PlatformReadError error={p.list.error} failedAt={p.list.errorUpdatedAt} fetching={p.list.isFetching} retry={p.admitted ? () => void p.list.refetch() : undefined} />
     {p.list.isFetching && <p role="status">{rows ? 'Actualizando indicadores…' : 'Consultando indicadores…'}</p>}
     {metrics && <section aria-label="Indicadores de plataforma">
-      <p className="platform-note">Indicadores de licencias y propietarios sobre {rows?.length} boticas de la primera página.{(p.list.isError || !p.admitted) && ' Datos de la última lectura.'}</p>
+      {!overview && <p className="platform-note">Indicadores de licencias y propietarios sobre {rows?.length} boticas de la primera página.</p>}
+      {(p.list.isError || !p.admitted) && <p className="platform-note">Datos de la última lectura.</p>}
       <dl className="platform-kpis">{metrics.map(({ label, count, icon: Icon }) =>
         <div key={label}><Icon aria-hidden="true" size={21} /><dt>{label}</dt><dd>{count}</dd></div>)}</dl>
-      {rows?.length === 0 && <Notice>Crea la primera botica para que su propietario pueda reclamar el acceso con Google.</Notice>}
+      {(overview?.totalTenants ?? rows?.length) === 0 && <Notice>Crea la primera botica para que su propietario pueda reclamar el acceso con Google.</Notice>}
     </section>}
     <section className="platform-shortcuts" aria-label="Accesos directos de plataforma">
       {[

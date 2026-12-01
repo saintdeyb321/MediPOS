@@ -2,6 +2,13 @@
 
 ## Ejecución activa
 
+- **MB04_CANDIDATO_PARCIAL** sobre `5cd2f8a741cf91482c28e9c4e327d0f7cd052355`, árbol inicial limpio. [RUN-50](VALIDATION.md#run-50), RUN-49 conservado.
+- R: Browse/GoTo/SignIn con etiquetas saneadas, 10 Python PASS. Dispatch `pwa-diagnostics` excluido de L3. No hay causa PWA acreditada.
+- A: SQL de conteos globales bajo RLS y rol dedicado NOLOGIN, API/React opt-in. C1: ZIP determinista de estructura y licencia con conteos, SHA-256, FK y constancia del hash. Un snapshot cambiado devuelve 409.
+- D1: rechazo de permisos de escritura por columna; backup inspecciona la función opcional. Reconciliar propietario dedicado antes de habilitarla en un destino recuperado.
+- Build solución, E2E y frontend, formato focalizado, ESLint, 110 .NET y 3 Vitest focalizados PASS. Primera pasada de plataforma 29/30 con timeout de revocación, aislado PASS. Casos PostgreSQL compilados; PostgreSQL/E4 NOT_RUN sin Docker.
+- Próxima acción del operador: ejecutar B-02 con `pwa-diagnostics` sobre el SHA candidato cuando esté disponible; si el push ya inició la matriz, usar su job PWA. Después, ejercicio aislado del SQL de agregado, exportación sintética y guarda de backup; L3 exige ambos workflows y la matriz B-02 completa sobre el mismo SHA. Flags off. Producción NO-GO.
+
 - MB04 · Control diferencial R sobre `837a8925b3a04530a5197d3b90c8716273ebb750`, árbol inicial limpio. [RUN-49](VALIDATION.md#run-49). B-02 #46562147538: legacy/direct/pricing/opening/access PASS; PWA `PWA_POS_SESSION FAIL ASSERT`, sin código HTTP ni aserción individual. Se conservan renovación, deltas, resync y las tres variantes E4. Causa sin acreditar; control MB03/L3 abierto, flags off.
 - A/B · Dashboard de plataforma y directorio implementados sobre el GET protegido existente. Total global de boticas bajo opción de resumen; indicadores de licencias/propietarios acotados a la página y etiquetados. Búsqueda literal de razón comercial antes del cursor, vigencia derivada por el servidor y transiciones de licencia existentes. RED de UI confirmado, GREEN 29 Vitest, lint y build frontend PASS. Regresión PostgreSQL preparada.
 - A/B · Catálogo: RED demuestra que refresh aceptaba otra fila con la misma huella. GREEN exige identidad de lote/fila más checksums; la publicación devuelve su ID y revisión aprobada y staging expone SHA de fila y filtro de duplicados. Se conservan las autorizaciones independientes y los snapshots comerciales.

@@ -174,7 +174,8 @@ public sealed partial class CashPilotTests
         await GoToAsync(page, host.Origin + "/");
         var expired = await page.EvaluateAsync<int>("async () => (await fetch('/auth/me', { cache: 'no-store' })).status");
         Assert.Equal(401, expired);
-        await host.SignInPageAsync(page, cashier.UserId, trace.Http);
+        await host.SignInPageAsync(page, cashier.UserId, trace.Enter, trace.Http);
+        trace.Enter("PWA_POS_UPGRADE");
         var cursor = Uri.EscapeDataString(stored.GetProperty("cursor").GetString()!);
         var changePath = root + $"/devices/{device:D}/catalog/changes?branchId={cashier.BranchId:D}&pageSize=100&catalogVersion=2&cursor={cursor}";
         var change = await page.EvaluateAsync<JsonElement>("""
@@ -289,12 +290,17 @@ public sealed partial class CashPilotTests
 
     private static async Task<IPage> PreparePwaClientAsync(BrowserHost host, IBrowserContext context, Guid userId, PilotTrace trace)
     {
+        trace.Enter("PWA_POS_SESSION_PAGE");
         var client = await context.NewPageAsync();
-        await GoToAsync(client, host.Origin + "/");
+        trace.Enter("PWA_POS_SESSION_NAVIGATION");
+        await GoToAsync(client, host.Origin + "/", trace.Http);
+        trace.Enter("PWA_POS_SESSION_ACTIVATION");
         await client.WaitForFunctionAsync("() => navigator.serviceWorker.getRegistration('/').then(r => r?.active?.state === 'activated')");
+        trace.Enter("PWA_POS_SESSION_RELOAD");
         await client.ReloadAsync();
+        trace.Enter("PWA_POS_SESSION_CONTROL");
         Assert.True(await client.EvaluateAsync<bool>("() => navigator.serviceWorker.controller !== null"));
-        await host.SignInPageAsync(client, userId, trace.Http);
+        await host.SignInPageAsync(client, userId, trace.Enter, trace.Http);
         return client;
     }
 

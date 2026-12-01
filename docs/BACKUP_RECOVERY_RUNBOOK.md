@@ -2,6 +2,14 @@
 
 Estado: implementación local; **ningún backup, restore ni recuperación productiva ha sido validado con PostgreSQL real en esta máquina**. Ejecutar este runbook en un entorno externo aprobado antes de aceptar clientes. B8.2 continúa con ambos objetivos `NOT_MEASURED`; M8 no está completo.
 
+## Esquema actual y operación SaaS
+
+La inspección enumera las tablas ordinarias de `public` y huella todas sus columnas, incluidas las añadidas después de 40. Revisa migraciones oficiales, FORCE RLS, constraints, triggers y ACL de tabla, columna y función. D1 añade rechazo a un lector con privilegios de escritura concedidos solo por columna. La regresión vive en el fixture de PostgreSQL aislado.
+
+El resumen global opcional instala una función con propietario dedicado NOLOGIN y políticas explícitas, sin membresía del runtime. Mantén `PlatformApi:GlobalOverview` desactivado en cualquier destino restaurado hasta comprobar ese rol, la propiedad de la función, sus ACL y las políticas. `pg_restore --no-owner` transfiere la propiedad; la inspección rechaza ese estado. Este encargo no ejecuta restore ni acredita un procedimiento para reconciliar la propiedad.
+
+La descarga `structure-v1` es un ZIP de botica, licencia, entidades y sucursales. Su constancia conserva solo el hash con los datos de auditoría del recibo. La descarga no incluye el histórico operativo ni sirve como backup. Cifrado, transferencia protegida y restauración operativa siguen pendientes de evidencia.
+
 ## Política propuesta y responsabilidades
 
 Alternativa portable inicial: backup lógico completo PostgreSQL 18 en formato custom, acompañado de manifiesto y huellas de esquema/datos. Incluye objetos y datos de toda la base operativa; no selecciona tablas ni tenants. Es apropiado para preparar ensayos con el volumen inicial; duración, espacio y carga de la lectura completa deben medirse antes de elegirlo para producción. Un archivo creado o decodificado aún no demuestra restauración funcional.

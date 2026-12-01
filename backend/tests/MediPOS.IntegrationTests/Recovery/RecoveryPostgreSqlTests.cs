@@ -568,6 +568,33 @@ public sealed class RecoveryPostgreSqlTests(PostgreSqlFixture fixture)
         await transaction.RollbackAsync(Token);
     }
 
+    [Fact]
+    public async Task BackupReaderGuardRejectsColumnOnlyUpdatePrivilege()
+    {
+        await using var admin = fixture.CreateConstraintContext();
+        var connection = (NpgsqlConnection)admin.Database.GetDbConnection();
+        await connection.OpenAsync(Token);
+        await using var transaction = await connection.BeginTransactionAsync(Token);
+        const string reader = "medipos_test_backup_column";
+        await RecoveryInspection.ExecuteAsync(connection, transaction, $"""
+            CREATE ROLE {reader} NOLOGIN NOSUPERUSER BYPASSRLS NOCREATEDB NOCREATEROLE;
+            GRANT pg_read_all_data TO {reader};
+            SET LOCAL SESSION AUTHORIZATION {reader};
+            """, Token);
+        await RecoveryDatabaseGuard.RequireBackupReaderAsync(connection, Token, transaction);
+        await RecoveryInspection.ExecuteAsync(connection, transaction, $"""
+            RESET SESSION AUTHORIZATION;
+            GRANT UPDATE (status) ON public.licenses TO {reader};
+            SET LOCAL SESSION AUTHORIZATION {reader};
+            """, Token);
+        Assert.True((await RecoveryInspection.StringsAsync(connection, transaction, """
+            SELECT (NOT has_table_privilege('public.licenses','UPDATE')
+                AND has_column_privilege('public.licenses','status','UPDATE'))::text
+            """, Token)).Single() == "true");
+        await Assert.ThrowsAsync<InvalidOperationException>(() => RecoveryDatabaseGuard.RequireBackupReaderAsync(connection, Token, transaction));
+        await transaction.RollbackAsync(Token);
+    }
+
     private static async Task GrantProbeReadsAsync(Harness harness)
     {
         // The performance harness grants only benchmark tables. Extend SELECT only on this newly created synthetic database.

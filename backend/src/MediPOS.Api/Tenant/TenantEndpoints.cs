@@ -58,6 +58,8 @@ public static partial class TenantEndpoints
         MapSync(tenants);
         MapNotifications(tenants);
         MapAudit(tenants);
+        if (bool.TryParse(app.Configuration["TenantApi:StructureExport"], out var exports) && exports)
+            MapStructureExport(tenants);
         api.WithMetadata(new ProducesResponseTypeAttribute(typeof(ProblemDetails), 400), new ProducesResponseTypeAttribute(typeof(ProblemDetails), 401), new ProducesResponseTypeAttribute(typeof(ProblemDetails), 403),
             new ProducesResponseTypeAttribute(typeof(ProblemDetails), 404), new ProducesResponseTypeAttribute(typeof(ProblemDetails), 409), new ProducesResponseTypeAttribute(typeof(ProblemDetails), 413),
             new ProducesResponseTypeAttribute(typeof(ProblemDetails), 415), new ProducesResponseTypeAttribute(typeof(ProblemDetails), 429));

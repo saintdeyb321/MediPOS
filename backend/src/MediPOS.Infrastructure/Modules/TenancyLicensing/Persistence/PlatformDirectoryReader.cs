@@ -11,7 +11,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace MediPOS.Infrastructure.Modules.TenancyLicensing.Persistence;
 
-internal sealed class PlatformDirectoryReader(MediPosDbContext context, IServiceScopeFactory scopes, IPlatformAdministration administration, TimeProvider clock) : IPlatformDirectoryReader
+internal sealed class PlatformDirectoryReader(MediPosDbContext context, IServiceScopeFactory scopes, IPlatformAdministration administration, TimeProvider clock, PlatformOverviewSettings settings) : IPlatformDirectoryReader
 {
     public async Task<PlatformTenantPage> TenantsAsync(Guid? afterTenantId, int limit, CancellationToken token, string? search = null, bool overview = false)
     {
@@ -19,7 +19,9 @@ internal sealed class PlatformDirectoryReader(MediPosDbContext context, IService
         // Resolve the page of platform roots before opening any selected-tenant scope.
         var now = clock.GetUtcNow();
         var directory = context.Tenants.AsNoTracking();
-        int? total = overview ? await directory.CountAsync(token).ConfigureAwait(false) : null;
+        var metrics = overview && settings.Enabled
+            ? await OverviewAsync(actor, now, token).ConfigureAwait(false) : null;
+        int? total = overview && metrics is null ? await directory.CountAsync(token).ConfigureAwait(false) : null;
         if (search is not null)
         {
             var pattern = "%" + search.Replace("!", "!!", StringComparison.Ordinal)
@@ -34,7 +36,27 @@ internal sealed class PlatformDirectoryReader(MediPosDbContext context, IService
         {
             page.Add(row with { Administration = await AdministrationAsync(row.TenantId, actor, now, token).ConfigureAwait(false) });
         }
-        return new(page, rows.Count > limit ? rows[limit - 1].TenantId : null, now, total);
+        return new(page, rows.Count > limit ? rows[limit - 1].TenantId : null, now, total, metrics);
+    }
+
+    private async Task<PlatformOverview> OverviewAsync(Guid actor, DateTimeOffset now, CancellationToken token)
+    {
+        var operational = Enum.GetValues<LicenseStatus>()
+            .Where(status => License.ValidityAt(status, now, now.AddTicks(1), now) == LicenseValidity.Current)
+            .Select(Configurations.LicenseCodes.StatusToCode).ToArray();
+        await using var transaction = await context.Database.BeginTransactionAsync(token).ConfigureAwait(false);
+        await using (var command = context.Database.GetDbConnection().CreateCommand())
+        {
+            command.Transaction = transaction.GetDbTransaction();
+            command.CommandText = "SET TRANSACTION READ ONLY";
+            await command.ExecuteNonQueryAsync(token).ConfigureAwait(false);
+        }
+        await context.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT set_config('medipos.platform_actor_id', {actor.ToString("D")}, true)", token).ConfigureAwait(false);
+        var overview = await context.Database.SqlQuery<PlatformOverview>(
+            $"SELECT * FROM public.platform_global_overview({now}, {operational})").SingleAsync(token).ConfigureAwait(false);
+        await transaction.RollbackAsync(token).ConfigureAwait(false);
+        return overview;
     }
 
     private async Task<PlatformTenantAdministration?> AdministrationAsync(Guid tenantId, Guid actor, DateTimeOffset now, CancellationToken token)
@@ -97,3 +119,5 @@ internal sealed class PlatformDirectoryReader(MediPosDbContext context, IService
         return receipt?.Result();
     }
 }
+
+internal sealed record PlatformOverviewSettings(bool Enabled);

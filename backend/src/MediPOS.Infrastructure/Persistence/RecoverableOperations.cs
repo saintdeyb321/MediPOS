@@ -9,6 +9,7 @@ using MediPOS.Application.Modules.IdentityAccess.OperationalAccess;
 using MediPOS.Application.Modules.Inventory;
 using MediPOS.Application.Modules.Purchasing;
 using MediPOS.Application.Modules.SalesPos.ConfirmSale;
+using MediPOS.Application.Modules.TenancyLicensing;
 using Microsoft.EntityFrameworkCore;
 
 namespace MediPOS.Infrastructure.Persistence;
@@ -21,7 +22,7 @@ internal sealed class RecoverableOperations(MediPosDbContext db, ITenantOperatio
 
     private static TenantOperation Policy(string kind) => kind switch
     {
-        "supplier" or "minimum" or "product-import" or InventoryOpeningHandler.ReceiptKind => TenantOperation.Administration,
+        "supplier" or "minimum" or "product-import" or InventoryOpeningHandler.ReceiptKind or TenantStructureExport.ReceiptKind => TenantOperation.Administration,
         "adjustment" => TenantOperation.Inventory,
         "sale-draft" or "transfer-request" or DirectCheckoutHandler.ReceiptKind => TenantOperation.ProductSearch,
         "purchase-draft" or DirectPurchaseHandler.ReceiptKind => TenantOperation.Purchasing,
@@ -49,7 +50,7 @@ internal sealed class RecoverableOperations(MediPosDbContext db, ITenantOperatio
         await db.Database.OpenConnectionAsync(token);
         var branchLock = LockId($"{tenantId:D}/{branchId:D}/{access.UserId:D}/{requestId:D}");
         var cashDispatch = kind == DispatchCashTransferHandler.ReceiptKind;
-        var bindToFirstBranch = cashDispatch || kind is "transfer-request" or DirectPurchaseHandler.ReceiptKind or DirectCheckoutHandler.ReceiptKind or InventoryOpeningHandler.ReceiptKind;
+        var bindToFirstBranch = cashDispatch || kind is "transfer-request" or DirectPurchaseHandler.ReceiptKind or DirectCheckoutHandler.ReceiptKind or InventoryOpeningHandler.ReceiptKind or TenantStructureExport.ReceiptKind;
         // A transfer intention binds to its first branch, even when its actor is authorized elsewhere.
         long[] lockIds = bindToFirstBranch ? [LockId($"{kind}/{tenantId:D}/{access.UserId:D}/{requestId:D}"), branchLock] : [branchLock];
         var acquired = 0;

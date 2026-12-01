@@ -1,7 +1,17 @@
 name: B-02 isolated browser pilot
+run-name: B-02 ${{ github.event_name == 'workflow_dispatch' && inputs.scope == 'pwa-diagnostics' && 'PWA diagnostics only (not L3)' || 'full certification matrix' }}
 
 on:
   workflow_dispatch:
+    inputs:
+      scope:
+        description: Run all certification modes or PWA diagnostics only
+        type: choice
+        required: true
+        default: full
+        options:
+          - full
+          - pwa-diagnostics
   push:
     branches:
       - ci/postgres-diagnostics-8bc6b4c
@@ -18,7 +28,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [legacy, direct, pricing, opening, access, pwa]
+        mode: ${{ fromJSON(github.event_name == 'workflow_dispatch' && inputs.scope == 'pwa-diagnostics' && '["pwa"]' || '["legacy","direct","pricing","opening","access","pwa"]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:

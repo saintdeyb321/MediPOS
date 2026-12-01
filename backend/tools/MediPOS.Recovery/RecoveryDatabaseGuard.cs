@@ -43,24 +43,28 @@ public static class RecoveryDatabaseGuard
                     environment.Parameters.AddWithValue("environment", config.Environment);
                     if (await environment.ExecuteScalarAsync(token).ConfigureAwait(false) is not true)
                         throw new InvalidOperationException("Backup source server environment disagrees with operator configuration.");
-                    await RequireAsync(connection, """
-                        SELECT r.rolbypassrls AND NOT r.rolsuper AND NOT r.rolcreatedb AND NOT r.rolcreaterole
-                          AND NOT EXISTS (SELECT 1 FROM pg_roles elevated WHERE pg_has_role(session_user,elevated.oid,'MEMBER')
-                            AND (elevated.rolsuper OR elevated.rolcreatedb OR elevated.rolcreaterole))
-                          AND NOT has_schema_privilege(session_user,'public','CREATE')
-                          AND NOT EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
-                            WHERE n.nspname='public' AND c.relkind IN ('r','p') AND pg_has_role(session_user,c.relowner,'MEMBER'))
-                          AND NOT EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
-                            WHERE n.nspname='public' AND c.relkind IN ('r','p') AND
-                              has_table_privilege(session_user,c.oid,'INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER'))
-                        FROM pg_roles r WHERE r.rolname=session_user
-                        """, token).ConfigureAwait(false);
+                    await RequireBackupReaderAsync(connection, token).ConfigureAwait(false);
                 }
                 return (connection, cluster, version);
             }
         }
         catch { await connection.DisposeAsync().ConfigureAwait(false); throw; }
     }
+
+    public static Task RequireBackupReaderAsync(NpgsqlConnection connection, CancellationToken token, NpgsqlTransaction? transaction = null) =>
+        RequireAsync(connection, """
+        SELECT r.rolbypassrls AND NOT r.rolsuper AND NOT r.rolcreatedb AND NOT r.rolcreaterole
+          AND NOT EXISTS (SELECT 1 FROM pg_roles elevated WHERE pg_has_role(session_user,elevated.oid,'MEMBER')
+            AND (elevated.rolsuper OR elevated.rolcreatedb OR elevated.rolcreaterole))
+          AND NOT has_schema_privilege(session_user,'public','CREATE')
+          AND NOT EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+            WHERE n.nspname='public' AND c.relkind IN ('r','p') AND pg_has_role(session_user,c.relowner,'MEMBER'))
+          AND NOT EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+            WHERE n.nspname='public' AND c.relkind IN ('r','p') AND
+              (has_table_privilege(session_user,c.oid,'INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+               OR has_any_column_privilege(session_user,c.oid,'INSERT,UPDATE,REFERENCES')))
+        FROM pg_roles r WHERE r.rolname=session_user
+        """, token, transaction);
 
     private static async Task CheckTargetAsync(NpgsqlConnection connection, RecoveryConfiguration config, bool empty, CancellationToken token)
     {

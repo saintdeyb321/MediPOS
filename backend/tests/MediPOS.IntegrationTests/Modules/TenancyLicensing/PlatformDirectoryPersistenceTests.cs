@@ -154,17 +154,65 @@ public sealed class PlatformDirectoryPersistenceTests(PostgreSqlFixture fixture)
         Assert.Null(scope.ServiceProvider.GetRequiredService<ITenantDataContext>().TenantId);
     }
 
+    [Fact]
+    public async Task GlobalOverviewCountsOutsideFirstPageUnderRestrictedRuntime()
+    {
+        await using var admin = fixture.CreateConstraintContext();
+        using var script = new StreamReader(typeof(PlatformDirectoryPersistenceTests).Assembly.GetManifestResourceStream("platform-global-overview.sql")!);
+        var sql = (await script.ReadToEndAsync(Token)).Replace(":\"runtime_role\"", "medipos_test_runtime", StringComparison.Ordinal);
+        await admin.Database.ExecuteSqlRawAsync(sql, Token);
+        await using var identity = IdentityAccessTestSetup.CreateServices(fixture, TimeProvider.System);
+        await using var seedScope = identity.CreateAsyncScope();
+        var actor = (await IdentityAccessTestSetup.CreateUserAsync(seedScope.ServiceProvider)).Id;
+        var owner = (await IdentityAccessTestSetup.CreateUserAsync(seedScope.ServiceProvider)).Id;
+        var meter = new DirectoryReads();
+        await using var services = Services(actor, meter, overview: true);
+        await using var read = services.CreateAsyncScope();
+        var db = read.ServiceProvider.GetRequiredService<MediPosDbContext>();
+        Assert.Equal(0, await db.Database.SqlQuery<long>($"SELECT count(*) AS \"Value\" FROM public.platform_global_overview(now(), ARRAY['trial'])").SingleAsync(Token));
+        Assert.Equal(0, await db.Database.SqlQuery<long>($"SELECT count(*) AS \"Value\" FROM public.licenses").SingleAsync(Token));
+        var queries = read.ServiceProvider.GetRequiredService<PlatformDirectoryQueries>();
+        var baseline = Assert.IsType<PlatformOverview>((await queries.TenantsAsync(null, 20, Token, overview: true)).Overview);
+        var expiresSoon = DateTimeOffset.UtcNow.AddDays(5);
+        for (var index = 0; index < 21; index++)
+            await Create(services, actor, Guid.NewGuid(), expiresAt: expiresSoon);
+        var pending = await Create(services, actor, Guid.NewGuid(), "synthetic-overview@example.invalid");
+        var assigned = await Create(services, actor, Guid.NewGuid());
+        await using (var scope = services.CreateAsyncScope())
+            await scope.ServiceProvider.GetRequiredService<CreateMembershipHandler>().BootstrapOwnerAsync(assigned.TenantId, owner, actor, Token);
+        var suspended = await Create(services, actor, Guid.NewGuid());
+        await using (var scope = services.CreateAsyncScope())
+            await scope.ServiceProvider.GetRequiredService<MediPOS.Application.Modules.TenancyLicensing.SuspendLicense.SuspendLicenseHandler>()
+                .HandleAsync(new(suspended.TenantId, suspended.LicenseId, actor), Token);
+        await Create(services, actor, Guid.NewGuid(), expiresAt: DateTimeOffset.UtcNow.AddDays(-2));
+        meter.Count = 0;
+        var page = await queries.TenantsAsync(null, 20, Token, overview: true);
+        Assert.Equal(20, page.Items.Count);
+        Assert.NotNull(page.NextAfterTenantId);
+        Assert.NotEqual(Guid.Empty, pending.TenantId);
+        var summary = Assert.IsType<PlatformOverview>(page.Overview);
+        Assert.Equal(baseline.TotalTenants + 25, summary.TotalTenants);
+        Assert.Equal(baseline.CurrentLicenses + 23, summary.CurrentLicenses);
+        Assert.Equal(baseline.ExpiringLicenses + 21, summary.ExpiringLicenses);
+        Assert.Equal(baseline.ExpiredLicenses + 1, summary.ExpiredLicenses);
+        Assert.Equal(baseline.PendingOwners + 1, summary.PendingOwners);
+        Assert.Equal(baseline.TenantsWithActiveOwner + 1, summary.TenantsWithActiveOwner);
+        AssertSelectBudget(page, meter.Count - 1);
+        Assert.Null(read.ServiceProvider.GetRequiredService<ITenantDataContext>().TenantId);
+        Assert.Equal(0, await db.Database.SqlQuery<long>($"SELECT count(*) AS \"Value\" FROM public.platform_global_overview(now(), ARRAY['trial'])").SingleAsync(Token));
+    }
+
     private static async Task<LicenseDetails> Create(ServiceProvider services, Guid actor, Guid key, string? ownerEmail = null,
-        string tradingName = "Synthetic QA directory tenant")
+        string tradingName = "Synthetic QA directory tenant", DateTimeOffset? expiresAt = null)
     {
         await using var scope = services.CreateAsyncScope(); var now = DateTimeOffset.UtcNow;
         return (await scope.ServiceProvider.GetRequiredService<CreateTenantIdempotentlyHandler>().HandleAsync(
-            new(tradingName, now, now.AddDays(30), 2, LicenseStatus.Trial, actor, ownerEmail), key, Token)).License;
+            new(tradingName, expiresAt is { } end && end < now ? end.AddDays(-7) : now, expiresAt ?? now.AddDays(30), 2, LicenseStatus.Trial, actor, ownerEmail), key, Token)).License;
     }
 
-    private ServiceProvider Services(Guid actor, DirectoryReads? meter = null)
+    private ServiceProvider Services(Guid actor, DirectoryReads? meter = null, bool overview = false)
     {
-        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:MediPosDatabase"] = fixture.ConnectionString }).Build();
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:MediPosDatabase"] = fixture.ConnectionString, ["PlatformApi:GlobalOverview"] = overview.ToString() }).Build();
         var services = new ServiceCollection(); services.AddSingleton(TimeProvider.System); services.AddInfrastructure(configuration);
         if (meter is not null) services.ConfigureDbContext<MediPosDbContext>(options => options.AddInterceptors(meter));
         services.AddIdentityAuthentication<IdentityAccessTestSetup.TestGoogleIdentitySource, IdentityAccessTestSetup.TestServerSession>();

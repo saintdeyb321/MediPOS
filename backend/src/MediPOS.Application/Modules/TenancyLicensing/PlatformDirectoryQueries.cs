@@ -8,7 +8,10 @@ public sealed record PlatformTenantSummary(Guid TenantId, string TradingName, Da
 public sealed record PlatformTenantAdministration(string LicenseStatus, DateTimeOffset ExpiresAt, int MaxBranches, string OwnerStatus,
     string? OwnerEmail, string? OwnerName, DateTimeOffset? StartsAt = null, DateTimeOffset? OwnerAssignedAt = null, string? Validity = null);
 public sealed record PlatformTenantPage(IReadOnlyList<PlatformTenantSummary> Items, Guid? NextAfterTenantId,
-    DateTimeOffset? EvaluatedAt = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? TotalTenants = null);
+    DateTimeOffset? EvaluatedAt = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? TotalTenants = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PlatformOverview? Overview = null);
+public sealed record PlatformOverview(long TotalTenants, long CurrentLicenses, long ExpiringLicenses,
+    long ExpiredLicenses, long PendingOwners, long TenantsWithActiveOwner);
 public sealed record PlatformTenantDetails(PlatformTenantSummary Tenant, LicenseDetails License, Guid? InitialOwnerUserId);
 public sealed record PlatformGoogleIdentity(Guid UserId, string DisplayName, string Email);
 

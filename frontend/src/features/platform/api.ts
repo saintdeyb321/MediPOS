@@ -7,6 +7,8 @@ const optionalDate = (value: unknown) => value === undefined ? null : nullable(u
 const administration = object({ validity, startsAt: optionalDate, ownerAssignedAt: optionalDate, licenseStatus: text, expiresAt: utc, maxBranches: uint, ownerStatus: oneOf('active', 'inactive', 'pending', 'claimed', 'revoked', 'unassigned'), ownerEmail: nullable(text), ownerName: nullable(text) })
 const summary = object({ tenantId: uuid, tradingName: text, createdAt: utc, administration: nullable(administration) })
 const details = object({ tenant: summary, license, initialOwnerUserId: nullable(uuid) })
+const globalOverview = object({ totalTenants: uint, currentLicenses: uint, expiringLicenses: uint, expiredLicenses: uint,
+  pendingOwners: uint, tenantsWithActiveOwner: uint })
 const category = object({ id: uuid, name: text, isActive: boolean, createdAt: utc })
 const ownerInvitation = object({ invitationId: uuid, email: text, status: oneOf('pending', 'claimed', 'revoked'), createdAt: utc, userId: nullable(uuid) })
 export type InitialOwner = ReturnType<typeof ownerInvitation>
@@ -46,7 +48,8 @@ export function platformApi(http: HttpClient) {
       if (search) query.set('q', search)
       if (!after && !search) query.set('overview', 'true')
       const parsePage = object({ items: array(summary), nextAfterTenantId: nullable(uuid), evaluatedAt: optionalDate,
-        totalTenants: value => value === undefined ? null : uint(value) })
+        totalTenants: value => value === undefined ? null : uint(value),
+        overview: value => value === undefined ? null : nullable(globalOverview)(value) })
       const result = parsePage(await http.request('/platform/tenants?' + query, { signal, exactNumbers: true }))
       if (result.items.length > 20) throw new ApiError(0, 'client.unexpected_response'); return result
     },

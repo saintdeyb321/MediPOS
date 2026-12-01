@@ -347,7 +347,13 @@ public sealed partial class CashPilotTests(ITestOutputHelper output)
     private static ILocator Button(IPage page, string name) => page.GetByRole(AriaRole.Button, new() { Name = name, Exact = true });
     private static string Workspace(IdentityAccessTestSetup.Setup s) => $"/boticas/{s.TenantId:D}/sucursales/{s.BranchId:D}";
     private static string BranchApi(IdentityAccessTestSetup.Setup s) => $"/api/tenants/{s.TenantId:D}/branches/{s.BranchId:D}";
-    private static async Task GoToAsync(IPage page, string url) => Assert.Equal(200, (await page.GotoAsync(url))!.Status);
+    private static async Task GoToAsync(IPage page, string url, Action<int>? observeStatus = null)
+    {
+        var response = await page.GotoAsync(url);
+        observeStatus?.Invoke(response?.Status ?? 0);
+        Assert.NotNull(response);
+        Assert.Equal(200, response.Status);
+    }
     private static Task<IResponse> ResponseAsync(IPage page, string path, Func<LocatorClickOptions?, Task> click) =>
         page.RunAndWaitForResponseAsync(() => click(null),
             response => response.Request.Method == "POST" && new Uri(response.Url).AbsolutePath == path);

@@ -252,26 +252,34 @@ internal sealed class BrowserHost : IAsyncDisposable
         finally { await start.DisposeAsync(); }
     }
 
-    internal async Task SignInPageAsync(IPage page, Guid userId, Action<int>? observeStatus = null)
+    internal async Task SignInPageAsync(IPage page, Guid userId, Action<string>? enter = null, Action<int>? observeStatus = null)
     {
         // The exact-port Chromium proxy boundary stays in place. Use the page's same-origin fetch,
         // not APIRequestContext's separate Node proxy client.
+        enter?.Invoke("PWA_POS_AUTH_ORIGIN");
         Assert.True(IsTestOrigin(page.Url));
+        enter?.Invoke("PWA_POS_AUTH_TICKET");
         var once = Guid.NewGuid().ToString("N");
         Assert.True(_tickets.TryAdd(once, userId));
         try
         {
-            var status = await page.EvaluateAsync<int>("""
+            enter?.Invoke("PWA_POS_AUTH_EXCHANGE");
+            var statuses = await page.EvaluateAsync<int[]>("""
                 async ticket => {
                   const csrf = await fetch('/auth/csrf', { cache: 'no-store', redirect: 'error' });
-                  if (!csrf.ok) return csrf.status;
+                  if (!csrf.ok) return [csrf.status];
                   const { requestToken } = await csrf.json();
-                  return (await fetch('/auth/b02-session', { method: 'POST', redirect: 'error',
-                    headers: { 'X-B02-Ticket': ticket, 'X-CSRF-TOKEN': requestToken } })).status;
+                  const session = await fetch('/auth/b02-session', { method: 'POST', redirect: 'error',
+                    headers: { 'X-B02-Ticket': ticket, 'X-CSRF-TOKEN': requestToken } });
+                  return [csrf.status, session.status];
                 }
                 """, once);
-            observeStatus?.Invoke(status);
-            Assert.Equal(204, status);
+            enter?.Invoke("PWA_POS_AUTH_CSRF");
+            observeStatus?.Invoke(statuses[0]);
+            Assert.Equal(2, statuses.Length);
+            enter?.Invoke("PWA_POS_AUTH_SESSION");
+            observeStatus?.Invoke(statuses[1]);
+            Assert.Equal(204, statuses[1]);
         }
         finally { _tickets.TryRemove(once, out _); }
     }

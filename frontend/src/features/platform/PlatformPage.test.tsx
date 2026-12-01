@@ -14,7 +14,7 @@ const time = '2026-10-17T12:00:00Z'
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } })
 type Invitation = { invitationId: string; email: string; status: 'pending' | 'claimed' | 'revoked'; createdAt: string; userId: string | null }
 function fixture() {
-  const state = { admission: 200, serverTime: undefined as string | undefined, evaluatedAt: undefined as string | undefined, totalTenants: undefined as number | undefined, validity: undefined as string | undefined, categoryFailure: 0, mismatchedCategory: false, lost: false, invisible: false, reject: 0, listFailure: 0, afterReceiptListFailure: 0, detailFailure: 0, ownerReadFailure: 0, nextTenant: null as string | null, receipt: false, owner: null as string | null, invitation: null as Invitation | null, status: 'trial', expiresAt: '2026-11-16T12:00:00Z', categories: [] as { id: string; name: string; isActive: boolean; createdAt: string }[] }
+  const state = { admission: 200, serverTime: undefined as string | undefined, evaluatedAt: undefined as string | undefined, totalTenants: undefined as number | undefined, overview: undefined as Record<string, number> | undefined, validity: undefined as string | undefined, categoryFailure: 0, mismatchedCategory: false, lost: false, invisible: false, reject: 0, listFailure: 0, afterReceiptListFailure: 0, detailFailure: 0, ownerReadFailure: 0, nextTenant: null as string | null, receipt: false, owner: null as string | null, invitation: null as Invitation | null, status: 'trial', expiresAt: '2026-11-16T12:00:00Z', categories: [] as { id: string; name: string; isActive: boolean; createdAt: string }[] }
   const license = () => ({ tenantId: id(2), licenseId: id(3), status: state.status, startsAt: time, expiresAt: state.expiresAt, maxBranches: 2 })
   const tenant = () => ({ tenantId: id(2), tradingName: 'Synthetic QA botica', createdAt: time, administration: { licenseStatus: state.status, validity: state.validity, expiresAt: license().expiresAt, maxBranches: 2, ownerStatus: state.invitation?.status ?? (state.owner ? 'active' : 'unassigned'), ownerEmail: state.invitation?.email ?? null, ownerName: null } })
   const fetcher = vi.fn<typeof fetch>().mockImplementation(async (path, init) => {
@@ -39,7 +39,7 @@ function fixture() {
       if (state.lost) throw new TypeError('Synthetic lost response'); return json(state.mismatchedCategory ? { ...row, name: 'Otro nombre' } : row, 201)
     }
     if (p === '/platform/catalog/categories') return state.categoryFailure ? json({ code: 'platform.rate_limited' }, state.categoryFailure) : json(state.invisible ? [] : state.categories)
-    if (p === '/platform/tenants') return state.listFailure ? json({ code: state.listFailure === 409 ? 'tenant.scope_conflict' : 'unit.read_failed' }, state.listFailure) : json({ items: [tenant()], evaluatedAt: state.evaluatedAt, totalTenants: state.totalTenants, nextAfterTenantId: String(path).includes('afterTenantId=') ? null : state.nextTenant })
+    if (p === '/platform/tenants') return state.listFailure ? json({ code: state.listFailure === 409 ? 'tenant.scope_conflict' : 'unit.read_failed' }, state.listFailure) : json({ items: [tenant()], evaluatedAt: state.evaluatedAt, totalTenants: state.totalTenants, overview: state.overview, nextAfterTenantId: String(path).includes('afterTenantId=') ? null : state.nextTenant })
     if (p?.endsWith('/details')) return state.detailFailure ? json({ code: 'access.platform_denied' }, state.detailFailure) : json({ tenant: tenant(), license: license(), initialOwnerUserId: state.owner })
     if (p?.endsWith('/initial-owner')) return state.ownerReadFailure ? json({ code: 'unit.read_failed' }, state.ownerReadFailure) : json({ invitation: state.invitation })
     if (p?.endsWith('/initial-owner/change') || p?.endsWith('/initial-owner/revoke')) {
@@ -280,6 +280,20 @@ it('shows the server total independently of page metrics and searches the direct
   const path = String(fake.reads('/platform/tenants')[1]?.[0])
   expect(new URL(path, 'https://example.invalid').searchParams.get('q')).toBe('QA & %')
   expect(fake.writes()).toHaveLength(0)
+})
+
+it('renders global licensing and ownership counts even when the page has a single row', async () => {
+  const fake = fixture()
+  fake.state.overview = { totalTenants: 24, currentLicenses: 19, expiringLicenses: 4, expiredLicenses: 3,
+    pendingOwners: 8, tenantsWithActiveOwner: 14 }
+  mount(fake)
+  const metrics = within(await screen.findByRole('region', { name: 'Indicadores de plataforma' }))
+  for (const [label, count] of [['Total de boticas', '24'], ['Propietarios pendientes', '8'],
+    ['Boticas con Owner activo', '14'], ['Licencias vigentes', '19'], ['Licencias por vencer en 7 días', '4'], ['Licencias vencidas', '3']] as const) {
+    expect(metrics.getByText(label).nextElementSibling).toHaveTextContent(count)
+  }
+  expect(metrics.queryByText(/primera página/)).not.toBeInTheDocument()
+  expect(fake.reads('/platform/tenants')).toHaveLength(1)
 })
 
 it('navigates all six areas using one shared directory read and a scoped category read', async () => {

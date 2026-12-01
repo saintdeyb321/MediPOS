@@ -848,3 +848,16 @@ Los escenarios se agrupan por recorrido. Un PASS parcial E2 permite registrar el
 B-02 #46527692094 sobre `36fb6f4`: cinco modos PASS y `PWA_POS_PREPARE FAIL ASSERT`. Backend #46518361856, 4361/4361, pertenece a `69aa72a`. Estos resultados no certifican el árbol actual.
 
 MB04 local sobre la base RUN-49. RED: el dashboard anterior no distinguía el total de la página y refresh admitía recuperar la constancia con una segunda fila del mismo contenido. GREEN: 29 Vitest de plataforma, 156 pruebas .NET de licencia/import/curación/refresh y 133 pruebas HTTPS de plataforma con dobles de identidad y persistencia, todas PASS, cero FAIL/SKIP. Build de solución y frontend, ESLint y formato focalizado .NET 10.0.401 PASS. El build de Vite advierte sobre el tamaño del paquete. El primer intento HTTPS dentro del sandbox fue impedido por el socket de loopback; la ejecución autorizada usa el host de pruebas efímero. Regresiones PostgreSQL de filtro anterior a paginación, duplicados de staging y replay de publicación compiladas, NOT_RUN sin Docker. Ninguna fuente oficial externa ni base operativa se usaron. L3 y E4 del candidato quedan pendientes.
+
+## RUN-50
+
+Candidato local MB04 sobre `5cd2f8a741cf91482c28e9c4e327d0f7cd052355`, sin atribuir checks a SHA publicados. RUN-49 conserva cinco modos B-02 PASS y el fallo PWA de `837a8925`.
+
+| Circuito | Evidencia local | Límite |
+|---|---|---|
+| R | RED del allowlist para etiquetas de sesión; GREEN 10/10 Python. Validación YAML. El dispatch `pwa-diagnostics` conserva todas las aserciones del modo; `full` y push mantienen seis modos. | Causa PWA desconocida. Chromium + PostgreSQL NOT_RUN local. |
+| A | Conteos globales de licencias y propietarios y un único instante del servidor. Vitest de indicadores con 24 boticas frente a una fila de página. Regresión PostgreSQL compilada para 25 boticas adicionales, estados distintos y presupuesto de lecturas. | Requiere aprovisionar función y rol dedicados en destino aprobado. SQL runtime NOT_RUN sin Docker. |
+| C1 | ZIP relacional `structure-v1` con manifiesto, conteos, hashes, FK, acceso Owner y constancia inmutable del hash. Pruebas locales de bytes idénticos, snapshot cambiado y autoridad revocada. Regresión PostgreSQL de dos tenants preparada. | PostgreSQL y descarga real NOT_RUN. Cobertura estructural; falta el dataset operativo completo y un mecanismo aprobado para recuperar archivos originales si el snapshot cambió. |
+| D1 | Guarda de backup incluye permisos efectivos de columna. Recovery comprueba identidad de la función global opcional y conserva huellas de esquema/datos. Regresión aislada de UPDATE por columna compilada. | PostgreSQL backup/restore, cifrado y reconciliación de propiedad tras restore NOT_RUN. |
+
+Build solución, E2E y frontend, formato .NET focalizado, ESLint focalizado, 110 pruebas .NET, 10 Python y diff check PASS. Primera ejecución de plataforma 29/30 con timeout de espera del botón de revocación. Ejecución aislada de indicadores y ambos casos de invitación 3/3 PASS, 27 casos fuera del filtro; el timeout inicial permanece registrado. Sin instalación, aprovisionamiento operativo, publicación ni activación.

@@ -138,6 +138,16 @@ public static class RecoveryInspection
               AND NOT EXISTS (SELECT 1 FROM pg_index i JOIN pg_class c ON c.oid=i.indrelid JOIN pg_namespace n ON n.oid=c.relnamespace
                 WHERE n.nspname='public' AND (NOT i.indisvalid OR NOT i.indisready))
             """, token, transaction).ConfigureAwait(false);
+        await RecoveryDatabaseGuard.RequireAsync(connection, """
+            SELECT NOT EXISTS (
+                SELECT 1 FROM pg_proc p JOIN pg_roles r ON r.oid=p.proowner
+                WHERE p.oid=to_regprocedure('public.platform_global_overview(timestamptz,text[])') AND
+                    (r.rolname<>'medipos_platform_overview' OR r.rolcanlogin OR r.rolsuper OR r.rolbypassrls OR
+                     r.rolcreatedb OR r.rolcreaterole OR r.rolreplication OR NOT p.prosecdef OR
+                     EXISTS (SELECT 1 FROM aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
+                        WHERE a.grantee=0 AND a.privilege_type='EXECUTE'))
+            )
+            """, token, transaction).ConfigureAwait(false);
         // Validate every stored CHECK and FK, including historical tables: restored data is not repaired.
         foreach (var query in await StringsAsync(connection, transaction, ConstraintQueries, token).ConfigureAwait(false))
             await RecoveryDatabaseGuard.RequireAsync(connection, query, token, transaction).ConfigureAwait(false);
