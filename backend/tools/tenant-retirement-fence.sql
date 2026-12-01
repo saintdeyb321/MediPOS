@@ -17,7 +17,6 @@ CREATE TABLE public.tenant_retirement_state (
         OR (generation = 1 AND request_id IS NOT NULL AND frozen_at IS NOT NULL
             AND frozen_by IS NOT NULL AND frozen_by = 'medipos_retirement_controller'))
 );
-INSERT INTO public.tenant_retirement_state(tenant_id) SELECT tenant_id FROM public.tenants;
 ALTER TABLE public.tenant_retirement_state ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.tenant_retirement_state FORCE ROW LEVEL SECURITY;
 CREATE POLICY retirement_state_owner ON public.tenant_retirement_state
@@ -151,3 +150,6 @@ BEGIN
     END IF;
 END;
 $install$;
+
+-- Backfill last: the deferred FK leaves trigger events queued until this transaction commits.
+INSERT INTO public.tenant_retirement_state(tenant_id) SELECT tenant_id FROM public.tenants;

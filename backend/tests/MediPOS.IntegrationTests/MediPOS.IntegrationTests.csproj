@@ -29,6 +29,7 @@
     <ProjectReference Include="../../tools/MediPOS.Recovery/MediPOS.Recovery.csproj" />
     <EmbeddedResource Include="../../tools/platform-global-overview.sql" LogicalName="platform-global-overview.sql" />
     <EmbeddedResource Include="../../tools/tenant-retirement-fence.sql" LogicalName="tenant-retirement-fence.sql" />
+    <EmbeddedResource Include="../../tools/recovery-backup-reader-acl.sql" LogicalName="recovery-backup-reader-acl.sql" />
   </ItemGroup>
   <ItemGroup>
     <Compile Include="..\Fixtures\ElectronicDocumentTestData.cs" Link="Fixtures\ElectronicDocumentTestData.cs" />

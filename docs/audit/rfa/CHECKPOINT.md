@@ -2,12 +2,12 @@
 
 ## Ejecución activa
 
-- Base 04123333532a299936d53d05ec32b08c00badf20, árbol inicial limpio. RUN-52 conservado.
-- R: sonda Chromium/Playwright PASS con respuesta dividida, rechazo del primer fetch y replay exacto. El arnés contrasta evento/hash/venta en contexto PostgreSQL independiente. E4 NOT_RUN.
-- L2 consultado: run 46687396609 del SHA exacto, PG 18.7, 14 PASS/1 FAIL/0 SKIP. Único faltante BackupReaderGuardRejectsColumnOnlyUpdatePrivilege. No hay aserción ni SQLSTATE publicados.
-- C2: SQL opt-in con rol dedicado, estado y candado por tenant, guardas de escritura y protección de dispatch fiscal no resuelto. Recovery comprueba inventario, definer y denegaciones. Regresión en esquema real preparada, NOT_RUN.
-- PASS local: 70 .NET focalizadas, build E2E e integración, formato C#, 12 tests del parser, cinco TRX sintéticos, YAML y diff. PG/E4, custodia de restauración y L3 del candidato NOT_RUN.
-- Próximo paso: publicar el candidato y ejecutar scope=postgres-l2 y pwa-diagnostics sobre el SHA exacto. Aislar la etapa de backup si vuelve a fallar. Tras PASS, ejecutar L3 completa sobre un mismo SHA y el ensayo del runbook. Estado BACKEND_PARCIAL_CON_BLOQUEOS. Flags off. Producción NO-GO.
+- Base 622e5cad336b7f09c371c9adf07b4f125d0dd4a0, árbol inicial limpio. RUN-53 conservado. B-02 46692799091 6/6 PASS, incluido PWA. L2 46693569785 PG 18.7 14 PASS/2 FAIL/0 SKIP.
+- Backup RED/GREEN PG 18.4 con esquema 49 sintético. Falla el predicado de escritura por INSERT y UPDATE de columnas heredados de pg_read_all_data en offline_sale_conflicts. Correctivo ACL preparado. La guarda acepta solo lectura después del correctivo y rechaza un nuevo UPDATE de columna.
+- Fence RED 55006 y rollback atómico reproducidos en PG 18.4. GREEN con carga después del DDL, FK diferida y FORCE RLS vigentes, replay y aislamiento del vecino. El cluster sintético fue detenido y retirado.
+- L1 PASS: build de integración (0 errores y 0 advertencias), formato focalizado, YAML y diff. Las sondas SQL reales de ambos cambios pasaron en PG 18.4. L2 integral del candidato en PG 18.7 y L3 NOT_RUN.
+- Pendiente operativo: acreditar drenaje, snapshot final y entrega antes de revocar, legal holds y ensayo de custodia/restore. El fence actual impide generar otra exportación tras congelar.
+- Próximo gate: publicar y ejecutar Backend validation - PostgreSQL 18 con scope=postgres-l2. Tras 16/16 PASS, ejecutar full y B-02 integral sobre el mismo SHA. Flags off, producción NO-GO.
 
 ## Referencias anteriores
 

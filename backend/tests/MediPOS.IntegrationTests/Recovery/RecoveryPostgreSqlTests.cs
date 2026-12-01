@@ -689,6 +689,23 @@ public sealed class RecoveryPostgreSqlTests(PostgreSqlFixture fixture, ITestOutp
             GRANT pg_read_all_data TO {reader};
             SET LOCAL SESSION AUTHORIZATION {reader};
             """, Token);
+        output.WriteLine("MEDIPOS_L2_BACKUP_PHASE=VERIFY_INHERITED_WRITES");
+        await RecoveryDatabaseGuard.RequireAsync(connection, """
+            SELECT has_table_privilege(session_user,'public.offline_sale_conflicts','INSERT')
+               AND has_column_privilege(session_user,'public.offline_sale_conflicts','status','UPDATE')
+            """, Token, transaction);
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            RecoveryDatabaseGuard.RequireBackupReaderAsync(connection, Token, transaction));
+
+        output.WriteLine("MEDIPOS_L2_BACKUP_PHASE=REPAIR_INHERITED_ACL");
+        using var acl = new StreamReader(typeof(RecoveryPostgreSqlTests).Assembly.GetManifestResourceStream("recovery-backup-reader-acl.sql")!);
+        await RecoveryInspection.ExecuteAsync(connection, transaction, "RESET SESSION AUTHORIZATION", Token);
+        await RecoveryInspection.ExecuteAsync(connection, transaction, await acl.ReadToEndAsync(Token), Token);
+        await RecoveryDatabaseGuard.RequireAsync(connection, """
+            SELECT has_table_privilege('medipos_test_runtime','public.offline_sale_conflicts','INSERT')
+               AND has_column_privilege('medipos_test_runtime','public.offline_sale_conflicts','status','UPDATE')
+            """, Token, transaction);
+        await RecoveryInspection.ExecuteAsync(connection, transaction, $"SET LOCAL SESSION AUTHORIZATION {reader}", Token);
         output.WriteLine("MEDIPOS_L2_BACKUP_PHASE=VERIFY_READ_ONLY");
         await RecoveryDatabaseGuard.RequireBackupReaderAsync(connection, Token, transaction);
         output.WriteLine("MEDIPOS_L2_BACKUP_PHASE=GRANT_COLUMN");

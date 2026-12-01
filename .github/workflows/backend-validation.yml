@@ -478,7 +478,7 @@ jobs:
                                         (root / 'l2.trx').read_text(encoding='utf-8')))
               lines += [f'PASS {len(executed)} FAIL {failed} OTHER/SKIP {skipped}']
               lines += [f'{label} {count}' for label, count in counts.items()]
-              phases = r'^[ \t]*MEDIPOS_L2_BACKUP_PHASE=(SETUP_READER|VERIFY_READ_ONLY|GRANT_COLUMN|VERIFY_COLUMN_ONLY|VERIFY_DENIAL)\s*$'
+              phases = r'^[ \t]*MEDIPOS_L2_BACKUP_PHASE=(SETUP_READER|VERIFY_INHERITED_WRITES|REPAIR_INHERITED_ACL|VERIFY_READ_ONLY|GRANT_COLUMN|VERIFY_COLUMN_ONLY|VERIFY_DENIAL)\s*$'
               for result in [result for result in results if result.attrib['outcome'] == 'Failed'][:10]:
                   method = methods[result.attrib['testId']]
                   label = next((label for label in expected if label in (method['className'] + '.' + method['name'])), None)
