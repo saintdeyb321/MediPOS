@@ -2,9 +2,11 @@
 
 ## Ejecución activa
 
-- RUN-55 sobre 5e6ecdc01a5712b5ef090d197ea06f67673d5b18, árbol inicial limpio. L2 46739314710: 15 PASS/1 FAIL/0 SKIP, backup acreditado.
-- RED/GREEN del método completo en PostgreSQL 18.4: EF envuelve 55P03 en InvalidOperationException. Freeze usa Npgsql directo con la misma transacción. GREEN 1/1, incluido 40001, restauración del fixture y cleanup de los clusters.
-- Publicar y ejecutar postgres-l2 en PG 18.7 sobre el nuevo SHA. No se modificó el SQL funcional. Flags off, producción NO-GO. [RUN-55](VALIDATION.md#run-55--sqlstate-de-concurrencia-en-el-arnés-de-retiro).
+- RUN-56 sobre 10b93751ff0e125f4632c01d8fc731d10bdb08d4, árbol inicial limpio. L2 16/16 PASS. L3 PostgreSQL 933/938. Resto del gate PASS en la base.
+- Cambios listos en InterruptedProductImportMigrationTests, RecoveryPostgreSqlTests y RecoverySchema34Seed. Los cinco casos parten de 39, 40, 43, 44 o 45 y conservan comparaciones y downgrades explícitos.
+- GREEN definitivo 6/6 en PostgreSQL 18.4 real aislado: los cinco métodos completos y 34→37. Siembra final con precios legacy, fracción, paquete, vencimiento, ventas y anulaciones. Fixture restaurado y clusters retirados. Flags off, producción NO-GO.
+- Build de integración, formato focalizado y diff PASS. Publicar el candidato y ejecutar backend-validation full y B-02 sobre el mismo SHA. Retiro operativo, custodia y restore pendientes. [RUN-56](VALIDATION.md#run-56--regresiones-históricas-de-l3).
+
 
 ## Referencias anteriores
 

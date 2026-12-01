@@ -75,18 +75,10 @@ public sealed class RecoveryPostgreSqlTests(PostgreSqlFixture fixture, ITestOutp
     {
         const string schema40 = "20261124011936_AddInterruptedProductImportAudit";
         const string schema41 = "20261128213636_AddInventoryOpeningDocuments";
-        await using var harness = await CreateAsync(branches: 2);
-        var runner = new PerformanceRunner(harness.Options, harness.Dataset);
-        foreach (var tenant in harness.Dataset.Tenants)
-        {
-            await using var sale = await runner.PrepareSaleAsync(tenant.Operators[0], new("opening-upgrade", Mixed: true), Token);
-            await sale.ExecuteAsync(Token);
-            await sale.VerifyAsync(Token);
-        }
-
-        await MigrateFixtureAsync(harness, schema40);
+        await using var harness = await CreateAsync(tenants: 0, throughMigration: schema40);
         await using var owner = new NpgsqlConnection(harness.OwnerConnection);
         await owner.OpenAsync(Token);
+        await RecoverySchema34Seed.SeedAsync(owner, Token);
         var before = await RecoveryWorkflow.InspectAsync(owner, false, Token);
         Assert.Equal(schema40, before.Migrations[^1]);
         Assert.Equal(2, before.Tables["tenants"].Rows);
@@ -112,29 +104,32 @@ public sealed class RecoveryPostgreSqlTests(PostgreSqlFixture fixture, ITestOutp
     {
         const string schema43 = "20261129050000_AddGmailEmployeeDesignations";
         const string schema44 = "20261129050340_AddPresentationPriceSnapshots";
-        await using var harness = await CreateAsync();
-        var runner = new PerformanceRunner(harness.Options, harness.Dataset);
-        foreach (var tenant in harness.Dataset.Tenants)
-        {
-            await using var sale = await runner.PrepareSaleAsync(tenant.Operators[0], new("price-basis-upgrade", Mixed: true), Token);
-            await sale.ExecuteAsync(Token);
-            await sale.VerifyAsync(Token);
-        }
-        await MigrateFixtureAsync(harness, schema43);
+        await using var harness = await CreateAsync(tenants: 0, throughMigration: schema43);
         await using var owner = new NpgsqlConnection(harness.OwnerConnection);
         await owner.OpenAsync(Token);
+        await RecoverySchema34Seed.SeedAsync(owner, Token);
         const string saleColumns = "SELECT (to_jsonb(r) - 'presentation_price_version')::text FROM public.sale_lines r ORDER BY id";
         const string unitColumns = """
             SELECT (to_jsonb(r) - 'retail_price_per_presentation' - 'wholesale_price_per_presentation' - 'wholesale_price_mode')::text
             FROM public.product_units r ORDER BY id
             """;
+        const string prices = """
+            SELECT jsonb_build_array(id,retail_price,wholesale_price)::text FROM public.business_products ORDER BY id
+            """;
         var sales = await RecoveryInspection.StringsAsync(owner, null, saleColumns, Token);
         var units = await RecoveryInspection.StringsAsync(owner, null, unitColumns, Token);
+        var legacyPrices = await RecoveryInspection.StringsAsync(owner, null, prices, Token);
+        await RecoveryDatabaseGuard.RequireAsync(owner, """
+            SELECT (SELECT count(*) FROM public.product_units WHERE conversion_to_base=0.5 AND NOT is_base_unit)=2
+               AND (SELECT count(*) FROM public.product_units WHERE conversion_to_base=10 AND NOT is_base_unit)=2
+               AND (SELECT count(*) FROM public.business_products WHERE wholesale_price=9 AND retail_price=10)=2
+            """, Token);
         Assert.NotEmpty(sales);
         Assert.NotEmpty(units);
         await MigrateFixtureAsync(harness, schema44);
         Assert.Equal(sales, await RecoveryInspection.StringsAsync(owner, null, saleColumns, Token));
         Assert.Equal(units, await RecoveryInspection.StringsAsync(owner, null, unitColumns, Token));
+        Assert.Equal(legacyPrices, await RecoveryInspection.StringsAsync(owner, null, prices, Token));
         await using var check = new NpgsqlCommand("""
             SELECT NOT EXISTS (SELECT 1 FROM public.sale_lines WHERE presentation_price_version IS NOT NULL) AND
                    NOT EXISTS (SELECT 1 FROM public.product_units WHERE wholesale_price_mode <> 0
@@ -148,29 +143,28 @@ public sealed class RecoveryPostgreSqlTests(PostgreSqlFixture fixture, ITestOutp
     {
         const string schema44 = "20261129050340_AddPresentationPriceSnapshots";
         const string schema45 = "20261129053314_AddOfflinePresentationPricing";
-        await using var harness = await CreateAsync();
-        await MigrateFixtureAsync(harness, schema44);
-        var seller = harness.Dataset.Tenants[0].Operators[0];
+        await using var harness = await CreateAsync(tenants: 0, throughMigration: schema44);
+        await using var owner = new NpgsqlConnection(harness.OwnerConnection);
+        await owner.OpenAsync(Token);
         var now = PerformanceDataset.BusinessTime;
+        var (historicalTenant, _) = await RecoverySchema34Seed.SeedAsync(owner, Token, now);
         var date = DateOnly.FromDateTime(now.Date);
         var payload = SyncPayload.Canonicalize("""{"quantity":1}""");
-        var device = SyncDevice.Register(seller.TenantId, seller.MembershipId, seller.BranchId, "Historical offline fixture", now);
+        var device = SyncDevice.Register(historicalTenant.Id, historicalTenant.SellerMembership, historicalTenant.FirstBranch, "Historical offline fixture", now);
         await using var context = RecoveryInspection.ModelContext(harness.OwnerConnection);
-        context.SelectTenant(seller.TenantId);
+        context.SelectTenant(historicalTenant.Id);
         var eventId = Guid.CreateVersion7();
         await using (var seed = await context.Database.BeginTransactionAsync(Token))
         {
             context.SyncDevices.Add(device);
-            context.AuditLogs.Add(AuditTrail.Record(seller.TenantId, seller.UserId, AuditAction.SyncDeviceRegistered,
+            context.AuditLogs.Add(AuditTrail.Record(historicalTenant.Id, historicalTenant.Seller, AuditAction.SyncDeviceRegistered,
                 device.Id, device.RegisteredAtUtc, null, """{"status":"active"}"""));
-            context.SyncEvents.Add(SyncEvent.Receive(seller.TenantId, device.Id, eventId, SyncEvent.OfflineSaleV1, 1,
+            context.SyncEvents.Add(SyncEvent.Receive(historicalTenant.Id, device.Id, eventId, SyncEvent.OfflineSaleV1, 1,
                 payload.Json, payload.Hash, now, date, "America/Lima", now));
             await context.SaveChangesAsync(Token);
             await seed.CommitAsync(Token);
         }
 
-        await using var owner = new NpgsqlConnection(harness.OwnerConnection);
-        await owner.OpenAsync(Token);
         const string inbox = "SELECT to_jsonb(r)::text FROM public.sync_events r ORDER BY id";
         const string catalog = "SELECT to_jsonb(r)::text FROM public.branch_catalog_changes r ORDER BY tenant_id, branch_id, version";
         var legacy = Assert.Single(await RecoveryInspection.StringsAsync(owner, null, inbox, Token));
@@ -185,7 +179,7 @@ public sealed class RecoveryPostgreSqlTests(PostgreSqlFixture fixture, ITestOutp
 
         await using (var seed = await context.Database.BeginTransactionAsync(Token))
         {
-            context.SyncEvents.Add(SyncEvent.Receive(seller.TenantId, device.Id, Guid.CreateVersion7(), SyncEvent.OfflineSaleV2, 2,
+            context.SyncEvents.Add(SyncEvent.Receive(historicalTenant.Id, device.Id, Guid.CreateVersion7(), SyncEvent.OfflineSaleV2, 2,
                 payload.Json, payload.Hash, now, date, "America/Lima", now));
             await context.SaveChangesAsync(Token);
             await seed.CommitAsync(Token);
@@ -202,10 +196,10 @@ public sealed class RecoveryPostgreSqlTests(PostgreSqlFixture fixture, ITestOutp
     {
         const string schema45 = "20261129053314_AddOfflinePresentationPricing";
         const string schema46 = "20261130154343_AddNotificationRiskEpisodes";
-        await using var harness = await CreateAsync();
-        await MigrateFixtureAsync(harness, schema45);
+        await using var harness = await CreateAsync(tenants: 0, throughMigration: schema45);
         await using var owner = new NpgsqlConnection(harness.OwnerConnection);
         await owner.OpenAsync(Token);
+        await RecoverySchema34Seed.SeedAsync(owner, Token);
         await using (var grant = new NpgsqlCommand("""
             GRANT SELECT, INSERT ON public.notifications, public.inventory_lots TO medipos_test_runtime
             """, owner))

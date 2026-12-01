@@ -13,6 +13,7 @@ namespace MediPOS.IntegrationTests.Modules.Catalog;
 public sealed class InterruptedProductImportMigrationTests(PostgreSqlFixture fixture)
 {
     private const string Previous = "20261030041215_AddInitialOwnerEmailOnboarding";
+    private const string Target = "20261124011936_AddInterruptedProductImportAudit";
     private const string Interrupted = "catalog.product_import_interrupted";
 
     [Fact]
@@ -33,9 +34,9 @@ public sealed class InterruptedProductImportMigrationTests(PostgreSqlFixture fix
         await InsertAuditAsync("catalog.products_imported");
         Assert.Equal(PostgresErrorCodes.CheckViolation, (await Assert.ThrowsAsync<PostgresException>(() => InsertAuditAsync(Interrupted))).SqlState);
 
-        await migrator.MigrateAsync(cancellationToken: token);
+        await migrator.MigrateAsync(Target, token);
         await migrator.MigrateAsync(Previous, token);
-        await migrator.MigrateAsync(cancellationToken: token);
+        await migrator.MigrateAsync(Target, token);
         var original = await context.AuditLogs.IgnoreQueryFilters().AsNoTracking().SingleAsync(token);
         Assert.Equal(AuditAction.CatalogProductsImported, original.Action);
         Assert.Equal(job, original.EntityId);
