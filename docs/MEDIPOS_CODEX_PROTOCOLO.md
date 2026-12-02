@@ -1,4 +1,4 @@
-# MediPOS · Protocolo Codex ligero v1.1
+# MediPOS · Protocolo Codex ligero v1.2
 
 Vigente para Sol y Astra. Reduce contexto y retrabajo, no razonamiento, alcance funcional ni QA. Complementa AGENTS.md; no sustituye SPEC, ARCHITECTURE, ADR ni las decisiones aprobadas. El operador autoriza el trabajo; el paquete activo delimita qué modificar.
 
@@ -19,9 +19,9 @@ Vigente para Sol y Astra. Reduce contexto y retrabajo, no razonamiento, alcance 
 
 - **L1.** Pruebas locales focalizadas por cambio. Compilar, comprobar tipos, lint y formato de los ámbitos afectados según riesgo.
 - **L2.** Integración selectiva según impacto. Verificar las fronteras de HTTP, navegador o PostgreSQL afectadas con el runner apropiado. Registrar NOT_RUN si no hay runner autorizado.
-- **L3.** Certificación integral al cierre de cada macrobloque y antes de aceptación o release. Ejecutar backend-validation y B-02 para el mismo SHA candidato, con cero fallos u omisiones y escenarios afectados realmente ejercitados.
+- **L3.** Certificación integral consolidada al cierre de MF2 y MF5, o ante un riesgo crítico justificado cuyo alcance no cubran L1/L2. No ejecutar CI integral por commit, ni repetir suites backend por cambios exclusivamente visuales. La aceptación final y el release requieren backend-validation y B-02 sobre el mismo SHA exacto, con cero fallos u omisiones y los escenarios afectados realmente ejercitados.
 
-CI pendiente permite tareas independientes e implementación segura bajo flags desactivados. Bloquea aceptación, activación y producción. Un defecto demostrado bloquea el trabajo que dependa de la garantía afectada. Registrar SHA, entorno, nivel y resultado de cada evidencia. Los resultados de ancestros pertenecen a esos SHA.
+Registrar la evidencia pendiente sin bloquear tareas independientes ni implementación segura bajo flags desactivados. CI pendiente bloquea aceptación, activación y producción. Un defecto demostrado bloquea el trabajo que dependa de la garantía afectada. Registrar SHA, entorno, nivel y resultado de cada evidencia. Los resultados de ancestros pertenecen a esos SHA.
 
 ## Invariantes y gates
 

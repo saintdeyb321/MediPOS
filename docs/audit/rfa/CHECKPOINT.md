@@ -2,12 +2,12 @@
 
 ## Ejecución activa
 
-- Base `055d8fe2e8fa93663e8c68c5aa01bd427317cd3f`, rama `ci/postgres-diagnostics-8bc6b4c`. Diferencial local de MF0 y plan del operador preservado.
-- **MF0_CANDIDATO_INTEGRADO**. A navegación y Blue Studio, B acceso y ámbito, C Personal/Gmail y configuración.
-- Símbolos: WorkspaceShell/WorkspaceHeader, WorkspaceLayout, TenantSelection/BranchSelection, EmployeesPage/GmailDesignationsPanel y TenantStructure. Primitivas y CSS compartidos.
-- PASS: `npm run build`, `npm run lint`, `npm run test` (701/701, cero omitidas), `git diff --check` y Chromium con transporte sintético. Seis filas completas y controles 236→228 px a 1366×768. [RUN-57](VALIDATION.md#run-57--mf0--fundaciones-frontend-y-acceso).
-- E4 integrado y L3 del diferencial NOT_RUN. RUN-56 y B-02 histórico conservan sus SHA respectivos. Flags off. Producción NO-GO.
-- Siguiente: el operador revisa y publica un SHA de MF0 y, cuando autorice L3, ejecuta Backend validation y B-02 completos sobre ese mismo SHA. Completar aceptación aislada de acceso/Google, Personal/estructura y POS/PWA según RUN-57.
+- Base `79e5c154b453cb1523a4f78ca45128b9da5bda4f`, rama `ci/postgres-diagnostics-8bc6b4c`. Diferencial MF1 en frontend y documentación existente. Plan local del operador preservado.
+- **MF1_CANDIDATO_INTEGRADO**. Circuitos A Catálogo, B Excel/apertura, C Inventario y D regresiones acotadas cerrados localmente con protocolo v1.2.
+- Símbolos: ProductsPage/CategoriesPage, ImportPage, InventoryOpeningPanel/InventoryPage, BranchSelection y Personal/Gmail. Cuatro circuitos con los contratos vigentes.
+- PASS build, ESLint, Vitest 711/711 (70 archivos, 0 omitidas), diff check y Chrome HTTPS sintético. Productos 284→219 px, 5→6 filas. Inventario 277→217 px, 6→7 filas. [RUN-58](VALIDATION.md#run-58--mf1--catálogo-e-inventario).
+- E4 NOT_RUN para el diferencial. MF0 CI 46774412334 conserva su evidencia de base, B-02 integrado pendiente. Flags off. Producción NO-GO.
+- Siguiente: operador revisa y publica el diferencial. Retomar MF2 cuando lo autorice, con L3 consolidado (Backend validation y B-02) en un SHA exacto al cierre. Mantener aceptación real y riesgos B7 pendientes.
 
 ## Referencias anteriores
 

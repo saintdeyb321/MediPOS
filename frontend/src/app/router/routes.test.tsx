@@ -183,6 +183,28 @@ describe('F1 navigation and access boundaries', () => {
     await screen.findByText('Tu acceso a esta botica fue desactivado. Contacta al propietario.')
     expect(screen.queryByRole('link', { name: /sucursal principal/i })).not.toBeInTheDocument()
   })
+  it.each(['response', '403'])('hides listed branches after tenant-wide denial (%s)', async failure => {
+    const service = createPreviewService('owner')
+    const original = service.access.bind(service)
+    const access = vi.spyOn(service, 'access')
+    function Recheck() {
+      const client = useQueryClient()
+      return <button onClick={() => void client.invalidateQueries({ queryKey: ['tenant', tenantId, 'tenant-access'] })}>Revalidar acceso de botica</button>
+    }
+    render(<RuntimeProvider runtime={{ service, preview: true }}>
+      <MemoryRouter initialEntries={['/boticas/' + tenantId + '/sucursales?elegir=1']}><Recheck /><AppRoutes /></MemoryRouter>
+    </RuntimeProvider>)
+    await screen.findByRole('link', { name: /sucursal principal/i })
+    access.mockImplementation(async (...args) => {
+      if (failure === '403') throw new ApiError(403, 'access.membership_inactive')
+      const allowed = await original(...args)
+      return { ...allowed, isAllowed: false, code: 'access.membership_inactive' }
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Revalidar acceso de botica' }))
+    await screen.findByText('Tu acceso a esta botica fue desactivado. Contacta al propietario.')
+    expect(screen.queryByRole('link', { name: /sucursal principal/i })).not.toBeInTheDocument()
+    expect(access.mock.calls.every(([, branch]) => branch === null)).toBe(true)
+  })
   it('announces loading before reporting an empty tenant directory', async () => {
     const service = createPreviewService('noTenants')
     let complete!: (value: Awaited<ReturnType<typeof service.tenants>>) => void

@@ -38,8 +38,16 @@ function EmployeesWorkspace() {
   const [reviewed, setReviewed] = useState(false)
   const [section, setSection] = useState<'team' | 'invitations' | 'gmail'>(params.has('invitationRequest') || params.has('invitationTarget') ? 'invitations' : 'team')
   const [invitationOpen, setInvitationOpen] = useState(false)
-  const [drawerOpen, setDrawerOpen] = useState(Boolean(selected) && !write.pending)
+  const selectionKey = offset + '/' + selected
+  const [detailSurface, setDetailSurface] = useState({ selectionKey, open: Boolean(selected) && !write.pending })
   const [tab, setTab] = useState<'profile' | 'branches' | 'schedule' | 'status'>('profile')
+  if (detailSurface.selectionKey !== selectionKey) {
+    setDetailSurface({ selectionKey, open: Boolean(selected) && !write.pending })
+    setTab('profile')
+    setReviewed(false)
+  }
+  function setDrawerOpen(open: boolean) { setDetailSurface({ selectionKey, open }) }
+  const drawerOpen = detailSurface.open && detailSurface.selectionKey === selectionKey
   const [task, setTask] = useState<'branches' | 'schedule' | 'status' | null>(null); const [dirty, setDirty] = useState(false)
   const [taskOpen, setTaskOpen] = useState(false)
   const [editSnapshot, setEditSnapshot] = useState<Employee | null>(null)
@@ -50,7 +58,12 @@ function EmployeesWorkspace() {
   const branches = useQuery({ queryKey: scopedKey(w, 'employee-branches', w.session.userId, w.access.membershipId), queryFn: ({ signal }) => service.branches(w.tenantId, signal), enabled: Boolean(http), retry: false, staleTime: 0, refetchOnWindowFocus: false })
   const complete = branches.isSuccess && !branches.isError && branches.data.length < 100
   const employee = !employees.isError ? employees.data?.find(row => sameId(row.membershipId, selected)) : undefined
-  function select(id: string) { setReviewed(false); setTab('profile'); setDrawerOpen(true); setParams(current => { const next = new URLSearchParams(current); next.set('employee', id); return next }, { replace: true }) }
+  function select(id: string) {
+    setReviewed(false)
+    setTab('profile')
+    setDetailSurface({ selectionKey: offset + '/' + id, open: true })
+    setParams(current => { const next = new URLSearchParams(current); next.set('employee', id); return next }, { replace: Boolean(write.pending) })
+  }
   function closeDrawer() {
     setDrawerOpen(false)
     if (!write.pending) setParams(current => {
@@ -96,11 +109,12 @@ function EmployeesWorkspace() {
     toolbar={section === 'team' && <PageToolbar actions={<div className="segmented-control" role="group" aria-label="Vista de personal"><Button variant="quiet" aria-pressed={viewMode === 'cards'} onClick={() => setViewMode('cards')}><LayoutGrid size={18} aria-hidden="true" />Tarjetas</Button><Button variant="quiet" aria-pressed={viewMode === 'list'} onClick={() => setViewMode('list')}><List size={18} aria-hidden="true" />Lista</Button></div>}><SearchField label="Filtrar nombres de esta página" value={filter} onChange={event => setFilter(event.target.value)} /></PageToolbar>}
     footer={section === 'team' && <PageControls offset={offset} count={employees.isError ? undefined : employees.data?.length} busy={employees.isFetching || write.busy || Boolean(write.pending)} change={page} />}>
       <EmployeeInvitationsPanel active={section === 'invitations'} createOpen={invitationOpen} onCreateClose={() => setInvitationOpen(false)} onCreateOpen={() => { setSection('invitations'); setInvitationOpen(true) }} />
-      {w.session.preauthorizedEmployeeInvitations && <GmailDesignationsPanel active={section === 'gmail'} branches={complete ? branches.data : []} />}
+      {w.session.preauthorizedEmployeeInvitations && <GmailDesignationsPanel active={section === 'gmail'} onOpen={() => setSection('gmail')} branches={complete ? branches.data : []} />}
       <div hidden={section !== 'team'}>
       {employees.isFetching && <p role="status">Consultando empleados…</p>}
       {employees.isError && <ApiErrorState error={employees.error} title="No pudimos consultar empleados" retry={() => void employees.refetch()} />}
       {emptyDirectory}
+      {drawerOpen && selected && !write.pending && employees.isSuccess && !employees.isFetching && !employee && <Notice tone="warning">El integrante solicitado no está disponible en esta página.</Notice>}
       {visibleEmployees && visibleEmployees.length > 0 && !employees.isError && viewMode === 'cards' && <div className="team-grid">{visibleEmployees.map(row => <article className="team-card" key={row.membershipId}>
         <div className="operation-actions"><span className="member-avatar"><UserRound size={24} aria-hidden="true" /></span><div><h3>{row.displayName}</h3><p className="data-caption">{roleLabels[row.role]}{sameId(row.membershipId, w.access.membershipId) ? ' · Tu membresía' : ''}</p></div><Badge tone={row.isActive ? 'success' : 'neutral'}>{row.isActive ? 'Activo' : 'Inactivo'}</Badge></div>
         <div className="member-assignment"><MapPin size={18} aria-hidden="true" /><div><strong>Sucursales asignadas</strong>{row.branchIds.length ? <div className="member-badges">{row.branchIds.map(id => <Badge key={id} tone="info">{branches.data?.find(branch => sameId(branch.id, id))?.name ?? 'No disponible en consulta'}</Badge>)}</div> : <p>Sin asignaciones registradas</p>}</div></div>

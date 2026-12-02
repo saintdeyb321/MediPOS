@@ -56,7 +56,13 @@
 .data-summary > div { display: flex; align-items: baseline; gap: var(--space-2); }
 .data-summary dt { font-size: var(--text-sm); color: var(--text-muted); }
 .data-summary dd { font-weight: 700; font-variant-numeric: tabular-nums; }
-.inventory-data .data-section-toolbar { border-block-end: 1px solid var(--border); }
+.operations > .page-heading + .inventory-data { margin-top: var(--space-3); }
+.inventory-data .data-section-toolbar { border-block-end: 1px solid var(--border); padding-block: var(--space-1); }
+@media (min-width: 1100px) {
+  .operations > .page-heading:has(+ .inventory-data) { margin-block-end: var(--space-2); }
+  .operations > .page-heading + .inventory-data { margin-block-start: var(--space-2); }
+  .inventory-data .data-section-toolbar { padding-block-end: 0; }
+}
 .inline-product-lookup { position: relative; min-inline-size: min(100%, 16rem); max-inline-size: 26rem; }
 .inline-product-results { position: absolute; z-index: 3; inset-inline: 0; inset-block-start: calc(100% + 4px); max-block-size: min(18rem, 45dvh); overflow: auto; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); box-shadow: var(--shadow-md); }
 .inline-product-results > p, .inline-product-results [role='option'] { padding: var(--space-3); margin: 0; }
@@ -88,7 +94,7 @@
 .inventory-page-totals { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); color: var(--text-muted); font-size: var(--text-sm); }
 .inventory-page-totals div { display: flex; gap: var(--space-2); }
 .inventory-page-totals dd { color: var(--text); font-variant-numeric: tabular-nums; }
-.inventory-data button.text-link { padding: 0; text-align: start; color: var(--primary); }
+.inventory-data button.text-link { padding: 0; min-block-size: var(--control-height); text-align: start; color: var(--primary); }
 .inventory-data .data-view-heading { align-items: center; }
 .inventory-data .data-view-heading .task-tabs { flex: 1; }
 .inventory-data .task-tabs .button { padding-inline: var(--space-2); }

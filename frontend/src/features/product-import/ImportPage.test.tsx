@@ -18,6 +18,19 @@ it('validates XLSX extension, MIME, name, nonempty bytes and 5 MiB before any up
   const invalid = [new File([], 'unit.xlsx'), new File(['unit'], 'unit.csv'), new File(['unit'], 'unit.xlsx', { type: 'text/html' }), new File(['unit'], 'bad\n.xlsx'), new File([new Uint8Array(5 * 1024 * 1024 + 1)], 'unit.xlsx')]
   const fake = managementServer(); const api = importApi(new HttpClient(fake.fetcher)); for (const value of invalid) { expect(validFile(value)).toBe(false); await expect(api.create(workspace, value)).rejects.toMatchObject({ code: 'client.invalid_file' }) }; expect(fake.fetcher).not.toHaveBeenCalled()
 })
+it('keeps lookup by identifier under support and preserves only directory filters on return', () => {
+  const fake = managementServer()
+  mountTransfers(fake, <ImportPage />, '?q=marca&estado=inactive&catalogPage=50&unrelated=bad')
+  const lookup = screen.getByRole('button', { name: 'Buscar trabajo por identificador (soporte)' })
+  expect(lookup).toHaveAttribute('aria-expanded', 'false')
+  const back = new URL(screen.getByRole('link', { name: 'Volver a productos' }).getAttribute('href')!, 'https://unit.test')
+  expect(back.search).toBe('?q=marca&estado=inactive&catalogPage=50')
+  expect(screen.queryByRole('textbox', { name: 'Identificador del trabajo a consultar' })).not.toBeInTheDocument()
+  fireEvent.click(lookup)
+  expect(screen.getByRole('textbox', { name: 'Identificador del trabajo a consultar' })).toBeVisible()
+  expect(fake.writes()).toHaveLength(0)
+})
+
 it('requires explicit confirmation, preserves jobId, rereads results and uses raw bytes exactly once', async () => {
   const fake = managementServer(); mountTransfers(fake, <ImportPage />); const button = screen.getByRole('button', { name: 'Importar productos' }); expect(button).toBeDisabled(); await selectFile(); fireEvent.click(button); fireEvent.click(button)
   await screen.findByRole('heading', { name: 'Resultado: Completado' }); expect(screen.getByText('Fila sintética inválida')).toBeInTheDocument(); expect(screen.getByText('import.unit_invalid')).toBeInTheDocument(); expect(fake.writes()).toHaveLength(1)

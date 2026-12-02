@@ -46,7 +46,7 @@ function InventoryWorkspace() {
   const lots = useQuery({ queryKey: key('inventory-lots'), queryFn: ({ signal }) => api().lots(w, product?.id, offset, 20, signal), enabled: Boolean(http && mode === 'lots'), retry: false, staleTime: 0, refetchOnWindowFocus: true })
   const expiring = useQuery({ queryKey: key('inventory-expiring'), queryFn: ({ signal }) => api().expiring(w, product?.id, offset, 20, signal), enabled: Boolean(http && mode === 'expiring'), retry: false, staleTime: 0, refetchOnWindowFocus: true })
   const current = mode === 'stock' ? stock : mode === 'lots' ? lots : expiring
-  const dateParts = new Intl.DateTimeFormat('en', { timeZone: 'America/Lima', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date())
+  const dateParts = new Intl.DateTimeFormat('en', { timeZone: 'America/Lima', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date(w.access.evaluatedAtUtc))
   const today = ['year', 'month', 'day'].map(type => dateParts.find(part => part.type === type)!.value).join('-')
   function filterProduct(value: ProductChoice | null) {
     if (write.busy || write.pending) return
@@ -54,7 +54,6 @@ function InventoryWorkspace() {
   }
   const reception = w.base + '/compras?nueva=1&origen=inventario'
   return <div className="operations"><PageHeader icon={Boxes} eyebrow="" title="Inventario" action={<Link className="button primary" to={reception}>Registrar recepción</Link>} />
-    {w.access.role === 'owner' && <InventoryOpeningPanel blocked={write.busy || Boolean(write.pending)} />}
     {!http && <Notice tone="warning">Inventario requiere conexión HTTPS real.</Notice>}
     {write.error != null && <ApiErrorState error={write.error} title="No pudimos completar la operación de inventario" />}
     {write.pending && !write.recoverable && <p role="alert">Solicitud anterior sin constancia consultable. Conserva su referencia y concilia con soporte antes de otra escritura.</p>}
@@ -70,7 +69,10 @@ function InventoryWorkspace() {
         </nav>
         <HelpPopover label="Sobre el stock"><p>Disponible se expresa en la unidad base del producto. Por vencer muestra los próximos 30 días en Lima. Puedes filtrar un producto inactivo al elegirlo en Existencias o Lotes.</p></HelpPopover>
       </div>}
-      toolbar={<PageToolbar actions={w.access.role === 'owner' && product && <Button variant="secondary" disabled={write.locked} onClick={() => { setDirty(false); setMinimumOpen(true) }}>Configurar mínimo</Button>}>
+      toolbar={<PageToolbar actions={w.access.role === 'owner' && <>
+        {product && <Button variant="secondary" disabled={write.locked} onClick={() => { setDirty(false); setMinimumOpen(true) }}>Configurar mínimo</Button>}
+        <InventoryOpeningPanel blocked={write.busy || Boolean(write.pending)} />
+      </>}>
         <InlineProductLookup onSelect={filterProduct} disabled={write.busy || write.pending} />
         {product && <Button variant="quiet" disabled={write.busy || write.pending} aria-label={`Quitar filtro ${product.name}`}
           onClick={() => filterProduct(null)}>{product.name}<X size={16} aria-hidden="true" /></Button>}
@@ -85,15 +87,15 @@ function InventoryWorkspace() {
       {!current.data && current.isFetching && <LoadingState label="Consultando inventario…" />}
       {current.isError && <ApiErrorState error={current.error} title="No pudimos consultar inventario" retry={() => void current.refetch()} />}
       {current.data?.length === 0 && !current.isError && <EmptyState
-        title={mode === 'stock' ? product ? 'No encontramos existencias para este producto' : 'Aún no hay existencias'
+        title={offset > 0 ? 'No hay registros en esta página' : mode === 'stock' ? product ? 'No encontramos existencias para este producto' : 'Aún no hay existencias'
           : mode === 'lots' ? 'No hay lotes en esta página' : 'No hay lotes próximos a vencer'}
-        action={product ? <Button variant="secondary" disabled={write.pending || write.busy} onClick={() => filterProduct(null)}>Limpiar filtro</Button>
+        action={offset > 0 ? undefined : product ? <Button variant="secondary" disabled={write.pending || write.busy} onClick={() => filterProduct(null)}>Limpiar filtro</Button>
           : mode === 'stock' ? <Link className="button secondary" to={reception}>Ir a Compras</Link> : undefined}
-        description={product ? 'Quita el filtro para buscar en toda la sucursal.'
+        description={offset > 0 ? 'Vuelve a la página anterior.' : product ? 'Quita el filtro para buscar en toda la sucursal.'
           : mode === 'stock' ? 'Registra una recepción de compra para incorporar los primeros productos.'
           : mode === 'lots' ? 'Los lotes aparecerán al registrar una recepción con existencias.' : 'Aquí aparecen lotes con saldo positivo que vencen en los próximos 30 días, según la hora de Lima.'} />}
       {mode === 'stock' && Boolean(stock.data?.length) && !stock.isError && <div className="operation-table" role="region" aria-label="Tabla de existencias" tabIndex={0}>
-        <table><thead><tr><th scope="col">Producto</th><th scope="col" className="table-number">Disponible</th></tr></thead>
+        <table><thead><tr><th scope="col">Producto</th><th scope="col" className="table-number">Disponible (base)</th></tr></thead>
           <tbody>{stock.data?.map(row => <tr key={row.businessProductId}><td><ProductLabel id={row.businessProductId} onSelect={!product && !write.busy && !write.pending ? filterProduct : undefined} /></td><td className="table-number">{decimalLabel(row.quantityAvailableBase)}</td></tr>)}</tbody></table>
       </div>}
       {mode === 'lots' && Boolean(lots.data?.length) && !lots.isError && <div className="operation-table" role="region" aria-label="Tabla de lotes" tabIndex={0}>
@@ -131,7 +133,6 @@ function InventoryWorkspace() {
 }
 function LotExpiry({ value, today }: { value: string | null; today: string }) {
   if (!value) return <span>No informado</span>
-  const nextMonth = new Date(`${today}T00:00:00Z`); nextMonth.setUTCDate(nextMonth.getUTCDate() + 30)
-  const state = value < today ? 'Fecha vencida' : value === today ? 'Vence hoy' : value <= nextMonth.toISOString().slice(0, 10) ? 'Próximos 30 días' : 'Posterior'
-  return <span className="lot-expiry"><DateText value={value} dateOnly /><Badge tone={state === 'Fecha vencida' ? 'error' : state === 'Posterior' ? 'neutral' : 'warning'}>{state}</Badge></span>
+  return <span className="lot-expiry"><DateText value={value} dateOnly />
+    {value < today ? <Badge tone="error">Fecha vencida</Badge> : value === today && <Badge tone="warning">Vence hoy</Badge>}</span>
 }

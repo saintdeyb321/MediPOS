@@ -23,6 +23,23 @@ it('reads stock, lots and their dates without translating an error into empty in
   await openAdjustment(); expect(document.querySelector('time[datetime="2027-12-31"]')).toBeInTheDocument()
   expect(fake.writes()).toHaveLength(0)
 })
+it('distinguishes an empty later page and shares one scoped name lookup across lot rows and tabs', async () => {
+  const fake = operationServer()
+  fake.state.lots = Array.from({ length: 20 }, (_, i) => ({ ...lot, inventoryLotId: id(100 + i), batchNumber: 'LOTE-' + i }))
+  mountOperation(fake, <InventoryPage />)
+  await screen.findAllByRole('button', { name: /Filtrar por Producto sintético/ })
+  fireEvent.click(screen.getByRole('button', { name: 'Lotes' }))
+  await screen.findByRole('button', { name: 'Ajustar lote LOTE-0' })
+  const detailReads = () => fake.fetcher.mock.calls.filter(([path]) => String(path).endsWith('/products/' + lot.businessProductId))
+  expect(detailReads()).toHaveLength(1)
+  fireEvent.click(screen.getByRole('button', { name: 'Página siguiente' }))
+  expect(await screen.findByText('No hay registros en esta página')).toBeVisible()
+  expect(screen.queryByRole('link', { name: 'Ir a Compras' })).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Página anterior' })).toBeEnabled()
+  expect(detailReads()).toHaveLength(1)
+  expect(fake.writes()).toHaveLength(0)
+})
+
 it('selects a single direct match by keyboard and filters by business product ID without a write', async () => {
   const fake = operationServer(); mountOperation(fake, <InventoryPage />)
   await screen.findByRole('cell', { name: '20' })
@@ -171,6 +188,10 @@ it.each(['manual', 'workbook'])('uses the same exact opening document for %s row
   }
   const review = await screen.findByRole('table', { name: 'Filas revisadas antes de registrar existencias' })
   expect(within(review).getByRole('cell', { name: '0.5000' })).toBeInTheDocument()
+  if (source === 'workbook') {
+    expect(screen.queryByText('Agregar filas manualmente')).not.toBeInTheDocument()
+    expect(screen.getByText('Retira las filas del Excel antes de cambiar a captura manual.')).toBeVisible()
+  }
   expect(fake.writes().filter(([path]) => String(path).endsWith('/openings'))).toHaveLength(0)
   const confirm = screen.getByRole('button', { name: 'Confirmar ingreso de existencias iniciales' })
   expect(confirm).toBeDisabled()
@@ -183,4 +204,47 @@ it.each(['manual', 'workbook'])('uses the same exact opening document for %s row
   expect(request?.[1]?.body).toBe('{"reference":"Conteo verificado","rows":[{"productCode":"0001","quantityBase":12.125000000001,"unitCostBase":0.5,"batchNumber":"0007","expirationDate":"2027-12-31"}]}')
   expect(new Headers(request?.[1]?.headers).get('Idempotency-Key')).toMatch(/^[0-9a-f-]{36}$/)
   expect(fake.writes().filter(([path]) => String(path).endsWith('/purchases'))).toHaveLength(0)
+})
+
+it('keeps the staged opening read-only after response loss and recovers the same key after reload', async () => {
+  vi.stubGlobal('navigator', Object.assign(Object.create(navigator), {
+    locks: { request: async (_key: string, _options: unknown, work: (lock: object) => Promise<void>) => work({}) },
+  }))
+  const fake = operationServer()
+  const fallback = fake.fetcher.getMockImplementation()!
+  const row = { productCode: '0001', quantityBase: n('12.125000000001'), unitCostBase: n('0.5'), batchNumber: '0007', expirationDate: '2027-12-31' }
+  let intent: string | null = null
+  const receipts: string[] = []
+  fake.fetcher.mockImplementation(async (path, options) => {
+    if (String(path).endsWith('/openings/preview')) return json([row])
+    if (String(path).endsWith('/openings')) {
+      intent = new Headers(options?.headers).get('Idempotency-Key')
+      throw new TypeError('Synthetic lost opening acknowledgement')
+    }
+    if (intent && String(path).endsWith('/operations/' + intent)) {
+      receipts.push(intent)
+      return json({ requestId: intent, kind: 'inventory-opening-v1', resultJson: JSON.stringify({ id: id(60) }) })
+    }
+    return fallback(path, options)
+  })
+  const view = mountOperation(fake, <InventoryPage />)
+  fireEvent.click(screen.getByRole('button', { name: 'Registrar existencias iniciales' }))
+  fireEvent.change(screen.getByLabelText('Archivo de existencias iniciales'), {
+    target: { files: [new File(['Workbook fixture'], 'opening.xlsx')] },
+  })
+  await screen.findByRole('cell', { name: '0001' })
+  fireEvent.change(screen.getByLabelText('Referencia del conteo o documento de apertura'), { target: { value: 'Conteo recuperable' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Confirmar ingreso de existencias iniciales' }))
+  await screen.findByText('Revisa el archivo o la operación pendiente')
+  expect(screen.getByRole('cell', { name: '0001' })).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Confirmar ingreso de existencias iniciales' })).toBeDisabled()
+  expect(intent).toBeTruthy()
+  view.unmount()
+
+  mountOperation(fake, <InventoryPage />)
+  fireEvent.click(screen.getByRole('button', { name: 'Revisar apertura pendiente' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Actualizar inventario con la apertura confirmada' }))
+  expect(await screen.findByText('Existencias iniciales registradas.')).toBeVisible()
+  expect(receipts).toEqual([intent])
+  expect(fake.writes().filter(([path]) => String(path).endsWith('/openings'))).toHaveLength(1)
 })

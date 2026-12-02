@@ -15,7 +15,7 @@ import type { Designation, DesignationTarget } from './gmail.api'
 import { dayLabels, days, timeInput, validSchedule, weekday, windowLabel } from './schedule'
 import type { Weekday, WorkWindow } from './schedule'
 
-export function GmailDesignationsPanel({ branches, active = true }: { branches: Branch[]; active?: boolean }) {
+export function GmailDesignationsPanel({ branches, active, onOpen }: { branches: Branch[]; active: boolean; onOpen: () => void }) {
   const w = useWorkspace(); const { http } = useRuntime(); const client = useQueryClient()
   const storageKey = `medipos.gmail-designation/${w.session.userId}/${w.tenantId}/${w.access.membershipId}`
   const [target, setTarget] = useState<DesignationTarget | null | false>(() => readPending(storageKey))
@@ -81,7 +81,10 @@ export function GmailDesignationsPanel({ branches, active = true }: { branches: 
       if (mounted.current) setBusy(false)
     }
   }
-  return <section hidden={!active} className="operation-body" aria-label="Designaciones Gmail">
+  return <>
+    {!active && target !== null && <Notice tone="warning">Hay una designación Gmail pendiente de revisar.
+      <Button variant="secondary" onClick={onOpen}>Revisar designación Gmail pendiente</Button></Notice>}
+    <section hidden={!active} className="operation-body" aria-label="Designaciones Gmail">
     <h2>Acceso por Gmail verificado</h2>
     <p>Asigna rol, sucursales y horario. La persona completa el ingreso con ese Gmail, sin una segunda aprobación.</p>
     {error != null && <ApiErrorState error={error} title="No pudimos completar la operación" />}
@@ -126,7 +129,8 @@ export function GmailDesignationsPanel({ branches, active = true }: { branches: 
         <Button variant="secondary" disabled={busy || target !== null} onClick={() => void run({ kind: 'revoke', id: row.id }, true)}>Revocar designación de {row.email}</Button>}
     </li>)}</ul>}
     <PageControls offset={offset} count={list.data?.length} busy={list.isFetching} change={setOffset} />
-  </section>
+    </section>
+  </>
 }
 
 function readPending(key: string): DesignationTarget | null | false {

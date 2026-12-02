@@ -1,5 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { useEffect } from 'react'
+import { useNavigate } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import type { QueryClient } from '@tanstack/react-query'
 import { expect, it } from 'vitest'
@@ -213,6 +214,31 @@ it('restores a direct employee detail and keeps the directory page after closing
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   expect(screen.getByTestId('location')).not.toHaveTextContent('employee=')
   expect(screen.getByTestId('location')).toHaveTextContent('employeePage=0')
+  expect(fake.writes()).toHaveLength(0)
+})
+
+it('tracks detail links and browser history within the mounted directory', async () => {
+  const fake = employeeServer()
+  function History() {
+    const go = useNavigate()
+    return <>
+      <button onClick={() => void go('?employee=' + id(20))}>Enlace al integrante</button>
+      <button onClick={() => void go('?employee=' + id(999) + '&employeePage=20')}>Enlace fuera de página</button>
+      <button onClick={() => void go(-1)}>Atrás</button>
+      <button onClick={() => void go(1)}>Adelante</button>
+    </>
+  }
+  mountEmployees(fake, <><History /><EmployeesPage /></>)
+  fireEvent.click(screen.getByRole('button', { name: 'Enlace al integrante' }))
+  await screen.findByRole('dialog', { name: 'Trabajador unitario' })
+  fireEvent.click(screen.getByRole('button', { name: 'Atrás' }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  fireEvent.click(screen.getByRole('button', { name: 'Adelante' }))
+  const dialog = await screen.findByRole('dialog', { name: 'Trabajador unitario' })
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Cerrar Trabajador unitario' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Enlace fuera de página' }))
+  await screen.findByText('El integrante solicitado no está disponible en esta página.')
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   expect(fake.writes()).toHaveLength(0)
 })
 

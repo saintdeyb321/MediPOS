@@ -2,9 +2,12 @@ import { useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { ApiErrorState, useRuntime, useWorkspace } from '../access'
 import { scopedKey } from '../../shared/api/contracts'
+import { ApiError } from '../../shared/api/http'
 import { decimalInput, decimalLabel, maximumMoney, maximumQuantity } from '../../shared/api/decimal'
 import { usePostedDocument } from '../../shared/api/usePostedDocument'
 import { Button } from '../../shared/ui/Button'
+import { FormFooter } from '../../shared/ui/FormLayout'
+import { Modal } from '../../shared/ui/Modal'
 import { TextField } from '../../shared/ui/TextField'
 import { useNavigationProtection } from '../../shared/ui/NavigationProtection'
 import { inventoryApi } from './api'
@@ -17,7 +20,9 @@ export function InventoryOpeningPanel({ blocked }: { blocked: boolean }) {
   const { http } = useRuntime()
   const api = http && inventoryApi(http)
   const queries = useQueryClient()
+  const [open, setOpen] = useState(false)
   const [rows, setRows] = useState<OpeningRow[]>([])
+  const [workbook, setWorkbook] = useState(false)
   const [reference, setReference] = useState('')
   const [manual, setManual] = useState(emptyRow)
   const [reading, setReading] = useState(false)
@@ -28,24 +33,42 @@ export function InventoryOpeningPanel({ blocked }: { blocked: boolean }) {
   const posting = usePostedDocument(
     `medipos-inventory-opening/${workspace.session.userId}/${workspace.access.membershipId}/${workspace.tenantId}/${workspace.branchId}`,
     (id, signal) => api!.recoverOpening(workspace, id, signal), Boolean(api))
-  const disabled = !api || blocked || reading || posting.busy || Boolean(posting.pending)
+  const denied = [error, posting.error].some(failure => failure instanceof ApiError && [401, 403].includes(failure.status))
+  const disabled = !api || denied || blocked || reading || posting.busy || Boolean(posting.pending)
   const quantity = decimalInput(manual.quantity, maximumQuantity, 12)
   const cost = decimalInput(manual.cost, maximumMoney, 4, true)
   const manualDirty = Object.values(manual).some(Boolean)
-  const countReady = !!manual.productCode.trim() && !!quantity && !!cost && rows.length < 200
-  useNavigationProtection({ busy: reading || posting.busy, pending: Boolean(posting.pending), dirty: (rows.length > 0 || manualDirty) && !posting.pending })
+  const countReady = !workbook && !!manual.productCode.trim() && !!quantity && !!cost && rows.length < 200
+  const dirty = rows.length > 0 || manualDirty || Boolean(reference)
+  useNavigationProtection({ busy: reading || posting.busy, pending: Boolean(posting.pending), dirty: open && dirty && !posting.pending })
+
+  function close() {
+    setOpen(false)
+    setRows([])
+    setWorkbook(false)
+    setReference('')
+    setManual(emptyRow)
+    if (!denied) setError(null)
+  }
+
+  function removeRow(index: number) {
+    setRows(rows.filter((_, position) => position !== index))
+    if (rows.length === 1) setWorkbook(false)
+  }
 
   async function readFile(file?: File) {
-    if (!api || disabled || read.current) return
+    if (!api || disabled || read.current || file && (manualDirty || rows.length > 0)) return
     const controller = new AbortController()
     read.current = controller
     setReading(true)
     setError(null)
     try {
       if (file) {
-        setRows([])
         const reviewed = await api.previewOpening(workspace, file, controller.signal)
-        if (!controller.signal.aborted) setRows(reviewed)
+        if (!controller.signal.aborted) {
+          setRows(reviewed)
+          setWorkbook(reviewed.length > 0)
+        }
       } else {
         const blob = await api.openingTemplate(workspace, controller.signal)
         if (controller.signal.aborted) return
@@ -64,19 +87,24 @@ export function InventoryOpeningPanel({ blocked }: { blocked: boolean }) {
   }
 
   function finish() {
-    setRows([])
-    setReference('')
-    setManual(emptyRow)
+    close()
     setNotice('Existencias iniciales registradas.')
     for (const resource of ['stock', 'inventory-lots', 'inventory-expiring', 'product-search']) {
       void queries.invalidateQueries({ queryKey: scopedKey(workspace, resource) })
     }
   }
 
-  return <details open={posting.pending ? true : undefined}>
-    <summary>Registrar existencias iniciales</summary>
+  return <>
+    <Button variant={posting.pending ? 'primary' : 'secondary'} disabled={!api || (blocked || denied) && !posting.pending}
+      data-recovery-focus={posting.pending ? true : undefined} onClick={() => { setNotice(''); setOpen(true) }}>
+      {posting.pending ? 'Revisar apertura pendiente' : 'Registrar existencias iniciales'}
+    </Button>
+    {!open && notice && <p role="status">{notice}</p>}
+    <Modal open={open} title="Apertura de existencias" wide onClose={close} onRecoveryClose={() => setOpen(false)}
+      dirty={dirty} busy={reading || posting.busy} recovery={Boolean(posting.pending)} trackNavigation={false}>
+    <div className="operation-body">
     <p>Registra el conteo por código del negocio y expresa cantidades y costos en unidades base.</p>
-    <details><summary>Agregar filas manualmente</summary>
+    {!posting.pending && !workbook && <details><summary>Agregar filas manualmente</summary>
       <p>Para medicamentos, indica el lote y el vencimiento.</p>
       <form onSubmit={event => {
         event.preventDefault()
@@ -94,30 +122,35 @@ export function InventoryOpeningPanel({ blocked }: { blocked: boolean }) {
           <Button type="submit" disabled={!countReady}>Agregar al conteo</Button>
         </fieldset>
       </form>
-    </details>
-    <Button disabled={disabled} onClick={() => void readFile()}>Descargar plantilla de existencias</Button>
-    <input type="file" aria-label="Archivo de existencias iniciales" accept=".xlsx" disabled={disabled || manualDirty || rows.length > 0}
-      onChange={event => { const file = event.currentTarget.files?.[0]; if (file) void readFile(file); event.currentTarget.value = '' }} />
+    </details>}
+    {!posting.pending && <div className="operation-actions">
+      <TextField type="file" label="Archivo de existencias iniciales" accept=".xlsx" disabled={disabled || manualDirty || rows.length > 0}
+        onChange={event => { const file = event.currentTarget.files?.[0]; if (file) void readFile(file); event.currentTarget.value = '' }} />
+      <Button variant="secondary" disabled={disabled} onClick={() => void readFile()}>Descargar plantilla de existencias</Button>
+    </div>}
+    {workbook && !posting.pending && <p className="data-caption">Retira las filas del Excel antes de cambiar a captura manual.</p>}
     {reading && <p role="status">Procesando la plantilla…</p>}
-    {notice && <p role="status">{notice}</p>}
     {(error != null || posting.error != null) && <ApiErrorState error={error ?? posting.error} title="Revisa el archivo o la operación pendiente" />}
     {posting.pending && (posting.verified
       ? <Button onClick={() => void posting.open(finish)}>Actualizar inventario con la apertura confirmada</Button>
       : <Button disabled={!api || posting.busy} onClick={() => void posting.recover()}>Consultar constancia de apertura</Button>)}
-    {!posting.pending && rows.length > 0 && <>
+    {rows.length > 0 && <>
+      <div className="operation-table" role="region" tabIndex={0} aria-label="Filas de apertura para revisar">
       <table><caption>Filas revisadas antes de registrar existencias</caption>
-        <thead><tr><th>Código</th><th>Cantidad base</th><th>Costo base</th><th>Lote</th><th>Vence</th><th>Acción</th></tr></thead>
+        <thead><tr><th scope="col">Código</th><th scope="col" className="table-number">Cantidad base</th><th scope="col" className="table-number">Costo base</th><th scope="col">Lote</th><th scope="col">Vence</th><th scope="col">Acción</th></tr></thead>
         <tbody>{rows.map((row, index) => <tr key={JSON.stringify([index, row.productCode, row.batchNumber, row.expirationDate])}>
-          <td>{row.productCode}</td><td>{decimalLabel(row.quantityBase)}</td><td>{decimalLabel(row.unitCostBase, 4)}</td>
+          <td>{row.productCode}</td><td className="table-number">{decimalLabel(row.quantityBase)}</td><td className="table-number">{decimalLabel(row.unitCostBase, 4)}</td>
           <td>{row.batchNumber ?? '—'}</td><td>{row.expirationDate ?? '—'}</td><td><Button variant="quiet" disabled={disabled}
-            onClick={() => setRows(current => current.filter((_, position) => position !== index))}>Quitar fila {index + 1}</Button></td>
+            onClick={() => removeRow(index)}>Quitar fila {index + 1}</Button></td>
         </tr>)}</tbody>
-      </table>
+      </table></div>
       <TextField label="Referencia del conteo o documento de apertura" disabled={disabled} maxLength={256}
         value={reference} onChange={event => setReference(event.target.value)} />
-      <Button disabled={disabled || !reference.trim() || manualDirty} onClick={() => {
+      <FormFooter><Button disabled={disabled || !reference.trim() || manualDirty} onClick={() => {
         if (api && !disabled) void posting.submit((id, signal) => api.receiveOpening(workspace, reference.trim(), rows, id, signal))
-      }}>Confirmar ingreso de existencias iniciales</Button>
+      }}>Confirmar ingreso de existencias iniciales</Button></FormFooter>
     </>}
-  </details>
+    </div>
+    </Modal>
+  </>
 }

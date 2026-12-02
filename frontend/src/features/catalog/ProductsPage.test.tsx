@@ -28,7 +28,7 @@ const workspace: Workspace = { tenantId, branchId, tenantName: 'Negocio unitario
     licenseStatus: 'trial', licenseStartsAt: null, licenseExpiresAt: null, evaluatedAtUtc: timestamp } }
 function json(data: unknown, status = 200) { return new Response(stringifyExactJson(data), { status, headers: { 'Content-Type': 'application/json' } }) }
 function server() {
-  const state = { products: [{ ...record }], units: [base, box], unitVersion: 17, loseUnits: false, globals: [] as GlobalProduct[], loseCreate: false, losePrices: false, rejectStatus: false, failList: false, failCategories: false }
+  const state = { products: [{ ...record }], units: [base, box], unitVersion: 17, presentationPricingEnabled: false, loseUnits: false, globals: [] as GlobalProduct[], loseCreate: false, losePrices: false, rejectStatus: false, failList: false, failCategories: false }
   const fetcher = vi.fn<typeof fetch>().mockImplementation(async (input, init) => {
     const path = String(input); const method = init?.method ?? 'GET'
     if (path === '/auth/csrf') return json({ requestToken: 'unit-csrf' })
@@ -61,7 +61,7 @@ function server() {
     if (match) {
       const current = state.products.find(row => row.id === match[1])
       if (!current) return json({ code: 'catalog.product_not_found' }, 404)
-      if (method === 'GET') return match[2] === 'unit-configuration' ? json({ version: state.unitVersion, units: current.id === record.id ? state.units : [] }) : json({ product: current, revision: '17', units: current.id === record.id ? state.units : [] })
+      if (method === 'GET') return match[2] === 'unit-configuration' ? json({ version: state.unitVersion, presentationPricingEnabled: state.presentationPricingEnabled, units: current.id === record.id ? state.units : [] }) : json({ product: current, revision: '17', units: current.id === record.id ? state.units : [] })
       if (match[2] === 'prices') {
         Object.assign(current, parseExactJson(String(init?.body)) as PricesInput)
         if (state.losePrices) throw new TypeError('Unit-test lost price response')
@@ -203,6 +203,45 @@ it('finds products beyond the original page, combines server filters and resets 
   await screen.findByRole('button', { name: 'Ver Fila unitaria 0' })
   expect(fake.writes()).toHaveLength(0)
 })
+it('restores an applied directory page after reentry and carries its filters to Excel', async () => {
+  const fake = server()
+  fake.state.products = Array.from({ length: 51 }, (_, index) => ({ ...record, id: id(String(100 + index)), name: 'Fila portátil ' + index, isActive: false }))
+  mount(fake, '?q=port%C3%A1til&estado=inactive&catalogPage=50')
+  await screen.findByRole('button', { name: 'Ver Fila portátil 50' })
+  expect(screen.queryByRole('button', { name: 'Ver Fila portátil 0' })).not.toBeInTheDocument()
+  expect(screen.getByRole('searchbox', { name: 'Buscar en mis productos' })).toHaveValue('portátil')
+  const excel = screen.getAllByRole('link', { name: 'Importar Excel' })[0]!
+  expect(new URL(excel.getAttribute('href')!, 'https://unit.test').searchParams.get('catalogPage')).toBe('50')
+  expect(fake.writes()).toHaveLength(0)
+})
+
+it('aborts the previous filter and keeps administrative filters out of the global request', async () => {
+  const fake = server()
+  const transport = fake.fetcher.getMockImplementation()!
+  let obsolete: AbortSignal | null | undefined
+  fake.fetcher.mockImplementation((input, init) => {
+    if (!String(input).includes('q=anterior')) return transport(input, init)
+    obsolete = init?.signal
+    return new Promise<Response>((_, reject) => obsolete?.addEventListener('abort', () => reject(obsolete?.reason), { once: true }))
+  })
+  mount(fake)
+  await screen.findByRole('button', { name: 'Ver Producto unitario' })
+  const search = screen.getByRole('searchbox', { name: 'Buscar en mis productos' })
+  fireEvent.change(search, { target: { value: 'anterior' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Aplicar filtros' }))
+  await waitFor(() => expect(obsolete).toBeDefined())
+  fireEvent.change(search, { target: { value: 'unitario' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Aplicar filtros' }))
+  await screen.findByRole('button', { name: 'Ver Producto unitario' })
+  expect(obsolete?.aborted).toBe(true)
+  fireEvent.click(screen.getByRole('button', { name: 'Catálogo global' }))
+  await screen.findByText('No hay productos globales en esta página.')
+  const global = fake.fetcher.mock.calls.find(([path]) => String(path).includes('/global-products?'))
+  expect(String(global?.[0]).split('?')[1]).toBe('offset=0&limit=50')
+  expect(screen.queryByRole('button', { name: 'Nuevo producto' })).not.toBeInTheDocument()
+  expect(fake.writes()).toHaveLength(0)
+})
+
 it('creates a local general product only after review, serializes exact prices and refreshes the selected product once', async () => {
   const fake = server(); mount(fake); const form = await fillLocal('retail', false)
   reviewWithoutSubmitting(form, 'Guardar producto')
@@ -421,6 +460,29 @@ it('initializes units with the version observed from the server and generated id
   expect(fake.writes()[0]?.[1]?.body).toContain('"expectedVersion":17')
   expect(fake.state.units).toHaveLength(2)
 })
+it.each([false, true])('keeps presentation pricing opt-in and preserves the decimal/version (%s)', async enabled => {
+  const fake = server()
+  fake.state.presentationPricingEnabled = enabled
+  mount(fake)
+  await openTask('units')
+  const form = within(await screen.findByRole('form', { name: 'Guardar configuración de presentaciones' }))
+  const price = 'Precio minorista por presentación 2'
+  if (enabled) {
+    fireEvent.change(form.getByRole('textbox', { name: price }), { target: { value: '12.3456' } })
+    fireEvent.change(form.getByRole('combobox', { name: 'Modalidad mayorista 2' }), { target: { value: 'unavailable' } })
+  } else {
+    expect(form.queryByRole('textbox', { name: price })).not.toBeInTheDocument()
+    fireEvent.change(form.getByRole('textbox', { name: 'Nombre de presentación 2' }), { target: { value: 'Caja existente' } })
+  }
+  fireEvent.click(form.getByRole('button', { name: 'Guardar presentaciones' }))
+  await screen.findAllByText(/Operación guardada/)
+  expect(fake.writes()).toHaveLength(1)
+  const body = String(fake.writes()[0]?.[1]?.body)
+  expect(body).toContain('"expectedVersion":17')
+  if (enabled) expect(body).toContain('"retail":12.3456,"wholesaleMode":"unavailable","wholesale":null')
+  else expect(body).not.toContain('presentationPrices')
+})
+
 it('preserves the reviewed unit revision when a concurrent change rejects the write', async () => {
   const fake = server()
   mount(fake)

@@ -40,6 +40,9 @@ it('recovers the original designation by GET after losing the POST response and 
   await screen.findByText('No pudimos completar la operación')
   expect(fake.writes()).toHaveLength(1)
   expect(issued?.windows).toEqual([{ dayOfWeek: 'monday', startTime: '22:00:00', endTime: '02:00:00', endsNextDay: true }])
+  fireEvent.click(screen.getByRole('button', { name: 'Integrantes' }))
+  expect(screen.getByRole('button', { name: 'Revisar designación Gmail pendiente' })).toBeVisible()
+  expect(fake.writes()).toHaveLength(1)
   page.unmount()
 
   mountEmployees(fake, <EmployeesPage />, '', context)

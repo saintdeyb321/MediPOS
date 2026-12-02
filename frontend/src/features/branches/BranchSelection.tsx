@@ -29,6 +29,7 @@ export function BranchSelection() {
   })
   const tenantContext = verifiedAccess(tenantAccess.data, session.data, tenantId, null)
   const owner = tenantAccess.isSuccess && !tenantAccess.isFetching && tenantAccess.data.isAllowed && tenantContext?.role === 'owner'
+  const branchRequired = tenantContext && tenantContext.role !== 'owner' && tenantContext.branchId === null && tenantAccess.data?.code === 'access.branch_required'
   const branchContext = single && verifiedAccess(access.data, session.data, tenantId, single.id)
   const root = `/boticas/${tenantId}`
   if (!valid) return <Notice tone="error">El identificador de botica no es válido.</Notice>
@@ -41,8 +42,15 @@ export function BranchSelection() {
 
   const back = <BackLink to="/seleccionar-botica?elegir=1">Cambiar botica</BackLink>
   if (branches.isError) return <>{back}<ApiErrorState error={branches.error} retry={() => void branches.refetch()} /></>
-  if (!rows || single && (branches.isFetching || access.isPending || access.isFetching) || rows.length === 0 && (branches.isFetching || tenantAccess.isPending || tenantAccess.isFetching))
+  if (!single && tenantAccess.isError) return <>{back}<ApiErrorState error={tenantAccess.error} retry={() => void tenantAccess.refetch()} /></>
+  if (!rows || single && (branches.isFetching || access.isPending || access.isFetching) ||
+    !single && tenantAccess.isPending || rows.length === 0 && (branches.isFetching || tenantAccess.isFetching))
     return <LoadingState label={single ? 'Verificando acceso a la sucursal…' : 'Buscando tus sucursales…'} />
+  if (!single && !(tenantAccess.data?.isAllowed && tenantContext) && !branchRequired) return <>
+    {back}<Panel><EmptyState title="Tu acceso está restringido"
+      description={accessMessage(tenantAccess.data?.isAllowed ? 'access.context_changed' : tenantAccess.data?.code ?? 'access.context_changed', tenantContext?.role)}
+      action={<Button variant="secondary" onClick={() => void tenantAccess.refetch()}>Comprobar acceso de nuevo</Button>} /></Panel>
+  </>
   return <>
     {back}
     <PageHeader title={single ? 'Acceso a la sucursal' : owner && rows.length ? 'Mis sucursales' : rows.length ? 'Selecciona una sucursal' : 'Sucursales'}
@@ -54,13 +62,10 @@ export function BranchSelection() {
           description={accessMessage(access.data?.isAllowed ? 'access.context_changed' : access.data?.code ?? '', branchContext ? branchContext.role : undefined)}
           action={<Button variant="secondary" onClick={() => void access.refetch()}>Comprobar acceso de nuevo</Button>} /></Panel>
     ) : rows.length === 0 ? (
-      tenantAccess.isError ? <ApiErrorState error={tenantAccess.error} retry={() => void tenantAccess.refetch()} /> :
-        owner ? <Panel><EmptyState title="Tu botica está casi lista" description="Crea tu primera sucursal para empezar a vender y controlar tu inventario."
+      owner ? <Panel><EmptyState title="Tu botica está casi lista" description="Crea tu primera sucursal para empezar a vender y controlar tu inventario."
           action={<Link className="button primary" to={`${root}/configuracion`}><Plus size={16} aria-hidden="true" />Crear mi primera sucursal</Link>} /></Panel> :
-          tenantContext && tenantContext.role !== 'owner' && tenantAccess.data?.code === 'access.branch_required'
-            ? <Panel><EmptyState title="Todavía no tienes una sucursal asignada" description="Pide al propietario que te asigne una sucursal." /></Panel>
-            : <Panel><EmptyState title="Tu acceso está restringido"
-                description={accessMessage(tenantAccess.data?.isAllowed ? 'access.context_changed' : tenantAccess.data?.code ?? 'access.context_changed', tenantContext?.role)} /></Panel>
+        <Panel><EmptyState title="Todavía no tienes una sucursal asignada"
+          description={tenantContext?.role === 'owner' ? 'Comprueba la configuración de tu botica.' : 'Pide al propietario que te asigne una sucursal.'} /></Panel>
     ) : <div className="branch-list">
       {rows.map(branch => <Link className="branch-option" to={`${root}/sucursales/${branch.id}`} key={branch.id}>
         <span className="state-icon"><MapPin aria-hidden="true" /></span>
