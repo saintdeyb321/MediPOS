@@ -45,6 +45,7 @@ export function SaleCartPanel({ lines, total, error, change, disabled, message }
         remove={() => change(lines.filter((_, at) => at !== index))} />)}</ul> :
         <p className="cart-empty">Agrega productos desde el buscador.</p>}
       <CheckoutSummary total={total} />
+      <a className="button quiet mobile-cart-back" href="#buscador-pos" onClick={event => { event.preventDefault(); document.getElementById('buscador-pos')?.focus() }}>Volver al buscador</a>
     </Panel>
   )
 }

@@ -335,6 +335,39 @@ async function select(quantity = '2', unitId?: string, selected = product) {
   fireEvent.change(choice.getByRole('textbox', { name: /Cantidad a agregar/ }), { target: { value: quantity } })
   fireEvent.click(button)
 }
+it('preserves direct payment focus and amount while cash revalidates without allowing a POST', async () => {
+  vi.stubEnv('VITE_MB02_DIRECT_POSTING', 'true')
+  const fake = server()
+  const fallback = fake.fetcher.getMockImplementation()!
+  let release: (() => void) | undefined
+  let hold = false
+  fake.fetcher.mockImplementation(async (path, init) => {
+    if (hold && String(path).endsWith('/cash-sessions/current')) await new Promise<void>(resolve => { release = resolve })
+    return fallback(path, init)
+  })
+  mount(fake)
+  await screen.findByText('Caja abierta')
+  await select()
+  const amount = await screen.findByRole('textbox', { name: 'Efectivo (S/)' })
+  fireEvent.change(amount, { target: { value: '0.20' } })
+  amount.focus()
+  const confirm = screen.getByRole('button', { name: 'Confirmar venta y registrar pagos' })
+  expect(confirm).toBeEnabled()
+  hold = true
+  await refocus()
+  await waitFor(() => expect(release).toBeDefined())
+  expect(amount).toBeVisible()
+  expect(amount).toHaveFocus()
+  expect(amount).toHaveValue('0.20')
+  expect(confirm).toBeDisabled()
+  fireEvent.click(confirm)
+  expect(fake.writes()).toHaveLength(0)
+  hold = false
+  await act(async () => release?.())
+  await waitFor(() => expect(confirm).toBeEnabled())
+  expect(amount).toHaveValue('0.20')
+})
+
 it('protects removal of the last persisted draft line and leaves the stored draft untouched', async () => {
   const fake = server(); fake.state.sale = withLines()
   const registry = { entries: new Map(), notify: vi.fn() }

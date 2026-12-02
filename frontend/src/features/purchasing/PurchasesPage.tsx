@@ -13,6 +13,7 @@ import { HelpPopover } from '../../shared/ui/HelpPopover'
 import { Badge } from '../../shared/ui/Badge'
 import { decimalLabel } from '../../shared/api/decimal'
 import { receiptTotal } from './receipt'
+import { ApiError } from '../../shared/api/http'
 import type { ReceiptLine } from './receipt'
 import { usePostedDocument } from '../../shared/api/usePostedDocument'
 import { useNavigationProtection } from '../../shared/ui/NavigationProtection'
@@ -38,6 +39,7 @@ function PurchasesWorkspace() {
   const direct = usePostedDocument(`medipos-receipt-v1/${w.session.userId}/${w.access.membershipId}/${w.tenantId}/${w.branchId}`,
     (id, signal) => purchasingApi(http!).recoverReceipt(w, id, signal), Boolean(http))
   const directLocked = direct.busy || Boolean(direct.pending)
+  const directDenied = direct.error instanceof ApiError && [401, 403].includes(direct.error.status)
   useNavigationProtection({ busy: direct.busy, pending: Boolean(direct.pending) })
   const [supplier, setSupplier] = useState<Supplier | null>(null); const [reference, setReference] = useState('')
   const [supplierBusy, setSupplierBusy] = useState(false)
@@ -45,6 +47,8 @@ function PurchasesWorkspace() {
   const [starting, setStarting] = useState(() => parameters.get('nueva') === '1')
   const [directory, setDirectory] = useState(false)
   const [newRequested, setNewRequested] = useState(false)
+  const [directDirty, setDirectDirty] = useState(false)
+  const [directEditorVersion, setDirectEditorVersion] = useState(0)
   const view = receipt.server?.purchase.id.toLowerCase() === receipt.id.toLowerCase() ? receipt.server : null
   const hasEditor = starting || Boolean(receipt.id)
   const supplierPending = parameters.has('supplierPending')
@@ -59,17 +63,19 @@ function PurchasesWorkspace() {
   }, [])
   function startNew() {
     receipt.startNew(); setStarting(true); setDirectory(false); setEdit(false); setReconciled(false); setReference(''); setSupplier(null); setNewRequested(false)
+    setDirectDirty(false); setDirectEditorVersion(version => version + 1)
   }
   const canLeave = !receipt.busy && !supplierBusy && !directLocked
-  const unsaved = edit || Boolean(view && view.purchase.status === 'draft' && !view.lines.length) || (starting && !receipt.id && Boolean(reference || supplier))
+  const unsaved = directDirty || edit || Boolean(view && view.purchase.status === 'draft' && !view.lines.length) || (starting && !receipt.id && Boolean(reference || supplier))
   const directEditor = import.meta.env.VITE_MB02_DIRECT_POSTING === 'true' && starting && !receipt.id && !receipt.pending
   function receive(lines: ReceiptLine[]) {
-    if (!directEditor || directLocked || supplierBusy || !http || receipt.locked || !lines.length) return
+    if (!directEditor || directLocked || directDenied || supplierBusy || supplierPending || !http || receipt.locked || !lines.length) return
     if (lines.some(row => !/^[1-9]\d{0,9}$/.test(row.revision) || Number(row.revision) > 4294967295)) return
     const reviewed = lines.map(row => ({ line: row.input, expectedProductVersion: Number(row.revision) }))
     void direct.submit((id, signal) => purchasingApi(http).receive(w, supplier?.id ?? null, reference.trim() || null, reviewed, id, signal))
   }
   function showReceipt(id: string) {
+    setDirectDirty(false)
     setStarting(false)
     setEdit(false)
     setDirectory(false)
@@ -81,7 +87,7 @@ function PurchasesWorkspace() {
     <PageHeader icon={ClipboardList} eyebrow="" focusOnChange title={editor ? receipt.id ? 'Recepción' : 'Nueva recepción' : 'Compras'}
       action={!editor && <>
         {parameters.get('origen') === 'inventario' && canLeave && !unsaved && <Link className="button secondary" to={w.base + '/inventario'}>Volver a inventario</Link>}
-        <Button disabled={receipt.locked || supplierBusy || directLocked} onClick={() => { if (unsaved || (receipt.id && !view)) setNewRequested(true); else startNew() }}>Nueva recepción</Button>
+        <Button disabled={receipt.locked || supplierBusy || supplierPending || directLocked || directDenied} onClick={() => { if (unsaved || (receipt.id && !view)) setNewRequested(true); else startNew() }}>Nueva recepción</Button>
       </>} />
     <ConfirmDialog open={newRequested} title="Preparar otra recepción" confirmLabel="Continuar con otra recepción" disabled={receipt.locked || supplierBusy || directLocked} onClose={() => setNewRequested(false)} onConfirm={startNew}><p>Las líneas que aún no guardaste se descartarán. La recepción ya persistida conserva su estado y no se elimina ni se confirma.</p></ConfirmDialog>
     {receipt.error != null && <ApiErrorState error={receipt.error} title="No pudimos completar la operación de compra" retry={receipt.id && !receipt.pending && !edit ? () => void receipt.consult() : undefined} />}
@@ -115,15 +121,15 @@ function PurchasesWorkspace() {
     {(starting || receipt.id || supplierPending) && <SuppliersPanel selected={supplier} select={setSupplier} disabled={receipt.locked || directLocked || Boolean(receipt.id)} onBusyChange={setSupplierBusy} receiptSupplierId={view?.purchase.supplierId} />}
     {directEditor && <Panel><div className="operation-body">
       <TextField label="Referencia del comprobante (opcional)" value={reference} maxLength={256} disabled={directLocked} onChange={event => setReference(event.target.value)} />
-      <ReceiptEditor disabled={receipt.locked || directLocked || supplierBusy} replacing={false} direct={receive} />
+      <ReceiptEditor key={directEditorVersion} disabled={receipt.locked || directLocked || directDenied || supplierBusy || supplierPending} replacing={false} direct={receive} onDirtyChange={setDirectDirty} />
     </div></Panel>}
-    {!directEditor && !directLocked && starting && !receipt.id && !receipt.pending && <Panel><form className="operation-body" aria-label="Nueva recepción" onSubmit={event => { event.preventDefault(); setEdit(false); void receipt.create(supplier?.id ?? null, reference.trim() || null) }}><h2>Referencia y borrador</h2>
+    {!directEditor && !directLocked && starting && !receipt.id && !receipt.pending && <Panel><form className="operation-body" aria-label="Nueva recepción" onSubmit={event => { event.preventDefault(); if (supplierPending || supplierBusy) return; setEdit(false); void receipt.create(supplier?.id ?? null, reference.trim() || null) }}><h2>Referencia y borrador</h2>
       <TextField label="Referencia del comprobante (opcional)" value={reference} maxLength={256} onChange={event => setReference(event.target.value)} hint="Te ayudará a encontrar esta recepción." />
-      <div className="operation-actions"><Button type="submit" disabled={receipt.locked || supplierBusy}>Continuar con productos y lotes</Button>
+      <div className="operation-actions"><Button type="submit" disabled={receipt.locked || supplierBusy || supplierPending}>Continuar con productos y lotes</Button>
         <HelpPopover label="Sobre el borrador"><p>El stock ingresa al confirmar la recepción. Preparar el borrador no registra existencias.</p></HelpPopover>
       </div>
     </form></Panel>}
-    {view && <Panel><div className="operation-body"><div hidden={view.purchase.status === 'draft' && (edit || !view.lines.length)}><PurchaseReview key={view.purchase.id} view={view} disabled={receipt.locked || directLocked || edit} confirm={() => void receipt.confirm()} /></div>
+    {view && <Panel><div className="operation-body">{!(view.purchase.status === 'draft' && (edit || !view.lines.length)) && <PurchaseReview key={view.purchase.id} view={view} disabled={receipt.locked || directLocked} confirm={() => void receipt.confirm()} />}
       {view.purchase.status === 'draft' && view.lines.length > 0 && !edit && <Button variant="secondary" disabled={receipt.locked || directLocked} onClick={() => setEdit(true)}>Editar conjunto de líneas del borrador</Button>}
       {view.purchase.status === 'draft' && (view.lines.length === 0 || edit) && <ReceiptEditor key={view.purchase.id} disabled={receipt.locked || directLocked} replacing={view.lines.length > 0} save={lines => { void receipt.save(lines)?.then(saved => { if (saved) setEdit(false) }) }} />}
     </div></Panel>}

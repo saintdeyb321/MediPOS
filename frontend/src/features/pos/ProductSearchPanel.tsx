@@ -59,13 +59,19 @@ function ProductChoice({ product, onSelect, disabled }: { product: ProductMatch;
 
 function focusBarcodeResult(products: readonly ProductMatch[], barcode: string, searchId: string) {
   const exact = products.filter(product => product.barcode === barcode)
-  if (exact.length === 1) document.getElementById(`${searchId}-${exact[0]!.businessProductId}`)?.focus()
+  if (exact.length !== 1) return ''
+  const id = exact[0]!.businessProductId
+  const button = document.getElementById(`${searchId}-${id}`)
+  button?.focus()
+  return button && document.activeElement === button ? id : ''
 }
 
 export function ProductSearchPanel({ onSelect, disabled }: { onSelect: (selection: ProductSelection) => void; disabled?: boolean }) {
   const [input, setInput] = useState('')
   const searchId = useId()
   const focusAfterScan = useRef('')
+  const scanProduct = useRef('')
+  const resumeScanning = useRef(false)
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => {
       const field = document.getElementById(searchId)
@@ -80,16 +86,34 @@ export function ProductSearchPanel({ onSelect, disabled }: { onSelect: (selectio
     if (!ready || query.isFetching || !query.isSuccess || focusAfterScan.current !== text) return
     focusAfterScan.current = ''
     if (document.activeElement?.id !== searchId || document.querySelector('dialog[open]')) return
-    focusBarcodeResult(query.data.directMatches, text, searchId)
+    scanProduct.current = focusBarcodeResult(query.data.directMatches, text, searchId)
   }, [query.data, query.isFetching, query.isSuccess, ready, searchId, text])
+  useEffect(() => {
+    if (choice || !resumeScanning.current) return
+    resumeScanning.current = false
+    const frame = window.requestAnimationFrame(() => {
+      const field = document.getElementById(searchId)
+      if (field instanceof HTMLInputElement && !field.disabled && !document.querySelector('dialog[open]')) {
+        field.focus({ preventScroll: true })
+        field.select()
+      }
+    })
+    return () => window.cancelAnimationFrame(frame)
+  }, [choice, searchId])
+  function addToTicket(selection: ProductSelection) {
+    onSelect(selection)
+    resumeScanning.current = scanProduct.current === selection.product.businessProductId
+    scanProduct.current = ''
+    setChoice(null)
+  }
   return (
     <Panel className="product-workspace" aria-label="Búsqueda y resultados">
       <div className="pos-search"><SearchField id={searchId} label="Buscar producto" placeholder="Nombre, principio activo o código de barras" maxLength={128} value={input}
-        disabled={!connected || disabled} onChange={event => { focusAfterScan.current = ''; setInput(event.target.value) }}
+        disabled={!connected || disabled} onChange={event => { focusAfterScan.current = ''; scanProduct.current = ''; setInput(event.target.value) }}
         onKeyDown={event => {
           if (event.key !== 'Enter' || event.nativeEvent.isComposing || !text || disabled) return
           event.preventDefault()
-          if (ready && query.isSuccess && !query.isFetching) focusBarcodeResult(matches, text, searchId)
+          if (ready && query.isSuccess && !query.isFetching) scanProduct.current = focusBarcodeResult(matches, text, searchId)
           else { focusAfterScan.current = text; searchNow() }
         }}
         hint={!connected ? 'Requiere conexión HTTPS.' : undefined} /></div>
@@ -105,10 +129,10 @@ export function ProductSearchPanel({ onSelect, disabled }: { onSelect: (selectio
               <Button id={`${searchId}-${product.businessProductId}`} variant="secondary" disabled={disabled} onClick={() => setChoice(product)}>Elegir presentación</Button>
             </li>)}</ul></>}
       </div>
-      {query.isSuccess && !query.isFetching && text && query.data.equivalentInBranch.length > 0 && <section aria-label="Coincidencias estructuradas en esta sucursal"><h3>Coincidencias estructuradas · misma sucursal</h3><p>No son recomendaciones médicas ni sustitución terapéutica automática. Revisa composición, forma y concentración documentadas.</p><ul>{query.data.equivalentInBranch.map(row => <li key={row.product.businessProductId}><strong>{row.product.name}</strong><p>{row.description} · Stock vendible base: {decimalLabel(row.product.quantityAvailableBase)}</p><Button disabled={disabled} onClick={() => setChoice(row.product)}>Elegir presentación de {row.product.name}</Button></li>)}</ul></section>}
-      {query.isSuccess && !query.isFetching && text && query.data.otherBranchAvailability.length > 0 && <section aria-label="Disponibilidad en otras sucursales"><h3>Otras sucursales · solo consulta</h3><ul>{query.data.otherBranchAvailability.map(row => <li key={row.branchId + row.businessProductId}>{[...matches, ...query.data.equivalentInBranch.map(v => v.product)].find(p => p.businessProductId === row.businessProductId)?.name ?? 'Producto relacionado'} · {row.branchName} · {decimalLabel(row.quantityAvailableBase)} base. No se puede agregar este stock al ticket de la sede actual.</li>)}</ul></section>}
+      {ready && query.isSuccess && !query.isFetching && text && query.data.equivalentInBranch.length > 0 && <section aria-label="Coincidencias estructuradas en esta sucursal"><h3>Coincidencias estructuradas · misma sucursal</h3><p>No son recomendaciones médicas ni sustitución terapéutica automática. Revisa composición, forma y concentración documentadas.</p><ul>{query.data.equivalentInBranch.map(row => <li key={row.product.businessProductId}><strong>{row.product.name}</strong><p>{row.description} · Stock vendible base: {decimalLabel(row.product.quantityAvailableBase)}</p><Button disabled={disabled} onClick={() => setChoice(row.product)}>Elegir presentación de {row.product.name}</Button></li>)}</ul></section>}
+      {ready && query.isSuccess && !query.isFetching && text && query.data.otherBranchAvailability.length > 0 && <section aria-label="Disponibilidad en otras sucursales"><h3>Otras sucursales · solo consulta</h3><ul>{query.data.otherBranchAvailability.map(row => <li key={row.branchId + row.businessProductId}>{[...matches, ...query.data.equivalentInBranch.map(v => v.product)].find(p => p.businessProductId === row.businessProductId)?.name ?? 'Producto relacionado'} · {row.branchName} · {decimalLabel(row.quantityAvailableBase)} base. No se puede agregar este stock al ticket de la sede actual.</li>)}</ul></section>}
       <Modal open={choice !== null} title="Agregar al ticket" description={choice?.name} onClose={() => setChoice(null)}>
-        {choice && <ProductChoice key={choice.businessProductId} product={choice} disabled={disabled} onSelect={selection => { onSelect(selection); setChoice(null) }} />}
+        {choice && <ProductChoice key={choice.businessProductId} product={choice} disabled={disabled} onSelect={addToTicket} />}
       </Modal>
     </Panel>
   )

@@ -54,6 +54,10 @@ export function CashManagement({ cash, embedded = false, blocked = false }: { ca
   const canClose = !viewingHistory && !close.denied && close.status?.status === 'open' && (w.access.role === 'owner' || close.status.membershipId === w.access.membershipId)
   const closeAction = <Button variant="secondary" disabled={!cash.session || close.busy || close.pending || blocked}
     onClick={() => { if (cash.session) pick(cash.session.cashSessionId) }}>Preparar cierre de mi caja</Button>
+  const directoryTabs = <nav className="task-tabs" aria-label="Directorio de cajas">
+    {w.access.role === 'owner' && <Button variant="quiet" aria-pressed={directory === 'active'} disabled={directoryBlocked} onClick={() => setDirectory('active')}>Activas</Button>}
+    <Button variant="quiet" aria-pressed={directory === 'closed'} disabled={directoryBlocked} onClick={() => setDirectory('closed')}>Cierres</Button>
+  </nav>
   return <>
     {close.pending ? <Notice tone="warning">Cierre por conciliar. Consulta esta misma caja; no se enviará otro cierre.</Notice> : <CashSessionPanel cash={cash} compact={embedded} blocked={blocked} actions={cash.session && closeAction} />}
     {(embedded || close.id || close.busy || close.error != null) && <Panel className={embedded ? 'cash-management-embedded' : 'pos-cash'}><div className="pos-section-body">
@@ -95,12 +99,11 @@ export function CashManagement({ cash, embedded = false, blocked = false }: { ca
         {!close.pending && <Link className="text-link" to={w.base + '/caja'}>Consultar arqueos y cajas autorizadas</Link>}
       </div>
     </Drawer>
-    {!embedded && <><div className="operation-actions" role="group" aria-label="Directorio de cajas">
-      {w.access.role === 'owner' && <Button variant="quiet" aria-pressed={directory === 'active'} disabled={directoryBlocked} onClick={() => setDirectory('active')}>Activas</Button>}
-      <Button variant="quiet" aria-pressed={directory === 'closed'} disabled={directoryBlocked} onClick={() => setDirectory('closed')}>Cierres</Button>
-    </div>{directory === 'closed' && <CashClosures blocked={directoryBlocked} select={id => pick(id, true)} />}</>}
-    {!embedded && directory === 'active' && w.access.role === 'owner' && <DataSection className="active-cash-directory" tabs={<h2>Cajas activas</h2>}
+    {!embedded && directory === 'closed' && <CashClosures blocked={directoryBlocked} tabs={directoryTabs} select={id => pick(id, true)} />}
+    {!embedded && directory === 'active' && w.access.role !== 'owner' && directoryTabs}
+    {!embedded && directory === 'active' && w.access.role === 'owner' && <DataSection className="active-cash-directory" tabs={directoryTabs}
       footer={<PageControls size={50} offset={offset} count={active.isError ? undefined : active.data?.length} busy={active.isFetching} change={setOffset} maxOffset={100000} />}>
+      <h2 className="sr-only">Cajas activas</h2>
       {active.isPending && <p>Consultando cajas activas…</p>}
       {active.isError && <ApiErrorState error={active.error} title="No pudimos consultar las cajas activas" retry={() => void active.refetch()} />}
       {active.data && !active.isError && <>{!active.data.length && <p>No hay cajas en esta página.</p>}

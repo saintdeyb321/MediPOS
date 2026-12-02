@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import type { ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { ApiErrorState, useRuntime, useWorkspace } from '../access'
 import { scopedKey } from '../../shared/api/contracts'
@@ -18,7 +19,7 @@ function defaultPeriod() {
   return { from: from.toISOString().slice(0, 10), to }
 }
 
-export function CashClosures({ blocked, select }: { blocked: boolean; select: (id: string) => void }) {
+export function CashClosures({ blocked, select, tabs }: { blocked: boolean; select: (id: string) => void; tabs: ReactNode }) {
   const w = useWorkspace(); const { http } = useRuntime()
   const [period, setPeriod] = useState(defaultPeriod)
   const [draft, setDraft] = useState(period)
@@ -30,9 +31,8 @@ export function CashClosures({ blocked, select }: { blocked: boolean; select: (i
     queryFn: ({ signal }) => cashApi(http!).closed(w, period.from, period.to, offset, signal),
   })
   const page = history.isSuccess ? history.data : undefined
-  return <DataSection tabs={<h2>Cierres de caja</h2>}
-    footer={<PageControls offset={offset} busy={blocked || history.isFetching} size={50} count={page?.hasMore ? 50 : 0} change={setOffset} />}>
-    <form className="operation-actions" onSubmit={event => {
+  return <DataSection tabs={tabs}
+    toolbar={<form className="operation-actions" onSubmit={event => {
       event.preventDefault()
       if (blocked) return
       const days = (Date.parse(draft.to) - Date.parse(draft.from)) / 86_400_000
@@ -44,17 +44,19 @@ export function CashClosures({ blocked, select }: { blocked: boolean; select: (i
       <TextField label="Desde (Lima)" type="date" value={draft.from} required disabled={blocked} onChange={event => setDraft({ ...draft, from: event.target.value })} />
       <TextField label="Hasta (Lima)" type="date" value={draft.to} required disabled={blocked} onChange={event => setDraft({ ...draft, to: event.target.value })} />
       <Button disabled={blocked || !http} type="submit">Consultar cierres</Button>
-    </form>
+    </form>}
+    footer={<PageControls offset={offset} busy={blocked || history.isFetching} size={50} count={page?.hasMore ? 50 : 0} change={setOffset} />}>
+    <h2 className="sr-only">Cierres de caja</h2>
     {invalid && <p role="alert">Selecciona un intervalo de hasta 90 días calendario.</p>}
     {!http && <p>La consulta de cierres requiere conexión con MediPOS.</p>}
     {history.isFetching && <p role="status">Consultando cierres…</p>}
     {history.isError && <ApiErrorState error={history.error} title="No pudimos consultar los cierres" retry={blocked ? undefined : () => void history.refetch()} />}
     {page?.items.length === 0 && <p>No hay cierres para este intervalo y página.</p>}
     {!!page?.items.length && <div className="operation-table" role="region" aria-label="Cierres de esta sucursal" tabIndex={0}>
-      <table><thead><tr><th scope="col">Operador</th><th scope="col">Cierre</th><th scope="col">Esperado</th><th scope="col">Contado</th><th scope="col">Diferencia</th><th scope="col">Arqueo</th></tr></thead>
+      <table><thead><tr><th scope="col">Operador</th><th scope="col">Cierre</th><th scope="col" className="table-number">Esperado</th><th scope="col" className="table-number">Contado</th><th scope="col" className="table-number">Diferencia</th><th scope="col" className="table-action">Arqueo</th></tr></thead>
         <tbody>{page.items.map(row => <tr key={row.cashSessionId}><td>{row.displayName}</td><td><DateText value={row.closedAt} /></td>
-          <td>S/ {decimalLabel(row.expectedCashAmount, 2)}</td><td>S/ {decimalLabel(row.countedCashAmount, 2)}</td><td>S/ {decimalLabel(row.cashDifference, 2)}</td>
-          <td><Button variant="quiet" disabled={blocked || history.isFetching} onClick={() => select(row.cashSessionId)}>Ver arqueo de {row.displayName}</Button></td></tr>)}</tbody>
+          <td className="table-number">S/ {decimalLabel(row.expectedCashAmount, 2)}</td><td className="table-number">S/ {decimalLabel(row.countedCashAmount, 2)}</td><td className="table-number">S/ {decimalLabel(row.cashDifference, 2)}</td>
+          <td className="table-action"><Button variant="quiet" disabled={blocked || history.isFetching} onClick={() => select(row.cashSessionId)}>Ver arqueo de {row.displayName}</Button></td></tr>)}</tbody>
       </table></div>}
   </DataSection>
 }

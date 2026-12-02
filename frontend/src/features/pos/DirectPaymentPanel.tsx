@@ -5,6 +5,7 @@ import { useState } from 'react'
 import { ApiErrorState, useRuntime, useWorkspace } from '../access'
 import { Button } from '../../shared/ui/Button'
 import { TextField } from '../../shared/ui/TextField'
+import { FormFooter } from '../../shared/ui/FormLayout'
 import { useNavigationProtection } from '../../shared/ui/NavigationProtection'
 import { decimalLabel } from '../../shared/api/decimal'
 import type { usePostedDocument } from '../../shared/api/usePostedDocument'
@@ -13,15 +14,17 @@ import type { CartLine } from './cart'
 import { emptyPayments, paymentInputs, paymentMethods } from './payments'
 import { salesApi } from './sales.api'
 
-export function DirectPaymentPanel({ direct, lines, cashId, open }: {
-  direct: ReturnType<typeof usePostedDocument>; lines: CartLine[]; cashId: string | null; open?: (id: string) => void
+export function DirectPaymentPanel({ direct, lines, cashId, cashVerified, open }: {
+  direct: ReturnType<typeof usePostedDocument>; lines: CartLine[]; cashId: string | null; cashVerified: boolean; open?: (id: string) => void
 }) {
   const { http } = useRuntime(); const workspace = useWorkspace()
   const [fields, setFields] = useState(emptyPayments)
   const total = estimateTotal(lines); const validation = paymentInputs(fields, total)
+  const denied = direct.error instanceof ApiError && [401, 403].includes(direct.error.status)
+  const canPay = cashVerified && !denied
   useNavigationProtection({ busy: direct.busy, pending: Boolean(direct.pending) })
   function pay() {
-    if (!http || !cashId || !lines.length || cartError(lines) || validation.error || direct.pending || direct.busy) return
+    if (!http || !canPay || !cashId || !lines.length || cartError(lines) || validation.error || direct.pending || direct.busy) return
     const reviewed = saleInputs(lines).map((line, index) => ({
       line, expectedBasePrice: lines[index]!.basePrice,
       expectedConversion: lines[index]!.units.find(unit => unit.id === line.productUnitId && unit.isActive)!.conversionToBase,
@@ -37,7 +40,7 @@ export function DirectPaymentPanel({ direct, lines, cashId, open }: {
       return salesApi(http).checkout(workspace, cashId, reviewed, validation.payments, id, signal)
     })
   }
-  return <section aria-label="Cobro directo">
+  return <section className="pos-section-body" aria-label="Cobro directo">
     {direct.error != null && <ApiErrorState error={direct.error} title="Revisa el resultado del cobro" />}
     {direct.pending && !direct.verified && <Button pending={direct.busy} disabled={!http || direct.busy}
       onClick={() => void direct.recover()}>Consultar constancia del cobro original</Button>}
@@ -45,10 +48,11 @@ export function DirectPaymentPanel({ direct, lines, cashId, open }: {
       ? <Button onClick={() => void direct.open(open)}>Ver venta confirmada y ticket</Button>
       : <p>Abre el POS sin parámetros en otra pestaña para ver esta venta confirmada. Conserva esta dirección para retomar la operación anterior.</p>)}
     {!direct.pending && lines.length > 0 && cashId && <fieldset disabled={direct.busy}><legend>Pagos por S/ {decimalLabel(total, 2)}</legend>
-        {paymentMethods.map(({ method, label }) => <TextField key={method} label={label + ' (S/)'} inputMode="decimal" maxLength={32}
-          value={fields[method]} onChange={event => setFields({ ...fields, [method]: event.target.value })} />)}
+        <div className="direct-payment-fields">{paymentMethods.map(({ method, label }) => <TextField key={method} label={label + ' (S/)'} inputMode="decimal" maxLength={32} readOnly={!canPay}
+          value={fields[method]} onChange={event => setFields({ ...fields, [method]: event.target.value })} />)}</div>
+        {!cashVerified && <p role="status">Verificando tu caja antes de confirmar el cobro.</p>}
         {validation.error && <p>{validation.error}</p>}
-        <Button disabled={!http || Boolean(cartError(lines) || validation.error)} onClick={pay}>Confirmar venta y registrar pagos</Button>
+        <FormFooter><Button disabled={!http || !canPay || Boolean(cartError(lines) || validation.error)} onClick={pay}>Confirmar venta y registrar pagos</Button></FormFooter>
       </fieldset>}
   </section>
 }

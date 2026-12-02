@@ -27,31 +27,41 @@ public sealed partial class CashPilotTests
         await GoToAsync(page, workspace);
         await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Inventario", Exact = true })).ToBeVisibleAsync();
         await Expect(page).ToHaveURLAsync(workspace);
-        await page.GetByText("Registrar existencias iniciales", new() { Exact = true }).ClickAsync();
-        await page.GetByText("Agregar filas manualmente", new() { Exact = true }).ClickAsync();
-        await page.GetByLabel("Código del producto").FillAsync("POS-B02");
-        await page.GetByLabel("Cantidad inicial en unidades base").FillAsync("12.125000000001");
-        await page.GetByLabel("Costo por unidad base").FillAsync("0.5");
-        await page.GetByLabel("Lote de apertura", new() { Exact = true }).FillAsync("B02-OPENING");
-        await page.GetByLabel("Vencimiento del lote de apertura", new() { Exact = true }).FillAsync("2099-12-31");
-        await Button(page, "Agregar al conteo").ClickAsync();
+        var openingDialog = page.GetByRole(AriaRole.Dialog, new() { Name = "Apertura de existencias", Exact = true });
+        var pendingOpening = Button(page, "Revisar apertura pendiente");
+        await Button(page, "Registrar existencias iniciales").ClickAsync();
+        await Expect(openingDialog).ToBeVisibleAsync();
+        await openingDialog.GetByText("Agregar filas manualmente", new() { Exact = true }).ClickAsync();
+        await openingDialog.GetByLabel("Código del producto").FillAsync("POS-B02");
+        await openingDialog.GetByLabel("Cantidad inicial en unidades base").FillAsync("12.125000000001");
+        await openingDialog.GetByLabel("Costo por unidad base").FillAsync("0.5");
+        await openingDialog.GetByLabel("Lote de apertura", new() { Exact = true }).FillAsync("B02-OPENING");
+        await openingDialog.GetByLabel("Vencimiento del lote de apertura", new() { Exact = true }).FillAsync("2099-12-31");
+        await openingDialog.GetByRole(AriaRole.Button, new() { Name = "Agregar al conteo", Exact = true }).ClickAsync();
         trace.Enter("OPENING_DECIMAL");
-        var review = page.GetByRole(AriaRole.Table, new() { Name = "Filas revisadas antes de registrar existencias", Exact = true });
+        var review = openingDialog.GetByRole(AriaRole.Table, new() { Name = "Filas revisadas antes de registrar existencias", Exact = true });
         foreach (var value in new[] { "12.125000000001", "0.5000", "B02-OPENING", "2099-12-31" })
             await Expect(review.GetByRole(AriaRole.Cell, new() { Name = value, Exact = true })).ToBeVisibleAsync();
         await using (var before = database.CreateContext(owner.TenantId))
             Assert.False(await before.InventoryOpenings.AnyAsync(Token));
-        await page.GetByLabel("Referencia del conteo o documento de apertura").FillAsync("B02 conteo inicial");
+        await openingDialog.GetByLabel("Referencia del conteo o documento de apertura").FillAsync("B02 conteo inicial");
         trace.Enter("OPENING_SUBMIT");
         Guid document = default;
-        var posts = await LosePostAfterCommitAsync(page, host.Origin + path, Button(page, "Confirmar ingreso de existencias iniciales"),
+        var confirmOpening = openingDialog.GetByRole(AriaRole.Button, new() { Name = "Confirmar ingreso de existencias iniciales", Exact = true });
+        var posts = await LosePostAfterCommitAsync(page, host.Origin + path, confirmOpening,
             result => document = result.GetProperty("id").GetGuid(), 201);
         Assert.NotEqual(Guid.Empty, document);
         await Expect(Button(page, "Consultar constancia de apertura")).ToBeEnabledAsync();
         trace.Enter("OPENING_RECOVERY");
         await page.ReloadAsync();
+        await Expect(pendingOpening).ToBeVisibleAsync();
+        await pendingOpening.ClickAsync();
+        await Expect(openingDialog).ToBeVisibleAsync();
         await Button(page, "Actualizar inventario con la apertura confirmada").ClickAsync();
+        await Expect(openingDialog).ToBeHiddenAsync();
         await Expect(Button(page, "Consultar constancia de apertura")).ToHaveCountAsync(0);
+        await Expect(pendingOpening).ToHaveCountAsync(0);
+        await Expect(Button(page, "Registrar existencias iniciales")).ToBeEnabledAsync();
         Assert.Equal(1, posts());
 
         trace.Enter("OPENING_PERSISTENCE");

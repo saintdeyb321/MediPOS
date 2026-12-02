@@ -46,6 +46,16 @@ it('receives the entire pending amount once into another open destination sessio
   await screen.findByRole('heading', { name: 'Sencillo: RECIBIDO' }); expect(fake.writes()).toHaveLength(1); expect(fake.writes()[0]?.[1]?.body).toBe(`{"destinationCashSessionId":"${id(302)}"}`)
   expect(screen.queryByRole('textbox', { name: /cantidad recibida/i })).not.toBeInTheDocument()
 })
+it('opens a received transfer directly without loading active cash sessions or offering receipt', async () => {
+  const fake = cashServer()
+  fake.cash.records = [{ ...sentCash, status: 'received', destinationCashSessionId: id(302), receivedAt: sentCash.dispatchedAt, receivedByActorId: workspace.session.userId }]
+  mountTransfers(fake, <CashTransfersPage />, '?cashTransferId=' + sentCash.id)
+  await screen.findByRole('heading', { name: 'Sencillo: RECIBIDO' })
+  expect(screen.queryByRole('combobox', { name: 'Caja para sencillo' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Confirmar recepción de sencillo' })).not.toBeInTheDocument()
+  expect(fake.fetcher.mock.calls.some(([path]) => String(path).includes('/cash-sessions/'))).toBe(false)
+  expect(fake.writes()).toHaveLength(0)
+})
 it('denies Pharmacist before all cash requests and limits Cashier to its own session', async () => {
   const fake = cashServer(); const view = mountTransfers(fake, <CashTransfersPage />, '', { ...workspace, access: { ...workspace.access, role: 'pharmacist' } })
   expect(screen.getByText(/Pharmacist no tiene este permiso/)).toBeInTheDocument(); expect(fake.fetcher).not.toHaveBeenCalled(); view.unmount()

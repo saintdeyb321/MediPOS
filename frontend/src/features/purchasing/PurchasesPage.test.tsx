@@ -52,6 +52,30 @@ it('receives reviewed lots with one POST and recovers a lost acknowledgement on 
   expect(fake.writes()).toHaveLength(1)
 })
 
+it('asks before discarding unsubmitted direct lines and starts a truly empty receipt', async () => {
+  vi.stubEnv('VITE_MB02_DIRECT_POSTING', 'true')
+  const fake = operationServer()
+  fake.state.detail = { ...fake.state.detail, revision: '17' }
+  mountOperation(fake, <PurchasesPage />, '?nueva=1')
+  await pickProduct()
+  fireEvent.change(screen.getByRole('combobox', { name: 'Presentación de compra' }), { target: { value: id(12) } })
+  fireEvent.change(screen.getByRole('textbox', { name: 'Cantidad de presentaciones' }), { target: { value: '2' } })
+  fireEvent.change(screen.getByRole('textbox', { name: 'Costo por presentación (S/)' }), { target: { value: '0.125' } })
+  fireEvent.change(screen.getByRole('textbox', { name: 'Número de lote' }), { target: { value: 'BATCH-ORIGINAL' } })
+  fireEvent.change(screen.getByLabelText('Vencimiento del lote'), { target: { value: '2027-12-31' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Agregar línea a la recepción' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Volver a compras' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Retomar recepción' }))
+  expect(screen.getByText(/BATCH-ORIGINAL/)).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: 'Volver a compras' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Nueva recepción' }))
+  const discard = screen.getByRole('dialog', { name: 'Preparar otra recepción' })
+  fireEvent.click(within(discard).getByRole('button', { name: 'Continuar con otra recepción' }))
+  expect(screen.queryByText(/BATCH-ORIGINAL/)).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Confirmar recepción e ingresar stock' })).not.toBeInTheDocument()
+  expect(fake.writes()).toHaveLength(0)
+})
+
 async function begin(fake: ReturnType<typeof operationServer>) {
   fireEvent.click(screen.getByRole('button', { name: 'Nueva recepción' }))
   fireEvent.change(screen.getByRole('textbox', { name: 'Referencia del comprobante (opcional)' }), { target: { value: 'REF-UNIT' } })
@@ -153,7 +177,7 @@ it('rejects confirmation under the server precondition if lines changed after re
     await act(async () => { releaseRecheck() })
   }
   const review = within(screen.getByRole('region', { name: 'Recepción persistida' }))
-  expect(review.getByText('Importe documental calculado desde las líneas guardadas: S/ 100.00. La API no devuelve un total independiente.')).toBeInTheDocument()
+  expect(review.getByText('Importe documental calculado desde las líneas guardadas: S/ 100.00.')).toBeInTheDocument()
   expect(review.getByRole('button', { name: 'Confirmar recepción de mercadería' })).toBeEnabled()
   expect(fake.writes()).toHaveLength(1)
   expect(fake.state.purchases[0]?.status).toBe('draft')

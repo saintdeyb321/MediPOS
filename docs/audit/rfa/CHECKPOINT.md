@@ -2,14 +2,23 @@
 
 ## Ejecución activa
 
+- Base `9aa65a197bfd12c33b7a86f9b2764b6e30096d47`, rama `ci/postgres-diagnostics-8bc6b4c`. Árbol inicial limpio. Protocolo v1.2.
+- **MF2_CANDIDATO_INTEGRADO**. A–D implementados. [RUN-59](VALIDATION.md#run-59--mf2--operación-comercial) registra diferencial y verificación Chrome HTTPS sintética.
+- A: PurchasesPage, ReceiptEditor y PurchaseReview. B: búsqueda POS, cobro directo y arqueos. C: directorios de mercadería/sencillo y borradores locales. D: piloto de apertura.
+- PASS build y lint finales, diff check, compilación E2E. Vitest 716/716 previo al ajuste visual. Control posterior bajo carga 166/169 y revalidación serial PosPage/TransfersPage 65/65. Chrome: 7 filas de Transferencias, 5 de Caja a 1366×768; foco de lector, pasos móviles y cero escrituras.
+- E4 y L3 NOT_RUN para el candidato. Quedan objetivo de 220 px en directorios, impresión real, rendimiento/N+1 de inventario para MF5, pendientes B7 y E5. Flags off. Producción NO-GO.
+- Siguiente: publicar el diferencial en la rama diagnóstica. Verificar B-02 full por push del archivo E2E (dispatch full solo si no se disparó). Ejecutar Backend validation full en el mismo SHA y reconciliar resultados antes de acreditar MF0–MF2.
+
+## Referencias anteriores
+
+### MF1 integrado (RUN-58)
+
 - Base `79e5c154b453cb1523a4f78ca45128b9da5bda4f`, rama `ci/postgres-diagnostics-8bc6b4c`. Diferencial MF1 en frontend y documentación existente. Plan local del operador preservado.
 - **MF1_CANDIDATO_INTEGRADO**. Circuitos A Catálogo, B Excel/apertura, C Inventario y D regresiones acotadas cerrados localmente con protocolo v1.2.
 - Símbolos: ProductsPage/CategoriesPage, ImportPage, InventoryOpeningPanel/InventoryPage, BranchSelection y Personal/Gmail. Cuatro circuitos con los contratos vigentes.
 - PASS build, ESLint, Vitest 711/711 (70 archivos, 0 omitidas), diff check y Chrome HTTPS sintético. Productos 284→219 px, 5→6 filas. Inventario 277→217 px, 6→7 filas. [RUN-58](VALIDATION.md#run-58--mf1--catálogo-e-inventario).
 - E4 NOT_RUN para el diferencial. MF0 CI 46774412334 conserva su evidencia de base, B-02 integrado pendiente. Flags off. Producción NO-GO.
 - Siguiente: operador revisa y publica el diferencial. Retomar MF2 cuando lo autorice, con L3 consolidado (Backend validation y B-02) en un SHA exacto al cierre. Mantener aceptación real y riesgos B7 pendientes.
-
-## Referencias anteriores
 
 - **BACKEND_PARCIAL_CON_BLOQUEOS** sobre `142bab2283f1bd9704b1a0e43002a2422fa37ede` con cambios locales. Encargo local preservado. [RUN-51](VALIDATION.md#run-51--cierre-backend-diferencial), RUN-50 intacto.
 - R/A: B-02 46671501338 cinco modos PASS y `PWA_POS_REPLAY FAIL BROWSER`. Se etiquetaron subpasos sin cambiar el comportamiento ni el gate. Config de roles PASS local; negativo PG y TLS dedicado pendientes.

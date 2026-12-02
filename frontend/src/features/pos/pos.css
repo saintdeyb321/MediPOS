@@ -25,7 +25,7 @@
 .cart-grand-total { font-size: var(--text-xl); font-weight: 700; margin-bottom: var(--space-4); }
 .cart-totals .button { width: 100%; }
 .cart-totals > p { color: var(--text-muted); font-size: var(--text-sm); margin-top: var(--space-3); }
-.mobile-cart-link { display: none; }
+.pos-workbench .mobile-cart-link, .cart-panel .mobile-cart-back { display: none; }
 .pos-sale { display: grid; gap: var(--space-6); min-width: 0; position: sticky; top: 6.5rem; max-height: calc(100dvh - 8rem); overflow-y: auto; scrollbar-gutter: stable; }
 .checkout-panel > .pos-section-body > .button.primary { width: 100%; font-size: var(--text-lg); }
 .task-dialog-body .pos-section-body { padding: 0; }
@@ -34,6 +34,7 @@
 .pos-section-body, .cart-item { padding: var(--space-4) var(--space-6); }
 .pos-section-body > * + *, .cart-item > * + * { margin-top: var(--space-3); }
 .pos-section-body form { display: grid; gap: var(--space-3); }
+.direct-payment-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: var(--space-3); }
 .pos-actions { display: flex; gap: var(--space-3); flex-wrap: wrap; margin-block: var(--space-4); }
 .cart-list { margin: 0; padding: 0; list-style: none; }
 .cart-item { border-top: 1px solid var(--border); overflow-wrap: anywhere; }
@@ -66,6 +67,11 @@
 .selection-price { color: var(--primary); font-weight: 650; }
 .cart-panel { border-top: 3px solid var(--primary); }
 .cart-totals { background: var(--primary-soft); }
+@media (min-width: 1120px) {
+  .cash-session-overview > .pos-section-body { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
+  .cash-session-overview > .pos-section-body > * + * { margin-block-start: 0; }
+  .cash-session-overview > .pos-section-body > :is(.notice, .state-block, .cash-age:has(.notice)) { flex-basis: 100%; }
+}
 .cash-age > p { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; color: var(--text-muted); font-size: var(--text-sm); }
 .cash-age .notice { margin-top: var(--space-3); }
 .pos-cash .panel-heading { background: var(--info-soft); border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
@@ -150,6 +156,7 @@
   .pos-layout { grid-template-columns: minmax(0, 1fr); }
   .pos-sale { overflow: visible; }
   .cart-list { overflow: visible; }
-  .mobile-cart-link { display: flex; margin: 0; justify-content: flex-start; }
+  .pos-workbench .mobile-cart-link { display: flex; margin: 0; justify-content: flex-start; }
   .mobile-cart-link strong { margin-inline-start: auto; font-variant-numeric: tabular-nums; }
+  .cart-panel .mobile-cart-back { display: inline-flex; align-self: flex-start; margin: var(--space-2) var(--space-4); }
 }

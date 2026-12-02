@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, expect, it } from 'vitest'
 import { useEffect } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
@@ -50,6 +50,15 @@ it('requests, approves, allocates multiple origin lots and receives actual short
   expect(fake.fetcher.mock.calls.some(([path]) => String(path).includes(`/branches/${other.id}/inventory/lots?`))).toBe(true)
   expect(fake.fetcher.mock.calls.filter(([path, init]) => init?.method === 'GET' && String(path).endsWith('/transfers/' + transfer.id)).length).toBeGreaterThanOrEqual(4)
   expect(screen.getByTestId('location')).toHaveTextContent('goodsId='); await waitFor(() => expect(screen.getByTestId('location')).not.toHaveTextContent('goodsPending'))
+})
+it('shows the current branch as destination without labelling a requested transfer as received', async () => {
+  const fake = transferServer()
+  fake.state.records = [transfer]
+  mountTransfers(fake, <TransfersPage />)
+  const row = (await screen.findByRole('button', { name: /Ver transferencia/ })).closest('tr')!
+  expect(within(row).getByRole('cell', { name: 'Destino' })).toBeInTheDocument()
+  expect(within(row).getByRole('cell', { name: 'Solicitada' })).toBeInTheDocument()
+  expect(fake.writes()).toHaveLength(0)
 })
 it('paginates and filters on the server, preserves details on reload and treats errors differently from empty results', async () => {
   const fake = transferServer(); fake.state.records = Array.from({ length: 21 }, (_, index) => ({ ...transfer, id: id(200 + index) })); const view = mountTransfers(fake, <TransfersPage />)

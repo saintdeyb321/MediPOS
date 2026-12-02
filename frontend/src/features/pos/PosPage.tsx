@@ -53,7 +53,7 @@ function PosWorkspace() {
     window.addEventListener('offline', offline)
     return () => window.removeEventListener('offline', offline)
   }, [refetchCash])
-  const drawerKnown = cash.query.isSuccess && !cash.query.isFetching && !cash.uncertain && !parameters.has('closingCash')
+  const drawerKnown = cash.query.isSuccess && !cash.query.isFetching && !cash.pending && !cash.uncertain && !parameters.has('closingCash')
   useEffect(() => {
     if (useDirect && drawerKnown) setCart(previous => observeDrawer(previous, drawer))
   }, [useDirect, drawerKnown, drawer, setCart])
@@ -97,9 +97,9 @@ function PosWorkspace() {
         Consultar la confirmación original
       </Link>}
       <PosHeader status={<><Badge tone={cash.uncertain || cash.query.isError || closingCash ? 'warning' : cash.session ? 'success' : 'neutral'}>{cash.query.isPending ? 'Consultando caja' : closingCash ? 'Cierre por conciliar' : cash.uncertain ? 'Apertura por conciliar' : cash.query.isError ? 'Caja sin verificar' : cash.session ? 'Caja abierta' : 'Caja cerrada'}</Badge>{cash.session && <CashAge openedAt={cash.session.openedAt} compact />}{draft.checkoutPending && <Badge tone="warning">Venta por conciliar</Badge>}{preparedUntil && <Badge tone="neutral">Contingencia preparada</Badge>}</>} />
-      <a href="#carrito" className="button secondary mobile-cart-link"><ShoppingBasket size={17} aria-hidden="true" /><span>Ver carrito · {lines.length} líneas</span>
+      <a href="#carrito" className="button secondary mobile-cart-link" onClick={event => { event.preventDefault(); document.getElementById('carrito')?.focus() }}><ShoppingBasket size={17} aria-hidden="true" /><span>Ver carrito · {lines.length} líneas</span>
         {lines.length > 0 && total && <strong>Estimado S/ {decimalLabel(total, 2)}</strong>}</a>
-      <div className="pos-layout"><div id="buscador-pos"><ProductSearchPanel onSelect={select} disabled={locked} /></div>
-        <div className="pos-sale"><SaleCartPanel lines={lines} total={total} error={cartIssue} change={changeCart} disabled={locked} message={message} /><div className="ticket-actions"><CashManagement cash={cash} embedded blocked={Boolean(direct.pending) || direct.busy || draft.checkoutPending || draft.preparing} />{useDirect ? <DirectPaymentPanel key={drawer ?? 'closed'} direct={direct} lines={lines} cashId={drawerKnown && !cash.query.isFetching ? drawer : null} open={legacyWrite ? undefined : openConfirmedSale} /> : <><SaleCheckoutPanel draft={draft} canStartPayment={Boolean(cash.session && !cash.uncertain && !closingCash)} /><SaleDraftPanel draft={draft} /></>}</div></div></div>
+      <div className="pos-layout"><div id="buscador-pos" tabIndex={-1}><ProductSearchPanel onSelect={select} disabled={locked} /></div>
+        <div className="pos-sale"><SaleCartPanel lines={lines} total={total} error={cartIssue} change={changeCart} disabled={locked} message={message} /><div className="ticket-actions"><CashManagement cash={cash} embedded blocked={Boolean(direct.pending) || direct.busy || draft.checkoutPending || draft.preparing} />{useDirect ? <DirectPaymentPanel key={drawer ?? 'closed'} direct={direct} lines={lines} cashId={drawer} cashVerified={drawerKnown} open={legacyWrite ? undefined : openConfirmedSale} /> : <><SaleCheckoutPanel draft={draft} canStartPayment={Boolean(cash.session && !cash.uncertain && !closingCash)} /><SaleDraftPanel draft={draft} /></>}</div></div></div>
     </section>} />
 }
