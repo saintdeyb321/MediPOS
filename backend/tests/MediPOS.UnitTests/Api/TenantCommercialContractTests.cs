@@ -292,6 +292,10 @@ public sealed partial class TenantCommercialContractTests
             Assert.True(generated.StatusCode == HttpStatusCode.OK, diagnostic.Error?.ToString());
         using var schema = await Json(development, "GET", "/openapi/v1.json"); var root = schema.RootElement;
         AssertSchemaReferences(root, root);
+        var newPaths = root.GetProperty("paths");
+        Assert.True(newPaths.GetProperty("/api/tenants/{tenantId}/branches/{branchId}/exports/capabilities").TryGetProperty("get", out _));
+        Assert.True(root.GetProperty("components").GetProperty("schemas").GetProperty("ProductStockDetails").GetProperty("properties").TryGetProperty("productName", out _));
+
         var sales = root.GetProperty("paths").GetProperty("/api/tenants/{tenantId}/reports/sales").GetProperty("get");
         var parameters = sales.GetProperty("parameters").EnumerateArray().ToArray();
         Assert.Contains(parameters, value => value.GetProperty("name").GetString() == "dimension"); Assert.Contains(parameters, value => value.GetProperty("name").GetString() == "limit");

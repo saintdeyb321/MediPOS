@@ -151,7 +151,8 @@ public sealed class CommercialDirectoryPostgreSqlTests(PostgreSqlFixture fixture
         Assert.Single(await branchReader.BranchesAsync(a.TenantId, null, 0, 1, Token));
         Assert.All(await branchReader.LegalEntitiesAsync(a.TenantId, 0, 100, Token), row => Assert.Equal(a.TenantId, row.TenantId));
         var catalog = source.GetRequiredService<ICatalogDirectoryReader>();
-        Assert.Equal(a.BusinessProductId, Assert.Single(await catalog.ProductsAsync(a.TenantId, 0, 100, Token)).Id);
+        var product = Assert.Single(await catalog.ProductsAsync(a.TenantId, 0, 100, Token));
+        Assert.Equal(a.BusinessProductId, product.Id);
         Assert.Null(await catalog.ProductAsync(a.TenantId, b.BusinessProductId, Token));
         Assert.NotEmpty((await catalog.ProductAsync(a.TenantId, a.BusinessProductId, Token))!.Units);
         var purchasing = source.GetRequiredService<IPurchaseDirectoryReader>();
@@ -160,9 +161,11 @@ public sealed class CommercialDirectoryPostgreSqlTests(PostgreSqlFixture fixture
         Assert.Null(await purchasing.PurchaseAsync(a.TenantId, a.SpareBranchId, receiptA.PurchaseId, Token));
         Assert.Equal(2, (await purchasing.PurchaseAsync(a.TenantId, a.Identity.BranchId, receiptA.PurchaseId, Token))!.Lines.Count);
         var inventory = source.GetRequiredService<IInventoryDirectoryReader>();
-        Assert.Equal(56.25m, Assert.Single(await inventory.StockAsync(a.TenantId, a.Identity.BranchId, null, 0, 100, Token)).QuantityAvailableBase);
+        var stock = Assert.Single(await inventory.StockAsync(a.TenantId, a.Identity.BranchId, null, 0, 100, Token));
+        Assert.Equal(56.25m, stock.QuantityAvailableBase);
+        Assert.Equal(product.Name, stock.ProductName);
         Assert.Empty(await inventory.StockAsync(a.TenantId, b.Identity.BranchId, null, 0, 100, Token));
-        Assert.Single(await inventory.LotsAsync(a.TenantId, a.Identity.BranchId, a.BusinessProductId, 0, 1, Token));
+        Assert.Equal(product.Name, Assert.Single(await inventory.LotsAsync(a.TenantId, a.Identity.BranchId, a.BusinessProductId, 0, 1, Token)).ProductName);
         Assert.Empty(await inventory.LotsAsync(a.TenantId, a.Identity.BranchId, b.BusinessProductId, 0, 100, Token));
         var employees = await source.GetRequiredService<IEmployeeDirectoryReader>().ReadAsync(a.TenantId, 0, 100, Token);
         Assert.Equal(a.Identity.UserId, Assert.Single(employees).UserId); Assert.Single(employees[0].BranchIds); Assert.Single(employees[0].Schedule);

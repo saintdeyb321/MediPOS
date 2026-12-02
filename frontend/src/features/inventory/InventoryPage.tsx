@@ -96,11 +96,11 @@ function InventoryWorkspace() {
           : mode === 'lots' ? 'Los lotes aparecerán al registrar una recepción con existencias.' : 'Aquí aparecen lotes con saldo positivo que vencen en los próximos 30 días, según la hora de Lima.'} />}
       {mode === 'stock' && Boolean(stock.data?.length) && !stock.isError && <div className="operation-table" role="region" aria-label="Tabla de existencias" tabIndex={0}>
         <table><thead><tr><th scope="col">Producto</th><th scope="col" className="table-number">Disponible (base)</th></tr></thead>
-          <tbody>{stock.data?.map(row => <tr key={row.businessProductId}><td><ProductLabel id={row.businessProductId} onSelect={!product && !write.busy && !write.pending ? filterProduct : undefined} /></td><td className="table-number">{decimalLabel(row.quantityAvailableBase)}</td></tr>)}</tbody></table>
+          <tbody>{stock.data?.map(row => <tr key={row.businessProductId}><td><ProductLabel name={row.productName} id={row.businessProductId} onSelect={!product && !write.busy && !write.pending ? filterProduct : undefined} /></td><td className="table-number">{decimalLabel(row.quantityAvailableBase)}</td></tr>)}</tbody></table>
       </div>}
       {mode === 'lots' && Boolean(lots.data?.length) && !lots.isError && <div className="operation-table" role="region" aria-label="Tabla de lotes" tabIndex={0}>
         <table><thead><tr><th scope="col">Producto</th><th scope="col">Lote y vencimiento</th><th scope="col" className="table-number">Disponible (base)</th><th scope="col" className="table-action">Acción</th></tr></thead>
-          <tbody>{lots.data?.map(row => <tr key={row.inventoryLotId}><td><ProductLabel id={row.businessProductId} onSelect={!product && !write.busy && !write.pending ? filterProduct : undefined} /></td>
+          <tbody>{lots.data?.map(row => <tr key={row.inventoryLotId}><td><ProductLabel name={row.productName} id={row.businessProductId} onSelect={!product && !write.busy && !write.pending ? filterProduct : undefined} /></td>
             <td><strong>{row.batchNumber ?? 'Sin número de lote'}</strong><LotExpiry value={row.expirationDate} today={today} /></td>
             <td className="table-number">{decimalLabel(row.quantityAvailableBase)}</td>
             <td className="table-action"><Button variant="quiet" disabled={write.locked} onClick={() => { setDirty(false); setLot(row); setAdjustmentOpen(true) }}>Ajustar lote {row.batchNumber ?? 'sin número'}</Button></td>

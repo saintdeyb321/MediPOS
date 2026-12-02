@@ -32,7 +32,7 @@ export function CashPage() {
 }
 function CashWorkspace() {
   const cash = useCashSession()
-  return <><PageHeader icon={Banknote} eyebrow="" title="Arqueos y cajas" /><CashManagement cash={cash} /></>
+  return <div className="operations cash-directory-page"><PageHeader icon={Banknote} eyebrow="" title="Arqueos y cajas" /><CashManagement cash={cash} /></div>
 }
 export function CashManagement({ cash, embedded = false, blocked = false }: { cash: CashController; embedded?: boolean; blocked?: boolean }) {
   const w = useWorkspace(); const { http } = useRuntime()

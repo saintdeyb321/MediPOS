@@ -78,11 +78,25 @@
 .internal-ticket { padding: var(--space-5); background: var(--canvas); border: 1px dashed var(--control-border); border-radius: var(--radius-md); }
 @media (min-width: 741px) and (max-width: 1279px) { .pos-layout { grid-template-columns: minmax(0, 1fr) minmax(19rem, .85fr); } .product-selection { grid-template-columns: 1fr; } }
 @media print {
-  body * { visibility: hidden; }
-  .internal-ticket, .internal-ticket * { visibility: visible; }
-  .internal-ticket { position: absolute; inset: 0 auto auto 0; width: 100%; max-width: 100%; padding: 4mm; border: 0; color: black; background: white; }
-  .internal-ticket .no-print { display: none; }
-  .internal-ticket :is(p,dd,dt,li,strong) { color: inherit; background: transparent; }
+  body:has(.internal-ticket) :not(.internal-ticket *, .internal-ticket, :has(.internal-ticket)) { display: none !important; }
+  body:has(.internal-ticket), body :has(.internal-ticket) {
+    display: block !important;
+    position: static !important;
+    overflow: visible !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    min-width: 0 !important;
+    min-height: 0 !important;
+    background: white !important;
+  }
+  .internal-ticket {
+    box-sizing: border-box; inline-size: min(100%, 76mm); margin-inline: auto;
+    padding: 2mm; border: 0; color: black; background: white;
+    font-size: 9pt; line-height: 1.3; overflow-wrap: anywhere;
+  }
+  .internal-ticket .no-print { display: none !important; }
+  .internal-ticket :is(p, dd, dt, li, strong) { color: inherit; background: transparent; }
+  .internal-ticket li { break-inside: avoid; }
 }
 @media (max-width: 740px) {
   .pos-layout { grid-template-columns: 1fr; margin-top: var(--space-2); }

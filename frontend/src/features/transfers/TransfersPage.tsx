@@ -73,7 +73,7 @@ function TransfersWorkspace() {
     {!http && <Notice tone="warning">Se requiere conexión HTTPS real.</Notice>}
     {tracked.error != null && <ApiErrorState error={tracked.error} title="No pudimos completar o consultar la transferencia" />}{tracked.notice && <p role="status">{tracked.notice}</p>}
     {tracked.pending && <Notice tone="warning">No pudimos confirmar el resultado. Consulta la transferencia original.</Notice>}
-    <div hidden={editor && !tracked.unidentified}><DataSection className="transfer-directory" tabs={<TransferTabs />}
+    <div className="transfer-directory-wrap" hidden={editor && !tracked.unidentified}><DataSection className="transfer-directory" tabs={<TransferTabs />}
       toolbar={<FilterBar>{w.access.role === 'owner' && <label>Sucursal de consulta<select id="transfer-branch" value={w.access.role === 'owner' ? branch : w.branchId} disabled={w.access.role !== 'owner' || tracked.busy} onChange={event => { setBranch(event.target.value); setOffset(0) }}>
         {w.access.role === 'owner' && <option value="">Todas las sucursales autorizadas</option>}<option value={w.branchId}>{w.branch.name} · actual</option>{!branches.isError && branches.data?.filter(row => !equalId(row.id, w.branchId)).map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
       </select></label>}<label>Estado de transferencia<select id="transfer-state" value={status} onChange={event => { setStatus(event.target.value as TransferState | ''); setOffset(0) }}><option value="">Todos los estados</option>{states.map(state => <option key={state} value={state}>{stateLabel[state]}</option>)}</select></label></FilterBar>}

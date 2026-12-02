@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { id, json, mountOperation, operationServer, workspace } from '../../test/operations'
 import { HttpClient } from '../../shared/api/http'
 import { tenantExport } from './api'
+import { OwnerExportSection } from './index'
 import { TenantExportPanel } from './TenantExportPanel'
 import type { TenantExportCapability } from './TenantExportPanel'
 
@@ -42,6 +43,25 @@ it.each(['flags off', 'another branch', 'worker'])('issues no export call with %
   expect(fake.fetcher).not.toHaveBeenCalled()
 })
 
+it.each(['owner', 'empty', 'other membership', '404', '403'] as const)('uses real capability delivery as the only source of formats (%s)', async scenario => {
+  const fake = operationServer()
+  fake.fetcher.mockImplementation(async () => {
+    if (scenario === '403' || scenario === '404') return json({ code: 'synthetic.denied' }, Number(scenario))
+    return json({ ...cap, membershipId: scenario === 'other membership' ? id(890) : cap.membershipId, formats: scenario === 'empty' ? [] : cap.formats })
+  })
+  mountOperation(fake, <OwnerExportSection />)
+  if (scenario === 'owner') expect(await screen.findByRole('button', { name: 'Solicitar exportación' })).toBeEnabled()
+  else if (scenario === 'empty' || scenario === 'other membership') {
+    await waitFor(() => expect(fake.fetcher).toHaveBeenCalledTimes(1))
+    expect(screen.queryByRole('heading', { name: 'Exportación del negocio' })).not.toBeInTheDocument()
+  } else {
+    await waitFor(() => expect(fake.fetcher).toHaveBeenCalledTimes(1))
+    expect(screen.queryByRole('button', { name: 'Solicitar exportación' })).not.toBeInTheDocument()
+  }
+  expect(fake.fetcher.mock.calls[0]?.[0]).toBe(root + 'capabilities')
+  expect(fake.writes()).toHaveLength(0)
+})
+
 it('persists the original commitment before POST and recovers only that ID after reload', async () => {
   const fake = operationServer()
   const original = fake.fetcher.getMockImplementation()!
@@ -76,6 +96,9 @@ it('persists the original commitment before POST and recovers only that ID after
   expect(fake.writes()).toHaveLength(1)
   expect(fake.fetcher.mock.calls.filter(([path]) => path === root + 'structure/' + intent)).toHaveLength(1)
   expect(click).toHaveBeenCalledTimes(1)
+  expect(sessionStorage.getItem(scopeKey)).toContain(intent)
+  expect(screen.queryByRole('button', { name: 'Solicitar exportación' })).not.toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Confirmar que recibí el archivo' }))
   expect(sessionStorage.getItem(scopeKey)).toBeNull()
   second.unmount()
   expect(revoke).toHaveBeenCalledWith('blob:synthetic-tenant-export')

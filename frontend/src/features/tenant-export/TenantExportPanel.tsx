@@ -8,27 +8,16 @@ import { DateText } from '../../shared/ui/DateText'
 import { FormFooter } from '../../shared/ui/FormLayout'
 import { Notice } from '../../shared/ui/Notice'
 import { Panel } from '../../shared/ui/Panel'
-import { tenantExport } from './api'
-import type { ExportFormat } from './api'
-
-const formats = ['structure', 'commercial', 'commercial-parts'] as const
+import { exportFormats, tenantExport } from './api'
+import type { ExportFormat, TenantExportCapability } from './api'
+export type { TenantExportCapability } from './api'
 const labels: Record<ExportFormat, string> = {
   structure: 'Estructura del negocio',
   commercial: 'Datos comerciales',
   'commercial-parts': 'Datos comerciales por partes',
 }
-const decodeIntent = object({ requestId: uuid, format: oneOf(...formats) })
+const decodeIntent = object({ requestId: uuid, format: oneOf(...exportFormats) })
 type Intent = ReturnType<typeof decodeIntent>
-
-// For an authenticated capability returned by the server. Until that contract
-// exists this panel has no route, configuration entry or navigation consumer.
-export interface TenantExportCapability {
-  userId: string
-  membershipId: string
-  tenantId: string
-  branchId: string
-  formats: readonly ExportFormat[]
-}
 
 function readIntent(key: string): Intent | null | 'unavailable' {
   try {
@@ -43,7 +32,7 @@ export function TenantExportPanel({ capability }: { capability: TenantExportCapa
   if (!capability || !http || w.access.role !== 'owner' || !w.access.membershipIsActive ||
     capability.userId !== w.session.userId || capability.membershipId !== w.access.membershipId ||
     capability.tenantId !== w.tenantId || capability.branchId !== w.branchId) return null
-  const allowed = formats.filter(format => capability.formats.includes(format))
+  const allowed = exportFormats.filter(format => capability.formats.includes(format))
   if (!allowed.length) return null
   const scope = [w.session.userId, w.access.membershipId, w.tenantId, w.branchId].join('/')
   return <ExportForm key={scope + '/' + (w.session.expiresAtUtc ?? '') + '/' + allowed.join(',')} workspace={w}
@@ -55,6 +44,7 @@ function ExportForm({ workspace, storageKey, allowed }: { workspace: Workspace; 
   const [intent, setIntent] = useState(() => readIntent(storageKey))
   const [format, setFormat] = useState<ExportFormat>(allowed[0]!)
   const [busy, setBusy] = useState(false)
+  const [downloadRequested, setDownloadRequested] = useState(false)
   const [denied, setDenied] = useState(false)
   const [error, setError] = useState<unknown>(null)
   const [notice, setNotice] = useState('')
@@ -95,6 +85,7 @@ function ExportForm({ workspace, storageKey, allowed }: { workspace: Workspace; 
     setError(null)
     setNotice('')
     setExpiresAt(null)
+    setDownloadRequested(false)
     try {
       const result = await tenantExport(http, workspace, selected.format, selected.requestId, create, abort.signal)
       abort.signal.throwIfAborted()
@@ -114,14 +105,8 @@ function ExportForm({ workspace, storageKey, allowed }: { workspace: Workspace; 
       document.body.append(anchor)
       try { anchor.click() } finally { anchor.remove() }
       setExpiresAt(result.expiresAt)
-      const delivered = result.verified ? 'Integridad verificada. Descarga solicitada.' : 'Descarga solicitada.'
-      try {
-        sessionStorage.removeItem(storageKey)
-        setIntent(null)
-        setNotice(delivered)
-      } catch {
-        setNotice(delivered + ' La referencia original sigue guardada en este navegador.')
-      }
+      setDownloadRequested(true)
+      setNotice(result.verified ? 'Integridad verificada. Descarga solicitada.' : 'Descarga solicitada.')
     } catch (failure) {
       if (!mounted.current) return
       if (abort.signal.aborted) setNotice('Descarga cancelada. Se conserva la solicitud original.')
@@ -132,6 +117,24 @@ function ExportForm({ workspace, storageKey, allowed }: { workspace: Workspace; 
     } finally {
       controller.current = null
       if (mounted.current) setBusy(false)
+    }
+  }
+
+  function confirmDelivery() {
+    if (!downloadRequested || !intent || intent === 'unavailable' || busy || denied) return
+    try {
+      const original = readIntent(storageKey)
+      if (!original || original === 'unavailable' || original.requestId !== intent.requestId || original.format !== intent.format) {
+        setIntent(original)
+        setDownloadRequested(false)
+        return
+      }
+      sessionStorage.removeItem(storageKey)
+      setIntent(null)
+      setDownloadRequested(false)
+      setNotice('Recepción confirmada en este navegador.')
+    } catch {
+      setNotice('No se pudo limpiar la referencia. La solicitud original sigue guardada.')
     }
   }
 
@@ -155,6 +158,7 @@ function ExportForm({ workspace, storageKey, allowed }: { workspace: Workspace; 
     <FormFooter>
       {!intent && <Button disabled={busy || denied} onClick={() => void run(true)}>Solicitar exportación</Button>}
       {canRecover && <Button disabled={busy || denied} onClick={() => void run(false)}>Consultar exportación original</Button>}
+      {downloadRequested && canRecover && <Button variant="secondary" disabled={busy || denied} onClick={confirmDelivery}>Confirmar que recibí el archivo</Button>}
       {busy && <Button variant="quiet" onClick={() => controller.current?.abort()}>Cancelar descarga</Button>}
     </FormFooter>
   </div></Panel>

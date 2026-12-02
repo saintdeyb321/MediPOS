@@ -1,11 +1,44 @@
 using System.Globalization;
 using MediPOS.Api.Errors;
+using MediPOS.Application.Modules.IdentityAccess.OperationalAccess;
 using MediPOS.Application.Modules.TenancyLicensing;
 
 namespace MediPOS.Api.Tenant;
 
 public static partial class TenantEndpoints
 {
+    private static void MapExports(RouteGroupBuilder tenants, IConfiguration configuration)
+    {
+        var formats = new List<string>(3);
+        if (bool.TryParse(configuration["TenantApi:StructureExport"], out var structure) && structure)
+        {
+            MapStructureExport(tenants);
+            formats.Add("structure");
+        }
+        if (CommercialExportEnabled(configuration))
+        {
+            MapCommercialExport(tenants);
+            formats.Add("commercial");
+            if (CommercialPartsEnabled(configuration))
+            {
+                MapCommercialParts(tenants);
+                formats.Add("commercial-parts");
+            }
+        }
+
+        // The ordinary workspace must pass current license, branch and Owner checks.
+        // The separately authorized inactive release is never advertised here.
+        tenants.MapGet("/branches/{branchId}/exports/capabilities", async (HttpContext context, ITenantOperationAuthorizer authorization) =>
+        {
+            context.Response.Headers.CacheControl = "private, no-store";
+            var access = await authorization.RequireAsync(TenantHttp.Tenant(context), TenantHttp.Branch(context), TenantHttp.Actor(context),
+                TenantOperation.Administration, context.RequestAborted);
+            return Results.Ok(new ExportCapabilitiesResponse(access.UserId, access.MembershipId, access.TenantId, TenantHttp.Branch(context), formats.AsReadOnly()));
+        }).Produces<ExportCapabilitiesResponse>().WithName("tenant.exports.capabilities").WithMetadata(new TenantRequestPolicy(0, false));
+    }
+
+    public sealed record ExportCapabilitiesResponse(Guid UserId, Guid MembershipId, Guid TenantId, Guid BranchId, IReadOnlyList<string> Formats);
+
     private static void MapStructureExport(RouteGroupBuilder tenants)
     {
         const string route = "/branches/{branchId}/exports/structure";

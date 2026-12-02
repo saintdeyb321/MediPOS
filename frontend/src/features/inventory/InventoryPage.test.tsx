@@ -40,6 +40,31 @@ it('distinguishes an empty later page and shares one scoped name lookup across l
   expect(fake.writes()).toHaveLength(0)
 })
 
+it.each([1, 20])('reads a full page of projected names with %i distinct products in one inventory request', async distinct => {
+  const fake = operationServer()
+  const respond = fake.fetcher.getMockImplementation()!
+  fake.fetcher.mockImplementation((route, init) => {
+    const path = String(route)
+    if (path.includes('/inventory/stock?')) return Promise.resolve(json(Array.from({ length: distinct }, (_, i) => ({
+      businessProductId: id(100 + i), productName: 'Producto proyectado ' + i, quantityAvailableBase: n('20'),
+    }))))
+    if (path.includes('/inventory/lots?')) return Promise.resolve(json(Array.from({ length: 20 }, (_, i) => ({
+      ...lot, inventoryLotId: id(200 + i), businessProductId: id(100 + i % distinct),
+      batchNumber: 'LOTE-' + i, productName: 'Producto proyectado ' + (i % distinct),
+    }))))
+    return respond(route, init)
+  })
+  mountOperation(fake, <InventoryPage />)
+  expect(await screen.findAllByRole('button', { name: /^Filtrar por Producto proyectado/ })).toHaveLength(distinct)
+  fireEvent.click(screen.getByRole('button', { name: 'Lotes' }))
+  expect(await screen.findAllByRole('button', { name: /^Filtrar por Producto proyectado/ })).toHaveLength(20)
+  const reads = fake.fetcher.mock.calls.map(([path]) => String(path))
+  expect(reads.filter(path => path.includes('/inventory/stock?'))).toHaveLength(1)
+  expect(reads.filter(path => path.includes('/inventory/lots?'))).toHaveLength(1)
+  expect(reads.filter(path => path.includes('/products/'))).toHaveLength(0)
+  expect(fake.writes()).toHaveLength(0)
+})
+
 it('selects a single direct match by keyboard and filters by business product ID without a write', async () => {
   const fake = operationServer(); mountOperation(fake, <InventoryPage />)
   await screen.findByRole('cell', { name: '20' })

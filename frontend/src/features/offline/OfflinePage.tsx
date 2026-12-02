@@ -14,7 +14,7 @@ import { Notice } from '../../shared/ui/Notice'
 import { Badge } from '../../shared/ui/Badge'
 import { DateText } from '../../shared/ui/DateText'
 import { ApiError } from '../../shared/api/http'
-import { scopedKey } from '../../shared/api/contracts'
+import { scopedKey, uuid } from '../../shared/api/contracts'
 import { offlineApi } from './api'
 import type { SyncConflict } from './api'
 import { leaseValid, offlineStorage, subscribeToOutbox } from './storage'
@@ -94,7 +94,7 @@ function OfflineWorkspace() {
       <Button disabled={actionsDisabled} onClick={() => void run('sync')}>Conciliar pendientes originales</Button>
     </div>}>{localState === 'ready' ? <OutboxTable rows={rows} base={w.base} />
       : localState === 'reading' ? <p role="status">Leyendo la cola local…</p> : <div role="alert"><p>No pudimos consultar la cola de este navegador.</p><Button variant="quiet" onClick={() => void load()}>Reintentar lectura local</Button></div>}</DataSection>
-    {http && <Conflicts key={scope.membershipId} />}
+    {http && <Conflicts key={scope.membershipId + (w.session.expiresAtUtc ?? '')} />}
   </div>
 }
 export function OutboxTable({ rows, base }: { rows: OutboxRow[]; base?: string }) {
@@ -124,44 +124,89 @@ export function OutboxTable({ rows, base }: { rows: OutboxRow[]; base?: string }
   </div>
 }
 
+function conflictReference(key: string): string | null | 'unavailable' {
+  try {
+    const stored = sessionStorage.getItem(key)
+    return stored === null ? null : uuid(stored)
+  } catch { return 'unavailable' }
+}
+
 function Conflicts() {
-  const w = useWorkspace(); const { http } = useRuntime(); const [offset, setOffset] = useState(0); const [status, setStatus] = useState<'open' | 'resolved'>('open')
-  const [error, setError] = useState<unknown>(null); const [writing, setWriting] = useState(false); const inFlight = useRef(false); const [uncertain, setUncertain] = useState<string | null>(null)
+  const w = useWorkspace(); const { http } = useRuntime()
+  const online = useOnlineStatus()
+  const key = 'medipos-conflict-v1/' + [w.session.userId, w.access.membershipId, w.tenantId, w.branchId].join('/')
+  const [original, setOriginal] = useState(() => conflictReference(key))
+  const [offset, setOffset] = useState(0)
+  const [status, setStatus] = useState<'open' | 'resolved'>(original && original !== 'unavailable' ? 'resolved' : 'open')
+  const [error, setError] = useState<unknown>(null); const [writing, setWriting] = useState(false)
   const [notice, setNotice] = useState(''); const controller = useRef<AbortController | null>(null)
-  const query = useQuery({ queryKey: scopedKey(w, 'offline-conflicts', w.session.userId, w.access.membershipId, offset, status), queryFn: ({ signal }) => { if (!http) throw new Error('Se requiere HTTPS.'); return offlineApi(http).conflicts(w, offset, status, signal) }, enabled: Boolean(http), retry: false, refetchOnWindowFocus: false })
-  const busy = writing || query.isFetching; const items = query.isSuccess && !query.isFetching ? query.data.items : undefined
-  const more = query.isSuccess && query.data.hasMore
-  const writeDenied = error instanceof ApiError && (error.status === 401 || error.status === 403)
-  const originalResolved = uncertain && items?.some(item => item.id === uncertain && item.status === 'resolved')
+  const owner = w.access.membershipIsActive && w.access.role === 'owner'
+  const query = useQuery({
+    queryKey: scopedKey(w, 'offline-conflicts', w.session.userId, w.access.membershipId, w.session.expiresAtUtc, offset, status),
+    queryFn: ({ signal }) => offlineApi(http!).conflicts(w, offset, status, signal),
+    enabled: Boolean(http && online), retry: false, refetchOnWindowFocus: false,
+  })
+  const denied = [error, query.error].some(value => value instanceof ApiError && [401, 403].includes(value.status))
+  const busy = writing || query.isFetching
+  const items = online && !denied && query.isSuccess && query.isFetchedAfterMount && !query.isFetching ? query.data.items : undefined
+  const originalResolved = original && original !== 'unavailable' && items?.some(item => item.id === original && item.status === 'resolved')
   useEffect(() => () => controller.current?.abort(), [])
+
+  function clearOriginal(id: string) {
+    try {
+      if (conflictReference(key) !== id) throw new Error('Conflict reference changed')
+      sessionStorage.removeItem(key)
+      setOriginal(null)
+    } catch { setOriginal('unavailable') }
+  }
+
   async function resolve(value: SyncConflict, code: 'cancelled' | 'reviewed_no_posting', note: string) {
-    if (!http || busy || inFlight.current || uncertain || writeDenied || w.access.role !== 'owner') return
-    inFlight.current = true; setWriting(true); setError(null); const abort = new AbortController(); controller.current = abort
-    try { await offlineApi(http).resolve(w, value.id, code, note, abort.signal); if (!abort.signal.aborted) { setNotice('Conflicto resuelto sin crear ventas, pagos ni movimientos.'); await query.refetch() } }
-    catch (failure) {
+    if (!http || !online || busy || controller.current || original || denied || !owner) return
+    const existing = conflictReference(key)
+    if (existing !== null) { setOriginal(existing); return }
+    try { sessionStorage.setItem(key, uuid(value.id)) }
+    catch { setOriginal('unavailable'); return }
+    setOriginal(value.id)
+    const abort = new AbortController()
+    controller.current = abort
+    setWriting(true); setError(null); setNotice('')
+    try {
+      await offlineApi(http).resolve(w, value.id, code, note, abort.signal)
+      if (abort.signal.aborted) return
+      clearOriginal(value.id)
+      setNotice('Conflicto resuelto sin crear ventas, pagos ni movimientos.')
+      await query.refetch()
+    } catch (failure) {
       if (abort.signal.aborted) return
       setError(failure)
-      if (!(failure instanceof ApiError) || failure.outcomeUnknown || failure.status === 409) {
-        setUncertain(value.id)
-        setNotice('Consulta el conflicto original en Resueltos. No se enviará otra resolución automáticamente.')
-      }
+      if (failure instanceof ApiError && !failure.outcomeUnknown && [400, 413, 415, 429].includes(failure.status))
+        clearOriginal(value.id)
+    } finally {
+      controller.current = null
+      if (!abort.signal.aborted) setWriting(false)
     }
-    finally { inFlight.current = false; if (!abort.signal.aborted) setWriting(false) }
   }
-  return <Panel><div className="operation-body"><h2>Conflictos del servidor</h2><label>Estado<select value={status} disabled={busy} onChange={event => { setStatus(event.target.value as 'open' | 'resolved'); setOffset(0) }}><option value="open">Abiertos</option><option value="resolved">Resueltos</option></select></label>{busy && <p role="status">Consultando…</p>}{error != null && <ApiErrorState error={error} title="No pudimos completar la revisión de conflictos" />}{notice && <p role="status">{notice}</p>}
-    {query.isError && <ApiErrorState error={query.error} title="No pudimos consultar conflictos" retry={() => void query.refetch()} />}
-    <Button variant="quiet" disabled={busy} onClick={() => {
-      if (uncertain && status !== 'resolved') {
+
+  return <Panel><div className="operation-body"><h2>Conflictos del servidor</h2>
+    <label>Estado<select value={status} disabled={busy} onChange={event => { setStatus(event.target.value as 'open' | 'resolved'); setOffset(0) }}><option value="open">Abiertos</option><option value="resolved">Resueltos</option></select></label>
+    {busy && <p role="status">Consultando…</p>}
+    {!online && <Notice tone="warning">Conéctate para consultar los conflictos y verificar la resolución original.</Notice>}
+    {error != null && <ApiErrorState error={error} title="No pudimos completar la revisión de conflictos" />}{notice && <p role="status">{notice}</p>}
+    {query.isError && <ApiErrorState error={query.error} title="No pudimos consultar conflictos" retry={online ? () => void query.refetch() : undefined} />}
+    {original === 'unavailable' ? <Notice tone="error">No se puede verificar la referencia local de resolución. El envío queda bloqueado.</Notice>
+      : original && !writing && <Notice tone="warning">Consulta el conflicto original en Resueltos. Si no está en esta página, revisa las otras páginas. No se enviará otra resolución automáticamente.</Notice>}
+    <Button variant="quiet" disabled={busy || !online || !http} onClick={() => {
+      if (original && original !== 'unavailable' && status !== 'resolved') {
         setStatus('resolved')
         setOffset(0)
       } else void query.refetch()
     }}>Consultar conflictos originales</Button>
-    {originalResolved && <Button variant="secondary" disabled={busy} onClick={() => {
-      setUncertain(null); setError(null); setNotice('Se verificó el conflicto original en Resueltos.')
+    {owner && originalResolved && <Button variant="secondary" disabled={busy} onClick={() => {
+      clearOriginal(original); setError(null); setNotice('Se verificó el conflicto original en Resueltos.')
     }}>Conciliar el conflicto original</Button>}
     {!busy && items && !items.length && <p>No hay conflictos en esta página.</p>}
-    {items?.map(value => <ConflictRow key={value.id + '/' + value.status} value={value} allow={w.access.role === 'owner' && !busy && !uncertain && !writeDenied} resolve={resolve} />)}
-    <PageControls offset={offset} count={more ? 20 : 0} busy={busy} change={setOffset} />
+    {items?.map(value => <ConflictRow key={value.id + '/' + value.status} value={value} allow={owner && !busy && !original && !denied} resolve={resolve} />)}
+    <PageControls offset={offset} count={items && query.data?.hasMore ? 20 : 0} busy={busy} change={setOffset} />
   </div></Panel>
 }
 function ConflictRow({ value, allow, resolve }: { value: SyncConflict; allow: boolean; resolve: (v: SyncConflict, code: 'cancelled' | 'reviewed_no_posting', note: string) => Promise<void> }) {

@@ -4,8 +4,8 @@ using MediPOS.Application.Modules.Inventory.GetExpiringLots;
 
 namespace MediPOS.Application.Modules.Inventory;
 
-public sealed record ProductStockDetails(Guid BusinessProductId, decimal QuantityAvailableBase);
-public sealed record LotStockDetails(Guid InventoryLotId, Guid BusinessProductId, string? BatchNumber, DateOnly? ExpirationDate, decimal QuantityAvailableBase);
+public sealed record ProductStockDetails(Guid BusinessProductId, decimal QuantityAvailableBase, string? ProductName = null);
+public sealed record LotStockDetails(Guid InventoryLotId, Guid BusinessProductId, string? BatchNumber, DateOnly? ExpirationDate, decimal QuantityAvailableBase, string? ProductName = null);
 public interface IInventoryDirectoryReader
 {
     Task<IReadOnlyList<ProductStockDetails>> StockAsync(Guid tenantId, Guid branchId, Guid? productId, int offset, int limit, CancellationToken token);

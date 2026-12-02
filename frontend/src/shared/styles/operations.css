@@ -203,3 +203,23 @@ section.contingency-workspace { padding: 0; }
 .notification-tray h2 { font-size: 1rem; margin-block: 0 var(--space-2); }
 .notification-tray ul { list-style: none; padding: 0; margin: 0 0 var(--space-2); }
 .notification-tray li { display: flex; align-items: start; justify-content: space-between; gap: var(--space-2); padding-block: var(--space-2); border-block-end: 1px solid var(--border); }
+
+@media (min-width: 960px) {
+  .operations > .page-heading:has(~ :is(.transfer-directory-wrap, .report-directory, .commission-directory, .audit-directory)),
+  .cash-directory-page > .page-heading { margin-block-end: var(--space-2); }
+  .operations > .page-heading + :is(.transfer-directory-wrap, .report-directory, .commission-directory, .audit-directory),
+  .cash-directory-page > :is(.cash-session-overview, .active-cash-directory, .data-section) {
+    margin-block-start: var(--space-2);
+  }
+  .cash-directory-page .cash-session-overview > :is(.panel-heading, .pos-section-body) {
+    padding-block: var(--space-2);
+  }
+  .report-directory .report-result { padding-block: var(--space-2); }
+  .report-directory .report-filter-fields {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+    gap: var(--space-2);
+  }
+  .audit-directory .data-filter-form { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-2) var(--space-3); }
+  .audit-directory .data-filter-form > * { margin-block: 0; }
+  .audit-directory .audit-filter-fields { flex: 0 1 auto; grid-template-columns: repeat(2, minmax(11rem, max-content)) auto; }
+}

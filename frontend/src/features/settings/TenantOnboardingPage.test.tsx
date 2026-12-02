@@ -71,11 +71,20 @@ async function first(useLegal = true) {
 }
 
 it('creates both records in order using the accepted legal id, then verifies entry with no success checkbox', async () => {
-  const fake = fixture(); fake.mount()
+  const fake = fixture()
+  let acknowledgeBranch!: () => void
+  fake.state.beforeBranch = new Promise(resolve => { acknowledgeBranch = resolve })
+  fake.mount()
   await screen.findByRole('heading', { name: 'Configura tu botica' })
   expect(await screen.findByText('Synthetic branchless botica')).toBeInTheDocument()
   expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1)
   await first()
+  expect(await screen.findByText('Datos del negocio guardados. Falta crear tu sucursal.')).toBeVisible()
+  await waitFor(() => expect(fake.writes().map(([route]) => route)).toEqual([path + '/legal-entities', path + '/branches']))
+  expect(screen.getByRole('button', { name: 'Creando tu sucursal…' })).toBeDisabled()
+  expect(screen.queryByRole('heading', { name: 'Inicio de la sede' })).not.toBeInTheDocument()
+  expect(fake.fetcher.mock.calls.filter(([route]) => String(route).includes('/access?branchId='))).toHaveLength(0)
+  await act(async () => acknowledgeBranch())
   await screen.findByRole('heading', { name: 'Inicio de la sede' })
   expect(fake.writes().map(([route]) => route)).toEqual([path + '/legal-entities', path + '/branches'])
   expect(JSON.parse(String(fake.writes()[1]![1]?.body))).toEqual({ legalEntityId: fake.management.legal[0]?.id, name: 'Synthetic QA first branch' })

@@ -16,13 +16,23 @@ function useProductDetail(id: string) {
     queryFn: ({ signal }) => { if (!http) throw new ApiError(0, 'client.https_required'); return catalogApi(http).detail(w, id, signal) },
     enabled: Boolean(http && id), retry: false, staleTime: 30_000, refetchOnWindowFocus: false })
 }
-export function ProductLabel({ id, onSelect }: { id: string; onSelect?: (product: ProductChoice) => void }) {
+function ProductName({ id, name, onSelect }: { id: string; name: string; onSelect?: (product: ProductChoice) => void }) {
+  return onSelect ? <button type="button" className="text-link" onClick={() => onSelect({ id, name })}
+    aria-label={`Filtrar por ${name}`}>{name}</button> : <span>{name}</span>
+}
+
+type ProductLabelProps = { id: string; name?: string | null; onSelect?: (product: ProductChoice) => void }
+
+export function ProductLabel({ name, ...props }: ProductLabelProps) {
+  if (name === undefined) return <LegacyProductLabel {...props} />
+  return name === null ? <span>Nombre no disponible</span> : <ProductName {...props} name={name} />
+}
+
+function LegacyProductLabel({ id, onSelect }: ProductLabelProps) {
   const detail = useProductDetail(id)
   if (detail.isError) return <span>Nombre no disponible <Button variant="quiet" onClick={() => void detail.refetch()}>Consultar nombre</Button></span>
   const product = detail.data?.product
-  if (product && onSelect) return <button type="button" className="text-link" onClick={() => onSelect({ id, name: product.name })}
-    aria-label={`Filtrar por ${product.name}`}>{product.name}</button>
-  return <span>{product?.name ?? 'Consultando nombre…'}</span>
+  return product ? <ProductName id={id} name={product.name} onSelect={onSelect} /> : <span>Consultando nombre…</span>
 }
 export function ProductLookup({ onSelect, disabled = false }: { onSelect: (detail: ProductDetail) => void; disabled?: boolean }) {
   const w = useWorkspace(); const { http } = useRuntime()

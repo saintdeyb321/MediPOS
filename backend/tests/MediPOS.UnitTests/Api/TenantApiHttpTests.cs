@@ -232,17 +232,55 @@ public sealed class TenantApiHttpTests
         Assert.DoesNotContain("Centro", await response.Content.ReadAsStringAsync(Token), StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ExportCapabilitiesReflectOnlyMappedFormatsForCurrentOwnerWorkspace(bool enabled)
+    {
+        var state = SeedBranch();
+        await using var host = await Host(state, extraConfiguration: values =>
+        {
+            values["TenantApi:StructureExport"] = enabled ? "true" : "false";
+            values["TenantApi:CommercialParts"] = "true"; // Part flag alone cannot map or advertise an export.
+        });
+        var root = $"/api/tenants/{state.TenantId:D}/branches/{state.Branches[0].Id:D}/exports/";
+        using (var anonymous = await Send(host, "GET", root + "capabilities"))
+            Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
+        await PlatformLicenseHttpTests.Login(host);
+        using var capabilities = await Send(host, "GET", root + "capabilities");
+        Assert.Equal(HttpStatusCode.OK, capabilities.StatusCode);
+        Assert.True(capabilities.Headers.CacheControl?.NoStore);
+        Assert.True(capabilities.Headers.CacheControl?.Private);
+        using var json = JsonDocument.Parse(await capabilities.Content.ReadAsStringAsync(Token));
+        Assert.Equal(state.User.Id, json.RootElement.GetProperty("userId").GetGuid());
+        Assert.Equal(state.Member!.Id, json.RootElement.GetProperty("membershipId").GetGuid());
+        Assert.Equal(state.TenantId, json.RootElement.GetProperty("tenantId").GetGuid());
+        Assert.Equal(state.Branches[0].Id, json.RootElement.GetProperty("branchId").GetGuid());
+        Assert.Equal(enabled ? ["structure"] : Array.Empty<string>(), json.RootElement.GetProperty("formats").EnumerateArray().Select(format => format.GetString()));
+        using var foreign = await Send(host, "GET", $"/api/tenants/{Guid.NewGuid():D}/branches/{state.Branches[0].Id:D}/exports/capabilities");
+        Assert.Equal(HttpStatusCode.Forbidden, foreign.StatusCode);
+        if (enabled)
+        {
+            using var missingCsrf = await Send(host, "POST", root + "structure");
+            await Problem(missingCsrf, 400, "auth.csrf_invalid");
+        }
+        state.Member.Deactivate(DateTimeOffset.UtcNow);
+        using var revoked = await Send(host, "GET", root + "capabilities");
+        Assert.Equal(HttpStatusCode.Forbidden, revoked.StatusCode);
+    }
+
     internal static TenantHttpTestState SeedBranch()
     {
         var state = new TenantHttpTestState(); var entity = LegalEntity.Create(state.TenantId, "Legal", "20123456789", DateTimeOffset.UtcNow);
         state.Entities.Add(entity); state.Branches.Add(Branch.Create(state.TenantId, entity.Id, state.TenantId, "Centro", DateTimeOffset.UtcNow)); return state;
     }
-    internal static Task<GoogleHost> Host(TenantHttpTestState state, bool enabled = true, bool platform = false, bool development = false, Action<IServiceCollection>? configureServices = null) => GoogleHost.CreateAsync(seedUsers: users => users.BySubject[state.User.GoogleSubject] = state.User,
+    internal static Task<GoogleHost> Host(TenantHttpTestState state, bool enabled = true, bool platform = false, bool development = false, Action<IServiceCollection>? configureServices = null, Action<Dictionary<string, string>>? extraConfiguration = null) => GoogleHost.CreateAsync(seedUsers: users => users.BySubject[state.User.GoogleSubject] = state.User,
         configure: values =>
         {
             values["TenantApi:Enabled"] = enabled ? "true" : "false";
             if (development) values["environment"] = "Development";
             if (platform) { values["PlatformApi:Enabled"] = "true"; values["PlatformAdministration:Enabled"] = "true"; values["PlatformAdministration:AdministratorUserIds:0"] = state.User.Id.ToString("D"); }
+            extraConfiguration?.Invoke(values);
         }, configureServices: services => { state.Configure(services); configureServices?.Invoke(services); });
     private static string[] Routes(GoogleHost host) => host.App.Services.GetServices<EndpointDataSource>().SelectMany(value => value.Endpoints).OfType<RouteEndpoint>().Select(value => value.RoutePattern.RawText!).ToArray();
     internal static HttpRequestMessage Request(string method, string path, object? body = null, string? csrf = null)

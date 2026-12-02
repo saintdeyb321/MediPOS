@@ -2,14 +2,23 @@
 
 ## Ejecución activa
 
+- Base 02e8e75900f1f327b6ea18ebefdd97c1b95139c6, rama ci/postgres-diagnostics-8bc6b4c. Diferencial local y plan del operador preservados. Protocolo v1.2.
+- **MF5_CANDIDATO_FINAL**. [RUN-62](VALIDATION.md#run-62--mf5--cierre-técnico-frontend). 754 PASS, 0 FAIL, 0 SKIP, build/lint frontend PASS, Kestrel sintético 3/3, E2E/IntegrationTests compilados.
+- A sincroniza las fronteras de las regresiones sin atribuir los timeouts de MF4 al producto. B–D incluyen chunks, nombres de inventario, densidad/impresión, recuperación de conflictos y capacidades Owner.
+- Chrome HTTPS sintético PASS en rutas/roles seleccionados, teclado, PDFs 58/80 mm, fallo de chunk y F5 offline con bloqueo privado. Densidad 220 px, WCAG integral y aceptación comercial pendientes.
+- E4/PG real/L3/E5 NOT_RUN para el candidato. Exportación >32 MiB, DIGEMID web y B7 operativo pendientes. Flags off. Producción NO-GO.
+- Siguiente: el operador revisa y publica; ejecuta Backend validation - PostgreSQL 18 y B-02 isolated browser pilot con scope=full sobre el mismo SHA final. Validar la proyección de inventario en PostgreSQL 18.
+
+## Referencias anteriores
+
+### MF4 · RUN-61
+
 - Base f96bdd2369cf56d62991ab3c0c71e29fd33a37d5, rama ci/postgres-diagnostics-8bc6b4c. Plan local del operador preservado. Protocolo v1.2.
 - **MF4 implementado · validación integral BLOCKED**. [RUN-61](VALIDATION.md#run-61--mf4--plataforma-saas).
 - Consola, licencias, Gmail, historial, categorías y preparación de exportación Owner sin ruta expuesta.
 - Build/lint/diff PASS. L1 85/85 + 20/20. Chrome HTTPS sintético PASS. Suite final 742 PASS, 2 FAIL, 0 SKIP; POS y alta inicial 2/2 en recontrol focal.
 - BLOCKED_CONTRACT catálogo oficial y señal autenticada de exportación. E4/L3 nuevos NOT_RUN, B7 y E5 pendientes. Flags off. Producción NO-GO.
 - Siguiente: Revisar MF4. En MF5 reproducir POS tras revocación con espera del acceso y alta legal→sede con fronteras observables, y consolidar L3 sobre el SHA final exacto.
-
-## Referencias anteriores
 
 ### MF3 integrado (RUN-60)
 

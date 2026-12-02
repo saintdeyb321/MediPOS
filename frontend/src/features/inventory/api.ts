@@ -6,15 +6,16 @@ import type { BranchScope } from '../../shared/api/contracts'
 import type { JsonNumber } from '../../shared/api/exactJson'
 
 // Backend: Inventory/InventoryDirectoryQueries.cs, ProductStockDetails.
-export interface ProductStock { businessProductId: string; quantityAvailableBase: JsonNumber }
-const stock = array(object<ProductStock>({ businessProductId: uuid, quantityAvailableBase: decimal }))
-export interface LotStock { inventoryLotId: string; businessProductId: string; batchNumber: string | null; expirationDate: string | null; quantityAvailableBase: JsonNumber }
+const optionalName = (value: unknown) => value === undefined ? undefined : nullable(text)(value)
+export interface ProductStock { businessProductId: string; productName?: string | null; quantityAvailableBase: JsonNumber }
+const stock = array(object<ProductStock>({ businessProductId: uuid, productName: optionalName, quantityAvailableBase: decimal }))
+export interface LotStock { inventoryLotId: string; businessProductId: string; productName?: string | null; batchNumber: string | null; expirationDate: string | null; quantityAvailableBase: JsonNumber }
 export interface ExpiringLot { inventoryLotId: string; branchId: string; businessProductId: string; productName: string; quantityAvailableBase: JsonNumber; expirationDate: string; costValue: JsonNumber | null; potentialSaleValue: JsonNumber }
 export interface OpeningRow { productCode: string; quantityBase: JsonNumber; unitCostBase: JsonNumber; batchNumber: string | null; expirationDate: string | null }
 const openingRow = object<OpeningRow>({ productCode: text, quantityBase: decimal, unitCostBase: decimal, batchNumber: nullable(text), expirationDate: nullable(dateOnly) })
 export interface Adjustment { inventoryLotId: string; stockMovementId: string; before: JsonNumber; after: JsonNumber }
 export interface StockThreshold { id: string; tenantId: string; branchId: string; businessProductId: string; minimumStockBase: JsonNumber; updatedAt: string; updatedByActorId: string }
-const lots = array(object<LotStock>({ inventoryLotId: uuid, businessProductId: uuid, batchNumber: nullable(text), expirationDate: nullable(dateOnly), quantityAvailableBase: decimal }))
+const lots = array(object<LotStock>({ inventoryLotId: uuid, businessProductId: uuid, productName: optionalName, batchNumber: nullable(text), expirationDate: nullable(dateOnly), quantityAvailableBase: decimal }))
 const expiring = array(object<ExpiringLot>({ inventoryLotId: uuid, branchId: uuid, businessProductId: uuid, productName: text, quantityAvailableBase: decimal, expirationDate: dateOnly, costValue: nullable(decimal), potentialSaleValue: decimal }))
 const adjustment = object<Adjustment>({ inventoryLotId: uuid, stockMovementId: uuid, before: decimal, after: decimal })
 const threshold = object<StockThreshold>({ id: uuid, tenantId: uuid, branchId: uuid, businessProductId: uuid, minimumStockBase: decimal, updatedAt: utc, updatedByActorId: uuid })

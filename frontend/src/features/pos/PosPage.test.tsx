@@ -327,8 +327,13 @@ it('retains direct cart during idle renewal but clears on session, actor, branch
 }, 15_000)
 
 async function select(quantity = '2', unitId?: string, selected = product) {
-  fireEvent.change(screen.getByRole('searchbox'), { target: { value: selected === product ? 'producto' : selected.name } })
-  fireEvent.click(await screen.findByRole('button', { name: 'Elegir presentación' }))
+  await waitFor(() => expect(screen.getByRole('searchbox')).toBeEnabled())
+  const search = screen.getByRole('searchbox')
+  fireEvent.change(search, { target: { value: selected === product ? 'producto' : selected.name } })
+  fireEvent.keyDown(search, { key: 'Enter' })
+  const presentation = await screen.findByRole('button', { name: 'Elegir presentación' })
+  await waitFor(() => expect(presentation).toBeEnabled())
+  fireEvent.click(presentation)
   const choice = within(await screen.findByRole('dialog', { name: 'Agregar al ticket' }))
   const button = choice.getByRole('button', { name: `Seleccionar ${selected.name}` })
   if (unitId) fireEvent.change(choice.getByRole('combobox', { name: /Presentación de/ }), { target: { value: unitId } })

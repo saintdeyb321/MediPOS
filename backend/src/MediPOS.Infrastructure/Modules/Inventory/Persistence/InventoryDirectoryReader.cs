@@ -9,17 +9,32 @@ internal sealed class InventoryDirectoryReader(MediPosDbContext context) : IInve
     public async Task<IReadOnlyList<ProductStockDetails>> StockAsync(Guid tenantId, Guid branchId, Guid? productId, int offset, int limit, CancellationToken token)
     {
         context.SelectTenant(tenantId);
-        return await context.InventoryLots.AsNoTracking().Where(value => value.BranchId == branchId && (!productId.HasValue || value.BusinessProductId == productId))
+        var products = context.BusinessProducts.AsNoTracking().Where(value => value.TenantId == tenantId);
+        var page = context.InventoryLots.AsNoTracking().Where(value => value.TenantId == tenantId && value.BranchId == branchId && (!productId.HasValue || value.BusinessProductId == productId))
             .GroupBy(value => value.BusinessProductId).OrderBy(group => group.Key).Skip(offset).Take(limit)
-            .Select(group => new ProductStockDetails(group.Key, group.Sum(value => value.QuantityAvailableBase))).ToListAsync(token).ConfigureAwait(false);
+            .Select(group => new { Id = group.Key, Quantity = group.Sum(value => value.QuantityAvailableBase) });
+        return await (from stock in page
+                      join product in products on stock.Id equals product.Id into matches
+                      from product in matches.DefaultIfEmpty()
+                      orderby stock.Id
+                      select new ProductStockDetails(stock.Id, stock.Quantity, product == null ? null : product.Name))
+            .ToListAsync(token).ConfigureAwait(false);
     }
+
     public async Task<IReadOnlyList<LotStockDetails>> LotsAsync(Guid tenantId, Guid branchId, Guid? productId, int offset, int limit, CancellationToken token)
     {
         context.SelectTenant(tenantId);
-        return await context.InventoryLots.AsNoTracking().Where(value => value.BranchId == branchId && (!productId.HasValue || value.BusinessProductId == productId))
-            .OrderBy(value => value.ExpirationDate).ThenBy(value => value.Id).Skip(offset).Take(limit)
-            .Select(value => new LotStockDetails(value.Id, value.BusinessProductId, value.BatchNumber, value.ExpirationDate, value.QuantityAvailableBase)).ToListAsync(token).ConfigureAwait(false);
+        var products = context.BusinessProducts.AsNoTracking().Where(value => value.TenantId == tenantId);
+        var page = context.InventoryLots.AsNoTracking().Where(value => value.TenantId == tenantId && value.BranchId == branchId && (!productId.HasValue || value.BusinessProductId == productId))
+            .OrderBy(value => value.ExpirationDate).ThenBy(value => value.Id).Skip(offset).Take(limit);
+        return await (from lot in page
+                      join product in products on lot.BusinessProductId equals product.Id into matches
+                      from product in matches.DefaultIfEmpty()
+                      orderby lot.ExpirationDate, lot.Id
+                      select new LotStockDetails(lot.Id, lot.BusinessProductId, lot.BatchNumber, lot.ExpirationDate, lot.QuantityAvailableBase, product == null ? null : product.Name))
+            .ToListAsync(token).ConfigureAwait(false);
     }
+
     public async Task<IReadOnlyList<ExpiringLotSource>> ExpiringAsync(Guid tenantId, Guid branchId, Guid? productId, DateOnly today, int offset, int limit, CancellationToken token)
     {
         context.SelectTenant(tenantId);

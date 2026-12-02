@@ -1050,3 +1050,36 @@ PASS de reflow sin scroll horizontal global en 1366, 768, 390 y 320 px. A 320 px
 Build Node 24.18.1 / Vite 8.3.4, JS 267,96→268,78 kB gzip, CSS 15,26→15,31 kB. Persiste el aviso de tamaño del chunk principal. Build, ESLint y diff check PASS. Corte integral único en serie con --maxWorkers=1, 742 PASS, 2 FAIL, 0 SKIP en 71 archivos (410,98 s). PosPage.test.tsx:301 no observó «Elegir presentación» después de recuperar acceso. TenantOnboardingPage.test.tsx:79 no observó «Inicio de la sede» después de guardar los datos legales. Ambos casos completos pasaron 2/2 en recontrol focal con el candidato, 65 casos filtrados. Sin causa productiva demostrada, sin cambiar sus pruebas ni declarar integral PASS.
 
 E4 y L3 para el diferencial NOT_RUN. Flags off. Siguiente MF5 tras revisión del operador: bundle, densidad, N+1 de inventario, accesibilidad/impresión, lectura offline segura fuera del POS, conflicto incierto tras F5 y matriz de rutas. L3 consolidado en MF5 sobre el mismo SHA exacto de ambos workflows. B7 operativo y E5 separados. Producción NO-GO.
+
+## RUN-62 — MF5 · Cierre técnico frontend
+
+Base 02e8e75900f1f327b6ea18ebefdd97c1b95139c6, rama ci/postgres-diagnostics-8bc6b4c. Diferencial local según el plan MF5 y protocolo v1.2. L3 de MF0–MF2 pertenece a 9c6c50f.
+
+| Circuito | Evidencia diferencial |
+| --- | --- |
+| A · Estabilidad | La captura de MF4 dejó alta legal guardada y botón «Creando tu sucursal…» antes de recibir 201 para la sede. La prueba usa una respuesta de sede controlada y comprueba guardado legal, orden de las dos escrituras, bloqueo, ausencia de admisión prematura y entrada tras acuse. POS espera el buscador habilitado por la caja revalidada antes de usar Enter y elegir presentación habilitada. Conserva revocación, vaciado del carrito y cero POST. 67/67 Vitest focal. El timeout histórico no se reprodujo en aislamiento; no se adjudica un defecto de producto. |
+| B · Bundle y directorios | Rutas secundarias diferidas y fallback de recursos dentro de la ruta, con shell y estado de trabajo preservados. Se conserva el precaché versionado de todos los assets públicos. Inventario proyecta el nombre con un LEFT JOIN por tenant después de filtrar/paginar, sin cambiar cantidades, permisos ni filas. Compatibilidad con versión anterior por ausencia de campo; un nombre nulo no desencadena recuperación del catálogo. Vitest con 20 lotes, 1 o 20 nombres distintos, cuenta cero GET de detalle con proyección y conserva la prueba legacy de deduplicación. Chrome registra 1 GET de existencias y 0 GET de detalle por vista de 20 productos (antes hasta 21 GET para 20 IDs distintos). Se compilaron aserciones de nombres y alcance para el lector PostgreSQL. EXPLAIN y conteo SQL real NOT_RUN sin destino aislado acreditado. |
+| C · Continuidad e impresión | Conflictos reserva el UUID antes de POST en sessionStorage de usuario/membresía/tenant/sede. Un solo envío, F5, verificación del mismo UUID en una página fresca de Resueltos; otra fila, ausencia o 403 no cierran la intención. No añade un GET por ID que el contrato no ofrece. La PWA conserva el motor POS, sus límites y controles. Otros módulos permanecen cerrados sin autoridad online; no hay lease por módulo para habilitar datos privados en offline. Ticket contiene solo las partes imprimibles y respeta anchos del contrato. |
+| D · Brechas contractuales | Configuración Owner consulta capacidades por sesión/membresía/tenant/sede, vigencia y flags de las rutas realmente mapeadas. Respuesta private/no-store, señal vacía con flags off y autorización normal también para multipart, sin anunciar la entrega inactiva privada. Kestrel detectó 429 con el cupo de operaciones pesadas; el GET de capacidades utiliza ahora el cupo normal. Descarga es distinta de confirmación: conserva UUID/GET original hasta que el Owner confirma recepción. Conserva límites, hashes y abortos. BLOCKED_CONTRACT para descarga multipart >32 MiB (servidor hasta 128 MiB, falta cliente streaming verificado); el ZIP simple mantiene su tope de transporte. API web oficial DIGEMID no encontrada; se requieren contratos aprobados de fuente/versión, revisión y publicación autorizadas. B7 operativo separado. |
+
+Node 24.18.1 / Vite 8.3.4. JS inicial referenciado en HTML, 268,78→202,09 kB gzip (−24,8 %); JS total 268,78→298,59 kB gzip (+11,1 %); CSS inicial 15,31→14,89 kB y total 16,22 kB gzip. La primera instalación del SW descarga el conjunto de recursos públicos. La navegación ordinaria carga las rutas secundarias bajo demanda. El chunk principal pasa a 478,33 kB minificados, sin advertencia de tamaño en el build.
+
+Chrome HTTPS sintético con el bundle de MF5, sin escrituras. Inventario frío/cálido 1.167/978 ms en una muestra, 12 recursos JS y 675.878/0 bytes transferidos para navegación observada (sin compresión del servidor sintético, modo cálido desde caché). No se midió tiempo equivalente de MF4. Owner, Cashier denegado en configuración, Superadmin y fallo de chunk con navegación preservada. SW instaló 32 recursos públicos, cero respuestas privadas; F5 offline cargó shell y bloqueó inventario. Lector POS simulado con teclado, foco de selección y Escape en Chrome PASS. PDF generado a 58/80 mm con controles excluidos; impresión física y pago comercial real NOT_RUN.
+
+Densidad en Chrome 1366×768, desde el borde de la ventana (no comparable directamente con métricas que comienzan en el área principal):
+
+| Directorio | Tabla / primera fila | Filas completas |
+| --- | ---: | ---: |
+| Caja | 315 / 353 px | 6 |
+| Transferencias | 259 / 296 px | 7 |
+| Reportes | 285 / 365 px | 1 (única fila de la respuesta) |
+| Comisiones | 267 / 305 px | 5 |
+| Auditoría | 329 / 367 px | 6 |
+
+El objetivo de 220 px requiere más trabajo de densidad. Inventario sin scroll horizontal global en 320/390/768/1366 px, 4/5/7/7 filas. Rutas operativas seleccionadas sin desborde observado a 320/768/1366 px. Reflow con Chrome a 200 %, contraste WCAG integral, aceptación comercial de todos los roles/estados y pruebas con lector físico NOT_RUN.
+
+L1 diferencial 67/67 POS/alta; 82/82 router, inventario, conflicto, exportación y SW; Caja/Transferencias 33/33 y fallo de carga 1/1 tras sincronizar el rechazo mediante act. Build y lint frontend PASS. Kestrel HTTPS y OIDC sintético 3/3, con admisión Owner, flags, cache-control, CSRF, tenant ajeno, revocación y OpenAPI. E2E e IntegrationTests compilaron sin errores ni advertencias con .NET 10.0.401. Primer intento de runner .NET restringido se anuló por conexión a testhost. No migraciones ni cambios de flags.
+
+**Corte integral frontend: 754 PASS, 0 FAIL, 0 SKIP** en 73 archivos (327,24 s, un worker, sin Chrome, build ni .NET concurrentes). MF5_CANDIDATO_FINAL con gates externos abiertos.
+
+E4, PostgreSQL local, L3 y E5 del diferencial NOT_RUN. Tras revisión, el operador publica el candidato y hace dispatch de Backend validation - PostgreSQL 18 y B-02 isolated browser pilot, ambos con scope=full y el mismo SHA final. Pendientes externos: PostgreSQL 18 real y rendimiento, PWA con API/PG real, Google real, impresión física, exportación de más de 32 MiB, autorización de contrato DIGEMID y B7 (retención, drenaje, custodia, restore aislado). Flags off. Producción NO-GO.

@@ -20,6 +20,7 @@ export function InternalTicketPanel({ ticket }: { ticket: InternalTicket }) {
     <ul>{ticket.payments.map((payment, index) => <li key={index}>{paymentMethods.find(item => item.method === payment.method)?.label ?? payment.method}: S/ {decimalLabel(payment.amount, 2)}</li>)}</ul>
     <p>{ticket.footer}</p>
     <p>No es boleta ni factura SUNAT. Los datos de presentación del negocio son los actuales; las líneas e importes corresponden a la venta.</p>
+    {ticket.supportedPrintWidthsMm.length > 0 && <p className="no-print data-caption">En el diálogo de impresión elige {ticket.supportedPrintWidthsMm.join(' o ')} mm según tu rollo.</p>}
     <Button className="no-print" variant="secondary" onClick={() => window.print()}>Imprimir ticket interno (opcional)</Button>
   </article>
 }

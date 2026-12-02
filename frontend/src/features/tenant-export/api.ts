@@ -1,9 +1,19 @@
-import { array, branchPath, object, text, uint, utc, uuid } from '../../shared/api/contracts'
+import { array, branchPath, object, oneOf, text, uint, utc, uuid } from '../../shared/api/contracts'
 import type { BranchScope } from '../../shared/api/contracts'
 import { parseExactJson } from '../../shared/api/exactJson'
 import { ApiError, HttpClient } from '../../shared/api/http'
 
-export type ExportFormat = 'structure' | 'commercial' | 'commercial-parts'
+export const exportFormats = ['structure', 'commercial', 'commercial-parts'] as const
+export type ExportFormat = typeof exportFormats[number]
+
+const capabilityDecoder = object({
+  userId: uuid, membershipId: uuid, tenantId: uuid, branchId: uuid, formats: array(oneOf(...exportFormats)),
+})
+export type TenantExportCapability = Omit<ReturnType<typeof capabilityDecoder>, 'formats'> & { formats: readonly ExportFormat[] }
+
+export async function readExportCapability(http: HttpClient, scope: BranchScope, signal: AbortSignal) {
+  return capabilityDecoder(await http.request(branchPath(scope) + '/exports/capabilities', { signal }))
+}
 const partSize = 1024 * 1024
 const maxParts = 128
 // SubtleCrypto verifies the complete archive in memory. Leave larger deliveries
