@@ -15,7 +15,7 @@ export function platformDestination(params: URLSearchParams, area: string, nextA
     const legacyCursor = next.get('after')
     if (legacyCursor && area !== 'home') next.set('after-' + area, legacyCursor)
     next.delete('after')
-    if (!next.has('platformPending') && !next.has('creationKey') && !next.has('categoryPending')) next.delete('tenant')
+    if (!next.has('platformPending') && !next.has('creationKey') && !next.has('categoryPending')) { next.delete('tenant'); next.delete('ficha') }
   }
   return '/plataforma?' + next.toString()
 }

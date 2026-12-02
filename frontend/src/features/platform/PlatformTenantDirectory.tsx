@@ -36,7 +36,7 @@ export function PlatformTenantDirectory({ p, area, select }: { p: PlatformConsol
         <Button type="submit" variant="secondary" disabled={!p.admitted || p.busy}>Buscar</Button>
       </form>
       {owners && <TextField label="Filtrar correo en esta página" value={emailFilter} onChange={event => setEmailFilter(event.target.value)} />}
-      {licenses && <><label>Estado de licencia<select value={status} onChange={event => setStatus(event.target.value)}><option value="">Todos</option>
+      {licenses && <><label>Estado de licencia en esta página<select value={status} onChange={event => setStatus(event.target.value)}><option value="">Todos</option>
         {['trial', 'active', 'grace', 'suspended', 'cancelled', 'purge_pending', 'purged'].map(value => <option key={value} value={value}>{licenseLabel(value)}</option>)}</select></label>
       {asOf && <label>Vigencia en esta página<select value={validity} onChange={event => setValidity(event.target.value)}>
         <option value="">Todas</option><option value="current">Vigentes</option><option value="soon">Vencen en 7 días</option>

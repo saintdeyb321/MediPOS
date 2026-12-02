@@ -1,7 +1,7 @@
 import { refocus } from '../../test/refocus'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router'
 import { RuntimeProvider } from '../../app/providers/runtime'
 import { createMediPosService } from '../access'
 import { HttpClient } from '../../shared/api/http'
@@ -61,9 +61,13 @@ function fixture() {
   return { state, fetcher, reads: (p: string) => fetcher.mock.calls.filter(([path, init]) => String(path).split('?')[0] === p && init?.method === 'GET'), writes: () => fetcher.mock.calls.filter(([, init]) => init?.method === 'POST') }
 }
 function Location() { return <output data-testid="location">{useLocation().search}</output> }
+function HistoryControls() {
+  const navigate = useNavigate()
+  return <><button onClick={() => navigate(-1)}>Atrás del navegador</button><button onClick={() => navigate(1)}>Adelante del navegador</button></>
+}
 function mount(fake: ReturnType<typeof fixture>, query = '') {
   const http = new HttpClient(fake.fetcher)
-  return render(<RuntimeProvider runtime={{ service: createMediPosService(http), http, preview: false }}><MemoryRouter initialEntries={['/plataforma' + query]}><Routes><Route path="/plataforma" element={<PlatformLayout />}><Route index element={<PlatformPage />} /></Route></Routes><Location /></MemoryRouter></RuntimeProvider>)
+  return render(<RuntimeProvider runtime={{ service: createMediPosService(http), http, preview: false }}><MemoryRouter initialEntries={['/plataforma' + query]}><Routes><Route path="/plataforma" element={<PlatformLayout />}><Route index element={<PlatformPage />} /></Route></Routes><Location /><HistoryControls /></MemoryRouter></RuntimeProvider>)
 }
 async function create() {
   const button = await screen.findByRole('button', { name: 'Nueva botica' })
@@ -229,6 +233,22 @@ it.each(['renew', 'reactivate'] as const)('closes a confirmed %s and keeps the s
   expect(JSON.parse(String(fake.writes()[0]![1]!.body))).toEqual(action === 'renew' ? { termMonths: 1, expectedExpiresAt: '2026-11-16T12:00:00Z' } : { status: 'active' })
   expect(screen.queryByText('¿Salir del formulario?')).not.toBeInTheDocument()
 })
+it('uses the observed expiry once and refreshes instead of resending on a renewal conflict', async () => {
+  const fake = fixture()
+  fake.state.status = 'suspended'
+  mount(fake, '?area=licenses&tenant=' + id(2))
+  fireEvent.click(await screen.findByRole('button', { name: 'Gestionar licencia' }))
+  fireEvent.change(screen.getByRole('combobox', { name: 'Operación de licencia' }), { target: { value: 'renew' } })
+  fireEvent.change(screen.getByRole('combobox', { name: 'Periodo de renovación' }), { target: { value: '6' } })
+  fake.state.expiresAt = '2027-01-16T12:00:00Z'
+  fireEvent.click(screen.getByRole('button', { name: 'Renovar licencia' }))
+  await waitFor(() => expect(fake.reads('/platform/tenants/' + id(2) + '/details')).toHaveLength(2))
+  expect(fake.writes()).toHaveLength(1)
+  expect(JSON.parse(String(fake.writes()[0]?.[1]?.body))).toEqual({ termMonths: 6, expectedExpiresAt: '2026-11-16T12:00:00Z' })
+  expect(fake.state.status).toBe('suspended')
+  await waitFor(() => expect(screen.getByTestId('location')).not.toHaveTextContent('platformPending'))
+})
+
 it('requires a category read, prevents duplicate creation and closes on confirmed persistence', async () => {
   const fake = fixture(); mount(fake, '?area=catalog')
   await screen.findByRole('heading', { name: 'Catálogo global' })
@@ -258,7 +278,7 @@ it('keeps a lost category intent after an empty read and blocks ambiguous duplic
 it('shows an expired Trial against server time without replacing its stored status or sending writes', async () => {
   const fake = fixture(); fake.state.serverTime = '2026-11-16T12:00:00Z'; mount(fake, '?area=licenses')
   await screen.findByText('Prueba gratuita · vencimiento superado')
-  fireEvent.change(screen.getByRole('combobox', { name: 'Estado de licencia' }), { target: { value: 'trial' } })
+  fireEvent.change(screen.getByRole('combobox', { name: 'Estado de licencia en esta página' }), { target: { value: 'trial' } })
   expect(screen.getByRole('rowheader', { name: 'Synthetic QA botica' })).toBeInTheDocument()
   expect(fake.state.status).toBe('trial')
   expect(fake.writes()).toHaveLength(0)
@@ -294,6 +314,46 @@ it('renders global licensing and ownership counts even when the page has a singl
   }
   expect(metrics.queryByText(/primera página/)).not.toBeInTheDocument()
   expect(fake.reads('/platform/tenants')).toHaveLength(1)
+})
+
+it('refreshes the global overview once when returning to Inicio after a confirmed license change', async () => {
+  const fake = fixture()
+  fake.state.evaluatedAt = time
+  const overview = { totalTenants: 24, currentLicenses: 19, expiringLicenses: 4, expiredLicenses: 3, pendingOwners: 8, tenantsWithActiveOwner: 14 }
+  fake.state.overview = overview
+  const read = fake.fetcher.getMockImplementation()!
+  fake.fetcher.mockImplementation(async (path, init) => {
+    const result = await read(path, init)
+    if (init?.method === 'POST' && String(path).endsWith('/suspend')) fake.state.overview = { ...overview, currentLicenses: 18 }
+    return result
+  })
+  mount(fake, '?area=licenses&tenant=' + id(2))
+  fireEvent.click(await screen.findByRole('button', { name: 'Gestionar licencia' }))
+  fireEvent.change(screen.getByRole('combobox', { name: 'Operación de licencia' }), { target: { value: 'suspend' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Suspender licencia' }))
+  const drawer = within(await screen.findByRole('dialog', { name: 'Ficha de botica' }))
+  await drawer.findByText('Suspendida')
+  fireEvent.click(drawer.getByRole('button', { name: 'Cerrar Ficha de botica' }))
+  fireEvent.click(screen.getByRole('link', { name: 'Inicio de plataforma' }))
+  const metrics = within(await screen.findByRole('region', { name: 'Indicadores de plataforma' }))
+  await waitFor(() => expect(metrics.getByText('Licencias vigentes').nextElementSibling).toHaveTextContent('18'))
+  expect(fake.reads('/platform/tenants')).toHaveLength(2)
+  expect(fake.writes()).toHaveLength(1)
+})
+
+it('uses browser history to close and reopen the selected botica', async () => {
+  const fake = fixture()
+  mount(fake, '?area=licenses')
+  fireEvent.click(await screen.findByRole('button', { name: 'Gestionar Synthetic QA botica' }))
+  const drawer = within(await screen.findByRole('dialog', { name: 'Ficha de botica' }))
+  await drawer.findByRole('heading', { name: 'Synthetic QA botica' })
+  fireEvent.click(screen.getByRole('button', { name: 'Atrás del navegador' }))
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Ficha de botica' })).not.toBeInTheDocument())
+  expect(screen.getByTestId('location')).toHaveTextContent('area=licenses')
+  fireEvent.click(screen.getByRole('button', { name: 'Adelante del navegador' }))
+  await within(await screen.findByRole('dialog', { name: 'Ficha de botica' })).findByRole('heading', { name: 'Synthetic QA botica' })
+  expect(fake.reads('/platform/tenants/' + id(2) + '/details')).toHaveLength(1)
+  expect(fake.writes()).toHaveLength(0)
 })
 
 it('navigates all six areas using one shared directory read and a scoped category read', async () => {

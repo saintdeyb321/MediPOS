@@ -41,7 +41,10 @@ export function PlatformHome({ p, destination }: { p: PlatformConsoleState; dest
     {p.list.isFetching && <p role="status">{rows ? 'Actualizando indicadores…' : 'Consultando indicadores…'}</p>}
     {metrics && <section aria-label="Indicadores de plataforma">
       {!overview && <p className="platform-note">Indicadores de licencias y propietarios sobre {rows?.length} boticas de la primera página.</p>}
-      {(p.list.isError || !p.admitted) && <p className="platform-note">Datos de la última lectura.</p>}
+      {(p.list.isStale || p.list.isError || !p.admitted) &&
+        <p className="platform-note">Último resumen verificado{directory?.evaluatedAt && <> · <DateText value={directory.evaluatedAt} /></>}. Puede haber cambios pendientes de reflejarse.</p>}
+      {directory?.evaluatedAt && !p.list.isStale && !p.list.isError && p.admitted &&
+        <p className="platform-note">Evaluado por el servidor <DateText value={directory.evaluatedAt} />.</p>}
       <dl className="platform-kpis">{metrics.map(({ label, count, icon: Icon }) =>
         <div key={label}><Icon aria-hidden="true" size={21} /><dt>{label}</dt><dd>{count}</dd></div>)}</dl>
       {(overview?.totalTenants ?? rows?.length) === 0 && <Notice>Crea la primera botica para que su propietario pueda reclamar el acceso con Google.</Notice>}
@@ -79,6 +82,10 @@ export function PlatformCategories({ p, create }: { p: PlatformConsoleState; cre
         <p>Creada <DateText value={row.createdAt} /></p>
       </div></Panel></li>)}</ul>}
     </DataSection>
+    <details className="inline-help">
+      <summary>Catálogo oficial DIGEMID</summary>
+      <p>Las categorías de esta pantalla organizan referencias compartidas. La carga, revisión y publicación de fuentes oficiales se gestionan desde la operación técnica autorizada.</p>
+    </details>
   </section>
 }
 

@@ -15,6 +15,9 @@ const canRevalidate = (query: { state: { status: string } }) => query.state.stat
 const queryOptions = { retry: false, refetchOnWindowFocus: canRevalidate, refetchOnReconnect: canRevalidate, retryOnMount: false, staleTime: 60_000 } as const
 const conflictCodes = new Set(['license.state_conflict', 'license.concurrent_change', 'platform.owner_invitation_conflict'])
 const isDenied = (error: unknown) => error instanceof ApiError && [401, 403].includes(error.status)
+const operationIdentity = (params: URLSearchParams) =>
+  JSON.stringify([params.get('tenant'), params.get('platformPending'), params.get('ownerExpected')])
+
 export const categoryNameKey = (name: string) => name.trim().toLocaleLowerCase('es-PE')
 
 export function usePlatformConsole(http: HttpClient, userId: string, sessionExpiry: string | undefined, area: string, admitted: boolean, showDetail: boolean, showOwner: boolean) {
@@ -51,6 +54,15 @@ export function usePlatformConsole(http: HttpClient, userId: string, sessionExpi
     if (!canRead || !showOwner) void client.cancelQueries({ queryKey: [...scope, 'initial-owner'] })
     if (!canRead || area !== 'catalog') void client.cancelQueries({ queryKey: [...scope, 'categories'] })
   }, [area, canRead, client, directory, sessionExpiry, showDetail, showOwner, userId])
+  useEffect(() => {
+    if (!canRead || area !== 'home' || hasPending) return
+    // Unfiltered directory and Inicio share one entry. Refresh an explicitly
+    // invalidated aggregate on return, without a second simultaneous request.
+    void client.refetchQueries({
+      queryKey: ['platform', userId, sessionExpiry ?? 'current', 'tenants', undefined, undefined],
+      exact: true, predicate: query => query.state.isInvalidated && query.state.fetchStatus === 'idle',
+    }, { cancelRefetch: false })
+  }, [area, canRead, client, hasPending, sessionExpiry, userId])
   const resourceDenied = [list.error, detail.error, initialOwner.error, categories.error].some(isDenied)
   const denied = authorityLost || resourceDenied
   useEffect(() => {
@@ -67,7 +79,8 @@ export function usePlatformConsole(http: HttpClient, userId: string, sessionExpi
   const [categoryReconciled, setCategoryReconciled] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [feedback, setFeedback] = useState<{ area: string; notice?: string; error?: unknown; failedAt?: number }>()
-  const [reconciliationRead, setReconciliationRead] = useState(false)
+  const [verifiedOperation, setVerifiedOperation] = useState<string | null>(null)
+  const reconciliationRead = verifiedOperation === operationIdentity(params)
   const abort = useRef<AbortController | null>(null)
   useEffect(() => () => abort.current?.abort(), [])
   const error = feedback?.area === area ? feedback.error : undefined
@@ -75,16 +88,17 @@ export function usePlatformConsole(http: HttpClient, userId: string, sessionExpi
   const failedAt = feedback?.area === area ? feedback.failedAt ?? 0 : 0
   const categoriesRead = categories.isSuccess && !categories.isFetching && (!categoryPending || categoryReconciled === categoryPending)
   const data = detail.isSuccess && !detail.isFetching ? detail.data : null
-  const cooldown = usePlatformCooldown(cooldownDeadline(error, failedAt), failedAt)
+  const cooldownAt = feedback?.failedAt ?? 0
+  const cooldown = usePlatformCooldown(cooldownDeadline(feedback?.error, cooldownAt), cooldownAt)
   const locked = busy || denied || !admitted || hasPending || cooldown > 0
-  function mark(values: Record<string, string | null>) {
+  function mark(values: Record<string, string | null>, replace = true) {
     const next = new URLSearchParams(latest.current)
     for (const [name, value] of Object.entries(values)) {
       if (value) next.set(name, value)
       else next.delete(name)
     }
     latest.current = next
-    setParams(next, { replace: true })
+    setParams(next, { replace })
   }
   function report(notice: string) { setFeedback({ area, notice }) }
 
@@ -146,7 +160,7 @@ export function usePlatformConsole(http: HttpClient, userId: string, sessionExpi
     })
   }
   function confirmCreation(tenant: string, message: string) {
-    mark({ tenant, creationKey: null, platformPending: null })
+    mark({ tenant, ficha: null, creationKey: null, platformPending: null })
     report(message)
     void client.invalidateQueries({ queryKey: listKey })
   }
@@ -185,7 +199,7 @@ export function usePlatformConsole(http: HttpClient, userId: string, sessionExpi
   async function change(action: LicenseAction, input: LicenseChangeInput) {
     if (locked || abort.current || !data) return
     const observed = data
-    setReconciliationRead(false)
+    setVerifiedOperation(null)
     mark({ platformPending: action })
     return perform(async signal => {
       await cancelReads(detailKey)
@@ -204,7 +218,9 @@ export function usePlatformConsole(http: HttpClient, userId: string, sessionExpi
   }
   async function refresh() {
     if (!isUuid(tenantId)) return
-    setReconciliationRead(false)
+    const original = operationIdentity(params)
+    if (operationIdentity(latest.current) !== original) return
+    setVerifiedOperation(null)
     await perform(async signal => {
       await cancelReads(detailKey)
       await client.cancelQueries({ queryKey: ownerKey })
@@ -220,14 +236,14 @@ export function usePlatformConsole(http: HttpClient, userId: string, sessionExpi
         // Refresh the member-derived owner columns only when the underlying state may have changed.
         if (pending) void client.invalidateQueries({ queryKey: listKey })
       }
-      setReconciliationRead(true)
+      if (operationIdentity(latest.current) === original) setVerifiedOperation(original)
     })
   }
   async function changeOwner(email: string | null) {
     if (locked || abort.current || !data || data.initialOwnerUserId || !initialOwner.isSuccess || initialOwner.isFetching || initialOwner.data?.status !== 'pending') return
     const expected = initialOwner.data.invitationId
     mark({ platformPending: email === null ? 'owner-revoke' : 'owner-change', ownerExpected: expected })
-    setReconciliationRead(false)
+    setVerifiedOperation(null)
     return perform(async signal => {
       await cancelReads(ownerKey)
       const changed = await send(() => api.changeOwner(tenantId, expected, email, signal), () => {
@@ -259,18 +275,23 @@ export function usePlatformConsole(http: HttpClient, userId: string, sessionExpi
     select: (id: string) => {
       if (busy || denied || hasPending) return
       setFeedback(undefined)
-      setReconciliationRead(false)
-      mark({ tenant: id })
+      setVerifiedOperation(null)
+      mark({ tenant: id, ficha: null }, false)
+    },
+    closeDetails: () => {
+      if (busy) return
+      mark(hasPending ? { ficha: 'oculta' } : { tenant: null, ficha: null })
     },
     page: (id: string | null) => {
       if (!busy && !denied) mark({ ['after-' + area]: id, after: null })
     },
     create, reconcileCreation, change,
     acknowledge: () => {
-      if (!admitted || busy || !data || !reconciliationRead) return
-      mark({ platformPending: null, ownerExpected: null })
-      setReconciliationRead(false)
+      if (!admitted || busy || !data || !reconciliationRead || verifiedOperation !== operationIdentity(latest.current)) return false
+      mark({ platformPending: null, ownerExpected: null, ficha: null })
+      setVerifiedOperation(null)
       report('Resultado conciliado sin repetir la escritura.')
+      return true
     },
   }
 }

@@ -24,7 +24,7 @@ export function PlatformRecovery({ p, kind, recovered }: { p: PlatformConsoleSta
       {!p.pendingLicense && <p>{p.initialOwner.data ? <>{ownerLabel(p.initialOwner.data.status)} · {p.initialOwner.data.email}</> : 'Sin designación por Gmail.'}</p>}
     </div>}
     <label><input type="checkbox" disabled={p.busy || !p.reconciliationRead} checked={confirmed} onChange={event => setConfirmed(event.target.checked)} /> Verifiqué el resultado original y que no hay solicitud en curso.</label>
-    <Button disabled={p.busy || p.cooldown > 0 || !p.admitted || !confirmed || !p.reconciliationRead} onClick={() => { p.acknowledge(); setConfirmed(false); recovered?.() }}>Continuar tras conciliación</Button>
+    <Button disabled={p.busy || p.cooldown > 0 || !p.admitted || !confirmed || !p.reconciliationRead} onClick={() => { if (p.acknowledge()) { setConfirmed(false); recovered?.() } }}>Continuar tras conciliación</Button>
   </Notice>
   const matches = p.categoriesRead ? p.categories.data?.filter(row => row.name.trim().toLocaleLowerCase('es-PE') === p.categoryPending?.trim().toLocaleLowerCase('es-PE')) ?? [] : []
   return p.categoryPending && <Notice tone="warning">Alta de categoría pendiente: {p.categoryPending}. Esta operación no tiene constancia idempotente: verifica el resultado sin reenviarla.

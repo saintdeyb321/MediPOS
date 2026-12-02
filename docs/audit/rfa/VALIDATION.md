@@ -1022,3 +1022,31 @@ PASS sin desbordamiento global en 1366, 390 y 320 px. Campana, Escape, retorno d
 Build final Node 24.18.1 / Vite 8.3.4: JS 266,25→267,96 kB gzip, CSS 15,14→15,26 kB. Persiste aviso de tamaño del chunk principal. PASS build y ESLint finales, diff check y Vitest 722 PASS, 0 FAIL, 0 SKIP en 70 archivos (157,62 s).
 
 Flags off. E4 y L3 del candidato NOT_RUN. Pendientes para MF5: lectura offline segura de otros módulos (actualmente depende de acceso online), densidad restante, deuda MF2 de caja/transferencias y N+1 inventario. B7 operativo y E5 abiertos. Siguiente MF4 tras revisión del operador. L3 ordinario pendiente para MF5 sobre SHA exacto. Producción NO-GO.
+
+## RUN-61 — MF4 · Plataforma SaaS
+
+Base f96bdd2369cf56d62991ab3c0c71e29fd33a37d5, rama ci/postgres-diagnostics-8bc6b4c. MF3 722/722 local según RUN-60. L3 MF0–MF2 acreditado en 9c6c50f (4446/4446 y B-02 6/6). Protocolo v1.2, ub-mode de RUN-20 y plan local preservado.
+
+| Circuito | Evidencia y alcance |
+| --- | --- |
+| A · Consola | RED reproducido: Inicio conservaba el agregado anterior a un cambio confirmado. GREEN: califica el último resumen y reconsulta la entrada global invalidada al volver a Inicio, sin sumar páginas ni añadir GET al navegar sin cambios. Búsqueda y cursor son del servidor; el estado, vigencia y Gmail filtran solo la página. La prueba observa 2 GET a directorio tras la suspensión y regreso (lectura inicial y relectura). 401/403 retiran datos administrativos; cambio de cuenta cancela la consulta original. |
+| B · Licencia y Owner | RED reproducido de atrás/adelante. La ficha sigue el tenant de la URL; el formulario y la relectura de conciliación quedan asociados a la operación original. Alta por Gmail verificado, prueba de 7 días, plazos 1/3/6/12 por contrato. Renovación conserva la autoridad del servidor y usa expectedExpiresAt observado. 409 explícito reconsulta y no reenvía. Se conservan suspensión, reactivación, revocación y el bloqueo de sustitución de un Owner ya reclamado. Ninguna operación real. |
+| C · Catálogo y custodia | Las categorías globales se distinguen del catálogo oficial. Hay handlers de preparación/curación/refresh en aplicación, con API web de catálogo oficial no expuesta. BLOCKED_CONTRACT para fuente/versión, revisión y publicación autorizada desde navegador. El panel Owner de exportación queda sin rutas ni entradas activas. |
+| C · Exportación preparada | No se observó capacidad autenticada que declare formatos disponibles por usuario/membresía/tenant/sede; las rutas oficiales están condicionadas por configuración. BLOCKED_CONTRACT para exponer el panel. Estructura y comercial verifican tipo/tamaño y dependen de la constancia servida para integridad. Multipart verifica versión, orden, tamaño, SHA-256 de cada parte y SHA-256 completo. Tope frontend de 32 MiB multipart (servidor hasta 128 partes de 1 MiB); por encima queda pendiente una entrega streaming acotada. Payloads en memoria, transporte no-store y limpieza de URL blob. Reserva del UUID previo al POST, F5 recupera solo con GET del mismo UUID, cancelación/denegación conservan la solicitud. La entrega inactiva permanece bajo autorización privada del servidor. |
+| D · Release | Exportar, Backup y Retiro conservan ámbitos separados. Drenaje, snapshot final, legal holds, registro externo y ensayo restore permanecen pendientes de B7. |
+
+L1 85/85 focal (8 archivos de plataforma, exportación y transporte HTTP), recontrol final de autoridad/exportación 20/20 (2 archivos). Los casos incluyen flags off, ámbito ajeno, denegación al leer el manifiesto y una parte, cuerpo acotado sin Content-Length, expiración, corrupción, orden, SHA-256, cancelación por contexto y pérdida de acuse con F5. El primer build detectó tipos de Node ausentes en el proyecto frontend. El fixture usa la importación de prueba existente para Web Crypto.
+
+Chrome 158.0.8127.89 en HTTPS efímero de loopback con datos/HTTP sintéticos, cero escrituras. Comparación 1366×768 desde el comienzo del área principal hasta el primer resultado. Un GET de admisión y uno de directorio en cada acceso medido, antes y después. El paso atrás/adelante de la ficha reutilizó una sola lectura de detalle.
+
+| Directorio | Controles MF3→MF4 | Filas completas MF3→MF4 |
+| --- | ---: | ---: |
+| Boticas | 233→217 px | 5→5 |
+| Licencias | 226→210 px | 5→5 |
+| Propietarios | 226→210 px | 6→7 |
+
+PASS de reflow sin scroll horizontal global en 1366, 768, 390 y 320 px. A 320 px el directorio requiere scroll vertical para ver filas. PASS menú con Enter/Escape, retorno de foco y cierre al navegar, carga/vacío/503/403 y configuración Owner sin acciones ni solicitudes de exportación con flags off. Contraste medido 6,61:1 en la acción primaria; conformidad WCAG integral, impresión y rendimiento con API/PG no medidos.
+
+Build Node 24.18.1 / Vite 8.3.4, JS 267,96→268,78 kB gzip, CSS 15,26→15,31 kB. Persiste el aviso de tamaño del chunk principal. Build, ESLint y diff check PASS. Corte integral único en serie con --maxWorkers=1, 742 PASS, 2 FAIL, 0 SKIP en 71 archivos (410,98 s). PosPage.test.tsx:301 no observó «Elegir presentación» después de recuperar acceso. TenantOnboardingPage.test.tsx:79 no observó «Inicio de la sede» después de guardar los datos legales. Ambos casos completos pasaron 2/2 en recontrol focal con el candidato, 65 casos filtrados. Sin causa productiva demostrada, sin cambiar sus pruebas ni declarar integral PASS.
+
+E4 y L3 para el diferencial NOT_RUN. Flags off. Siguiente MF5 tras revisión del operador: bundle, densidad, N+1 de inventario, accesibilidad/impresión, lectura offline segura fuera del POS, conflicto incierto tras F5 y matriz de rutas. L3 consolidado en MF5 sobre el mismo SHA exacto de ambos workflows. B7 operativo y E5 separados. Producción NO-GO.

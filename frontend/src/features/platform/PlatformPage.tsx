@@ -42,11 +42,13 @@ function PlatformConsole({ http, userId, expiresAt, serverTime, admitted }: { ht
   const current = sections[area as keyof typeof sections]
   const inDirectory = ['home', 'businesses', 'owners', 'licenses'].includes(area)
   const selected = params.get('tenant')
-  const [drawer, setDrawer] = useState(Boolean(selected))
   const [task, setTask] = useState<Task | null>(null)
+  const [taskScope, setTaskScope] = useState<{ area: string; tenant: string | null } | null>(null)
   const [taskHidden, setTaskHidden] = useState(false)
-  const open = task !== null && !taskHidden
-  const detailOpen = drawer && inDirectory && Boolean(selected)
+  const taskInScope = taskScope?.area === area &&
+    (task === 'category' || task === 'create' || taskScope.tenant === selected)
+  const open = task !== null && taskInScope && !taskHidden
+  const detailOpen = !(task && taskInScope) && inDirectory && Boolean(selected) && params.get('ficha') !== 'oculta'
   const p = { ...usePlatformConsole(http, userId, expiresAt, area, admitted, detailOpen || open && (task === 'owner' || task === 'license'), detailOpen || open && task === 'owner'), serverTime }
   const [createDirty, setCreateDirty] = useState(false)
   const [createEpoch, setCreateEpoch] = useState(0)
@@ -57,10 +59,14 @@ function PlatformConsole({ http, userId, expiresAt, serverTime, admitted }: { ht
   const [status, setStatus] = useState<'trial' | 'active' | 'grace'>('active')
   const [categoryName, setCategoryName] = useState('')
 
-  function openTask(next: Task) { setTask(next); setTaskHidden(false); setDrawer(false) }
+  function openTask(next: Task) {
+    setTaskScope({ area, tenant: selected })
+    setTask(next)
+    setTaskHidden(false)
+  }
   function dismissCreate() { setTask(null); setTaskHidden(false); setCreateDirty(false); setCreateEpoch(value => value + 1) }
-  function created() { dismissCreate(); setDrawer(true) }
-  function operationRecovered() { setTask(null); setTaskHidden(false); setOwnerEmail(''); setTermMonths(''); setRevoking(false); setDrawer(true) }
+  function created() { dismissCreate() }
+  function operationRecovered() { setTask(null); setTaskHidden(false); setOwnerEmail(''); setTermMonths(''); setRevoking(false) }
   function categoryRecovered() { setTask(null); setTaskHidden(false); setCategoryName('') }
   function manage(next: 'owner' | 'license') {
     if (next === 'owner') {
@@ -73,7 +79,6 @@ function PlatformConsole({ http, userId, expiresAt, serverTime, admitted }: { ht
     }
     openTask(next)
   }
-  const select = (id: string) => { p.select(id); setDrawer(true) }
   const relevantError = <PlatformReadError error={p.error} failedAt={p.failedAt} fetching={p.busy} />
   const hydratedCategory = p.categoriesRead && p.categories.data && p.categories.data.length < 100
   const duplicate = p.categories.data?.some(row => categoryNameKey(row.name) === categoryNameKey(categoryName))
@@ -92,14 +97,14 @@ function PlatformConsole({ http, userId, expiresAt, serverTime, admitted }: { ht
     {(!open || task !== 'create') && <PlatformRecovery key={p.creationKey ?? 'creation'} p={p} kind="creation" recovered={created} />}
     {(!open || task !== 'owner' && task !== 'license') && <PlatformRecovery key={(p.pending ?? '') + p.tenantId} p={p} kind="operation" recovered={operationRecovered} />}
     {(!open || task !== 'category') && <PlatformRecovery key={p.categoryPending ?? 'category'} p={p} kind="category" recovered={categoryRecovered} />}
-    {task && taskHidden && (p.pending || p.creationKey || p.categoryPending) && <Button data-recovery-focus variant="secondary" disabled={p.busy} onClick={() => setTaskHidden(false)}>Mostrar la solicitud original</Button>}
+    {task && taskInScope && taskHidden && (p.pending || p.creationKey || p.categoryPending) && <Button data-recovery-focus variant="secondary" disabled={p.busy} onClick={() => setTaskHidden(false)}>Mostrar la solicitud original</Button>}
 
     {area === 'home' && <PlatformHome p={p} destination={next => platformDestination(params, area, next)} />}
-    {inDirectory && area !== 'home' && <PlatformTenantDirectory key={area} p={p} area={area} select={select} />}
+    {inDirectory && area !== 'home' && <PlatformTenantDirectory key={area} p={p} area={area} select={p.select} />}
     {area === 'catalog' && <PlatformCategories p={p} create={() => openTask('category')} />}
     {area === 'account' && <PlatformAccount expiresAt={expiresAt} />}
     {!current && <Notice>Selecciona un área desde el menú de plataforma.</Notice>}
-    <PlatformTenantDetails p={p} open={detailOpen} close={() => setDrawer(false)} manage={manage} />
+    <PlatformTenantDetails p={p} open={detailOpen} close={p.closeDetails} manage={manage} />
 
     <Modal open={open && task === 'create'} wide title="Nueva botica" onClose={dismissCreate} onRecoveryClose={() => setTaskHidden(true)} dirty={createDirty} busy={p.busy} recovery={Boolean(p.creationKey)}>
       {relevantError}<PlatformRecovery p={p} kind="creation" recovered={created} />

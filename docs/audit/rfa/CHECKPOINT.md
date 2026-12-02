@@ -2,6 +2,17 @@
 
 ## Ejecución activa
 
+- Base f96bdd2369cf56d62991ab3c0c71e29fd33a37d5, rama ci/postgres-diagnostics-8bc6b4c. Plan local del operador preservado. Protocolo v1.2.
+- **MF4 implementado · validación integral BLOCKED**. [RUN-61](VALIDATION.md#run-61--mf4--plataforma-saas).
+- Consola, licencias, Gmail, historial, categorías y preparación de exportación Owner sin ruta expuesta.
+- Build/lint/diff PASS. L1 85/85 + 20/20. Chrome HTTPS sintético PASS. Suite final 742 PASS, 2 FAIL, 0 SKIP; POS y alta inicial 2/2 en recontrol focal.
+- BLOCKED_CONTRACT catálogo oficial y señal autenticada de exportación. E4/L3 nuevos NOT_RUN, B7 y E5 pendientes. Flags off. Producción NO-GO.
+- Siguiente: Revisar MF4. En MF5 reproducir POS tras revocación con espera del acceso y alta legal→sede con fronteras observables, y consolidar L3 sobre el SHA final exacto.
+
+## Referencias anteriores
+
+### MF3 integrado (RUN-60)
+
 - Base 9c6c50fd0fd721f0f21a3325b6db64d0f3b57a77, rama ci/postgres-diagnostics-8bc6b4c. Plan local del operador preservado. Protocolo v1.2.
 - **MF3_CANDIDATO_INTEGRADO**. A–D cerrados localmente. [RUN-60](VALIDATION.md#run-60--mf3--inteligencia-operativa).
 - Inicio/Reportes, Comisiones, Notificaciones, Auditoría y Contingencia. Cambios de frontend y evidencia local.
@@ -9,7 +20,6 @@
 - E4/L3 nuevos NOT_RUN. Densidad de algunos directorios, lectura offline autorizada fuera del POS, deuda MF2, B7 y E5 pendientes. Flags off. Producción NO-GO.
 - Siguiente: Revisar el diferencial de MF3 y continuar con MF4 tras autorización. Mantener L3 consolidado para MF5 sobre el mismo SHA de ambos workflows.
 
-## Referencias anteriores
 
 ### MF2 integrado (RUN-59)
 

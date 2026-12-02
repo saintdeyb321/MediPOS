@@ -10,6 +10,39 @@ export class ApiError extends Error {
     super(code); this.name = 'ApiError'; this.status = status; this.code = code; this.traceId = traceId; this.outcomeUnknown = outcomeUnknown; this.retryAfterSeconds = retryAfterSeconds
   }
 }
+type BinaryResponse = { mediaType: 'application/zip' | 'application/octet-stream' | 'application/json'; maxBytes: number }
+
+async function boundedBytes(response: Response, limit: BinaryResponse, signal: AbortSignal) {
+  const mediaType = response.headers.get('Content-Type')?.split(';')[0]?.trim().toLowerCase()
+  const length = response.headers.get('Content-Length')
+  if (mediaType !== limit.mediaType || !response.body ||
+    length !== null && (!/^\d+$/.test(length) || Number(length) < 1 || Number(length) > limit.maxBytes)) {
+    void response.body?.cancel().catch(() => undefined)
+    throw new Error('binary response')
+  }
+  const reader = response.body.getReader()
+  try {
+    const bytes = new Uint8Array(length === null ? limit.maxBytes : Number(length))
+    let used = 0
+    for (;;) {
+      signal.throwIfAborted()
+      const { done, value } = await reader.read()
+      if (done) break
+      if (value.length > bytes.length - used) throw new Error('binary response limit')
+      bytes.set(value, used)
+      used += value.length
+    }
+    signal.throwIfAborted()
+    if (!used || length !== null && used !== Number(length)) throw new Error('binary response size')
+    return bytes.subarray(0, used)
+  } catch (error) {
+    void reader.cancel().catch(() => undefined)
+    throw error
+  } finally {
+    reader.releaseLock()
+  }
+}
+
 export type UnauthorizedListener = () => void
 export class HttpClient {
   private readonly listeners = new Set<UnauthorizedListener>()
@@ -53,13 +86,16 @@ export class HttpClient {
     this.listeners.add(listener)
     return () => { this.listeners.delete(listener) }
   }
-  async request(path: string, options: { method?: 'GET' | 'POST' | 'PUT'; body?: unknown; xlsxBody?: Blob; signal?: AbortSignal; exactNumbers?: boolean; responseType?: 'blob'; timeoutMs?: number; idempotencyKey?: string; intention?: { id: string; branchId: string } } = {}): Promise<unknown> {
+  async request(path: string, options: { method?: 'GET' | 'POST' | 'PUT'; body?: unknown; xlsxBody?: Blob; signal?: AbortSignal; exactNumbers?: boolean; responseType?: 'blob'; binary?: BinaryResponse; timeoutMs?: number; idempotencyKey?: string; intention?: { id: string; branchId: string } } = {}): Promise<unknown> {
     // Deliberately relative-only: production uses a single HTTPS origin, not a configurable API host.
     if (!/^\/(api|auth|platform)\//.test(path) || path.includes('\\') || /[\r\n]/.test(path)) throw new ApiError(0, 'client.invalid_path')
     if (window.location.protocol !== 'https:') throw new ApiError(0, 'client.https_required')
     const url = new URL(path, window.location.origin)
     if (url.origin !== window.location.origin || !/^\/(api|auth|platform)\//.test(url.pathname)) throw new ApiError(0, 'client.invalid_path')
     const method = options.method ?? 'GET'
+    const binary = options.binary
+    if (binary && (options.responseType || !Number.isSafeInteger(binary.maxBytes) || binary.maxBytes < 1 || binary.maxBytes > 8 * 1024 * 1024 ||
+      !['application/zip', 'application/octet-stream', 'application/json'].includes(binary.mediaType))) throw new ApiError(0, 'client.invalid_request')
     if (options.idempotencyKey !== undefined && (method !== 'POST' || !['/platform/tenants', '/platform/tenants/with-owner'].includes(path) ||
       !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(options.idempotencyKey) ||
       options.idempotencyKey === '00000000-0000-0000-0000-000000000000')) throw new ApiError(0, 'client.invalid_request')
@@ -76,7 +112,7 @@ export class HttpClient {
     let sent = false
     let release: (() => void) | undefined
     try {
-      const headers = new Headers({ Accept: options.responseType === 'blob' ? 'application/pdf, application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/problem+json' : 'application/json' })
+      const headers = new Headers({ Accept: binary ? binary.mediaType + ', application/problem+json' : options.responseType === 'blob' ? 'application/pdf, application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/problem+json' : 'application/json' })
       if (options.idempotencyKey !== undefined) headers.set('Idempotency-Key', options.idempotencyKey)
       if (options.intention) { headers.set('Idempotency-Key', options.intention.id); headers.set('X-MediPOS-Branch', options.intention.branchId) }
       if (method !== 'GET') {
@@ -104,6 +140,7 @@ export class HttpClient {
       const retryAfter = delay && /^\d{1,4}$/.test(delay) ? Number(delay) : undefined
       let data: unknown
       try {
+        if (response.ok && binary) return await boundedBytes(response, binary, signal)
         if (response.ok && options.responseType === 'blob') {
           const type = response.headers.get('Content-Type')?.split(';')[0]?.trim().toLowerCase()
           if (type !== 'application/pdf' && type !== 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet') throw new Error('media')

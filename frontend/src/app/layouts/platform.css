@@ -30,6 +30,10 @@
 .platform-category-icon { width: 40px; height: 40px; display: inline-grid; place-items: center; border-radius: var(--radius-md); color: var(--primary); background: var(--primary-soft); }
 .platform-profile { max-width: 760px; }
 .platform-profile .platform-account-actions { align-items: center; }
+.platform-console > .page-heading + .platform-directory { margin-block-start: var(--space-2); }
+.platform-directory .data-section-content { padding-block-start: 0; }
+.platform-directory .data-section-toolbar { padding-block: var(--space-1); }
+.platform-directory .platform-filters > label { display: grid; gap: var(--space-1); min-inline-size: 0; }
 .platform-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 12px 20px; }
 .platform-filters label:has(input[type='checkbox']) { display: flex; gap: 8px; align-items: center; align-self: center; }
 .platform-read-error { display: grid; justify-items: start; gap: 8px; }

@@ -1,3 +1,4 @@
+import { refocus } from '../../test/refocus'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { focusManager } from '@tanstack/react-query'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -14,13 +15,17 @@ const time = '2026-10-17T12:00:00Z'
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 function Location() { return <output data-testid="location">{useLocation().search}</output> }
 function mount(query = '') {
-  const state = { admission: 200 }
+  const state = { admission: 200, userId: id(1), listFailure: 0, initialList: null as Promise<void> | null }
   const tenant = { tenantId: id(2), tradingName: 'Synthetic admission regression', createdAt: time, administration: null }
   const fetcher = vi.fn<typeof fetch>().mockImplementation(async (path, init) => {
     if (init?.method !== 'GET') throw new Error('This read-only regression must never write')
-    if (path === '/auth/me') return json({ userId: id(1) })
+    if (path === '/auth/me') return json({ userId: state.userId })
     if (path === '/platform/session') return state.admission === 200 ? json({ allowed: true }) : json({ code: state.admission === 429 ? 'platform.rate_limited' : 'access.platform_denied' }, state.admission)
-    if (String(path).startsWith('/platform/tenants?')) return json({ items: [tenant], nextAfterTenantId: null })
+    if (String(path).startsWith('/platform/tenants?')) {
+      if (state.initialList) await state.initialList
+      if (state.listFailure) return json({ code: 'auth.session_required' }, state.listFailure)
+      return json({ items: [tenant], nextAfterTenantId: null })
+    }
     if (path === `/platform/tenants/${id(2)}/details`) return json({ tenant, license: { tenantId: id(2), licenseId: id(3), status: 'trial', startsAt: time, expiresAt: '2026-11-16T12:00:00Z', maxBranches: 2 }, initialOwnerUserId: null })
     if (path === `/platform/tenants/${id(2)}/initial-owner`) return json({ invitation: null })
     return json({ code: 'unit.not_found' }, 404)
@@ -78,4 +83,30 @@ it('still revalidates authority periodically and blocks the console on a real 40
   await screen.findByText(/Esta cuenta no tiene autoridad de plataforma/)
   expect(screen.queryByRole('button', { name: 'Nueva botica' })).not.toBeInTheDocument()
   await waitFor(() => expect(app.admissions()).toBe(2))
+})
+
+it('withdraws cached administrative rows when a directory refresh returns 401', async () => {
+  const app = mount('?area=businesses')
+  await screen.findByRole('rowheader', { name: 'Synthetic admission regression' })
+  app.state.listFailure = 401
+  await refocus(61_000)
+  await waitFor(() => expect(screen.queryByRole('rowheader', { name: 'Synthetic admission regression' })).not.toBeInTheDocument())
+  await waitFor(() => expect(app.lists()).toBe(2))
+  expect(screen.queryByRole('button', { name: 'Nueva botica' })).not.toBeInTheDocument()
+})
+
+it('cancels the prior administrator directory when the Google session changes', async () => {
+  const app = mount('?area=businesses')
+  let release!: () => void
+  app.state.initialList = new Promise<void>(resolve => { release = resolve })
+  await waitFor(() => expect(app.lists()).toBe(1))
+  const first = app.fetcher.mock.calls.find(([path]) => String(path).startsWith('/platform/tenants?'))![1]!.signal!
+  app.state.userId = id(11)
+  app.state.admission = 403
+  await refocus()
+  await waitFor(() => expect(first.aborted).toBe(true))
+  release()
+  await screen.findByText(/Esta cuenta no tiene autoridad de plataforma/)
+  expect(screen.queryByText('Synthetic admission regression')).not.toBeInTheDocument()
+  expect(app.lists()).toBe(1)
 })
