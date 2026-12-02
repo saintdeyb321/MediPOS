@@ -90,7 +90,7 @@ function PosWorkspace() {
     try { setLines(addSelection(lines, selection)); setMessage(`${selection.product.name} agregado al carrito.`) }
     catch (error) { setMessage(error instanceof Error ? error.message : 'Revisa el carrito antes de agregar.') }
   }
-  return <OfflinePosFallback error={!legacy && !cash.uncertain && !closingCash ? cash.query.error : null}
+  return <OfflinePosFallback embedded error={!legacy && !cash.uncertain && !closingCash ? cash.query.error : null}
     userId={w.session.userId} membershipId={w.access.membershipId} onQueued={() => setCart(emptyCart)} retry={() => void refetchCash()} fallback={
     <section className="pos-workbench" aria-label="Venta en sucursal">
       {isUuid(originalLegacySale) && <Link to={w.base + '/ventas?sale=' + originalLegacySale + '&confirmPending=1'}>

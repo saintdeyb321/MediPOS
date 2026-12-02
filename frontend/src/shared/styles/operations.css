@@ -84,6 +84,13 @@
 .import-body > :is(form, .form-field) { inline-size: min(100%, 30rem); }
 .import-body > .button, .offline-task > .button { justify-self: start; }
 .report-result { grid-template-columns: minmax(0, 1fr); }
+.report-summary-line { display: flex; gap: var(--space-2) var(--space-3); align-items: baseline; flex-wrap: wrap; }
+.report-money { white-space: nowrap; }
+@media (min-width: 1120px) {
+  .notification-inbox { display: grid; grid-template-columns: max-content minmax(0, 1fr); }
+  .notification-inbox .data-section-tabs { display: flex; align-items: center; border-block-end: 0; }
+  .notification-inbox :is(.data-section-content, .data-section-footer) { grid-column: 1 / -1; }
+}
 .report-result > details { min-inline-size: 0; }
 .team-directory .page-toolbar-fields { flex: 0 1 25rem; }
 .operations > .page-heading + .team-directory { margin-top: var(--space-3); }
@@ -126,7 +133,14 @@
 .operations .operation-timeline { padding-left: var(--space-4); }
 .operation-timeline li { padding-block: var(--space-3); border-bottom: 1px solid var(--border); }
 .contingency-workspace { max-width: var(--content-width); padding: var(--space-6); margin: auto; }
+section.contingency-workspace { padding: 0; }
+.offline-catalog-list { display: grid; gap: var(--space-3); }
+.offline-catalog-list:empty { display: none; }
+.offline-catalog-list .button { margin-block-start: var(--space-2); margin-inline-end: var(--space-2); }
+@media (max-width: 740px) { main.contingency-workspace { padding: var(--space-3); } }
 .report-filter-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: var(--space-4); align-items: end; }
+.audit-filter-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), max-content)); gap: var(--space-3); align-items: end; }
+.audit-directory .data-section-content > .data-caption { margin-block-end: var(--space-2); }
 .report-filter-fields select { width: 100%; border-radius: var(--radius-md); }
 .filter-bar select { flex: 1; min-width: 0; }
 .technical-details { display: grid; gap: var(--space-2); }

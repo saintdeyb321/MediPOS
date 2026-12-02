@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { HardDriveDownload } from 'lucide-react'
+import { EditorLayout } from '../../shared/ui/EditorLayout'
+import { FormFooter } from '../../shared/ui/FormLayout'
+import { Badge } from '../../shared/ui/Badge'
 import { DataSection } from '../../shared/ui/DataSection'
 import { DateText } from '../../shared/ui/DateText'
 import { PageHeader } from '../../shared/ui/PageHeader'
@@ -19,10 +22,14 @@ import type { OfflineLease, OutboxRow } from './storage'
 import { offlineAmounts, queueOfflineSale, queuePosOfflineSale, synchronizeOutbox } from './workflow'
 import type { OfflineCartLine } from './workflow'
 import { OutboxTable } from './OfflinePage'
+import { useOnlineStatus } from './useOnlineStatus'
+import '../../shared/styles/operations.css'
 
 type PosScope = { tenantId: string; branchId: string; userId?: string; membershipId?: string }
-export function ContingencyPage({ posScope, onQueued }: { posScope?: PosScope; onQueued?: () => void } = {}) {
+export function ContingencyPage({ posScope, onQueued, embedded = false }: { posScope?: PosScope; onQueued?: () => void; embedded?: boolean } = {}) {
   const { http, service } = useRuntime()
+  const online = useOnlineStatus()
+  const Container = embedded ? 'section' : 'main'
   const { tenantId, branchId, userId, membershipId } = posScope ?? {}
   const integrated = posOfflineEnabled()
   const submit = useRef<AbortController | null>(null)
@@ -106,17 +113,25 @@ export function ContingencyPage({ posScope, onQueued }: { posScope?: PosScope; o
     try { pendingOnline = localStorage.getItem(key) !== null || localStorage.getItem(legacyConfirmationKey(key)) !== null }
     catch { pendingOnline = true }
   }
-  return <main className="operations contingency-workspace"><PageHeader title={posScope ? 'Punto de venta sin conexión' : 'POS de contingencia'} icon={HardDriveDownload} eyebrow="" />
+  return <Container className="operations contingency-workspace"><PageHeader title={posScope ? 'Punto de venta sin conexión' : 'POS de contingencia'} icon={HardDriveDownload} eyebrow="" />
+    <div className="section-heading" role="status">
+      <Badge tone={online ? 'info' : 'warning'}>{online ? 'Red detectada · confirmación pendiente del servidor' : 'Sin conexión de red'}</Badge>
+      {lease && <span>Preparación hasta <DateText value={new Date(lease.expiresAt).toISOString()} /></span>}
+    </div>
     {pendingOnline && <Notice tone="warning">Cobro original por conciliar. Reconecta antes de guardar otra venta.</Notice>}
-    {lease && <Notice tone="warning">Las ventas quedan pendientes en este navegador. El servidor verifica permisos, caja y existencias al sincronizar.</Notice>}
+    {lease && <Notice tone="warning">Las ventas guardadas aquí quedan pendientes. El servidor verifica permisos, caja y existencias al sincronizar. El registro local no es un comprobante fiscal.</Notice>}
     {!ready && <p role="status">Leyendo preparación local…</p>}{error && <p role="alert">{error}</p>}
     {ready && !lease && <DataSection><EmptyState title="No hay una preparación vigente"
       description={posScope ? "Reconecta, verifica tu cuenta y abre tu caja para que el POS prepare la contingencia." : "Ingresa con Google, abre tu caja y prepara la contingencia en la sucursal."}
       action={<Link to="/" className="button primary">Ingresar con conexión</Link>} /></DataSection>}
-    {lease && <><Panel><div className="operation-body"><h2>{lease.tenantName} · {lease.branchName}</h2><p>Vence <DateText value={new Date(lease.expiresAt).toISOString()} />. Catálogo preparado <DateText value={new Date(lease.preparedAt).toISOString()} />. Los precios y las cantidades reflejan esa descarga.</p>{!posScope && <Link to={`/boticas/${lease.tenantId}/sucursales/${lease.branchId}/sincronizacion`}>Volver a sincronización</Link>}<Button variant="quiet" onClick={() => { void offlineStorage.lock().then(() => { setLease(null); setItems([]); setRows([]); setLines([]) }) }}>Bloquear contingencia local</Button></div></Panel>
-      <Panel><div className="operation-body"><TextField label="Buscar en catálogo descargado" value={query} onChange={event => setQuery(event.target.value)} />
+    {lease && <><Panel><div className="operation-body"><h2>{lease.tenantName} · {lease.branchName}</h2><p>Catálogo preparado <DateText value={new Date(lease.preparedAt).toISOString()} />. Los precios y las cantidades reflejan esa descarga.</p>{!posScope && <Link to={`/boticas/${lease.tenantId}/sucursales/${lease.branchId}/sincronizacion`}>Volver a sincronización</Link>}<Button variant="quiet" disabled={busy} onClick={() => { void offlineStorage.lock().then(() => { setLease(null); setItems([]); setRows([]); setLines([]) }) }}>Bloquear contingencia local</Button></div></Panel>
+      <EditorLayout summary={<Panel><div className="operation-body"><h2>Carrito local de contingencia</h2>{!lines.length && <p>Agrega una presentación del catálogo descargado.</p>}{lines.map((line, index) => <section key={line.item.businessProductId + '/' + line.unitId + '/' + (line.priceKind ?? 'retail')}><p>{line.item.product?.name} · {line.item.product?.units.find(unit => unit.productUnitId === line.unitId)?.name}</p><TextField label={`Cantidad ${index + 1}`} value={line.quantity} inputMode="decimal" disabled={busy} onChange={event => { setReviewed(false); setLines(current => current.map((row, i) => i === index ? { ...row, quantity: event.target.value } : row)) }} /><Button variant="quiet" disabled={busy} onClick={() => { setReviewed(false); setLines(current => current.filter((_, i) => i !== index)) }}>Quitar línea {index + 1}</Button></section>)}
+        {invalid && <p role="alert">{invalid}</p>}{total && <p>Total provisional: S/ {total}</p>}<label>Medio declarado<select value={method} disabled={busy} onChange={event => { setMethod(event.target.value); setReviewed(false) }}>{[['cash', 'Efectivo'], ['yape', 'Yape'], ['plin', 'Plin'], ['card', 'Tarjeta'], ['transfer', 'Transferencia']].map(([v, label]) => <option key={v} value={v}>{label}</option>)}</select></label>
+        <TextField label="Importe declarado, sin procesamiento externo" value={payment} disabled={busy} inputMode="decimal" onChange={event => { setPayment(event.target.value); setReviewed(false) }} /><label><input type="checkbox" disabled={busy} checked={reviewed} onChange={event => setReviewed(event.target.checked)} /> Revisé el importe y autorizo guardar este evento pendiente y sincronizarlo al recuperar conexión con esta misma cuenta verificada. No es una confirmación del servidor.</label><FormFooter><Button disabled={busy || pendingOnline || !reviewed || !total || Boolean(invalid)} onClick={() => void queue()}>Guardar una vez en outbox local</Button></FormFooter>
+      </div></Panel>}>
+      <Panel><div className="operation-body offline-catalog"><h2>Catálogo descargado</h2><TextField label="Buscar en catálogo descargado" value={query} onChange={event => setQuery(event.target.value)} />
         {query.trim().length >= 2 && !matches.length && <p>No hay coincidencias en el catálogo descargado.</p>}
-        {matches.map(item => <section key={item.businessProductId}><h3>{item.product?.name}</h3><p>{item.product?.medicine?.activeIngredients.join(' + ')} · {item.product?.medicine?.normalizedStrength} · {item.product?.medicine?.dosageForm}</p><p>Precio por unidad base: S/ {decimalLabel(item.product!.retailPrice, 2)} · stock orientativo base: {item.stock && decimalLabel(item.stock.sellableStockBase)}</p>
+        <div className="offline-catalog-list">{matches.map(item => <section className="workflow-context" key={item.businessProductId}><h3>{item.product?.name}</h3>{item.product?.medicine && <p>{item.product.medicine.activeIngredients.join(' + ')} · {item.product.medicine.normalizedStrength} · {item.product.medicine.dosageForm}</p>}<p>Precio por unidad base: S/ {decimalLabel(item.product!.retailPrice, 2)} · stock orientativo base: {item.stock && decimalLabel(item.stock.sellableStockBase)}</p>
           {item.product?.units.filter(unit => unit.isActive).flatMap(unit => (lease.catalogVersion === 2 ? ['retail', 'wholesale'] as const : ['retail'] as const).flatMap(priceKind => {
             const price = priceFor(priceKind, lease.catalogVersion === 2 ? unit.presentationPrice : undefined, unit.conversionToBase,
               priceKind === 'retail' ? item.product!.retailPrice : item.product!.wholesalePrice)
@@ -126,11 +141,9 @@ export function ContingencyPage({ posScope, onQueued }: { posScope?: PosScope; o
               onClick={() => { setReviewed(false); setLines(current => [...current, { item, unitId: unit.productUnitId, quantity: '1', priceKind }]) }}>
               {unit.name}{lease.catalogVersion === 2 && ` · ${priceKind === 'retail' ? 'minorista' : 'mayorista'} · S/ ${decimalLabel(price.amount)} / ${price.review ? 'presentación' : 'base'}`}
             </Button>
-          }))}</section>)}
+          }))}</section>)}</div>
       </div></Panel>
-      <Panel><div className="operation-body"><h2>Carrito local de contingencia</h2>{lines.map((line, index) => <section key={line.item.businessProductId + '/' + line.unitId + '/' + (line.priceKind ?? 'retail')}><p>{line.item.product?.name} · {line.item.product?.units.find(unit => unit.productUnitId === line.unitId)?.name}</p><TextField label={`Cantidad ${index + 1}`} value={line.quantity} inputMode="decimal" disabled={busy} onChange={event => { setReviewed(false); setLines(current => current.map((row, i) => i === index ? { ...row, quantity: event.target.value } : row)) }} /><Button variant="quiet" disabled={busy} onClick={() => { setReviewed(false); setLines(current => current.filter((_, i) => i !== index)) }}>Quitar línea {index + 1}</Button></section>)}
-        {invalid && <p role="alert">{invalid}</p>}{total && <p>Total provisional: S/ {total}</p>}<label>Medio declarado<select value={method} disabled={busy} onChange={event => { setMethod(event.target.value); setReviewed(false) }}>{[['cash', 'Efectivo'], ['yape', 'Yape'], ['plin', 'Plin'], ['card', 'Tarjeta'], ['transfer', 'Transferencia']].map(([v, label]) => <option key={v} value={v}>{label}</option>)}</select></label>
-        <TextField label="Importe declarado, sin procesamiento externo" value={payment} disabled={busy} inputMode="decimal" onChange={event => { setPayment(event.target.value); setReviewed(false) }} /><label><input type="checkbox" disabled={busy} checked={reviewed} onChange={event => setReviewed(event.target.checked)} /> Revisé el importe y autorizo guardar este evento pendiente y sincronizarlo al recuperar conexión con esta misma cuenta verificada. No es una confirmación del servidor.</label><Button disabled={busy || pendingOnline || !reviewed || !total || Boolean(invalid)} onClick={() => void queue()}>Guardar una vez en outbox local</Button>
-      </div></Panel><Panel><OutboxTable rows={rows} /></Panel></>}
-  </main>
+      </EditorLayout>
+      <DataSection tabs={<h2>Cola de esta cuenta y sucursal</h2>}><OutboxTable rows={rows} /></DataSection></>}
+  </Container>
 }

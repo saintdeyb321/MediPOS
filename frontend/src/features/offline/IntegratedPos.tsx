@@ -3,8 +3,8 @@ import { useLocation } from 'react-router'
 import { ContingencyPage } from './ContingencyPage'
 import { offlinePosPath } from './integratedPosControls'
 
-export function OfflinePosFallback({ error, retry, userId, membershipId, fallback, onQueued }: {
-  error: unknown; retry: () => void; userId?: string; membershipId?: string; fallback: React.ReactNode; onQueued?: () => void
+export function OfflinePosFallback({ error, retry, userId, membershipId, fallback, onQueued, embedded = false }: {
+  error: unknown; retry: () => void; userId?: string; membershipId?: string; fallback: React.ReactNode; onQueued?: () => void; embedded?: boolean
 }) {
   const { pathname, search } = useLocation()
   const scope = offlinePosPath(pathname, search, error)
@@ -19,6 +19,6 @@ export function OfflinePosFallback({ error, retry, userId, membershipId, fallbac
   }, [active])
   return scope
     ? <ContingencyPage key={[scope.tenantId, scope.branchId, userId, membershipId].join('/')}
-        posScope={{ ...scope, userId, membershipId }} onQueued={onQueued} />
+        posScope={{ ...scope, userId, membershipId }} onQueued={onQueued} embedded={embedded} />
     : fallback
 }

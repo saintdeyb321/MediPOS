@@ -7,6 +7,7 @@ import { AppRoutes } from '../../app/router/routes'
 import { checkoutStorageKey } from '../../shared/api/posOffline'
 import { ApiError, HttpClient } from '../../shared/api/http'
 import { createMediPosService, WorkspaceContext } from '../access'
+import { OfflinePosFallback } from './IntegratedPos'
 import { offlinePosPath, useAutomaticPosPreparation } from './integratedPosControls'
 import { offlineStorage } from './storage'
 import { id, item, lease } from './offline.test.support'
@@ -18,7 +19,7 @@ beforeEach(() => {
   vi.stubEnv('VITE_MB03_POS_OFFLINE', 'true')
   vi.stubEnv('VITE_MB02_DIRECT_POSTING', 'true')
   vi.stubGlobal('indexedDB', new IDBFactory())
-  vi.stubGlobal('navigator', Object.assign(Object.create(navigator), {
+  vi.stubGlobal('navigator', Object.assign(Object.create(navigator, { onLine: { configurable: true, get: () => true } }), {
     locks: { request: async (_: string, _options: unknown, run: (lock: object) => Promise<unknown>) => run({}) },
   }))
 })
@@ -77,6 +78,27 @@ it('loads POS on the original route, stores only a confirmed intent, and recover
   mount('/boticas/' + id(2) + '/sucursales/' + id(99) + '/ventas')
   await screen.findByText('No hay una preparación vigente')
   expect(screen.queryByText('Unit branch')).toBeNull()
+})
+
+it('keeps a single main landmark when the POS falls back inside the workspace', async () => {
+  const l = lease()
+  await offlineStorage.prepare(l, [item()], true)
+  const app = runtime()
+  render(<RuntimeProvider runtime={app}>
+    <MemoryRouter initialEntries={[path + '/ventas']}><main>
+      <OfflinePosFallback embedded error={new ApiError(0, 'client.network_error')} retry={() => {}} fallback={null} />
+    </main></MemoryRouter>
+  </RuntimeProvider>)
+  await screen.findByRole('textbox', { name: 'Buscar en catálogo descargado' })
+  expect(screen.getAllByRole('main')).toHaveLength(1)
+  expect(screen.getAllByRole('heading', { level: 1, name: 'Punto de venta sin conexión' })).toHaveLength(1)
+  expect(screen.getByText(/Red detectada/)).toBeInTheDocument()
+  const network = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+  try {
+    fireEvent(window, new Event('offline'))
+    expect(screen.getByText('Sin conexión de red')).toBeInTheDocument()
+  } finally { network.mockRestore() }
+  expect(await offlineStorage.outbox(l)).toHaveLength(0)
 })
 
 it('keeps the original online intention and rejects an explicit 403 without adding an event', async () => {

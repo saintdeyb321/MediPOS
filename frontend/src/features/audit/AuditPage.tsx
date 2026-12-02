@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { ApiErrorState, useRuntime, useWorkspace } from '../access'
 import { ApiError } from '../../shared/api/http'
-import { scopedKey } from '../../shared/api/contracts'
+import { dateOnly, scopedKey } from '../../shared/api/contracts'
 import { Button } from '../../shared/ui/Button'
 import { TextField } from '../../shared/ui/TextField'
 import { ShieldCheck } from 'lucide-react'
@@ -10,29 +10,93 @@ import { DataSection } from '../../shared/ui/DataSection'
 import { PageHeader } from '../../shared/ui/PageHeader'
 import { PageControls } from '../../shared/ui/PageControls'
 import { Panel } from '../../shared/ui/Panel'
+import { EmptyState } from '../../shared/ui/States'
 import { Drawer } from '../../shared/ui/Modal'
 import { DateText } from '../../shared/ui/DateText'
 import { InlineHelp } from '../../shared/ui/FormLayout'
 import { auditApi, validPeriod } from './api'
 import type { AuditFilters } from './api'
 import '../../shared/styles/operations.css'
-type AuditRow = Awaited<ReturnType<ReturnType<typeof auditApi>['list']>>[number]
 
 export function AuditPage() {
   const w = useWorkspace()
   if (w.access.role !== 'owner') return <Panel role="alert"><h1>Esta sección requiere otro acceso</h1><p>Auditoría requiere Owner.</p></Panel>
   return <AuditWorkspace key={`${w.session.userId}/${w.access.membershipId}/${w.tenantId}/${w.branchId}`} />
 }
+const limaClock = new Intl.DateTimeFormat('sv-SE', {
+  timeZone: 'America/Lima', year: 'numeric', month: '2-digit', day: '2-digit',
+  hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+})
+function limaMinute(value: number) {
+  return Number.isFinite(value) ? limaClock.format(value).replace(' ', 'T') : ''
+}
+function fromLima(input: string) {
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(input)) return ''
+  try { dateOnly(input.slice(0, 10)) } catch { return '' }
+  // Audit records use modern Lima time (UTC-05:00). Reject unrepresentable local times.
+  const instant = Date.parse(input + ':00-05:00')
+  return limaMinute(instant) === input ? new Date(instant).toISOString().replace('.000Z', 'Z') : ''
+}
+
 function AuditWorkspace() {
-  const w = useWorkspace(); const { http } = useRuntime()
-  const [draft, setDraft] = useState(() => { const end = new Date(); return { from: new Date(end.getTime() - 86400000).toISOString().slice(0, 16), to: end.toISOString().slice(0, 16), entityId: '' } })
-  const filters = (): AuditFilters => ({ fromUtc: draft.from + ':00Z', toUtc: draft.to + ':00Z', entityId: draft.entityId.trim(), offset: 0 })
+  const w = useWorkspace()
+  const { http } = useRuntime()
+  const [draft, setDraft] = useState(() => {
+    const end = Math.ceil(Date.parse(w.access.evaluatedAtUtc) / 60_000) * 60_000
+    return { from: limaMinute(end - 86400000), to: limaMinute(end), entityId: '' }
+  })
+  const filters: AuditFilters = { fromUtc: fromLima(draft.from), toUtc: fromLima(draft.to), entityId: draft.entityId.trim(), offset: 0 }
   const [applied, setApplied] = useState(filters)
-  const [selected, setSelected] = useState<AuditRow | null>(null)
-  const query = useQuery({ queryKey: scopedKey(w, 'audit', w.session.userId, w.access.membershipId, applied), queryFn: ({ signal }) => { if (!http) throw new ApiError(0, 'client.https_required'); return auditApi(http).list(w, applied, signal) }, enabled: Boolean(http), retry: false, refetchOnWindowFocus: true })
+  const [selectedId, setSelected] = useState<string | null>(null)
+  const query = useQuery({
+    queryKey: scopedKey(w, 'audit', w.session.userId, w.session.expiresAtUtc, w.access.membershipId, applied),
+    queryFn: ({ signal }) => {
+      if (!http) throw new ApiError(0, 'client.https_required')
+      return auditApi(http).list(w, applied, signal)
+    },
+    enabled: Boolean(http) && validPeriod(applied), retry: false, refetchOnWindowFocus: true,
+  })
   const rows = query.isSuccess && !query.isFetching ? query.data : null
-  return <div className="operations"><PageHeader title="Auditoría" eyebrow="" icon={ShieldCheck} /><DataSection toolbar={<form className="data-filter-form" onSubmit={e => { e.preventDefault(); if (validPeriod(filters())) { setApplied(filters()); if (JSON.stringify(filters()) === JSON.stringify(applied)) void query.refetch() } }}>
-    <div className="report-filter-fields"><TextField label="Desde UTC" type="datetime-local" required value={draft.from} onChange={e => setDraft({ ...draft, from: e.target.value })} /><TextField label="Hasta UTC" type="datetime-local" required value={draft.to} onChange={e => setDraft({ ...draft, to: e.target.value })} /></div><InlineHelp title="Filtrar una entidad con su identificador"><TextField label="Identificador de entidad (opcional)" value={draft.entityId} onChange={e => setDraft({ ...draft, entityId: e.target.value })} /></InlineHelp><p>Estos filtros técnicos representan UTC. Intervalo mayor que cero y máximo 31 días; los resultados se muestran en Lima.</p><Button type="submit" disabled={!http || !validPeriod(filters()) || query.isFetching}>Consultar historial</Button>
-  </form>} footer={<PageControls offset={applied.offset} count={query.isError ? undefined : rows?.length} busy={query.isFetching} change={offset => setApplied({ ...applied, offset })} />}>{query.isFetching && <p role="status">Consultando auditoría…</p>}{query.isError && <ApiErrorState error={query.error} retry={() => void query.refetch()} />}{rows && (!rows.length ? <p>No hay registros en esta página.</p> : <div className="operation-table" role="region" aria-label="Tabla de eventos de auditoría" tabIndex={0}><table><thead><tr>{['Fecha · Lima', 'Acción', 'Tipo', 'Detalle'].map(name => <th scope="col" key={name}>{name}</th>)}</tr></thead><tbody>{rows.map(row => <tr key={row.auditId}><td><DateText value={row.occurredAt} /></td><td>{row.action}</td><td>{row.entityType}</td><td><Button variant="quiet" onClick={() => setSelected(row)}>Ver evento</Button></td></tr>)}</tbody></table></div>)}
-  </DataSection><Drawer open={selected !== null} title="Detalle del evento de auditoría" onClose={() => setSelected(null)}>{selected && <div className="operation-body"><h3>{selected.action}</h3><p>{selected.entityType} · <DateText value={selected.occurredAt} /></p><p>Estado anterior: {selected.hasBefore ? 'Registrado' : 'No registrado'}. Estado posterior: {selected.hasAfter ? 'Registrado' : 'No registrado'}.</p><p>El contrato solo expone metadatos; no se consultan contenidos privados before/after.</p><InlineHelp title="Identificadores para soporte"><dl className="technical-details"><dt>Actor</dt><dd>{selected.actorId}</dd><dt>Entidad</dt><dd>{selected.entityId}</dd><dt>Correlación</dt><dd>{selected.correlationId}</dd><dt>Evento</dt><dd>{selected.auditId}</dd></dl></InlineHelp></div>}</Drawer></div>
+  const selected = rows?.find(row => row.auditId === selectedId)
+  function consult() {
+    if (!validPeriod(filters)) return
+    setSelected(null)
+    setApplied(filters)
+    if (applied.fromUtc === filters.fromUtc && applied.toUtc === filters.toUtc &&
+      applied.entityId === filters.entityId && applied.offset === 0) void query.refetch()
+  }
+  return <div className="operations">
+    <PageHeader title="Auditoría" eyebrow="" icon={ShieldCheck} />
+    <DataSection className="audit-directory" toolbar={
+      <form className="data-filter-form" onSubmit={event => { event.preventDefault(); consult() }}>
+        <div className="audit-filter-fields">
+          <TextField label="Desde (Lima)" type="datetime-local" required value={draft.from} onChange={event => setDraft({ ...draft, from: event.target.value })} />
+          <TextField label="Hasta (Lima, exclusivo)" type="datetime-local" required value={draft.to} onChange={event => setDraft({ ...draft, to: event.target.value })} />
+          <Button type="submit" disabled={!http || !validPeriod(filters) || query.isFetching}>Consultar historial</Button>
+        </div>
+        <InlineHelp title="Filtrar una entidad con su identificador"><TextField label="Identificador de entidad (opcional)" value={draft.entityId} onChange={event => setDraft({ ...draft, entityId: event.target.value })} /></InlineHelp>
+        {!validPeriod(filters) && <p>Indica un intervalo en Lima mayor que cero y de hasta 31 días.</p>}
+      </form>
+    } footer={<PageControls offset={applied.offset} count={query.isError ? undefined : rows?.length} busy={query.isFetching} change={offset => { setSelected(null); setApplied({ ...applied, offset }) }} />}>
+      {query.isFetching && <p role="status">Consultando auditoría…</p>}
+      {query.isError && <ApiErrorState error={query.error} retry={() => void query.refetch()} />}
+      {rows && <>
+        <p className="data-caption">Todo el negocio · <DateText value={applied.fromUtc} /> a <DateText value={applied.toUtc} /> (fin excluido, hora de Lima)</p>
+        {rows.length === 0 ? <EmptyState title="No hay registros en esta página." description="Ajusta el intervalo o consulta otra página." /> :
+          <div className="operation-table" role="region" aria-label="Tabla de eventos de auditoría" tabIndex={0}>
+            <table><thead><tr>{['Fecha · Lima', 'Acción', 'Tipo', 'Detalle'].map(name => <th scope="col" key={name}>{name}</th>)}</tr></thead>
+              <tbody>{rows.map(row => <tr key={row.auditId}><td><DateText value={row.occurredAt} /></td><td>{row.action}</td><td>{row.entityType}</td><td><Button variant="quiet" onClick={() => setSelected(row.auditId)}>Ver evento</Button></td></tr>)}</tbody>
+            </table>
+          </div>}
+      </>}
+    </DataSection>
+    <Drawer open={selectedId !== null} title="Detalle del evento de auditoría" onClose={() => setSelected(null)}>
+      {selectedId && !selected && (query.isFetching ? <p role="status">Verificando evento…</p> : <p>El evento no está disponible en esta consulta.</p>)}
+      {selected && <div className="operation-body">
+        <h3>{selected.action}</h3><p>{selected.entityType} · <DateText value={selected.occurredAt} /></p>
+        <p>Estado anterior: {selected.hasBefore ? 'Registrado' : 'No registrado'}. Estado posterior: {selected.hasAfter ? 'Registrado' : 'No registrado'}.</p>
+        <InlineHelp title="Identificadores para soporte"><dl className="technical-details"><dt>Actor</dt><dd>{selected.actorId}</dd><dt>Entidad</dt><dd>{selected.entityId}</dd><dt>Correlación</dt><dd>{selected.correlationId}</dd><dt>Evento</dt><dd>{selected.auditId}</dd></dl></InlineHelp>
+      </div>}
+    </Drawer>
+  </div>
 }

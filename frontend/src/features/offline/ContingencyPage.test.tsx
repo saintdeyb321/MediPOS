@@ -6,11 +6,11 @@ import { createMediPosService } from '../access'
 import { HttpClient } from '../../shared/api/http'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { ContingencyPage } from './ContingencyPage'
-import { OutboxTable } from './OfflinePage'
+import { OfflinePage, OutboxTable } from './OfflinePage'
 import { offlineStorage } from './storage'
 import { envelope, id, item, lease } from './offline.test.support'
 import { scopeKey } from './storage'
-import { employeeServer, mountEmployees } from '../employees/employees.test.support'
+import { employeeServer, json, mountEmployees, workspace } from '../employees/employees.test.support'
 
 beforeEach(() => vi.stubGlobal('indexedDB', new IDBFactory()))
 it('requires a real online preparation instead of inventing a session, products or a cash session', async () => {
@@ -18,6 +18,64 @@ it('requires a real online preparation instead of inventing a session, products 
   await screen.findByText(/No hay una preparación vigente/)
   expect(screen.queryByRole('textbox', { name: 'Buscar en catálogo descargado' })).not.toBeInTheDocument()
   expect(fake.fetcher).not.toHaveBeenCalled()
+})
+it('keeps offline tools disabled when the local queue cannot be verified and recovers by reading again', async () => {
+  const fake = employeeServer()
+  const outbox = vi.spyOn(offlineStorage, 'outbox').mockRejectedValueOnce(new Error('Synthetic storage failure'))
+  try {
+    mountEmployees(fake, <OfflinePage />)
+    await screen.findByText('No pudimos consultar la cola de este navegador.')
+    const sync = screen.getByRole('button', { name: 'Conciliar pendientes originales' })
+    expect(sync).toBeDisabled()
+    expect(screen.queryByText('No hay eventos en esta cuenta y sucursal.')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Reintentar lectura local' }))
+    await screen.findByText('No hay eventos en esta cuenta y sucursal.')
+    expect(sync).toBeEnabled()
+    expect(fake.writes()).toHaveLength(0)
+  } finally { outbox.mockRestore() }
+})
+it('reconciles a lost conflict resolution only after observing the same resolved conflict', async () => {
+  const fake = employeeServer()
+  const at = '2026-10-16T12:00:00Z'
+  const original = {
+    id: id(40), syncEventId: id(41), clientEventId: id(42), deviceId: id(43), branchId: workspace.branchId,
+    conflictType: 'stock', conflictCode: 'sync.insufficient_stock', status: 'open',
+    clientOccurredAtUtc: at, clientLocalDate: '2026-10-16', clientTimeZoneId: 'America/Lima',
+    receivedAtUtc: at, detectedAtUtc: at, processedAtUtc: null, resolvedAtUtc: null,
+    resolvedByMembershipId: null, resolutionCode: null, resolutionNote: null, lines: [],
+  }
+  const resolved = {
+    ...original, status: 'resolved', resolvedAtUtc: at, resolvedByMembershipId: workspace.access.membershipId,
+    resolutionCode: 'reviewed_no_posting', resolutionNote: 'Consulta unitaria',
+  }
+  const unrelated = { ...resolved, id: id(44), conflictCode: 'sync.other_conflict' }
+  let observeOriginal = false
+  const originalFetch = fake.fetcher.getMockImplementation()!
+  fake.fetcher.mockImplementation((input, init) => {
+    const url = new URL(String(input), 'https://unit.test')
+    if (url.pathname.endsWith('/resolve')) return Promise.reject(new TypeError('Synthetic lost acknowledgement'))
+    if (url.pathname.endsWith('/conflicts')) return Promise.resolve(json({
+      items: url.searchParams.get('status') === 'open' ? [original] : [observeOriginal ? resolved : unrelated],
+      offset: 0, limit: 20, hasMore: false,
+    }))
+    return originalFetch(input, init)
+  })
+  mountEmployees(fake, <OfflinePage />)
+  fireEvent.change(await screen.findByLabelText('Nota de revisión del conflicto'), { target: { value: 'Consulta unitaria' } })
+  fireEvent.click(screen.getByRole('checkbox', { name: /Revisé el conflicto/ }))
+  fireEvent.click(screen.getByRole('button', { name: 'Resolver conflicto' }))
+  await screen.findByText(/Consulta el conflicto original en Resueltos/)
+  fireEvent.click(screen.getByRole('button', { name: 'Consultar conflictos originales' }))
+  await screen.findByRole('heading', { name: /sync.other_conflict/ })
+  expect(screen.queryByRole('button', { name: 'Conciliar el conflicto original' })).not.toBeInTheDocument()
+  fireEvent.change(screen.getByRole('combobox', { name: 'Estado' }), { target: { value: 'open' } })
+  expect(await screen.findByRole('button', { name: 'Resolver conflicto' })).toBeDisabled()
+  observeOriginal = true
+  fireEvent.click(screen.getByRole('button', { name: 'Consultar conflictos originales' }))
+  // The cached unrelated page may revalidate when switching to Resueltos.
+  fireEvent.click(await screen.findByRole('button', { name: 'Conciliar el conflicto original' }))
+  expect(screen.getByText('Se verificó el conflicto original en Resueltos.')).toBeInTheDocument()
+  expect(fake.writes()).toHaveLength(1)
 })
 it('links only a received accepted event to the existing authenticated sale/ticket route', () => {
   const l = lease(); const e = envelope(); const fake = employeeServer(); const base = `/boticas/${l.tenantId}/sucursales/${l.branchId}`
@@ -31,7 +89,8 @@ it('displays downloaded exact prices, queues one durable provisional event after
   const fake = employeeServer(); const view = mountEmployees(fake, <ContingencyPage />)
   fireEvent.change(await screen.findByRole('textbox', { name: 'Buscar en catálogo descargado' }), { target: { value: 'sintético' } })
   await screen.findByRole('heading', { name: 'Producto sintético unitario' })
-  expect(screen.getByText(/Catálogo preparado/).querySelectorAll('time')).toHaveLength(2)
+  expect(screen.getByText(/Catálogo preparado/).querySelector('time')).toHaveAttribute('datetime', new Date(l.preparedAt).toISOString())
+  expect(screen.getByText(/Preparación hasta/).querySelector('time')).toHaveAttribute('datetime', new Date(l.expiresAt).toISOString())
   expect(screen.getByText(/Precio por unidad base: S\/ 0.0001/)).toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: 'Base' })); expect(screen.getByRole('button', { name: 'Base' })).toBeDisabled()
   fireEvent.change(screen.getByRole('textbox', { name: 'Importe declarado, sin procesamiento externo' }), { target: { value: '0.0001' } })

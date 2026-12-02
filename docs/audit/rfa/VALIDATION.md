@@ -994,3 +994,31 @@ Sin desbordamiento horizontal global en escritorio, 768×1024, 390×844, 320×64
 Build y ESLint finales PASS en Node 24.18.1. Vite 8.3.4, index-B8nyQP09.js 265,80→266,25 kB gzip e index-BUAITfga.css 15,00→15,14 kB gzip. Se conserva el aviso del chunk principal. Suite Vitest del corte antes del último ajuste visual 716 PASS, 0 FAIL, 0 SKIP en 70 archivos. Control posterior en paralelo con Chrome/build: 166 PASS, 3 FAIL, 0 SKIP (dos esperas DOM y un timeout de prueba). Revalidación en serie de PosPage y TransfersPage con un worker, sin Chrome/build en paralelo: 65 PASS, 0 FAIL, 0 SKIP. Conserva las aserciones y los tiempos de espera. Diff check PASS.
 
 L3 consolidado MF0–MF2, E4 navegador/API/PG, impresión/aceptación comercial y E5 siguen pendientes. Docker no disponible localmente. El operador publica una vez en la rama diagnóstica. Como cambia el E2E, el push dispara B-02 full; confirmar el SHA y usar dispatch full solo si no se disparó. Ejecutar Backend validation en modo full sobre el mismo SHA. Se exige cero fallos u omitidas. Inventario conserva la brecha N+1 de MF1 para MF5. Siguen abiertos B7 (drenaje, snapshot final, custodia, restore y rendimiento). Flags off. Producción NO-GO.
+
+## RUN-60 — MF3 · Inteligencia operativa
+
+Base 9c6c50fd0fd721f0f21a3325b6db64d0f3b57a77, rama ci/postgres-diagnostics-8bc6b4c. Protocolo v1.2 y ub-mode de RUN-20. Evidencia aportada por el operador sobre ese SHA: L3 MF0–MF2 4446/4446 PASS (2784 unitarias, 8 arquitectura, 938 PostgreSQL 18.7, 716 Vitest, cero fallos u omisiones) y B-02 6/6 modos PASS. [Backend 46928341028](https://github.com/saintdeyb321/MediPOS/actions/runs/46928341028) · [B-02 46928064022](https://github.com/saintdeyb321/MediPOS/actions/runs/46928064022)
+
+| Circuito | Diferencial local |
+| --- | --- |
+| A · Inicio y Reportes | El día inicial proviene de la última evaluación de acceso del servidor. Al recibir el nuevo día Lima se reconsulta y reinicia la página por defecto. Una edición de fechas permanece aplicada. Inicio distingue la última consulta verificada de una actualización en curso y stock/cajas actuales de las ventas del día. Reportes adelanta tabla/paginación y usa el rango calendario devuelto por la API al exportar. El archivo es una lectura nueva de los filtros completos, con los límites vigentes. |
+| B · Comisiones, avisos, auditoría | La revisión de comisión se cierra tras verificar la escritura o su conciliación original. Comisiones devengadas abre su reporte directamente y presenta el neto negativo exacto del fixture. Campana y bandeja comparten contador y lista; Escape cierra la bandeja y devuelve el foco. Una revalidación fallida retira el detalle antiguo. Auditoría consulta intervalos en Lima convertidos a UTC con fin exclusivo y máximo 31 días. Mantiene metadatos autorizados y referencias en soporte. |
+| C · Contingencia | Navegador, vigencia local y acuse del servidor se muestran por separado. Un solo main en el POS integrado. Catálogo y carrito usan EditorLayout, sin alterar precisión, protocolo ni custodia. Un fallo de lectura local bloquea acciones hasta revalidar. Una revisión de conflicto incierta exige observar el mismo conflicto resuelto mientras la vista sigue montada. El ticket se ofrece para eventos aceptados con referencia de venta. |
+| D · Diferencial | Pruebas locales y medición en Chrome aislado. El arnés E2E y los nombres usados por sus selectores se conservan. E4 real del diferencial pendiente de runner autorizado. |
+
+L1: RED acreditados para fecha inicial del navegador, regla que quedaba abierta, foco de campana, detalle tras 403, filtros técnicos UTC y dos main en POS. Reportes, comisiones, avisos y auditoría 70/70 en TZ Asia/Tokyo. Primer focal C/POS 93/96 tras los cambios, con dos errores del stub Navigator sin getter y una aserción de presentación de fechas. El ajuste del fixture y la aserción independiente de ambos instantes cerraron el recontrol C en 11/11. Las pruebas de conflicto y carga local usan dobles HTTP y fake-indexeddb. La suite final se ejecutó en serie, fuera de las mediciones Chrome.
+
+Chrome 158.0.8127.89, HTTPS efímero de loopback, Owner/Cashier, datos y HTTP sintéticos, IndexedDB de un contexto descartable. Cero POST/PUT. A 1366×768, distancia de la parte superior del área principal al primer resultado y filas completas:
+
+| Vista | Controles MF2→MF3 | Filas MF2→MF3 | GET en el recorrido |
+| --- | ---: | ---: | --- |
+| Reportes | 1345→316 px | 0→5 | 3→3, incluye cambio al alcance de todas las sucursales en el fixture |
+| Notificaciones | 485→197 px | 1→4 | 3→3, un listado y un contador al abrir la campana dentro de la bandeja, más dashboard |
+| Comisiones | 540→252 px | 2→6 | 3→3 |
+| Auditoría | 400→358 px | 4→5 | 2→2 en lectura inicial |
+
+PASS sin desbordamiento global en 1366, 390 y 320 px. Campana, Escape, retorno de foco del detalle, vacío filtrado y error de avisos, bloqueo de indicadores/reportes Owner para Cashier y transición de conectividad en contingencia. Auditoría envió 04:59Z–05:01Z al introducir 23:59–00:01 en Lima con Chrome en Tokio. Las filas de algunos directorios requieren scroll a 320 px. Se alcanza el objetivo de 220 px en avisos; reportes, comisiones y auditoría conservan brecha. Contraste WCAG integral, impresión y rendimiento con API/PG siguen sin medir.
+
+Build final Node 24.18.1 / Vite 8.3.4: JS 266,25→267,96 kB gzip, CSS 15,14→15,26 kB. Persiste aviso de tamaño del chunk principal. PASS build y ESLint finales, diff check y Vitest 722 PASS, 0 FAIL, 0 SKIP en 70 archivos (157,62 s).
+
+Flags off. E4 y L3 del candidato NOT_RUN. Pendientes para MF5: lectura offline segura de otros módulos (actualmente depende de acceso online), densidad restante, deuda MF2 de caja/transferencias y N+1 inventario. B7 operativo y E5 abiertos. Siguiente MF4 tras revisión del operador. L3 ordinario pendiente para MF5 sobre SHA exacto. Producción NO-GO.

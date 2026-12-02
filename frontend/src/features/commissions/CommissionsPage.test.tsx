@@ -23,6 +23,7 @@ it('creates a new rule only with an actual active product, exact values and expl
   const fake = commissionServer(); mountTransfers(fake, <CommissionsPage />); await screen.findByText(/Sin configurar · Comisiones deshabilitadas/)
   await saveRule()
   await screen.findAllByText(/Operación reconocida y estado actual reconsultado/); expect(fake.writes()).toHaveLength(1); expect(fake.writes()[0]?.[1]?.body).toContain('"value":1.0001')
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Nueva regla de comisión' })).not.toBeInTheDocument())
   expect(fake.fetcher.mock.calls.some(([path]) => String(path).includes('/commissions/rules?') && String(path).includes('productId=' + detail.product.id))).toBe(true)
 })
 it('reconciles a known original rule by ID even when a concurrent replacement already deactivated it', async () => {

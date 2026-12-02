@@ -84,11 +84,27 @@ it('opens a scoped header tray with explicit attention and never marks a notice 
   fireEvent.click(bell)
   const tray = await screen.findByRole('region', { name: 'Avisos de esta sucursal' })
   expect(await within(tray).findByText('Urgente')).toBeVisible()
+  expect(within(tray).getByRole('link', { name: 'Ver notificaciones' })).toHaveFocus()
   expect(within(tray).getByRole('link', { name: 'Ver notificaciones' })).toHaveAttribute('href', workspace.base + '/notificaciones')
   expect(listCalls()).toHaveLength(1)
   expect(String(listCalls()[0]?.[0])).toContain('branchId=' + workspace.branchId)
   fireEvent.keyDown(bell, { key: 'Escape' })
   expect(bell).toHaveFocus()
+  expect(fake.writes()).toHaveLength(0)
+})
+
+it('withdraws the opened notice when a permissions refresh fails', async () => {
+  const fake = managementServer()
+  mountTransfers(fake, <NotificationsPage />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Ver alerta' }))
+  const drawer = screen.getByRole('dialog')
+  expect(within(drawer).getByText(alert.message)).toBeInTheDocument()
+  const normal = fake.fetcher.getMockImplementation()!
+  fake.fetcher.mockImplementation((path, init) => String(path).includes('/notifications?')
+    ? Promise.resolve(json({ code: 'unit.denied' }, 403)) : normal(path, init))
+  await refocus(61_000)
+  await within(drawer).findByText('No pudimos verificar el aviso')
+  expect(within(drawer).queryByText(alert.message)).not.toBeInTheDocument()
   expect(fake.writes()).toHaveLength(0)
 })
 

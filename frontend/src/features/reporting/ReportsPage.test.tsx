@@ -49,6 +49,20 @@ it('uses server totals for paging and hides the old page while updating a filter
   expect(requests).toHaveLength(before + 1)
   expect(String(requests.at(-1)?.[0])).toMatch(/period=month.*offset=0&limit=20/)
 })
+it('uses Lima defaults from access and changes day only until the range is edited', async () => {
+  const fake = reportingServer()
+  const at = (evaluatedAtUtc: string) => ({ ...workspace, access: { ...workspace.access, evaluatedAtUtc } })
+  const view = mountTransfers(fake, <ReportsPage />, '', at('2026-10-17T04:59:59Z'))
+  const reads = () => fake.fetcher.mock.calls.filter(([path]) => String(path).includes('/reports/overview?'))
+  await screen.findByText('Última generación:')
+  expect(String(reads()[0]?.[0])).toContain('from=2026-10-16&to=2026-10-16')
+  view.changeContext(at('2026-10-17T05:00:00Z'))
+  await waitFor(() => expect(String(reads().at(-1)?.[0])).toContain('from=2026-10-17&to=2026-10-17'))
+  fireEvent.change(screen.getByLabelText('Desde (Lima)'), { target: { value: '2026-10-16' } })
+  await waitFor(() => expect(String(reads().at(-1)?.[0])).toContain('from=2026-10-16&to=2026-10-17'))
+  view.changeContext(at('2026-10-18T05:00:00Z'))
+  expect(screen.getByLabelText('Hasta (Lima)')).toHaveValue('2026-10-17')
+})
 it('validates bounded date ranges before sending, while exposing only actual directory options', async () => {
   const fake = reportingServer(); mountTransfers(fake, <ReportsPage />); await screen.findByRole('table', { name: /Resumen por sucursal/ })
   fireEvent.change(screen.getByLabelText('Desde (Lima)'), { target: { value: '2026-01-01' } }); fireEvent.change(screen.getByLabelText('Hasta (Lima)'), { target: { value: '2026-02-01' } })
@@ -86,7 +100,7 @@ it('downloads only after explicit user action, using the applied filters, CSRF a
   try {
     expect(fake.reportState.exports).toBe(0); const button = area.getByRole('button', { name: 'Descargar PDF' }); fireEvent.click(button); fireEvent.click(button)
     await screen.findByText(/Archivo generado con todos los filtros/); expect(fake.reportState.exports).toBe(1); expect(create).toHaveBeenCalledTimes(1); expect(click).toHaveBeenCalledTimes(1)
-    const request = fake.writes()[0]![1]!; expect(request.body).toContain('"reportType":"sales"'); expect(request.body).toContain('"format":"pdf"'); expect(request.body).not.toContain('offset'); expect(new Headers(request.headers).get('X-CSRF-TOKEN')).toBe('transfers-unit-csrf')
+    const request = fake.writes()[0]![1]!; expect(request.body).toContain('"reportType":"sales"'); expect(request.body).toContain('"format":"pdf"'); expect(request.body).toContain('"period":{"type":"custom","fromLocalDate":"2026-10-16","toLocalDate":"2026-10-16"}'); expect(request.body).not.toContain('offset'); expect(new Headers(request.headers).get('X-CSRF-TOKEN')).toBe('transfers-unit-csrf')
   } finally { click.mockRestore(); vi.unstubAllGlobals() }
 })
 
@@ -106,6 +120,22 @@ it('cancels the old filter request and keeps downloads hidden until the automati
   expect(screen.queryByText('Resultado anterior')).not.toBeInTheDocument()
   expect(fake.writes()).toHaveLength(0)
 })
+it('opens commissions directly and preserves a negative server net without querying the overview', async () => {
+  const fake = reportingServer()
+  const data = reports.commissions
+  fake.reportState.values.commissions = {
+    ...data, totals: { ...data.totals, currentNetAmount: n('-0.1234') },
+    rows: [{ ...data.rows[0]!, currentNetAmount: n('-0.1234') }],
+  }
+  mountTransfers(fake, <ReportsPage />, '?tipo=comisiones')
+  const table = await screen.findByRole('table', { name: /Comisiones devengadas/ })
+  expect(within(table).getByText('S/ -0.1234')).toBeInTheDocument()
+  const reads = fake.fetcher.mock.calls.filter(([path]) => String(path).includes('/reports/'))
+  expect(reads).toHaveLength(1)
+  expect(String(reads[0]?.[0])).toContain('/reports/commissions?')
+  expect(fake.writes()).toHaveLength(0)
+})
+
 it('shows a distinct full-filter commission ranking supplied by the server', async () => {
   const fake = reportingServer()
   const all = reports.commissions

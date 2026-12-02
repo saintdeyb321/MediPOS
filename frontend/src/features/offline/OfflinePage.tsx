@@ -13,12 +13,14 @@ import { TextField } from '../../shared/ui/TextField'
 import { Notice } from '../../shared/ui/Notice'
 import { Badge } from '../../shared/ui/Badge'
 import { DateText } from '../../shared/ui/DateText'
+import { ApiError } from '../../shared/api/http'
 import { scopedKey } from '../../shared/api/contracts'
 import { offlineApi } from './api'
 import type { SyncConflict } from './api'
-import { offlineStorage, subscribeToOutbox } from './storage'
+import { leaseValid, offlineStorage, subscribeToOutbox } from './storage'
 import type { OfflineLease, OutboxRow } from './storage'
 import { prepareOffline, synchronizeOutbox } from './workflow'
+import { useOnlineStatus } from './useOnlineStatus'
 
 export function OfflinePage() {
   const w = useWorkspace()
@@ -28,24 +30,38 @@ function OfflineWorkspace() {
   const w = useWorkspace(); const { service, http } = useRuntime()
   const scope = { userId: w.session.userId, membershipId: w.access.membershipId, tenantId: w.tenantId, branchId: w.branchId }
   const [lease, setLease] = useState<OfflineLease | null>(null); const [rows, setRows] = useState<OutboxRow[]>([])
+  const online = useOnlineStatus()
+  const [localState, setLocalState] = useState<'reading' | 'ready' | 'error'>('reading')
+  const [checkedAt, setCheckedAt] = useState(Date.now)
   const [revocation, setRevocation] = useState<string | null>(null)
   const [busy, setBusy] = useState(false); const running = useRef(false); const mounted = useRef(true); const controller = useRef<AbortController | null>(null)
   const [error, setError] = useState<unknown>(null); const [notice, setNotice] = useState('')
   const refresh = useCallback(async () => {
     const current = await offlineStorage.lease(); const pending = await offlineStorage.outbox(scope, true); const revoking = await offlineStorage.revocation(scope)
-    if (mounted.current) { setRevocation(revoking); setLease(current?.userId === scope.userId && current.tenantId === scope.tenantId && current.branchId === scope.branchId && current.membershipId === scope.membershipId ? current : null); setRows(pending) }
+    if (mounted.current) { setLocalState('ready'); setCheckedAt(Date.now()); setRevocation(revoking); setLease(current?.userId === scope.userId && current.tenantId === scope.tenantId && current.branchId === scope.branchId && current.membershipId === scope.membershipId ? current : null); setRows(pending) }
   // Scope is immutable for this mounted workspace.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scope.userId, scope.tenantId, scope.branchId, scope.membershipId])
+  const load = useCallback(async () => {
+    try { await refresh() }
+    catch { if (mounted.current) setLocalState('error') }
+  }, [refresh])
   useEffect(() => {
     mounted.current = true
-    const load = () => void refresh().catch(error => { if (mounted.current) setError(error) })
-    load()
-    const unsubscribe = subscribeToOutbox(load)
+    void load()
+    const unsubscribe = subscribeToOutbox(() => void load())
     return () => { mounted.current = false; controller.current?.abort(); unsubscribe() }
-  }, [refresh])
+  }, [load])
+  const expiresAt = lease?.expiresAt
+  useEffect(() => {
+    if (expiresAt === undefined) return
+    const timer = window.setTimeout(() => setCheckedAt(Date.now()), Math.max(0, expiresAt - Date.now() + 1))
+    return () => window.clearTimeout(timer)
+  }, [expiresAt])
+  const prepared = lease && leaseValid(lease, checkedAt) && !revocation && localState === 'ready'
+  const actionsDisabled = busy || !http || !online || localState !== 'ready'
   async function run(kind: 'prepare' | 'sync' | 'revoke', manual = true) {
-    if (!http || running.current) return
+    if (!http || !online || localState !== 'ready' || running.current) return
     running.current = true; setBusy(true); setError(null); controller.current = new AbortController()
     try {
       if (kind === 'prepare') { await prepareOffline(w, service, http, controller.current.signal); if (mounted.current) setNotice('Catálogo, sesión, acceso y caja verificados. La contingencia vence como máximo con esta sesión, sin renovación offline.') }
@@ -57,51 +73,94 @@ function OfflineWorkspace() {
         await offlineApi(http).revoke(w, id, controller.current.signal); await offlineStorage.markRevocation(scope, null)
         if (mounted.current) setNotice('Dispositivo revocado. Los pendientes se conservan aislados para revisión; no se enviarán como otro dispositivo.')
       }
-      await refresh()
+      await load()
     } catch (failure) { if (mounted.current) setError(failure) }
     finally { running.current = false; if (mounted.current) setBusy(false) }
   }
   return <div className="operations"><PageHeader title="Contingencia y sincronización" icon={HardDriveDownload} eyebrow="" />
+    <p role="status"><Badge tone={online ? 'info' : 'warning'}>{online ? 'Red detectada' : 'Sin conexión de red'}</Badge> · Consulta la cola para verificar cada resultado.</p>
     <Notice tone="warning">Operación local pendiente ≠ venta confirmada. Conserva los datos del navegador hasta conciliar cada evento con su identidad original.</Notice>
     <DataSection tabs={<div className="section-heading"><h2>Contingencia en este navegador</h2>
       <HelpPopover label="Qué se comprueba al sincronizar"><p>El servidor verifica permisos, horario, precio, caja y existencias. La contingencia cubre ventas.</p></HelpPopover>
     </div>}>
       <div className="offline-task"><p>Para preparar el catálogo, necesitas conexión y tu propia caja abierta. El stock descargado es orientativo.</p>
-      <Button disabled={busy || !http || Boolean(revocation)} onClick={() => void run('prepare')}>Preparar / actualizar contingencia</Button>
-      {lease && <><p>Preparada para {lease.branchName} hasta <DateText value={new Date(lease.expiresAt).toISOString()} />.</p><Link className="button secondary" to="/contingencia">Abrir POS de contingencia</Link><Button variant="quiet" disabled={busy} onClick={() => void run('revoke')}>Revocar este dispositivo</Button></>}
-      {revocation && <><p>Revocación original pendiente. La contingencia local está bloqueada; no se permite otra preparación ni reemplazar el dispositivo para ocultarla.</p><Button variant="secondary" disabled={busy || !http} onClick={() => void run('revoke')}>Conciliar revocación del mismo dispositivo</Button></>}
+      <Button disabled={actionsDisabled || Boolean(revocation)} onClick={() => void run('prepare')}>Preparar / actualizar contingencia</Button>
+      {lease && localState === 'ready' && <><p>{prepared ? 'Preparada para' : 'Preparación sin vigencia para'} {lease.branchName} · límite <DateText value={new Date(lease.expiresAt).toISOString()} />.</p>{prepared && <Link className="button secondary" to="/contingencia">Abrir POS de contingencia</Link>}<Button variant="quiet" disabled={actionsDisabled || Boolean(revocation)} onClick={() => void run('revoke')}>Revocar este dispositivo</Button></>}
+      {localState === 'ready' && !lease && !revocation && <p>Contingencia sin preparar en esta cuenta y sucursal.</p>}
+      {revocation && <><p>Revocación original pendiente. La contingencia local está bloqueada; no se permite otra preparación ni reemplazar el dispositivo para ocultarla.</p><Button variant="secondary" disabled={actionsDisabled} onClick={() => void run('revoke')}>Conciliar revocación del mismo dispositivo</Button></>}
       {notice && <p role="status">{notice}</p>}{error != null && <ApiErrorState error={error} title="No pudimos completar la sincronización" />}
     </div></DataSection>
     <DataSection tabs={<div className="section-heading"><h2>Cola de esta cuenta y sucursal</h2>
-      <Button disabled={busy || !http} onClick={() => void run('sync')}>Conciliar pendientes originales</Button>
-    </div>}><OutboxTable rows={rows} base={w.base} /></DataSection>
+      <Button disabled={actionsDisabled} onClick={() => void run('sync')}>Conciliar pendientes originales</Button>
+    </div>}>{localState === 'ready' ? <OutboxTable rows={rows} base={w.base} />
+      : localState === 'reading' ? <p role="status">Leyendo la cola local…</p> : <div role="alert"><p>No pudimos consultar la cola de este navegador.</p><Button variant="quiet" onClick={() => void load()}>Reintentar lectura local</Button></div>}</DataSection>
     {http && <Conflicts key={scope.membershipId} />}
   </div>
 }
 export function OutboxTable({ rows, base }: { rows: OutboxRow[]; base?: string }) {
   const labels = { pending: 'Pendiente: sin confirmar', accepted: 'Aceptada por el servidor', conflict: 'Conflicto: no se registró venta', rejected: 'Rechazada: requiere revisión' }
   if (!rows.length) return <p>No hay eventos en esta cuenta y sucursal.</p>
-  return <div className="operation-table" role="region" aria-label="Tabla de sincronización" tabIndex={0}><table><caption>Eventos locales y respuestas del servidor</caption><thead><tr><th>Fecha declarada · Lima</th><th>Estado</th><th>Resultado</th><th>Intentos</th></tr></thead><tbody>{rows.map(row => <tr key={row.id}><td><DateText value={row.envelope.clientOccurredAtUtc} /></td><td><Badge tone={row.status === 'accepted' ? 'success' : row.status === 'pending' ? 'warning' : 'neutral'}>{labels[row.status]}</Badge></td><td>{row.result?.resultCode ?? 'Sin respuesta definitiva'}{base && row.status === 'accepted' && row.result?.resultReferenceId && <Link to={base + '/ventas?sale=' + row.result.resultReferenceId}>Consultar venta y ticket con conexión</Link>}</td><td>{row.attempts}</td></tr>)}</tbody></table></div>
+  return <div className="operation-table" role="region" aria-label="Tabla de sincronización" tabIndex={0}>
+    <table>
+      <caption>Eventos locales y respuestas del servidor</caption>
+      <thead><tr>{['Fecha declarada · Lima', 'Estado', 'Resultado', 'Intentos'].map(label => <th scope="col" key={label}>{label}</th>)}</tr></thead>
+      <tbody>{rows.map(row => <tr key={row.id}>
+        <td><DateText value={row.envelope.clientOccurredAtUtc} /></td>
+        <td><Badge tone={row.status === 'accepted' ? 'success' : row.status === 'pending' ? 'warning' : 'neutral'}>{labels[row.status]}</Badge></td>
+        <td>
+          {row.status === 'pending' && 'Por conciliar'}
+          {row.status === 'conflict' && 'Revisar en conflictos del servidor'}
+          {row.status === 'rejected' && 'Consulta el motivo con soporte'}
+          {base && row.status === 'accepted' && row.result?.resultReferenceId &&
+            <Link to={base + '/ventas?sale=' + row.result.resultReferenceId}>Consultar venta y ticket con conexión</Link>}
+          <details className="inline-help">
+            <summary>Referencia de soporte</summary>
+            <dl className="technical-details"><dt>Evento original</dt><dd>{row.id}</dd><dt>Resultado del servidor</dt><dd>{row.result?.resultCode ?? 'Sin respuesta definitiva'}</dd></dl>
+          </details>
+        </td>
+        <td>{row.attempts}</td>
+      </tr>)}</tbody>
+    </table>
+  </div>
 }
+
 function Conflicts() {
   const w = useWorkspace(); const { http } = useRuntime(); const [offset, setOffset] = useState(0); const [status, setStatus] = useState<'open' | 'resolved'>('open')
-  const [error, setError] = useState<unknown>(null); const [writing, setWriting] = useState(false); const inFlight = useRef(false); const [uncertain, setUncertain] = useState(false)
+  const [error, setError] = useState<unknown>(null); const [writing, setWriting] = useState(false); const inFlight = useRef(false); const [uncertain, setUncertain] = useState<string | null>(null)
   const [notice, setNotice] = useState(''); const controller = useRef<AbortController | null>(null)
   const query = useQuery({ queryKey: scopedKey(w, 'offline-conflicts', w.session.userId, w.access.membershipId, offset, status), queryFn: ({ signal }) => { if (!http) throw new Error('Se requiere HTTPS.'); return offlineApi(http).conflicts(w, offset, status, signal) }, enabled: Boolean(http), retry: false, refetchOnWindowFocus: false })
-  const busy = writing || query.isFetching; const items = query.data?.items; const more = query.data?.hasMore
+  const busy = writing || query.isFetching; const items = query.isSuccess && !query.isFetching ? query.data.items : undefined
+  const more = query.isSuccess && query.data.hasMore
+  const writeDenied = error instanceof ApiError && (error.status === 401 || error.status === 403)
+  const originalResolved = uncertain && items?.some(item => item.id === uncertain && item.status === 'resolved')
   useEffect(() => () => controller.current?.abort(), [])
   async function resolve(value: SyncConflict, code: 'cancelled' | 'reviewed_no_posting', note: string) {
-    if (!http || busy || inFlight.current || uncertain || w.access.role !== 'owner') return
+    if (!http || busy || inFlight.current || uncertain || writeDenied || w.access.role !== 'owner') return
     inFlight.current = true; setWriting(true); setError(null); const abort = new AbortController(); controller.current = abort
     try { await offlineApi(http).resolve(w, value.id, code, note, abort.signal); if (!abort.signal.aborted) { setNotice('Conflicto resuelto sin crear ventas, pagos ni movimientos.'); await query.refetch() } }
-    catch (failure) { if (!abort.signal.aborted) { setError(failure); setUncertain(true); setNotice('Consulta de nuevo el conflicto original. No se enviará otra resolución automáticamente.') } }
+    catch (failure) {
+      if (abort.signal.aborted) return
+      setError(failure)
+      if (!(failure instanceof ApiError) || failure.outcomeUnknown || failure.status === 409) {
+        setUncertain(value.id)
+        setNotice('Consulta el conflicto original en Resueltos. No se enviará otra resolución automáticamente.')
+      }
+    }
     finally { inFlight.current = false; if (!abort.signal.aborted) setWriting(false) }
   }
   return <Panel><div className="operation-body"><h2>Conflictos del servidor</h2><label>Estado<select value={status} disabled={busy} onChange={event => { setStatus(event.target.value as 'open' | 'resolved'); setOffset(0) }}><option value="open">Abiertos</option><option value="resolved">Resueltos</option></select></label>{busy && <p role="status">Consultando…</p>}{error != null && <ApiErrorState error={error} title="No pudimos completar la revisión de conflictos" />}{notice && <p role="status">{notice}</p>}
     {query.isError && <ApiErrorState error={query.error} title="No pudimos consultar conflictos" retry={() => void query.refetch()} />}
-    <Button variant="quiet" disabled={busy} onClick={() => { void query.refetch().then(result => { if (result.isSuccess) setUncertain(false) }) }}>Consultar conflictos originales</Button>
-    {!busy && !error && items && !items.length && <p>No hay conflictos en esta página.</p>}
-    {!error && items?.map(value => <ConflictRow key={value.id + '/' + value.status} value={value} allow={w.access.role === 'owner' && !busy && !uncertain} resolve={resolve} />)}
+    <Button variant="quiet" disabled={busy} onClick={() => {
+      if (uncertain && status !== 'resolved') {
+        setStatus('resolved')
+        setOffset(0)
+      } else void query.refetch()
+    }}>Consultar conflictos originales</Button>
+    {originalResolved && <Button variant="secondary" disabled={busy} onClick={() => {
+      setUncertain(null); setError(null); setNotice('Se verificó el conflicto original en Resueltos.')
+    }}>Conciliar el conflicto original</Button>}
+    {!busy && items && !items.length && <p>No hay conflictos en esta página.</p>}
+    {items?.map(value => <ConflictRow key={value.id + '/' + value.status} value={value} allow={w.access.role === 'owner' && !busy && !uncertain && !writeDenied} resolve={resolve} />)}
     <PageControls offset={offset} count={more ? 20 : 0} busy={busy} change={setOffset} />
   </div></Panel>
 }

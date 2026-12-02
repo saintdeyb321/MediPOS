@@ -1,6 +1,6 @@
-import { useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { Bell } from 'lucide-react'
-import { Link } from 'react-router'
+import { Link, useLocation } from 'react-router'
 import { ApiErrorState, useWorkspace } from '../access'
 import { Badge } from '../../shared/ui/Badge'
 import { NotificationCounter } from './NotificationCounter'
@@ -9,9 +9,17 @@ import '../../shared/styles/operations.css'
 
 export function NotificationBell() {
   const w = useWorkspace()
+  const { pathname } = useLocation()
+  return <NotificationTray key={[w.session.userId, w.session.expiresAtUtc, w.access.membershipId, w.access.role, w.base, pathname].join('/')} />
+}
+
+function NotificationTray() {
+  const w = useWorkspace()
   const [open, setOpen] = useState(false)
   const toggle = useRef<HTMLButtonElement>(null)
+  const entry = useRef<HTMLAnchorElement>(null)
   const tray = useId()
+  useEffect(() => { if (open) entry.current?.focus() }, [open])
   const notices = useNotifications(w.branchId, false, 0, open)
 
   return <div className="notification-bell" onKeyDown={event => {
@@ -34,7 +42,7 @@ export function NotificationBell() {
           const priority = notificationPriority(notice)
           return <li key={notice.notificationId}><span>{notice.title}</span><Badge tone={priority.tone}>{priority.label}</Badge></li>
         })}</ul>)}
-      <Link to={w.base + '/notificaciones'} onClick={() => setOpen(false)}>Ver notificaciones</Link>
+      <Link ref={entry} to={w.base + '/notificaciones'} onClick={() => setOpen(false)}>Ver notificaciones</Link>
     </section>
   </div>
 }

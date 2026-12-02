@@ -2,8 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router'
 import { Bell, TriangleAlert } from 'lucide-react'
-import { ApiErrorState, useRuntime, useWorkspace } from '../access'
-import { scopedKey } from '../../shared/api/contracts'
+import { ApiErrorState, branchDirectoryKey, useRuntime, useWorkspace } from '../access'
 import { ApiError } from '../../shared/api/http'
 import { Button } from '../../shared/ui/Button'
 import { PageHeader } from '../../shared/ui/PageHeader'
@@ -15,7 +14,6 @@ import { Notice } from '../../shared/ui/Notice'
 import { Drawer } from '../../shared/ui/Modal'
 import { Badge } from '../../shared/ui/Badge'
 import { DateText } from '../../shared/ui/DateText'
-import type { NotificationDetails } from './api'
 import { notificationPriority, useNotificationCount, useNotifications } from './queries'
 import { NotificationOperations } from './NotificationOperations'
 import { notificationsApi } from './api'
@@ -30,9 +28,9 @@ function NotificationsWorkspace() {
   const [branchId, setBranchId] = useState(w.branchId); const [onlyUnread, setOnlyUnread] = useState(false); const [offset, setOffset] = useState(0)
   const [params, setParams] = useSearchParams(); const pending = params.get('notificationRead'); const [busy, setBusy] = useState(false); const running = useRef(false); const abort = useRef<AbortController | null>(null)
   const [error, setError] = useState<unknown>(null); const [notice, setNotice] = useState(''); const [denied, setDenied] = useState(false)
-  const [selected, setSelected] = useState<NotificationDetails | null>(null)
+  const [selectedId, setSelected] = useState<string | null>(null)
   useEffect(() => () => abort.current?.abort(), [])
-  const branches = useQuery({ queryKey: scopedKey(w, 'notification-branches', w.session.userId, w.access.membershipId), queryFn: ({ signal }) => service.branches(w.tenantId, signal), enabled: Boolean(api) && w.access.role === 'owner', retry: false, refetchOnWindowFocus: true })
+  const branches = useQuery({ queryKey: branchDirectoryKey(w.tenantId, w.session), queryFn: ({ signal }) => service.branches(w.tenantId, signal), enabled: Boolean(api) && w.access.role === 'owner', retry: false, staleTime: 30_000 })
   const query = useNotifications(branchId, onlyUnread, offset)
   const count = useNotificationCount(branchId)
   function mark(id: string | null) { const next = new URLSearchParams(params); if (id) next.set('notificationRead', id); else next.delete('notificationRead'); setParams(next, { replace: true }) }
@@ -53,15 +51,15 @@ function NotificationsWorkspace() {
     finally { running.current = false; if (!controller.signal.aborted) setBusy(false) }
   }
   const rows = query.isSuccess && !query.isFetching ? query.data.rows : null
+  const selected = rows?.find(row => row.notificationId === selectedId)
   const canChooseBranch = w.access.role === 'owner' && branches.isSuccess && branches.data.length > 1 && branches.data.length < 100
   const isFiltered = onlyUnread || (w.access.role === 'owner' && branchId !== '' && (!branches.isSuccess || branches.data.length > 1))
   return <div className="operations"><PageHeader title="Notificaciones" icon={Bell} eyebrow="" />
     {!http && <Notice tone="warning">Se requiere conexión HTTPS real.</Notice>}
-    <NotificationOperations />
     <DataSection className="notification-inbox"
       tabs={<nav className="task-tabs" aria-label="Lectura de notificaciones">
-        <Button variant="quiet" aria-pressed={!onlyUnread} disabled={busy} onClick={() => { setOnlyUnread(false); setOffset(0) }}>Todas</Button>
-        <Button variant="quiet" aria-pressed={onlyUnread} disabled={busy} onClick={() => { setOnlyUnread(true); setOffset(0) }}>
+        <Button variant="quiet" aria-pressed={!onlyUnread} disabled={busy} onClick={() => { setOnlyUnread(false); setOffset(0); setSelected(null) }}>Todas</Button>
+        <Button variant="quiet" aria-pressed={onlyUnread} disabled={busy} onClick={() => { setOnlyUnread(true); setOffset(0); setSelected(null) }}>
           No leídas {count.isSuccess && !count.isFetching && <Badge tone="info">{count.data.literal}</Badge>}
         </Button>
       </nav>}
@@ -70,7 +68,7 @@ function NotificationsWorkspace() {
       }}><option value={w.branchId}>{w.branch.name}</option><option value="">Todas las sucursales autorizadas</option>{branches.data.filter(b => b.id !== w.branchId).map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label></FilterBar>}
       footer={<>
         {rows && query.data && <p className="data-caption">Total del filtro: {query.data.totalCount.literal}</p>}
-        <PageControls offset={offset} count={rows && BigInt(query.data!.totalCount.literal) > BigInt(offset + rows.length) ? 20 : 0} busy={busy || query.isFetching} change={setOffset} />
+        <PageControls offset={offset} count={rows && BigInt(query.data!.totalCount.literal) > BigInt(offset + rows.length) ? 20 : 0} busy={busy || query.isFetching} change={next => { setOffset(next); setSelected(null) }} />
       </>}>
       {branches.isError && <ApiErrorState error={branches.error} retry={() => void branches.refetch()} />}
       {count.isError && <ApiErrorState error={count.error} retry={() => void count.refetch()} />}
@@ -83,11 +81,14 @@ function NotificationsWorkspace() {
           <div className="notification-meta"><DateText value={row.createdAt} /><Badge tone={row.isRead ? 'neutral' : 'info'}>{row.isRead ? 'Leída' : 'No leída'}</Badge>
             <Badge tone={notificationPriority(row).tone}>{notificationPriority(row).label}</Badge></div>
         </div>
-        <div className="operation-actions"><Button variant="quiet" disabled={busy} onClick={() => setSelected(row)}>Ver alerta</Button>
+        <div className="operation-actions"><Button variant="quiet" disabled={busy} onClick={() => setSelected(row.notificationId)}>Ver alerta</Button>
           <Button variant="secondary" disabled={busy || Boolean(pending) || denied || row.isRead} onClick={() => void read(row.notificationId)}>Marcar como leída</Button></div>
       </article>)}</div> : <EmptyState title={isFiltered ? 'No hay avisos con estos filtros' : offset > 0 ? 'No hay avisos en esta página' : 'Estás al día'}
         description={isFiltered ? canChooseBranch ? 'Cambia la vista o elige otra sucursal autorizada.' : 'Consulta la pestaña Todas para ver los avisos de tu sede.' : 'Los avisos de vencimiento y stock aparecerán aquí.'} />)}
-    </DataSection><Drawer open={selected !== null} title={selected?.title ?? 'Detalle de alerta'} onClose={() => setSelected(null)}>{selected && <div className="operation-body"><p>{selected.message}</p><dl className="summary-grid"><div><dt>Producto</dt><dd>{selected.productName ?? 'Sin nombre disponible'}</dd></div>{selected.inventoryLotId && <>
+    </DataSection><NotificationOperations /><Drawer open={selectedId !== null} title={selected?.title ?? 'Detalle de alerta'} onClose={() => setSelected(null)}>
+    {selectedId && !selected && (query.isFetching ? <p role="status">Verificando aviso…</p>
+      : query.isError ? <p role="alert">No pudimos verificar el aviso</p> : <p>Este aviso ya no aparece en la consulta actual.</p>)}
+    {selected && <div className="operation-body"><p>{selected.message}</p><dl className="summary-grid"><div><dt>Producto</dt><dd>{selected.productName ?? 'Sin nombre disponible'}</dd></div>{selected.inventoryLotId && <>
       <div><dt>Lote</dt><dd>{selected.batchNumber ?? 'No disponible'}</dd></div>
       <div><dt>Vencimiento</dt><dd><DateText value={selected.expirationDate} dateOnly /></dd></div>
       <div><dt>Días restantes</dt><dd>{selected.daysUntilExpiration}</dd></div>

@@ -2,6 +2,17 @@
 
 ## Ejecución activa
 
+- Base 9c6c50fd0fd721f0f21a3325b6db64d0f3b57a77, rama ci/postgres-diagnostics-8bc6b4c. Plan local del operador preservado. Protocolo v1.2.
+- **MF3_CANDIDATO_INTEGRADO**. A–D cerrados localmente. [RUN-60](VALIDATION.md#run-60--mf3--inteligencia-operativa).
+- Inicio/Reportes, Comisiones, Notificaciones, Auditoría y Contingencia. Cambios de frontend y evidencia local.
+- PASS build, ESLint, diff check y Vitest 722/722 en 70 archivos. Chrome HTTPS sintético PASS 1366/390/320 px. Base acreditada 4446/4446 y B-02 6/6 por SHA.
+- E4/L3 nuevos NOT_RUN. Densidad de algunos directorios, lectura offline autorizada fuera del POS, deuda MF2, B7 y E5 pendientes. Flags off. Producción NO-GO.
+- Siguiente: Revisar el diferencial de MF3 y continuar con MF4 tras autorización. Mantener L3 consolidado para MF5 sobre el mismo SHA de ambos workflows.
+
+## Referencias anteriores
+
+### MF2 integrado (RUN-59)
+
 - Base `9aa65a197bfd12c33b7a86f9b2764b6e30096d47`, rama `ci/postgres-diagnostics-8bc6b4c`. Árbol inicial limpio. Protocolo v1.2.
 - **MF2_CANDIDATO_INTEGRADO**. A–D implementados. [RUN-59](VALIDATION.md#run-59--mf2--operación-comercial) registra diferencial y verificación Chrome HTTPS sintética.
 - A: PurchasesPage, ReceiptEditor y PurchaseReview. B: búsqueda POS, cobro directo y arqueos. C: directorios de mercadería/sencillo y borradores locales. D: piloto de apertura.
@@ -9,7 +20,6 @@
 - E4 y L3 NOT_RUN para el candidato. Quedan objetivo de 220 px en directorios, impresión real, rendimiento/N+1 de inventario para MF5, pendientes B7 y E5. Flags off. Producción NO-GO.
 - Siguiente: publicar el diferencial en la rama diagnóstica. Verificar B-02 full por push del archivo E2E (dispatch full solo si no se disparó). Ejecutar Backend validation full en el mismo SHA y reconciliar resultados antes de acreditar MF0–MF2.
 
-## Referencias anteriores
 
 ### MF1 integrado (RUN-58)
 

@@ -7,7 +7,7 @@ import { commissionsApi } from './api'
 import type { Configuration, Rule, RuleInput } from './api'
 
 type Action = 'settings' | 'rule' | 'deactivate'
-export function useCommissionWrite() {
+export function useCommissionWrite(onVerified: (action: Action) => void) {
   const w = useWorkspace(); const { http } = useRuntime(); const client = useQueryClient(); const api = useMemo(() => http ? commissionsApi(http) : null, [http])
   const [params, setParams] = useSearchParams(); const latest = useRef(params); useEffect(() => { latest.current = params }, [params])
   const [busy, setBusy] = useState(false); const running = useRef(false); const [denied, setDenied] = useState(false); const abort = useRef<AbortController | null>(null); const mounted = useRef(true)
@@ -28,6 +28,7 @@ export function useCommissionWrite() {
     setObserved(value); invalidate()
     const original = value.rules?.find(row => row.id.toLowerCase() === id.toLowerCase())
     if (action === 'deactivate' && original && !original.isActive || p.has('commissionAck') && (action === 'settings' && value.settings || action === 'rule' && original)) {
+      if (action === 'settings' || action === 'rule' || action === 'deactivate') onVerified(action)
       mark(null); setError(null); setNotice('Operación reconocida y estado actual reconsultado. Una regla original puede estar inactiva por un cambio posterior; no se sustituyó por otra regla coincidente.')
     }
   }
@@ -55,6 +56,9 @@ export function useCommissionWrite() {
     running.current = true; setBusy(true); setError(null); setObserved(null); const controller = new AbortController(); abort.current = controller
     try { await read(controller.signal, offset) } catch (failure) { if (mounted.current && !controller.signal.aborted) { setError(failure); if (failure instanceof ApiError && (failure.status === 401 || failure.status === 403)) setDenied(true) } } finally { running.current = false; if (mounted.current) setBusy(false) }
   }
-  function acknowledge() { if (!observed || running.current || latest.current.get('commissionPending') === 'deactivate') return; mark(null); setError(null); setNotice('El operador concilió inequívocamente la operación original y su finalización. No se repitió la escritura.'); invalidate() }
+  function acknowledge() {
+    const action = latest.current.get('commissionPending')
+    if (!observed || running.current || (action !== 'rule' && action !== 'settings')) return
+    onVerified(action); mark(null); setError(null); setNotice('El operador concilió inequívocamente la operación original y su finalización. No se repitió la escritura.'); invalidate() }
   return { pending, productId, ruleId, busy, error, notice, observed, locked: busy || Boolean(pending) || denied, run, consult, acknowledge }
 }

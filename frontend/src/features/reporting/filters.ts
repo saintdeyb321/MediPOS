@@ -8,8 +8,17 @@ const pageSize = 20
 
 export const reportLabels: Record<ReportKind, string> = { overview: 'Resumen por sucursal', dashboard: 'Dashboard operacional', sales: 'Ventas', 'stock-risk': 'Stock crítico', expirations: 'Vencimientos', 'inventory-capital': 'Capital en inventario', 'product-rotation': 'Rotación de productos', commissions: 'Comisiones devengadas' }
 export interface ReportFilters { kind: ReportKind; branchId: string; from: string; to: string; period: PeriodKind; dimension: Dimension; sort: SalesSort; productId: string; employeeId: string; categoryId: string; criticalOnly: boolean; rotation: 'top' | 'low_activity'; offset: number }
-export function todayLima(now = new Date()) { const parts = new Intl.DateTimeFormat('en', { timeZone: 'America/Lima', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(now); const get = (key: string) => parts.find(part => part.type === key)!.value; return `${get('year')}-${get('month')}-${get('day')}` }
-export function initialFilters(branchId: string): ReportFilters { const today = todayLima(); return { kind: 'overview', branchId, from: today, to: today, period: 'day', dimension: 'branch', sort: 'sales_amount_desc', productId: '', employeeId: '', categoryId: '', criticalOnly: false, rotation: 'top', offset: 0 } }
+const limaDate = new Intl.DateTimeFormat('en', { timeZone: 'America/Lima', year: 'numeric', month: '2-digit', day: '2-digit' })
+export function todayLima(now: Date) {
+  if (!Number.isFinite(now.getTime())) return ''
+  const parts = limaDate.formatToParts(now)
+  const part = (name: Intl.DateTimeFormatPartTypes) => parts.find(value => value.type === name)?.value
+  return [part('year'), part('month'), part('day')].join('-')
+}
+export function initialFilters(branchId: string, evaluatedAtUtc = ''): ReportFilters {
+  const today = todayLima(new Date(evaluatedAtUtc))
+  return { kind: 'overview', branchId, from: today, to: today, period: 'day', dimension: 'branch', sort: 'sales_amount_desc', productId: '', employeeId: '', categoryId: '', criticalOnly: false, rotation: 'top', offset: 0 }
+}
 export const usesDates = (f: ReportFilters) => ['overview', 'commissions', 'expirations'].includes(f.kind) || ['dashboard', 'sales', 'product-rotation'].includes(f.kind) && f.period === 'custom'
 export function validDates(from: string, to: string, limit: number) { try { dateOnly(from); dateOnly(to); const days = (Date.parse(to + 'T00:00:00Z') - Date.parse(from + 'T00:00:00Z')) / 86400000; return days >= 0 && days < limit && to < '9999-12-31' } catch { return false } }
 export function allowedSort(dimension: Dimension, sort: SalesSort) { return ['sales_amount_desc', 'sales_amount_asc', 'sale_count_desc', 'sale_count_asc'].includes(sort) || sort === `${dimension}_name_asc` && dimension !== 'category' }
