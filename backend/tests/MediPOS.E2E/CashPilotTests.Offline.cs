@@ -179,8 +179,8 @@ public sealed partial class CashPilotTests
         Assert.NotNull(fallback);
         Assert.True(fallback.FromServiceWorker);
         await Expect(page.GetByRole(AriaRole.Cell, new() { Name = "Pendiente: sin confirmar", Exact = true })).ToHaveCountAsync(1);
-        Assert.Equal(original.GetRawText(),
-            Assert.Single((await InspectLocalOutboxAsync(page)).GetProperty("rows").EnumerateArray()).GetProperty("envelope").GetRawText());
+        AssertUnchangedOfflineEnvelope(original,
+            Assert.Single((await InspectLocalOutboxAsync(page)).GetProperty("rows").EnumerateArray()).GetProperty("envelope"));
         await using (var stopped = database.CreateContext(cashier.TenantId))
             Assert.Empty(await stopped.Sales.ToArrayAsync(Token));
         output.WriteLine("B02 PWA POS RESTART PASS");
@@ -220,7 +220,7 @@ public sealed partial class CashPilotTests
         trace.Enter("PWA_POS_UPGRADE_DEVICE");
         Assert.Equal(device, upgraded.GetProperty("lease").GetProperty("device").GetProperty("deviceId").GetGuid());
         trace.Enter("PWA_POS_UPGRADE_ENVELOPE_V1");
-        Assert.Equal(original.GetRawText(), Assert.Single(upgraded.GetProperty("rows").EnumerateArray()).GetProperty("envelope").GetRawText());
+        AssertUnchangedOfflineEnvelope(original, Assert.Single(upgraded.GetProperty("rows").EnumerateArray()).GetProperty("envelope"));
         trace.Enter("PWA_POS_UPGRADE_RECONCILE_V1");
         await GoToAsync(page, workspace + "/sincronizacion");
         var accepted = page.GetByRole(AriaRole.Cell, new() { Name = "Aceptada por el servidor", Exact = true });
@@ -234,10 +234,11 @@ public sealed partial class CashPilotTests
         await QueueAsync(page, "2.125");
         trace.Enter("PWA_POS_UPGRADE_ENVELOPE_V2");
         var after = (await InspectLocalOutboxAsync(page)).GetProperty("rows").EnumerateArray().Select(row => row.GetProperty("envelope")).ToArray();
+        Assert.Equal(2, after.Length);
         var v2 = Assert.Single(after, row => row.GetProperty("schemaVersion").GetInt32() == 2);
         Assert.NotEqual(original.GetProperty("eventId").GetGuid(), v2.GetProperty("eventId").GetGuid());
         trace.Enter("PWA_POS_UPGRADE_ENVELOPE_V1_RETAINED");
-        Assert.Equal(original.GetRawText(), Assert.Single(after, row => row.GetProperty("schemaVersion").GetInt32() == 1).GetRawText());
+        AssertUnchangedOfflineEnvelope(original, Assert.Single(after, row => row.GetProperty("schemaVersion").GetInt32() == 1));
         trace.Enter("PWA_POS_UPGRADE_RECONCILE_V2");
         await browser.SetOfflineAsync(false);
         await GoToAsync(page, workspace + "/sincronizacion");
@@ -303,21 +304,35 @@ public sealed partial class CashPilotTests
         output.WriteLine("B02 PWA POS ONLINE_ACK PASS");
     }
 
-    private static Task<JsonElement> InspectLocalOutboxAsync(IPage page) => page.EvaluateAsync<JsonElement>("""
-        () => new Promise((resolve, reject) => {
-          const open = indexedDB.open('medipos-contingency-v1', 1);
-          open.onupgradeneeded = () => open.transaction.abort();
-          open.onerror = () => reject(open.error);
-          open.onsuccess = () => {
-            const db = open.result;
-            const tx = db.transaction(['meta', 'outbox'], 'readonly');
-            const lease = tx.objectStore('meta').get('active');
-            const rows = tx.objectStore('outbox').getAll();
-            tx.onabort = () => { db.close(); reject(tx.error); };
-            tx.oncomplete = () => { db.close(); resolve({ lease: lease.result, rows: rows.result }); };
-          };
-        })
-        """);
+    internal static void AssertUnchangedOfflineEnvelope(JsonElement original, JsonElement observed) =>
+        Assert.True(JsonElement.DeepEquals(original, observed), "The retained offline envelope differs from the original.");
+
+    private static async Task<JsonElement> InspectLocalOutboxAsync(IPage page)
+    {
+        // Playwright .NET's object transport adds position-dependent reference metadata ($id).
+        // Read browser JSON as text so the assertion sees only the persisted fields.
+        var snapshot = await page.EvaluateAsync<string>("""
+            () => new Promise((resolve, reject) => {
+              const open = indexedDB.open('medipos-contingency-v1', 1);
+              open.onupgradeneeded = () => open.transaction.abort();
+              open.onerror = () => reject(open.error);
+              open.onsuccess = () => {
+                const db = open.result;
+                const tx = db.transaction(['meta', 'outbox'], 'readonly');
+                const lease = tx.objectStore('meta').get('active');
+                const rows = tx.objectStore('outbox').getAll();
+                tx.onabort = () => { db.close(); reject(tx.error); };
+                tx.oncomplete = () => {
+                  db.close();
+                  try { resolve(JSON.stringify({ lease: lease.result, rows: rows.result })); }
+                  catch (error) { reject(error); }
+                };
+              };
+            })
+            """);
+        using var document = JsonDocument.Parse(snapshot);
+        return document.RootElement.Clone();
+    }
 
     private static async Task<IPage> PreparePwaClientAsync(BrowserHost host, IBrowserContext context, Guid userId, PilotTrace trace)
     {

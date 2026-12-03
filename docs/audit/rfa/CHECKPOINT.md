@@ -2,14 +2,23 @@
 
 ## Ejecución activa
 
+- Base 8d09643e0390c57a421046ff717e2d2f4a0451f7, rama ci/postgres-diagnostics-8bc6b4c. Protocolo v1.2, ub-mode RUN-20 y árbol inicial limpio.
+- **RUN-64 candidato local.** [Evidencia](VALIDATION.md#run-64--lectura-del-envelope-v1-en-b-02). CI 47019968461 4486/4486 en PG18.7 y B-02 47019821176 5/6 pertenecen a la base publicada.
+- Causa RED reproducida: Playwright .NET añade un $id dependiente de la posición de la fila, aunque IndexedDB conserva los nueve campos. El arnés lee JSON como texto y compara la estructura completa.
+- GREEN Chromium/IndexedDB real con los dos órdenes de la cola. E2E build PASS y xUnit focal 12/12. Cardinalidad, IDs, conciliación y efectos PostgreSQL siguen en el piloto.
+- B-02 con API y PG NOT_RUN local por falta de Docker/runner aislado. L3 del candidato pendiente. Producción NO-GO.
+- Siguiente: el operador publica el cambio del arnés y verifica B-02 full por push sobre el SHA nuevo, en especial PWA POS UPGRADE y efectos finales. Usar dispatch full una vez solo si no se dispara por push.
+
+## Referencias anteriores
+
+### RUN-63 · Regresiones L3
+
 - Base 8ac1153f47bcbce10a7b376906ab72d01e8ecd28, rama ci/postgres-diagnostics-8bc6b4c, inicio sin cambios locales. Protocolo v1.2 y ub-mode de RUN-20.
 - **RUN-63 candidato consolidado local.** [Evidencia](VALIDATION.md#run-63--regresiones-l3-y-diagnóstico-del-upgrade-pwa). CI 46985612808 de la base: PostgreSQL 938/938, arquitectura 8/8, Vitest 754/754, unitarias 2785/2786 y build frontend FAIL.
 - RED/GREEN: TS2550 → build limpio PASS. Inventario 106 vs 107 → 107 exactas; Kestrel 4/4 con capacidades Owner y OpenAPI. Vitest 36/36, ESLint focal PASS, filtro XML 11/11 Python, build E2E PASS.
 - B-02 46928064022 intento 2 corresponde a 9c6c50f, cinco modos PASS y PWA_POS_UPGRADE FAIL ASSERT, sin atribución al motor.
 - Sin Docker CLI, pipe local ni DOCKER_HOST configurado. E4 local del piloto NOT_RUN. Producción NO-GO.
 - Siguiente: el operador publica, comprueba B-02 full disparado por push y ejecuta Backend validation - PostgreSQL 18 con scope=full. Ambos sobre el mismo SHA. Si B-02 no se dispara, ejecutar un solo dispatch full.
-
-## Referencias anteriores
 
 ### MF5 · RUN-62
 
