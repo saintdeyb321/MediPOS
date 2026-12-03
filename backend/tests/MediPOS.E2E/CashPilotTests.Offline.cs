@@ -185,14 +185,16 @@ public sealed partial class CashPilotTests
             Assert.Empty(await stopped.Sales.ToArrayAsync(Token));
         output.WriteLine("B02 PWA POS RESTART PASS");
 
-        trace.Enter("PWA_POS_UPGRADE");
+        trace.Enter("PWA_POS_UPGRADE_RESTART");
         await host.StartApiAsync(pricing: true, Token);
         // The in-memory session store is new. Reauthenticate the same actor in the same browser profile.
         await GoToAsync(page, host.Origin + "/");
+        trace.Enter("PWA_POS_UPGRADE_SESSION");
         var expired = await page.EvaluateAsync<int>("async () => (await fetch('/auth/me', { cache: 'no-store' })).status");
+        trace.Http(expired);
         Assert.Equal(401, expired);
         await host.SignInPageAsync(page, cashier.UserId, trace.Enter, trace.Http);
-        trace.Enter("PWA_POS_UPGRADE");
+        trace.Enter("PWA_POS_UPGRADE_RESYNC");
         var cursor = Uri.EscapeDataString(stored.GetProperty("cursor").GetString()!);
         var changePath = root + $"/devices/{device:D}/catalog/changes?branchId={cashier.BranchId:D}&pageSize=100&catalogVersion=2&cursor={cursor}";
         var change = await page.EvaluateAsync<JsonElement>("""
@@ -202,28 +204,41 @@ public sealed partial class CashPilotTests
               return { status: response.status, schemaVersion, requiresFullResync };
             }
             """, changePath);
-        Assert.Equal(200, change.GetProperty("status").GetInt32());
+        var changeStatus = change.GetProperty("status").GetInt32();
+        trace.Http(changeStatus);
+        Assert.Equal(200, changeStatus);
+        trace.Enter("PWA_POS_UPGRADE_SCHEMA");
         Assert.Equal(2, change.GetProperty("schemaVersion").GetInt32());
+        trace.Enter("PWA_POS_UPGRADE_RESYNC_REQUIRED");
         Assert.True(change.GetProperty("requiresFullResync").GetBoolean());
+        trace.Enter("PWA_POS_UPGRADE_CATALOG_READY");
         await GoToAsync(page, pos);
         await Expect(page.GetByText("Contingencia preparada", new() { Exact = true })).ToBeVisibleAsync();
+        trace.Enter("PWA_POS_UPGRADE_CATALOG_VERSION");
         var upgraded = await InspectLocalOutboxAsync(page);
         Assert.Equal(2, upgraded.GetProperty("lease").GetProperty("catalogVersion").GetInt32());
+        trace.Enter("PWA_POS_UPGRADE_DEVICE");
         Assert.Equal(device, upgraded.GetProperty("lease").GetProperty("device").GetProperty("deviceId").GetGuid());
+        trace.Enter("PWA_POS_UPGRADE_ENVELOPE_V1");
         Assert.Equal(original.GetRawText(), Assert.Single(upgraded.GetProperty("rows").EnumerateArray()).GetProperty("envelope").GetRawText());
+        trace.Enter("PWA_POS_UPGRADE_RECONCILE_V1");
         await GoToAsync(page, workspace + "/sincronizacion");
         var accepted = page.GetByRole(AriaRole.Cell, new() { Name = "Aceptada por el servidor", Exact = true });
         await Expect(accepted).ToHaveCountAsync(1, new() { Timeout = 20_000 });
 
+        trace.Enter("PWA_POS_UPGRADE_QUEUE_V2");
         await GoToAsync(page, pos);
         await Expect(page.GetByText("Contingencia preparada", new() { Exact = true })).ToBeVisibleAsync();
         await browser.SetOfflineAsync(true);
         await AddLineAsync(page, "1");
         await QueueAsync(page, "2.125");
+        trace.Enter("PWA_POS_UPGRADE_ENVELOPE_V2");
         var after = (await InspectLocalOutboxAsync(page)).GetProperty("rows").EnumerateArray().Select(row => row.GetProperty("envelope")).ToArray();
         var v2 = Assert.Single(after, row => row.GetProperty("schemaVersion").GetInt32() == 2);
         Assert.NotEqual(original.GetProperty("eventId").GetGuid(), v2.GetProperty("eventId").GetGuid());
+        trace.Enter("PWA_POS_UPGRADE_ENVELOPE_V1_RETAINED");
         Assert.Equal(original.GetRawText(), Assert.Single(after, row => row.GetProperty("schemaVersion").GetInt32() == 1).GetRawText());
+        trace.Enter("PWA_POS_UPGRADE_RECONCILE_V2");
         await browser.SetOfflineAsync(false);
         await GoToAsync(page, workspace + "/sincronizacion");
         await Expect(accepted).ToHaveCountAsync(2, new() { Timeout = 20_000 });

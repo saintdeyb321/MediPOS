@@ -2,14 +2,23 @@
 
 ## Ejecución activa
 
+- Base 8ac1153f47bcbce10a7b376906ab72d01e8ecd28, rama ci/postgres-diagnostics-8bc6b4c, inicio sin cambios locales. Protocolo v1.2 y ub-mode de RUN-20.
+- **RUN-63 candidato consolidado local.** [Evidencia](VALIDATION.md#run-63--regresiones-l3-y-diagnóstico-del-upgrade-pwa). CI 46985612808 de la base: PostgreSQL 938/938, arquitectura 8/8, Vitest 754/754, unitarias 2785/2786 y build frontend FAIL.
+- RED/GREEN: TS2550 → build limpio PASS. Inventario 106 vs 107 → 107 exactas; Kestrel 4/4 con capacidades Owner y OpenAPI. Vitest 36/36, ESLint focal PASS, filtro XML 11/11 Python, build E2E PASS.
+- B-02 46928064022 intento 2 corresponde a 9c6c50f, cinco modos PASS y PWA_POS_UPGRADE FAIL ASSERT, sin atribución al motor.
+- Sin Docker CLI, pipe local ni DOCKER_HOST configurado. E4 local del piloto NOT_RUN. Producción NO-GO.
+- Siguiente: el operador publica, comprueba B-02 full disparado por push y ejecuta Backend validation - PostgreSQL 18 con scope=full. Ambos sobre el mismo SHA. Si B-02 no se dispara, ejecutar un solo dispatch full.
+
+## Referencias anteriores
+
+### MF5 · RUN-62
+
 - Base 02e8e75900f1f327b6ea18ebefdd97c1b95139c6, rama ci/postgres-diagnostics-8bc6b4c. Diferencial local y plan del operador preservados. Protocolo v1.2.
 - **MF5_CANDIDATO_FINAL**. [RUN-62](VALIDATION.md#run-62--mf5--cierre-técnico-frontend). 754 PASS, 0 FAIL, 0 SKIP, build/lint frontend PASS, Kestrel sintético 3/3, E2E/IntegrationTests compilados.
 - A sincroniza las fronteras de las regresiones sin atribuir los timeouts de MF4 al producto. B–D incluyen chunks, nombres de inventario, densidad/impresión, recuperación de conflictos y capacidades Owner.
 - Chrome HTTPS sintético PASS en rutas/roles seleccionados, teclado, PDFs 58/80 mm, fallo de chunk y F5 offline con bloqueo privado. Densidad 220 px, WCAG integral y aceptación comercial pendientes.
 - E4/PG real/L3/E5 NOT_RUN para el candidato. Exportación >32 MiB, DIGEMID web y B7 operativo pendientes. Flags off. Producción NO-GO.
 - Siguiente: el operador revisa y publica; ejecuta Backend validation - PostgreSQL 18 y B-02 isolated browser pilot con scope=full sobre el mismo SHA final. Validar la proyección de inventario en PostgreSQL 18.
-
-## Referencias anteriores
 
 ### MF4 · RUN-61
 

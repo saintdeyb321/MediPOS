@@ -5,8 +5,9 @@ import { RouteChunk } from './RouteChunk'
 import { lazyRoute } from './lazyRoute'
 
 it('keeps the surrounding workspace mounted when route assets cannot load', async () => {
-  const assets = Promise.withResolvers<never>()
-  const Unavailable = lazyRoute(() => assets.promise)
+  let rejectAssets!: (reason: Error) => void
+  const assets = new Promise<never>((_, reject) => { rejectAssets = reject })
+  const Unavailable = lazyRoute(() => assets)
   render(<MemoryRouter initialEntries={['/secundaria']}>
     <input aria-label="Edición en el espacio de trabajo" defaultValue="original" />
     <Link to="/">Volver a inicio</Link>
@@ -17,7 +18,7 @@ it('keeps the surrounding workspace mounted when route assets cannot load', asyn
   </MemoryRouter>)
   expect(screen.getByRole('status')).toHaveTextContent('Abriendo sección')
   fireEvent.change(screen.getByRole('textbox'), { target: { value: 'sigue en memoria' } })
-  await act(async () => { assets.reject(new TypeError('Synthetic module fetch rejection')) })
+  await act(async () => { rejectAssets(new TypeError('Synthetic module fetch rejection')) })
   expect(await screen.findByRole('alert')).toHaveTextContent('Puedes seguir trabajando desde el menú')
   fireEvent.click(screen.getByRole('link', { name: 'Volver a inicio' }))
   expect(await screen.findByRole('heading', { name: 'Inicio' })).toBeVisible()

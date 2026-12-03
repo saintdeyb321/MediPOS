@@ -56,6 +56,32 @@ class EvidenceTests(unittest.TestCase):
         self.assertTrue(all(line[4:] in markers for line in safe))
         self.assertTrue(all(line[4:] not in markers for line in unsafe))
 
+    def test_pwa_upgrade_diagnostics_are_precise_and_do_not_expose_identifiers_or_pass_a_red_gate(self):
+        lines = evidence("pwa")
+        safe = [
+            "B02 DIAG PWA_POS_UPGRADE_RESYNC HTTP 200",
+            "B02 DIAG PWA_POS_UPGRADE_RESYNC_REQUIRED FAIL ASSERT",
+            "B02 DIAG PWA_POS_UPGRADE_CATALOG_VERSION START",
+            "B02 DIAG PWA_POS_UPGRADE_DEVICE FAIL ASSERT",
+            "B02 DIAG PWA_POS_UPGRADE_ENVELOPE_V1 FAIL ASSERT",
+            "B02 DIAG PWA_POS_UPGRADE_RECONCILE_V1 FAIL BROWSER",
+            "B02 DIAG PWA_POS_UPGRADE_RECONCILE_V2 FAIL BROWSER",
+        ]
+        unsafe = [
+            "B02 DIAG PWA_POS_UPGRADE_RESYNC HTTP 200 https://private.invalid",
+            "B02 DIAG PWA_POS_UPGRADE_ENVELOPE_V1 FAIL ASSERT body",
+            "B02 DIAG PWA_POS_UPGRADE_DEVICE_ID START",
+            "B02 DIAG PWA_POS_UPGRADE_POS_OTHER START",
+        ]
+        report_xml = report(lines + safe + unsafe)
+        markers, failure = inspect(report_xml, SHA, "pwa", 1)
+        self.assertEqual("EXECUTOR_FAILED", failure)
+        self.assertEqual([line[4:] for line in lines + safe], markers)
+        self.assertEqual("SCENARIO_FAILED", inspect(report_xml, SHA, "pwa", 0)[1])
+        missing = [line for line in lines if line != "B02 PWA POS UPGRADE PASS"]
+        self.assertEqual("EXPECTED_UNIQUE_MARKER B02 PWA POS UPGRADE PASS",
+                         inspect(report(missing + safe[:1]), SHA, "pwa", 0)[1])
+
     def test_pwa_shell_alone_cannot_certify_the_offline_sale(self):
         lines = [line for line in evidence("pwa") if "PWA POS" not in line]
         self.assertEqual("EXPECTED_UNIQUE_MARKER B02 PWA POS START", inspect(report(lines), SHA, "pwa", 0)[1])
