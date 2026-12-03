@@ -12,7 +12,7 @@ using Npgsql;
 namespace MediPOS.Infrastructure.Modules.Catalog.OfficialCuration;
 
 internal sealed class OfficialCatalogCurationStore(MediPosDbContext context, IOfficialCatalogCurationAdministration authority,
-    bool publisher) : IOfficialCatalogCurationStore, IOfficialCatalogPublicationStore, IAsyncDisposable
+    bool publisher, IOfficialCatalogPublicationSource? approvedSource = null) : IOfficialCatalogCurationStore, IOfficialCatalogPublicationStore, IAsyncDisposable
 {
     private Task AccessAsync(CancellationToken token) => OfficialCatalogDatabaseAccess.RequireAsync(context, publisher, token);
     private async Task ReauthorizeAsync(OfficialCatalogActor initial, CancellationToken token)
@@ -129,7 +129,10 @@ internal sealed class OfficialCatalogCurationStore(MediPosDbContext context, IOf
         }
         try { candidate.RequirePublishable(command.ApprovedVersion, candidate.DuplicateEvidence); }
         catch (Exception error) when (error is ArgumentException or InvalidOperationException) { throw DomainError(error); }
-        await BatchAsync(candidate, token).ConfigureAwait(false); var proposal = candidate.Proposal; Identity(candidate, proposal);
+        var batch = await BatchAsync(candidate, token).ConfigureAwait(false);
+        if (approvedSource is not null && !approvedSource.IsApproved(batch.SourceCode, batch.SourceVersion, batch.SourceChecksumSha256))
+            throw OfficialCatalogErrors.Error("source_checksum_unapproved", ErrorCategory.Forbidden);
+        var proposal = candidate.Proposal; Identity(candidate, proposal);
         await CategoryAsync(proposal, token).ConfigureAwait(false);
         // Different candidates/versions/sources sharing an identity or exact approved attributes serialize before rechecking matches.
         foreach (var key in new[] { "f:" + proposal.Fingerprint(), "i:" + candidate.SourceCode + ":" + OfficialCatalogProposal.Hash(proposal.OfficialIdentity ?? string.Empty) }.Order(StringComparer.Ordinal))

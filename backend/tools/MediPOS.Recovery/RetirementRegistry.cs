@@ -74,6 +74,19 @@ public static class RetirementRegistry
         command.Parameters.AddWithValue("retired", registry.RetiredTenants);
         if (await command.ExecuteScalarAsync(token).ConfigureAwait(false) is not false)
             throw new InvalidOperationException("Retired tenant is present in the isolated copy. Traffic must remain blocked.");
+        // A snapshot with a durable freeze must stay blocked even if an external registry
+        // is fresh and signed but omits a tenant whose retirement is still in flight.
+        await using (var installed = new NpgsqlCommand(
+            "SELECT to_regclass('public.tenant_retirement_state') IS NOT NULL", target, transaction))
+        {
+            if (await installed.ExecuteScalarAsync(token).ConfigureAwait(false) is true)
+            {
+                await using var frozen = new NpgsqlCommand(
+                    "SELECT EXISTS (SELECT 1 FROM public.tenant_retirement_state WHERE generation > 0)", target, transaction);
+                if (await frozen.ExecuteScalarAsync(token).ConfigureAwait(false) is not false)
+                    throw new InvalidOperationException("Frozen tenant is present in the isolated copy. Traffic must remain blocked.");
+            }
+        }
         await transaction.CommitAsync(token).ConfigureAwait(false);
     }
 

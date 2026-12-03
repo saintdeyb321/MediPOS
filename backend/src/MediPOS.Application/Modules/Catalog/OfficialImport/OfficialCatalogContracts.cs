@@ -11,7 +11,11 @@ public interface IOfficialCatalogSourceRegistry
 { OfficialCatalogSource? FindAuthorizedSource(string sourceCode); }
 
 public sealed record StageOfficialCatalogImportCommand(string SourceCode, string SourceVersion, DateTimeOffset? PublishedAtUtc,
-    string FileName, string InputFormat, Stream InputStream);
+    string FileName, string InputFormat, Stream InputStream, string? ApprovedChecksumSha256 = null);
+
+// Optional host policy for previously staged inputs. A web publisher must recheck the exact approved file.
+public interface IOfficialCatalogPublicationSource
+{ bool IsApproved(string sourceCode, string sourceVersion, string checksumSha256); }
 public sealed record GetOfficialCatalogImportBatchCommand(Guid BatchId);
 public sealed record GetOfficialCatalogStagingRowsCommand(Guid BatchId, string? Status = null, string? ErrorCode = null, int Offset = 0, int Limit = 100, string? DuplicateSignal = null);
 public sealed record OfficialCatalogBatchResult(Guid Id, string SourceCode, string SourceVersion, string SourceFileName,

@@ -46,12 +46,28 @@ public sealed class SyntheticRetirementPersistenceTests(PostgreSqlFixture fixtur
             Assert.Equal(PostgresErrorCodes.CheckViolation, denied.SqlState);
             await RunAsync(db, "INSERT INTO retirement_fixture.work(tenant,id) VALUES(@other,gen_random_uuid())");
             Assert.False(await AdvanceAsync(db, TenantRetirementStage.Drained));
+            await using (var premature = await db.BeginTransactionAsync(Token))
+            {
+                Assert.Null(await SyntheticRetirement.PrepareFinalSnapshotAsync(premature, tenant, Token));
+                await premature.CommitAsync(Token);
+            }
             await RunAsync(db, "UPDATE retirement_fixture.work SET settled=true WHERE tenant=@tenant");
             Assert.False(await AdvanceAsync(db, TenantRetirementStage.Drained));
             await RunAsync(db, "UPDATE retirement_fixture.clients SET acknowledged_generation=1 WHERE tenant=@tenant");
             Assert.True(await AdvanceAsync(db, TenantRetirementStage.Drained));
             Assert.False(await AdvanceAsync(db, TenantRetirementStage.Revoked));
-            await RunAsync(db, "UPDATE retirement_fixture.state SET disposition_verified=true WHERE tenant=@tenant");
+            await using (var deliver = await db.BeginTransactionAsync(Token))
+            {
+                var hash = Assert.IsType<string>(await SyntheticRetirement.PrepareFinalSnapshotAsync(deliver, tenant, Token));
+                Assert.Equal(hash, await SyntheticRetirement.PrepareFinalSnapshotAsync(deliver, tenant, Token));
+                Assert.False(await SyntheticRetirement.ConfirmDeliveryAsync(deliver, tenant, 2, hash, reviewer, Token));
+                Assert.False(await SyntheticRetirement.ConfirmDeliveryAsync(deliver, tenant, 1, new string('0', 64), reviewer, Token));
+                Assert.False(await SyntheticRetirement.ConfirmDeliveryAsync(deliver, tenant, 1, hash, actor, Token));
+                Assert.False(await SyntheticRetirement.ConfirmDeliveryAsync(deliver, other, 1, hash, reviewer, Token));
+                Assert.True(await SyntheticRetirement.ConfirmDeliveryAsync(deliver, tenant, 1, hash, reviewer, Token));
+                Assert.True(await SyntheticRetirement.ConfirmDeliveryAsync(deliver, tenant, 1, hash, reviewer, Token));
+                await deliver.CommitAsync(Token);
+            }
             Assert.True(await AdvanceAsync(db, TenantRetirementStage.Revoked));
             Assert.True(Assert.IsType<bool>(await RunAsync(db, """
                 SELECT bool_and(revoked = (tenant=@tenant)) FROM retirement_fixture.access

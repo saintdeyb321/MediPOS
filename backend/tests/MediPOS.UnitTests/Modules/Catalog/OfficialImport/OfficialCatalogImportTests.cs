@@ -13,6 +13,21 @@ public sealed class OfficialCatalogImportTests
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
     [Fact]
+    public async Task WebApprovedChecksumRejectsDifferentBytesBeforeAnyStaging()
+    {
+        var setup = new OfficialCatalogTestSetup();
+        using var payload = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(
+            OfficialCatalogTestSetup.Csv(OfficialCatalogTestSetup.Fields())));
+        var command = new StageOfficialCatalogImportCommand(OfficialCatalogTestSetup.Source.Code, "v1", null,
+            "fixture.csv", OfficialCatalogInput.Format, payload, new string('0', 64));
+        var failure = await Assert.ThrowsAsync<MediPOS.Application.Errors.ApplicationErrorException>(() =>
+            setup.Handler.HandleAsync(command, TestContext.Current.CancellationToken));
+        Assert.Equal("official_catalog.source_checksum_unapproved", failure.Error.Code);
+        Assert.Empty(setup.Store.Batches);
+        Assert.Empty(setup.Store.Rows);
+    }
+
+    [Fact]
     public async Task CsvPreservesOriginalUnicodeWhitespaceQuotesCommasNewlinesIdentifiersAndStrengthWithoutPublication()
     {
         var setup = new OfficialCatalogTestSetup(); var fields = Fields("000123-A", "  Medicamento, \"original\"\r\nsegunda línea  ");

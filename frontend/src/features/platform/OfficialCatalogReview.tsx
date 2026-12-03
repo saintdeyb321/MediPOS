@@ -1,0 +1,68 @@
+import { useState } from 'react'
+import { Button } from '../../shared/ui/Button'
+import { TextField } from '../../shared/ui/TextField'
+import type { OfficialCandidate, OfficialReview } from './officialCatalogApi'
+
+type Props = { candidate: OfficialCandidate; categories: readonly { id: string; name: string; isActive: boolean }[]
+  busy: boolean; review: (input: OfficialReview) => void }
+
+export function OfficialCatalogReview({ candidate, categories, busy, review }: Props) {
+  const [proposal, setProposal] = useState(candidate.proposal)
+  const [components, setComponents] = useState(() => proposal.components.map(value => value.ingredient + ' | ' + value.strength).join('\n'))
+  const [reason, setReason] = useState('')
+  const [action, setAction] = useState<OfficialReview['action']>('save_correction')
+  const [resolution, setResolution] = useState('unresolved')
+  const exactMatches = candidate.duplicateEvidence.filter(item => item.kind === 'exact')
+  const corrected = action === 'save_correction'
+  const knownComponent = components.trim().split('\n').map(line => line.split('|').map(field => field.trim()))
+  const validComponents = proposal.productType !== 'medicine' || knownComponent.length <= 32 &&
+    knownComponent.every(fields => fields.length === 2 && fields[0] && fields[1])
+  return <form aria-label="Revisión de registro oficial" onSubmit={event => {
+    event.preventDefault()
+    if (busy || !reason.trim() || corrected && !validComponents) return
+    const report: OfficialReview = { expectedVersion: candidate.version, action, reason: reason.trim() }
+    if (corrected) report.correctedProposal = { ...proposal, components: proposal.productType === 'medicine'
+      ? knownComponent.map(fields => ({ ingredient: fields[0]!, strength: fields[1]! })) : [] }
+    if (action === 'approve') {
+      report.duplicateResolution = resolution === 'unresolved' || resolution === 'distinct' ? resolution : 'link_existing'
+      if (report.duplicateResolution === 'link_existing') report.existingGlobalProductId = resolution
+    }
+    review(report)
+  }}>
+    <fieldset disabled={busy}><legend>Revisión de la versión {candidate.version}</legend>
+      <label>Decisión<select value={action} onChange={event => setAction(event.target.value as OfficialReview['action'])}>
+        <option value="save_correction">Guardar corrección</option>
+        <option value="request_correction">Pedir corrección</option>
+        <option value="reject">Rechazar</option>
+        <option value="approve" disabled={candidate.errors.length > 0 || candidate.status === 'approved'}>Aprobar versión revisada</option>
+      </select></label>
+      {corrected && <>
+        <div className="form-section-fields">
+          <TextField label="Nombre documentado" value={proposal.name} onChange={e => setProposal({ ...proposal, name: e.target.value })} required maxLength={256} />
+          <TextField label="Marca o laboratorio documentado" value={proposal.laboratory} onChange={e => setProposal({ ...proposal, laboratory: e.target.value })} required maxLength={200} />
+          <TextField label="Identidad en la fuente" value={proposal.officialIdentity ?? ''} onChange={e => setProposal({ ...proposal, officialIdentity: e.target.value || null })} required maxLength={256} />
+          <TextField label="Presentación documentada" value={proposal.presentation} onChange={e => setProposal({ ...proposal, presentation: e.target.value })} required maxLength={1024} />
+          {proposal.productType === 'medicine' && <>
+            <TextField label="Registro documentado" value={proposal.registration ?? ''} onChange={e => setProposal({ ...proposal, registration: e.target.value || null })} maxLength={128} />
+            <TextField label="Forma farmacéutica" value={proposal.dosageForm} onChange={e => setProposal({ ...proposal, dosageForm: e.target.value })} required maxLength={128} />
+            <TextField label="Vía documentada" value={proposal.route ?? ''} onChange={e => setProposal({ ...proposal, route: e.target.value || null })} maxLength={128} />
+            <label>Principios activos y concentraciones documentados<textarea required aria-describedby="official-components-help" value={components} onChange={e => setComponents(e.target.value)} maxLength={11000} /></label>
+            <p id="official-components-help">Un ingrediente por línea, seguido de «|» y su concentración.</p>
+          </>}
+          <label>Categoría<select value={proposal.categoryId ?? ''} required onChange={e => setProposal({ ...proposal, categoryId: e.target.value || null })}>
+            <option value="">Seleccionar</option>{categories.filter(item => item.isActive).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+          </select></label>
+        </div>
+        <label><input type="checkbox" checked={proposal.identityVerified} onChange={e => setProposal({ ...proposal, identityVerified: e.target.checked })} /> Verifiqué la identidad en la fuente aprobada.</label>
+        {proposal.productType === 'medicine' && <label><input type="checkbox" checked={proposal.clinicalDataVerified} onChange={e => setProposal({ ...proposal, clinicalDataVerified: e.target.checked })} /> Verifiqué los datos farmacéuticos en la documentación.</label>}
+      </>}
+      {action === 'approve' && candidate.duplicateEvidence.length > 0 && <label>Resolución de coincidencias<select value={resolution} onChange={event => setResolution(event.target.value)}>
+        <option value="unresolved">Dejar pendiente</option><option value="distinct">Registro distinto</option>
+        {exactMatches.map(item => <option key={item.globalProductId} value={item.globalProductId}>Vincular a {item.name}</option>)}
+      </select></label>}
+      <TextField label="Motivo de la decisión" value={reason} onChange={e => setReason(e.target.value)} required maxLength={2048} />
+      <Button type="submit" pending={busy} disabled={!reason.trim() || corrected && !validComponents ||
+        action === 'approve' && candidate.duplicateEvidence.length > 0 && resolution === 'unresolved'}>Registrar decisión</Button>
+    </fieldset>
+  </form>
+}

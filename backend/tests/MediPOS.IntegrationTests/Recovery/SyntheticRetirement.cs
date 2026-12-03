@@ -39,7 +39,6 @@ internal sealed class SyntheticRetirement(PostgreSqlFixture fixture)
               approved_by uuid REFERENCES retirement_fixture.principals(id) CHECK(approved_by <> requested_by),
               retain_until timestamptz,
               hold boolean NOT NULL DEFAULT false,
-              disposition_verified boolean NOT NULL DEFAULT false,
               tombstone_generation bigint,
               purged bigint NOT NULL DEFAULT 0,
               complete boolean NOT NULL DEFAULT false
@@ -72,13 +71,31 @@ internal sealed class SyntheticRetirement(PostgreSqlFixture fixture)
               id uuid,
               PRIMARY KEY(tenant, id)
             );
+            CREATE TABLE retirement_fixture.delivery (
+              tenant uuid REFERENCES retirement_fixture.state(tenant),
+              generation bigint NOT NULL CHECK (generation > 0),
+              snapshot jsonb NOT NULL,
+              snapshot_hash text NOT NULL CHECK (snapshot_hash ~ '^[0-9a-f]{64}$'),
+              delivered_hash text CHECK (delivered_hash = snapshot_hash),
+              delivered_by uuid REFERENCES retirement_fixture.principals(id),
+              delivered_at timestamptz,
+              PRIMARY KEY(tenant, generation),
+              CHECK ((delivered_hash IS NULL AND delivered_by IS NULL AND delivered_at IS NULL) OR
+                     (delivered_hash IS NOT NULL AND delivered_by IS NOT NULL AND delivered_at IS NOT NULL))
+            );
             CREATE FUNCTION retirement_fixture.reject_fenced_write() RETURNS trigger
               LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+            DECLARE subject uuid;
             BEGIN
-              PERFORM pg_advisory_xact_lock_shared(hashtextextended(NEW.tenant::text, 926413));
-              IF EXISTS (SELECT 1 FROM retirement_fixture.state WHERE tenant=NEW.tenant AND stage>=1) THEN
+              IF TG_OP = 'DELETE' THEN subject := OLD.tenant; ELSE subject := NEW.tenant; END IF;
+              IF TG_OP = 'UPDATE' AND OLD.tenant IS DISTINCT FROM NEW.tenant THEN
+                RAISE EXCEPTION 'Synthetic tenant reassignment denied' USING ERRCODE='23514';
+              END IF;
+              PERFORM pg_advisory_xact_lock_shared(hashtextextended(subject::text, 926413));
+              IF EXISTS (SELECT 1 FROM retirement_fixture.state WHERE tenant=subject AND stage>=1) THEN
                 RAISE EXCEPTION 'Synthetic tenant fenced' USING ERRCODE='23514';
               END IF;
+              IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
               RETURN NEW;
             END;
             $$;
@@ -88,7 +105,7 @@ internal sealed class SyntheticRetirement(PostgreSqlFixture fixture)
                 FOR EACH ROW EXECUTE FUNCTION retirement_fixture.reject_fenced_write();
             CREATE TRIGGER fence_access BEFORE INSERT ON retirement_fixture.access
                 FOR EACH ROW EXECUTE FUNCTION retirement_fixture.reject_fenced_write();
-            CREATE TRIGGER fence_ledger BEFORE INSERT ON retirement_fixture.ledger
+            CREATE TRIGGER fence_ledger BEFORE INSERT OR UPDATE OR DELETE ON retirement_fixture.ledger
                 FOR EACH ROW EXECUTE FUNCTION retirement_fixture.reject_fenced_write();
             CREATE TRIGGER fence_discardable BEFORE INSERT OR UPDATE ON retirement_fixture.discardable
                 FOR EACH ROW EXECUTE FUNCTION retirement_fixture.reject_fenced_write();
@@ -119,6 +136,56 @@ internal sealed class SyntheticRetirement(PostgreSqlFixture fixture)
         await using var command = new NpgsqlCommand("UPDATE retirement_fixture.state SET stage=@stage WHERE tenant=@tenant", tx.Connection, tx);
         command.Parameters.AddWithValue("tenant", tenant);
         command.Parameters.AddWithValue("stage", (int)next);
+        return await command.ExecuteNonQueryAsync(token) == 1;
+    }
+
+    internal static async Task<string?> PrepareFinalSnapshotAsync(NpgsqlTransaction tx, Guid tenant, CancellationToken token)
+    {
+        await LockAsync(tx, tenant, token);
+        var state = await ReadEvidenceAsync(tx, tenant, false, token);
+        if (state.Stage != TenantRetirementStage.Drained || !state.Evidence.InFlightAndQueuesEmpty) return null;
+
+        await using (var write = new NpgsqlCommand("""
+            WITH final AS (
+                SELECT s.tenant, s.generation, jsonb_build_object(
+                   'tenant',s.tenant,'generation',s.generation,
+                   'ledger',COALESCE((SELECT jsonb_agg(id ORDER BY id) FROM retirement_fixture.ledger WHERE tenant=s.tenant),'[]'::jsonb),
+                   'discardable',COALESCE((SELECT jsonb_agg(id ORDER BY id) FROM retirement_fixture.discardable WHERE tenant=s.tenant),'[]'::jsonb)
+                ) AS body
+                FROM retirement_fixture.state s WHERE s.tenant=@tenant
+            )
+            INSERT INTO retirement_fixture.delivery(tenant,generation,snapshot,snapshot_hash)
+            SELECT tenant,generation,body,encode(sha256(convert_to(body::text,'UTF8')),'hex') FROM final
+            ON CONFLICT(tenant,generation) DO NOTHING
+            """, tx.Connection, tx))
+        {
+            write.Parameters.AddWithValue("tenant", tenant);
+            await write.ExecuteNonQueryAsync(token);
+        }
+
+        await using var read = new NpgsqlCommand(
+            "SELECT d.snapshot_hash FROM retirement_fixture.delivery d JOIN retirement_fixture.state s USING(tenant,generation) WHERE d.tenant=@tenant",
+            tx.Connection, tx);
+        read.Parameters.AddWithValue("tenant", tenant);
+        return (string?)await read.ExecuteScalarAsync(token);
+    }
+
+    internal static async Task<bool> ConfirmDeliveryAsync(NpgsqlTransaction tx, Guid tenant, long generation, string hash,
+        Guid recipient, CancellationToken token)
+    {
+        await LockAsync(tx, tenant, token);
+        await using var command = new NpgsqlCommand("""
+            UPDATE retirement_fixture.delivery d SET
+                delivered_hash=@hash, delivered_by=@recipient, delivered_at=COALESCE(d.delivered_at,statement_timestamp())
+            FROM retirement_fixture.state s
+            WHERE s.tenant=@tenant AND s.stage=2 AND d.tenant=s.tenant AND s.generation=@generation AND d.generation=s.generation
+                AND d.snapshot_hash=@hash AND d.snapshot_hash=encode(sha256(convert_to(d.snapshot::text,'UTF8')),'hex')
+                AND @recipient<>s.requested_by AND (d.delivered_by IS NULL OR d.delivered_by=@recipient)
+            """, tx.Connection, tx);
+        command.Parameters.AddWithValue("tenant", tenant);
+        command.Parameters.AddWithValue("generation", generation);
+        command.Parameters.AddWithValue("hash", hash);
+        command.Parameters.AddWithValue("recipient", recipient);
         return await command.ExecuteNonQueryAsync(token) == 1;
     }
 
@@ -162,7 +229,10 @@ internal sealed class SyntheticRetirement(PostgreSqlFixture fixture)
                 NOT EXISTS (SELECT 1 FROM retirement_fixture.work WHERE tenant=s.tenant AND NOT settled)
                   AND NOT EXISTS (SELECT 1 FROM retirement_fixture.clients WHERE tenant=s.tenant AND acknowledged_generation<>s.generation),
                 NOT EXISTS (SELECT 1 FROM retirement_fixture.access WHERE tenant=s.tenant AND NOT revoked),
-                disposition_verified, retain_until, hold, approved_by IS NOT NULL,
+                EXISTS (SELECT 1 FROM retirement_fixture.delivery d WHERE d.tenant=s.tenant AND d.generation=s.generation
+                    AND d.delivered_hash=d.snapshot_hash AND d.delivered_by<>s.requested_by
+                    AND d.snapshot_hash=encode(sha256(convert_to(d.snapshot::text,'UTF8')),'hex')),
+                retain_until, hold, approved_by IS NOT NULL,
                 tombstone_generation IS NOT NULL AND tombstone_generation=generation, statement_timestamp(), complete
             FROM retirement_fixture.state s WHERE tenant=@tenant FOR UPDATE
             """, tx.Connection, tx);

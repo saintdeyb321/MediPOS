@@ -28,6 +28,7 @@ public partial class Program
         var platformApi = PlatformApiSettings.IsEnabled(builder.Configuration, builder.Environment.IsProduction(), authentication is not null, platform is not null, platform?.IsLocalDevelopment == true);
         if (platform?.IsLocalDevelopment == true) LocalDevelopmentPlatform.Configure(builder);
         if (platformApi) builder.Services.AddSingleton<PlatformApiRateLimiter>();
+        var officialCatalog = OfficialCatalogWeb.AddIfEnabled(builder.Services, builder.Configuration, platformApi);
         var tenantApi = TenantApiSettings.IsEnabled(builder.Configuration, authentication is not null);
         if (tenantApi)
         {
@@ -56,6 +57,7 @@ public partial class Program
             application.UseAuthorization();
             application.MapGoogleAuthentication(authentication.ExtendedPrivilegedSessions);
             if (platformApi) application.MapPlatformLicenseEndpoints();
+            if (officialCatalog) application.MapOfficialCatalogWeb();
             if (tenantApi) application.MapTenantEndpoints();
         }
 

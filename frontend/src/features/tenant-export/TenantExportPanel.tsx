@@ -8,7 +8,7 @@ import { DateText } from '../../shared/ui/DateText'
 import { FormFooter } from '../../shared/ui/FormLayout'
 import { Notice } from '../../shared/ui/Notice'
 import { Panel } from '../../shared/ui/Panel'
-import { exportFormats, tenantExport } from './api'
+import { exportFormats, saveTenantExport, tenantExport } from './api'
 import type { ExportFormat, TenantExportCapability } from './api'
 export type { TenantExportCapability } from './api'
 const labels: Record<ExportFormat, string> = {
@@ -74,11 +74,6 @@ function ExportForm({ workspace, storageKey, allowed }: { workspace: Workspace; 
     }
     const selected = original ?? { requestId: crypto.randomUUID(), format }
     if (!allowed.includes(selected.format)) return
-    if (!original) {
-      try { sessionStorage.setItem(storageKey, JSON.stringify(selected)) }
-      catch { setIntent('unavailable'); return }
-      setIntent(selected)
-    }
     const abort = new AbortController()
     controller.current = abort
     setBusy(true)
@@ -87,6 +82,23 @@ function ExportForm({ workspace, storageKey, allowed }: { workspace: Workspace; 
     setExpiresAt(null)
     setDownloadRequested(false)
     try {
+      const pick = (window as Window & { showSaveFilePicker?: (options: { suggestedName: string }) => Promise<FileSystemFileHandle> }).showSaveFilePicker
+      const target = selected.format === 'commercial-parts' && pick ? await pick.call(window, { suggestedName: 'MediPOS-commercial-parts.zip' }) : null
+      abort.signal.throwIfAborted()
+      if (!mounted.current) return
+      if (!original) {
+        try { sessionStorage.setItem(storageKey, JSON.stringify(selected)) }
+        catch { setIntent('unavailable'); return }
+        setIntent(selected)
+      }
+      if (target) {
+        const saved = await saveTenantExport(http, workspace, selected.requestId, create, abort.signal, target)
+        if (!mounted.current) return
+        setExpiresAt(saved.expiresAt)
+        setDownloadRequested(true)
+        setNotice('Integridad verificada. Archivo guardado.')
+        return
+      }
       const result = await tenantExport(http, workspace, selected.format, selected.requestId, create, abort.signal)
       abort.signal.throwIfAborted()
       if (!mounted.current) return
@@ -109,7 +121,8 @@ function ExportForm({ workspace, storageKey, allowed }: { workspace: Workspace; 
       setNotice(result.verified ? 'Integridad verificada. Descarga solicitada.' : 'Descarga solicitada.')
     } catch (failure) {
       if (!mounted.current) return
-      if (abort.signal.aborted) setNotice('Descarga cancelada. Se conserva la solicitud original.')
+      if (abort.signal.aborted || failure instanceof DOMException && failure.name === 'AbortError')
+        setNotice(readIntent(storageKey) ? 'Descarga cancelada. Se conserva la solicitud original.' : 'Descarga cancelada.')
       else {
         setError(failure)
         if (failure instanceof ApiError && [401, 403].includes(failure.status)) setDenied(true)
@@ -143,7 +156,7 @@ function ExportForm({ workspace, storageKey, allowed }: { workspace: Workspace; 
     <h2>Exportación del negocio</h2>
     <p>{workspace.tenantName} · Solicitud desde {workspace.branch.name}</p>
     <p>Estructura incluye licencia, entidades y sucursales. La exportación comercial excluye credenciales y datos de otras boticas. Cada archivo requiere autorización vigente.</p>
-    {allowed.includes('commercial-parts') && <p>La descarga verificada en este navegador admite hasta 32 MiB. La caducidad de la entrega la informa el servidor.</p>}
+    {allowed.includes('commercial-parts') && <p>Para archivos mayores de 32 MiB se requiere un navegador con selector de guardado de archivos. La caducidad la informa el servidor.</p>}
     {intent === 'unavailable' && <Notice tone="warning">No pudimos verificar la solicitud de este navegador. Revisa el almacenamiento antes de iniciar otra.</Notice>}
     {intent && intent !== 'unavailable' && <Notice tone="warning">{labels[intent.format]} · solicitud conservada. Consulta el mismo archivo {canRecover ? 'cuando esté disponible.' : 'cuando recuperes el permiso para este formato.'}</Notice>}
     {error != null && <ApiErrorState error={error} title="No pudimos entregar el archivo original" />}

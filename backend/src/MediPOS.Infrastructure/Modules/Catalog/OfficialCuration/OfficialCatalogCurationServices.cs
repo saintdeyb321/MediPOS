@@ -1,3 +1,4 @@
+using MediPOS.Application.Modules.Catalog.OfficialImport;
 using MediPOS.Application.Modules.Catalog.OfficialCuration;
 using MediPOS.Application.Modules.Catalog.OfficialRefresh;
 using MediPOS.Application.Tenancy;
@@ -46,7 +47,8 @@ public static class OfficialCatalogCurationServices
     {
         var context = new MediPosDbContext(new DbContextOptionsBuilder<MediPosDbContext>().UseNpgsql(connection).Options, new TenantDataContext());
         context.AllowOfficialCatalogCurationWrites(publisher);
-        return new(context, provider.GetRequiredService<IOfficialCatalogCurationAdministration>(), publisher);
+        return new(context, provider.GetRequiredService<IOfficialCatalogCurationAdministration>(), publisher,
+            provider.GetService<IOfficialCatalogPublicationSource>());
     }
     private static OfficialCatalogRefreshStore CreateRefresh(IServiceProvider provider, string connection, bool publisher)
     {

@@ -18,12 +18,13 @@ namespace MediPOS.Api.Platform;
 public static partial class PlatformLicenseEndpoints
 {
     public const int MaximumBodyBytes = 4096;
-    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
+    private static readonly JsonSerializerOptions Json = PlatformJson(4);
+    private static JsonSerializerOptions PlatformJson(int depth) => new(JsonSerializerDefaults.Web)
     {
         PropertyNameCaseInsensitive = false,
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
         AllowDuplicateProperties = false,
-        MaxDepth = 4
+        MaxDepth = depth
     };
     private static readonly string[] DateFormats = ["yyyy-MM-dd'T'HH:mm:ss'Z'", "yyyy-MM-dd'T'HH:mm:ss.FFFFFFF'Z'", "yyyy-MM-dd'T'HH:mm:sszzz", "yyyy-MM-dd'T'HH:mm:ss.FFFFFFFzzz"];
 
@@ -160,19 +161,19 @@ public static partial class PlatformLicenseEndpoints
         return new(result.TenantId, result.LicenseId, Code(result.Status), result.StartsAt, result.ExpiresAt, result.MaxBranches, validity.ToString().ToLowerInvariant());
     }
 
-    private static async Task<T> Read<T>(HttpContext context)
+    private static async Task<T> Read<T>(HttpContext context, int maximumBytes = MaximumBodyBytes, JsonSerializerOptions? options = null)
     {
-        if (context.Request.ContentLength > MaximumBodyBytes) throw new HttpBoundaryException(413, "platform.body_too_large");
+        if (context.Request.ContentLength > maximumBytes) throw new HttpBoundaryException(413, "platform.body_too_large");
         if (context.Request.Headers.ContentEncoding.Count != 0 || !MediaTypeHeaderValue.TryParse(context.Request.ContentType, out var type) ||
             !string.Equals(type.MediaType.Value, "application/json", StringComparison.OrdinalIgnoreCase) ||
             type.Charset.HasValue && !string.Equals(type.Charset.Value, "utf-8", StringComparison.OrdinalIgnoreCase))
             throw new HttpBoundaryException(415, "platform.json_required");
-        var buffer = new byte[MaximumBodyBytes + 1];
+        var buffer = new byte[maximumBytes + 1];
         try
         {
             var count = await context.Request.Body.ReadAtLeastAsync(buffer, buffer.Length, throwOnEndOfStream: false, context.RequestAborted);
-            if (count > MaximumBodyBytes) throw new HttpBoundaryException(413, "platform.body_too_large");
-            return JsonSerializer.Deserialize<T>(buffer.AsSpan(0, count), Json) ?? throw new HttpBoundaryException(400, "platform.invalid_json");
+            if (count > maximumBytes) throw new HttpBoundaryException(413, "platform.body_too_large");
+            return JsonSerializer.Deserialize<T>(buffer.AsSpan(0, count), options ?? Json) ?? throw new HttpBoundaryException(400, "platform.invalid_json");
         }
         catch (JsonException) { throw new HttpBoundaryException(400, "platform.invalid_json"); }
         catch (BadHttpRequestException error) when (error.StatusCode is 400 or 413)

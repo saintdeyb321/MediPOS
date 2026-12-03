@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
-import { OfflinePosFallback, lockOfflineAuthority } from '../../features/offline'
+import { useLocation } from 'react-router'
+import { OfflinePosFallback, OfflineReadView, lockOfflineAuthority, offlineReadGrant, offlineReadModule } from '../../features/offline'
+import type { OfflineReadGrant, OfflineReadModule } from '../../features/offline'
 import { isTransportLoss, posOfflineEnabled } from '../../shared/api/posOffline'
 import { VolatileCartContext, emptyCart } from '../../features/pos'
 import { ShieldCheck } from 'lucide-react'
@@ -32,6 +34,9 @@ export function WorkspaceLayout() {
 
 function WorkspaceForSession({ state, identity }: { state: ReturnType<typeof useOperationalWorkspace>; identity: Session }) {
   const { tenantId, branchId, tenants, branches, access, session } = state
+  const location = useLocation()
+  const readModule = offlineReadModule(location.pathname, location.search)
+  const [grants, setGrants] = useState<Partial<Record<OfflineReadModule, OfflineReadGrant>>>({})
   const memory = useState(emptyCart)
   const [admittedScope, setAdmittedScope] = useState<string | null>(null)
   const branch = branches.isSuccess ? branches.data.find(b => b.id === branchId) : undefined
@@ -45,6 +50,13 @@ function WorkspaceForSession({ state, identity }: { state: ReturnType<typeof use
   const scope = denied ? null : access.isSuccess && !access.isFetching && branches.isSuccess && session.isSuccess
     ? context && access.data.isAllowed && branch ? [context.membershipId, context.role].join('/') : null
     : undefined
+  if ((revoked || (scope !== undefined && scope !== admittedScope)) && Object.keys(grants).length) setGrants({})
+  else if (readModule && scope !== undefined && scope !== null && scope === admittedScope && context && !revoked) {
+    const grant = offlineReadGrant(readModule, context, identity)
+    const prior = grants[readModule]
+    if (grant && (!prior || grant.issuedAt !== prior.issuedAt || grant.expiresAt !== prior.expiresAt)) setGrants({ ...grants, [readModule]: grant })
+    else if (!grant && prior) setGrants({ ...grants, [readModule]: undefined })
+  }
   if (scope !== undefined && scope !== admittedScope) {
     setAdmittedScope(scope)
     memory[1](emptyCart)
@@ -54,6 +66,9 @@ function WorkspaceForSession({ state, identity }: { state: ReturnType<typeof use
   // A known denial or a protocol/HTTP error takes precedence over any transport failure.
   const errors = [access.error, branches.error, session.error].filter(error => error != null)
   const error = denial ?? errors.find(error => !isTransportLoss(error)) ?? errors[0]
+  const grant = readModule && grants[readModule]
+  if (readModule && grant && !revoked && isTransportLoss(error)) return <OfflineReadView key={readModule} module={readModule} grant={grant}
+    retry={() => { void session.refetch(); void access.refetch(); void branches.refetch() }} />
   if (posOfflineEnabled() && !revoked && isTransportLoss(error)) return <OfflinePosFallback
     error={error} userId={identity.userId} membershipId={context?.membershipId}
     retry={() => { void session.refetch(); void access.refetch(); void branches.refetch() }}

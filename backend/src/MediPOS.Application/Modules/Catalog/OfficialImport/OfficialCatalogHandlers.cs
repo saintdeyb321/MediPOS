@@ -21,6 +21,9 @@ public sealed class StageOfficialCatalogImportHandler(IOfficialCatalogAdministra
         try
         {
             await using var prepared = await preparer.PrepareAsync(command.InputStream, options, token).ConfigureAwait(false);
+            if (command.ApprovedChecksumSha256 is { } checksum &&
+                !string.Equals(prepared.ChecksumSha256, checksum, StringComparison.OrdinalIgnoreCase))
+                throw OfficialCatalogErrors.Error("source_checksum_unapproved", ErrorCategory.Forbidden);
             OfficialCatalogImportBatch candidate;
             try
             {

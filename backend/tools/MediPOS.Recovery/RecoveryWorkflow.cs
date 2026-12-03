@@ -128,7 +128,7 @@ public static class RecoveryWorkflow
             migrationDataCoverage = RecoveryMigrationIntegrity.Verify(before, after, legacyNotificationsAfter);
             timings.Add("PostUpgradeIntegrity", stage.ElapsedMilliseconds); stage.Restart();
         }
-        var registryStatus = "NOT_RECONCILED";
+        var registryStatus = after.Tables.ContainsKey("tenant_retirement_state") ? "REQUIRED_FOR_FENCED_SNAPSHOT" : "NOT_RECONCILED";
         if (config.RetirementRegistry is { } registry)
         {
             var snapshot = await RetirementRegistry.LoadAsync(registry, config.Workspace, manifest.SourceClusterSha256,

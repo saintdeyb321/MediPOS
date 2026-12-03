@@ -2,6 +2,7 @@ import { array, branchPath, object, oneOf, text, uint, utc, uuid } from '../../s
 import type { BranchScope } from '../../shared/api/contracts'
 import { parseExactJson } from '../../shared/api/exactJson'
 import { ApiError, HttpClient } from '../../shared/api/http'
+import { ArchiveSha256 } from './archiveSha256'
 
 export const exportFormats = ['structure', 'commercial', 'commercial-parts'] as const
 export type ExportFormat = typeof exportFormats[number]
@@ -16,8 +17,7 @@ export async function readExportCapability(http: HttpClient, scope: BranchScope,
 }
 const partSize = 1024 * 1024
 const maxParts = 128
-// SubtleCrypto verifies the complete archive in memory. Leave larger deliveries
-// for a bounded streaming client rather than exposing a partial download.
+// Fallback for browsers without a native transactional download target.
 export const browserExportLimit = 32 * partSize
 
 const partDecoder = object({ number: uint, bytes: uint, sha256: text })
@@ -37,7 +37,7 @@ function validateManifest(raw: unknown) {
     manifest.parts.some((part, index) => part.number !== index + 1 || part.bytes < 1 || part.bytes > partSize ||
       index < manifest.parts.length - 1 && part.bytes !== partSize || !digestPattern.test(part.sha256)) ||
     manifest.parts.reduce((total, part) => total + part.bytes, 0) !== manifest.bytes) throw integrityError()
-  if (manifest.bytes > browserExportLimit) throw new ApiError(0, 'export.browser_limit')
+  if (manifest.bytes < 22 || manifest.bytes > maxParts * partSize) throw integrityError()
   return manifest
 }
 
@@ -71,29 +71,67 @@ export async function tenantExport(
     return { bytes: new Uint8Array(raw), expiresAt: null, verified: false }
   }
 
-  const manifest = validateManifest(await http.request(path, {
-    ...request, signal, binary: { mediaType: 'application/json', maxBytes: 64 * 1024 },
-  }))
+  const result = await multipart(http, original, path, request, signal)
+  return { bytes: result.bytes!, expiresAt: result.expiresAt, verified: true }
+}
+
+export async function saveTenantExport(http: HttpClient, scope: BranchScope, requestId: string, create: boolean,
+  signal: AbortSignal, file: FileSystemFileHandle) {
+  const root = branchPath(scope) + '/exports/commercial-parts'
+  const original = root + '/' + uuid(requestId)
+  const request = create ? { method: 'POST' as const, intention: { id: requestId, branchId: scope.branchId }, timeoutMs: 60_000 } : {}
+  return multipart(http, original, create ? root : original, request, signal, file)
+}
+
+async function multipart(http: HttpClient, original: string, path: string, options: Parameters<HttpClient['request']>[1],
+  signal: AbortSignal, file?: FileSystemFileHandle) {
+  const manifestAt = async (address: string, request?: Parameters<HttpClient['request']>[1]) =>
+    validateManifest(await http.request(address, { ...request, signal, binary: { mediaType: 'application/json', maxBytes: 64 * 1024 } }))
+  const manifest = await manifestAt(path, options)
   const ensureUnexpired = () => {
-    // Local time may only stop the download. The server checks expiry and
-    // authority again for the manifest and each part.
+    signal.throwIfAborted()
     if (Date.now() >= Date.parse(manifest.expiresAt)) throw new ApiError(404, 'export.unavailable')
   }
   ensureUnexpired()
-  const bytes = new Uint8Array(manifest.bytes)
+  if (!file && manifest.bytes > browserExportLimit) throw new ApiError(0, 'export.browser_limit')
+  const bytes = file ? null : new Uint8Array(manifest.bytes)
+  const hash = new ArchiveSha256()
+  let writer: FileSystemWritableFileStream | undefined
   let offset = 0
-  for (const part of manifest.parts) {
+  try {
+    for (const part of manifest.parts) {
+      ensureUnexpired()
+      const raw = await http.request(original + '/parts/' + part.number, {
+        signal, binary: { mediaType: 'application/octet-stream', maxBytes: part.bytes },
+      })
+      if (!(raw instanceof Uint8Array) || raw.length !== part.bytes) throw integrityError()
+      const chunk = new Uint8Array(raw)
+      await verifyDigest(chunk, part.sha256, signal)
+      if (offset === 0) checkZip(chunk)
+      hash.update(chunk)
+      if (bytes) bytes.set(chunk, offset)
+      if (file) {
+        writer ??= await file.createWritable({ keepExistingData: false })
+        ensureUnexpired()
+        await writer.write(chunk)
+      }
+      offset += chunk.length
+    }
+    if (offset !== manifest.bytes || hash.digest() !== manifest.sha256.toLowerCase()) throw integrityError()
     ensureUnexpired()
-    const raw = await http.request(original + '/parts/' + part.number, {
-      signal, binary: { mediaType: 'application/octet-stream', maxBytes: part.bytes },
-    })
-    if (!(raw instanceof Uint8Array) || raw.length !== part.bytes) throw integrityError()
-    await verifyDigest(new Uint8Array(raw), part.sha256, signal)
-    bytes.set(raw, offset)
-    offset += raw.length
+    if (writer) {
+      // The same original must still be deliverable before committing the local file.
+      const current = await manifestAt(original)
+      if (current.sha256 !== manifest.sha256 || current.bytes !== manifest.bytes || current.expiresAt !== manifest.expiresAt)
+        throw integrityError()
+      ensureUnexpired()
+      await writer.close()
+      writer = undefined
+    }
+    return { bytes, expiresAt: manifest.expiresAt }
+  } finally {
+    if (writer) {
+      try { await writer.abort() } catch { /* The browser retains the preexisting target on abort. */ }
+    }
   }
-  await verifyDigest(bytes, manifest.sha256, signal)
-  ensureUnexpired()
-  checkZip(bytes)
-  return { bytes, expiresAt: manifest.expiresAt, verified: true }
 }

@@ -2,14 +2,23 @@
 
 ## Ejecución activa
 
+- Base 1d1d4571ffb57f859e106a54ad6bf713f02f48e3, rama ci/postgres-diagnostics-8bc6b4c, árbol inicial limpio. Protocolo v1.2 y ub-mode RUN-20.
+- **PF1 / RUN-65 · PARCIAL CON BLOQUEOS.** [Evidencia y continuación](VALIDATION.md#run-65--pf1). A: fuentes/versiones por SHA-256, autoridad de plataforma por función e historial de curación; falta ensayo del circuito completo.
+- B: descarga multipart por partes con escritor transaccional y revalidación del original. Node 33 MiB 5/5 y 12 vectores SHA nativos. C: lectura limitada a Productos/Inventario con admisión previa y lease vigente, política local PASS.
+- D: fixture con drenaje, entrega verificada y retiro sintético; Recovery rechaza copias que contengan boticas congeladas. Fence ordinario impide registrar la custodia final y revocar tras congelar. Falta vía de mantenimiento restringida y evidencia de drenaje, retención/holds y custodia externa.
+- Build .NET de integración y pruebas focales 7/7 PASS. Formato C# focal en copia LF y tipos estrictos de APIs TS PASS. Build frontend bloqueado por ausencia de tsc/dependencias. Vitest, E4 de navegador, PostgreSQL aislado, restore y L3 NOT_RUN.
+- Siguiente: recuperar dependencias frontend del lockfile en un runner autorizado y ejecutar L1/L2 de A–D sobre el candidato. Para D, acordar autoridad de mantenimiento y evidencia externa antes del ensayo entre dos clusters aislados. Flags off. Producción NO-GO.
+
+## Referencias anteriores
+
+### RUN-64 · PWA
+
 - Base 8d09643e0390c57a421046ff717e2d2f4a0451f7, rama ci/postgres-diagnostics-8bc6b4c. Protocolo v1.2, ub-mode RUN-20 y árbol inicial limpio.
 - **RUN-64 candidato local.** [Evidencia](VALIDATION.md#run-64--lectura-del-envelope-v1-en-b-02). CI 47019968461 4486/4486 en PG18.7 y B-02 47019821176 5/6 pertenecen a la base publicada.
 - Causa RED reproducida: Playwright .NET añade un $id dependiente de la posición de la fila, aunque IndexedDB conserva los nueve campos. El arnés lee JSON como texto y compara la estructura completa.
 - GREEN Chromium/IndexedDB real con los dos órdenes de la cola. E2E build PASS y xUnit focal 12/12. Cardinalidad, IDs, conciliación y efectos PostgreSQL siguen en el piloto.
 - B-02 con API y PG NOT_RUN local por falta de Docker/runner aislado. L3 del candidato pendiente. Producción NO-GO.
 - Siguiente: el operador publica el cambio del arnés y verifica B-02 full por push sobre el SHA nuevo, en especial PWA POS UPGRADE y efectos finales. Usar dispatch full una vez solo si no se dispara por push.
-
-## Referencias anteriores
 
 ### RUN-63 · Regresiones L3
 

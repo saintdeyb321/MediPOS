@@ -85,6 +85,11 @@ public sealed class TenantRetirementFencePersistenceTests
         await admin.Database.OpenConnectionAsync(Token);
         var snapshot = await RecoveryWorkflow.InspectAsync(connection, current: true, Token);
         Assert.Equal(2L, snapshot.Tables["tenant_retirement_state"].Rows);
+        var now = DateTimeOffset.UtcNow;
+        var verifiedRegistry = new RetirementRegistrySnapshot(1, new string('a', 64), "synthetic", 1, now, now.AddMinutes(10), []);
+        var blocked = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            RetirementRegistry.RequireNoRetiredTenantAsync(connection, verifiedRegistry, Token));
+        Assert.Contains("Frozen tenant", blocked.Message, StringComparison.Ordinal);
 
         await using (var incompatible = await admin.Database.BeginTransactionAsync(Token))
         {

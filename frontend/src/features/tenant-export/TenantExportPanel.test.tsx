@@ -1,8 +1,8 @@
 import { fireEvent, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { id, json, mountOperation, operationServer, workspace } from '../../test/operations'
-import { HttpClient } from '../../shared/api/http'
-import { tenantExport } from './api'
+import { ApiError, HttpClient } from '../../shared/api/http'
+import { saveTenantExport, tenantExport } from './api'
 import { OwnerExportSection } from './index'
 import { TenantExportPanel } from './TenantExportPanel'
 import type { TenantExportCapability } from './TenantExportPanel'
@@ -186,3 +186,49 @@ it('aborts a suppressed delivery on workspace change and preserves the original 
   expect(click).not.toHaveBeenCalled()
   expect(sessionStorage.getItem(scopeKey)).toContain(requestId)
 })
+
+
+it.each(['complete', 'corrupt-tail', 'revoked-before-commit', 'cancelled'])('streams a 33 MiB original to a transactional sink (%s)', async scenario => {
+  const { createHash } = await vi.importActual<{ createHash: (algorithm: string) => { update: (bytes: Uint8Array) => unknown; digest: (encoding: 'hex') => string } }>('node:crypto')
+  const part = new Uint8Array(1024 * 1024)
+  part.set([0x50, 0x4b, 3, 4])
+  const sha256 = await sha(part)
+  const reference = createHash('sha256')
+  const parts = Array.from({ length: 33 }, (_, index) => {
+    reference.update(part)
+    return { number: index + 1, bytes: part.length, sha256 }
+  })
+  const manifest = { version: 1, expiresAt: '2099-01-01T00:00:00Z', bytes: part.length * parts.length, sha256: reference.digest('hex'), parts }
+  const original = root + 'commercial-parts/' + requestId
+  const http = new HttpClient(vi.fn())
+  const request = vi.spyOn(http, 'request').mockImplementation(async path => {
+    if (path === original) {
+      if (scenario === 'revoked-before-commit' && close.mock.calls.length === 0 && write.mock.calls.length === 33)
+        throw new ApiError(403, 'access.member_denied')
+      return new TextEncoder().encode(JSON.stringify(manifest))
+    }
+    if (scenario === 'corrupt-tail' && path === original + '/parts/33') return new Uint8Array(part.length)
+    return part
+  })
+  const controller = new AbortController()
+  const write = vi.fn(async (bytes: Uint8Array) => {
+    expect(bytes).toHaveLength(part.length)
+    if (scenario === 'cancelled') controller.abort()
+  })
+  const close = vi.fn(async () => {})
+  const abort = vi.fn(async () => {})
+  const file = { createWritable: async () => ({ write, close, abort }) } as unknown as FileSystemFileHandle
+  const delivery = saveTenantExport(http, workspace, requestId, false, controller.signal, file)
+  if (scenario === 'complete') {
+    await expect(delivery).resolves.toEqual({ bytes: null, expiresAt: manifest.expiresAt })
+    expect(write).toHaveBeenCalledTimes(33)
+    expect(close).toHaveBeenCalledTimes(1)
+    expect(abort).not.toHaveBeenCalled()
+    expect(request.mock.calls.at(-1)?.[0]).toBe(original)
+  } else {
+    await expect(delivery).rejects.toBeDefined()
+    expect(close).not.toHaveBeenCalled()
+    expect(abort).toHaveBeenCalledTimes(1)
+  }
+  expect(request.mock.calls.every(([path, options]) => path.startsWith(original) && options?.method === undefined)).toBe(true)
+}, 15_000)
