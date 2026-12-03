@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { DataTable } from '../../shared/ui/DataTable'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ApiErrorState } from '../access'
 import { ApiError } from '../../shared/api/http'
@@ -113,14 +114,14 @@ function OfficialCatalogWorkspace({ http, identity, categories, disabled }: Prop
       {observedBatch && <section className="operation-body" aria-label="Resultado de validación">
         <h3>{observedBatch.batch.sourceCode} · {observedBatch.batch.sourceVersion}</h3>
         <p>{states[observedBatch.batch.status] ?? observedBatch.batch.status} · {observedBatch.batch.validRows} válidos · {observedBatch.batch.invalidRows} inválidos · {observedBatch.batch.duplicateRows} con coincidencias</p>
-        <div className="operation-table" role="region" aria-label="Filas oficiales" tabIndex={0}><table><thead><tr>
+        <DataTable label="Filas oficiales"><thead><tr>
           <th scope="col">Fila original</th><th scope="col">Validación</th><th scope="col">Curación</th>
         </tr></thead><tbody>{observedBatch.rows.map(row => <tr key={row.id}>
           <td>{row.rowNumber} · {row.originalName} {row.originalRegistration}</td>
           <td>{[row.validationStatus, ...row.validationErrorCodes, ...row.duplicateSignals].join(' · ')}</td>
           <td>{access.canReview && observedBatch.batch.status === 'staged' && <Button variant="secondary" disabled={locked}
             onClick={() => void run(async signal => { const saved = await api.prepare(row.id, signal); signal.throwIfAborted(); setQueueOffset(0); setSelectedId(saved.id) })}>Preparar revisión</Button>}</td>
-        </tr>)}</tbody></table></div>
+        </tr>)}</tbody></DataTable>
         <PageControls size={25} offset={rowOffset} count={observedBatch.hasMore ? 25 : 0} busy={locked || rows.isFetching} change={setRowOffset} />
       </section>}
       {(access.canReview || access.canPublish) && <section className="operation-body" aria-label="Candidatos oficiales">

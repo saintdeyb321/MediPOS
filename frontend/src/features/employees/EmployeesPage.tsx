@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { DataTable } from '../../shared/ui/DataTable'
 import { useQuery } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router'
 import { UsersRound, UserRound, MapPin, Clock3, LayoutGrid, List } from 'lucide-react'
@@ -121,12 +122,12 @@ function EmployeesWorkspace() {
         <div className="member-assignment"><Clock3 size={18} aria-hidden="true" /><div><strong>Horario · Lima</strong><p>{row.schedule.length ? `${row.schedule.length} ventanas configuradas · consulta el detalle` : row.role === 'owner' ? 'Excepción de horario de Owner' : 'Sin horario: no habilita operaciones'}</p></div></div>
         <Button variant="secondary" disabled={write.busy || Boolean(write.pending && !sameId(row.membershipId, write.targetId))} onClick={() => select(row.membershipId)}>Ver integrante y accesos</Button>
       </article>)}</div>}
-      {visibleEmployees && visibleEmployees.length > 0 && !employees.isError && viewMode === 'list' && <div className="operation-table" role="region" aria-label="Directorio del personal" tabIndex={0}><table><thead><tr><th scope="col">Integrante</th><th scope="col">Rol / estado</th><th scope="col">Sucursales asignadas</th><th scope="col">Horarios</th><th scope="col" className="table-action">Acción</th></tr></thead><tbody>{visibleEmployees.map(row => <tr key={row.membershipId}>
+      {visibleEmployees && visibleEmployees.length > 0 && !employees.isError && viewMode === 'list' && <DataTable label="Directorio del personal"><thead><tr><th scope="col">Integrante</th><th scope="col">Rol / estado</th><th scope="col">Sucursales asignadas</th><th scope="col">Horarios</th><th scope="col" className="table-action">Acción</th></tr></thead><tbody>{visibleEmployees.map(row => <tr key={row.membershipId}>
         <td>{row.displayName}{sameId(row.membershipId, w.access.membershipId) && <strong> · Tú</strong>}</td><td>{roleLabels[row.role]}<br /><Badge tone={row.isActive ? 'success' : 'neutral'}>{row.isActive ? 'Activo' : 'Inactivo'}</Badge></td>
         <td>{row.branchIds.length ? <ul>{row.branchIds.map(id => <li key={id}>{branches.data?.find(branch => sameId(branch.id, id))?.name ?? 'Sucursal no disponible en la consulta'}</li>)}</ul> : 'Sin asignaciones registradas'}</td>
         <td>{row.schedule.length ? `${row.schedule.length} ventanas · ver detalle` : 'Sin horario configurado'}</td>
         <td className="table-action"><Button variant="quiet" disabled={write.busy || Boolean(write.pending && !sameId(row.membershipId, write.targetId))} aria-label={`Ver ${row.displayName}`} onClick={() => select(row.membershipId)}>Ver</Button></td>
-      </tr>)}</tbody></table></div>}
+      </tr>)}</tbody></DataTable>}
       </div>
     </DataSection>
     <Drawer open={section === 'team' && drawerOpen && Boolean(employee)} title={employee ? employee.displayName : 'Detalle del integrante'} onClose={closeDrawer}>

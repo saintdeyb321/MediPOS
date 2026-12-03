@@ -114,7 +114,7 @@
 
 /* V3: the working regions, rather than introductory panels, own the viewport. */
 .pos-workbench { container-type: inline-size; display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
-.pos-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); min-height: 3rem; }
+.pos-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-3); min-height: 3rem; padding: var(--space-1) var(--space-3); border: 1px solid var(--border); border-inline-start: 3px solid var(--primary); border-radius: var(--radius-md); background: var(--header-fill); }
 .pos-heading h1 { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-title); letter-spacing: -.025em; }
 .cash-status-strip { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
 .pos-layout { margin-top: 0; grid-template-columns: minmax(0, 1fr) minmax(21rem, 24rem); gap: var(--space-4); min-height: 0; }

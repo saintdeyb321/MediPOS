@@ -1,7 +1,8 @@
 import { useState } from 'react'
+import { DataTable } from '../../shared/ui/DataTable'
 import { Button } from '../../shared/ui/Button'
 import { DataSection } from '../../shared/ui/DataSection'
-import { TextField } from '../../shared/ui/TextField'
+import { SelectField, TextField } from '../../shared/ui/TextField'
 import { Badge } from '../../shared/ui/Badge'
 import { DateText } from '../../shared/ui/DateText'
 import { EmptyState } from '../../shared/ui/States'
@@ -36,12 +37,12 @@ export function PlatformTenantDirectory({ p, area, select }: { p: PlatformConsol
         <Button type="submit" variant="secondary" disabled={!p.admitted || p.busy}>Buscar</Button>
       </form>
       {owners && <TextField label="Filtrar correo en esta página" value={emailFilter} onChange={event => setEmailFilter(event.target.value)} />}
-      {licenses && <><label>Estado de licencia en esta página<select value={status} onChange={event => setStatus(event.target.value)}><option value="">Todos</option>
-        {['trial', 'active', 'grace', 'suspended', 'cancelled', 'purge_pending', 'purged'].map(value => <option key={value} value={value}>{licenseLabel(value)}</option>)}</select></label>
-      {asOf && <label>Vigencia en esta página<select value={validity} onChange={event => setValidity(event.target.value)}>
+      {licenses && <><SelectField label="Estado de licencia en esta página" value={status} onChange={event => setStatus(event.target.value)}><option value="">Todos</option>
+        {['trial', 'active', 'grace', 'suspended', 'cancelled', 'purge_pending', 'purged'].map(value => <option key={value} value={value}>{licenseLabel(value)}</option>)}</SelectField>
+      {asOf && <SelectField label="Vigencia en esta página" value={validity} onChange={event => setValidity(event.target.value)}>
         <option value="">Todas</option><option value="current">Vigentes</option><option value="soon">Vencen en 7 días</option>
         <option value="expired">Vencidas</option><option value="scheduled">Inicio pendiente</option><option value="restricted">Restringidas</option>
-      </select></label>}</>}
+      </SelectField>}</>}
     </div>}
     footer={p.list.data && <div className="operation-actions">
       <Button variant="quiet" disabled={!p.admitted || p.busy || !p.after} onClick={() => p.page(null)}>Primera página</Button>
@@ -52,9 +53,9 @@ export function PlatformTenantDirectory({ p, area, select }: { p: PlatformConsol
     <PlatformReadError error={p.list.error} failedAt={p.list.errorUpdatedAt} fetching={p.list.isFetching} retry={p.admitted ? () => void p.list.refetch() : undefined} />
     {p.list.data && <>
       {!rows?.length ? <EmptyState title={owners ? 'Sin propietarios pendientes en esta página' : 'Sin boticas para esta vista'} description={owners ? 'Consulta las demás páginas para revisar otras asignaciones.' : 'Ajusta los filtros o vuelve a la primera página.'} /> :
-        <div className="catalog-table" role="region" aria-label="Directorio de plataforma" tabIndex={0}><table><thead><tr><th scope="col">Botica</th>
+        <DataTable label="Directorio de plataforma" density="compact"><thead><tr><th scope="col">Botica</th>
           {!licenses && <th scope="col">{owners ? 'Gmail designado' : 'Propietario'}</th>}
-          {owners ? <th scope="col">Fecha de designación</th> : <th scope="col">Licencia</th>}<th scope="col">Acciones</th></tr></thead><tbody>{rows.map(row => {
+          {owners ? <th scope="col">Fecha de designación</th> : <th scope="col">Licencia</th>}<th scope="col" className="table-action">Acciones</th></tr></thead><tbody>{rows.map(row => {
             const admin = row.administration
             return <tr key={row.tenantId}><th scope="row">{row.tradingName}</th>
               {!licenses && <td>{admin ? <><Badge tone={admin.ownerStatus === 'pending' ? 'warning' : 'neutral'}>{ownerLabel(admin.ownerStatus)}</Badge><br />{admin.ownerName ?? admin.ownerEmail ?? 'Sin destinatario registrado'}</> : 'Sin información administrativa'}</td>}
@@ -62,9 +63,9 @@ export function PlatformTenantDirectory({ p, area, select }: { p: PlatformConsol
                 <td>{admin ? <><Badge tone={admin.validity === 'restricted' || admin.validity === 'expired' || (!admin.validity && (admin.licenseStatus === 'suspended' || licenseExpired(admin.expiresAt, p.serverTime))) ? 'warning' : 'info'}>{platformLicenseLabel(admin.licenseStatus, admin.validity, admin.expiresAt, p.serverTime)}</Badge>
                   <div>{licenses && admin.startsAt && <>Inicio <DateText value={admin.startsAt} /> · </>}Vence <DateText value={admin.expiresAt} /></div>
                   <small>Hasta {admin.maxBranches} sucursales</small></> : 'Licencia no disponible'}</td>}
-              <td><Button variant="secondary" disabled={p.locked || p.list.isError} onClick={() => select(row.tenantId)}>Gestionar {row.tradingName}</Button></td>
+              <td className="table-action"><Button size="sm" variant="secondary" disabled={p.locked || p.list.isError} onClick={() => select(row.tenantId)}>Gestionar {row.tradingName}</Button></td>
             </tr>
-          })}</tbody></table></div>}
+          })}</tbody></DataTable>}
     </>}
   </DataSection>
 }

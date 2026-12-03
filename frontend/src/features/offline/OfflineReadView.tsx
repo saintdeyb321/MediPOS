@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { DataTable } from '../../shared/ui/DataTable'
 import { Button } from '../../shared/ui/Button'
 import { DateText } from '../../shared/ui/DateText'
 import { Notice } from '../../shared/ui/Notice'
@@ -72,14 +73,12 @@ export function OfflineReadView({ module, grant, retry }: { module: OfflineReadM
     {visible && <Panel className="operation-body">
       <p>Preparado <DateText value={new Date(visible.loaded).toISOString()} /> · Disponible hasta <DateText value={new Date(visible.expiresAt).toISOString()} /></p>
       {!visible.items.length ? <p>El catálogo descargado está vacío.</p> :
-        <div className="operation-table" role="region" aria-label="Catálogo local desactualizado" tabIndex={0}>
-          <table><thead><tr><th scope="col">Producto</th><th scope="col">Código</th>{module === 'inventario' && <th scope="col">Disponible según descarga</th>}</tr></thead>
+        <DataTable label="Catálogo local desactualizado" density="compact"><thead><tr><th scope="col">Producto</th><th scope="col">Código</th>{module === 'inventario' && <th scope="col">Disponible según descarga</th>}</tr></thead>
             <tbody>{visible.items.slice(offset, offset + pageSize).map(item => item.product && <tr key={item.businessProductId}>
               <td>{item.product.name}</td><td>{item.product.internalCode}</td>
               {module === 'inventario' && <td>{item.stock ? decimalLabel(item.stock.sellableStockBase) : 'Sin dato local'}</td>}
             </tr>)}</tbody>
-          </table>
-        </div>}
+          </DataTable>}
       <PageControls size={pageSize} count={offset + pageSize < visible.items.length ? pageSize : 0} offset={offset} change={setOffset} busy={false} />
     </Panel>}
   </main>

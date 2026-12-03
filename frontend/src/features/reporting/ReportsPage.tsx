@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { DataTable } from '../../shared/ui/DataTable'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router'
 import { BarChart3 } from 'lucide-react'
@@ -99,7 +100,7 @@ function ReportsWorkspace() {
       </div>
       {(query.isFetching || api && signature && scopeVerified && !settled) && <p role="status">Consultando reporte…</p>}{ready && query.isError && <ApiErrorState error={query.error} retry={() => void query.refetch()} title="No pudimos consultar el reporte" />}
       {view && <>
-        {!!view.columns.length && <div className="operation-table" role="region" aria-label="Datos del reporte" tabIndex={0}><table><caption className="sr-only">{reportLabels[applied.kind]} · filas del servidor</caption><thead><tr>{view.columns.map(column => <th scope="col" key={column}>{column}</th>)}</tr></thead><tbody>{view.rows.map(row => <tr key={row.key}>{row.cells.map((cell, index) => <td key={index} className={cell.startsWith('S/ ') ? 'table-number report-money' : undefined}>{cell}</td>)}</tr>)}</tbody></table>{!view.rows.length && <p>No hay resultados para estos filtros.</p>}</div>}
+        {!!view.columns.length && <DataTable label="Datos del reporte" footer={!view.rows.length && <p>No hay resultados para estos filtros.</p>}><caption className="sr-only">{reportLabels[applied.kind]} · filas del servidor</caption><thead><tr>{view.columns.map(column => <th scope="col" key={column}>{column}</th>)}</tr></thead><tbody>{view.rows.map(row => <tr key={row.key}>{row.cells.map((cell, index) => <td key={index} className={cell.startsWith('S/ ') ? 'table-number report-money' : undefined}>{cell}</td>)}</tr>)}</tbody></DataTable>}
         {view.page && <PageControls offset={applied.offset} count={moreRows(view.page.count, applied.offset, view.page.shown) ? 20 : 0} busy={exporting} change={offset => setSaved(current => ({ ...current, filters: { ...current.filters, offset } }))} />}
         <MetricGrid metrics={view.metrics.slice(0, 4)} />
         {query.data && <ReportCharts result={query.data} branchName={branchName} />}

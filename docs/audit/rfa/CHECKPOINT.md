@@ -2,6 +2,16 @@
 
 ## Ejecución activa
 
+- RUN-66 sobre 6e1235ee306936c6402a06525bc064c0719cecc2, rama ci/postgres-diagnostics-8bc6b4c, árbol inicial limpio. [Evidencia y matriz por módulo](VALIDATION.md#run-66--blue-studio-global-y-preflight-reset-dev).
+- **BLUE_STUDIO_GLOBAL_CANDIDATO.** DataTable en 25 usos, filtros nativos compartidos, métricas compactas, cabeceras, estados, navegación y composición comercial preservadas.
+- Build TypeScript/Vite, lint y 292 Vitest focales distintos PASS. Chromium 158, 133 capturas por versión más focos y reflow emulado. Cero overflow de página y errores JS en la matriz del bundle final. Filtros de Productos sin cruce en cuatro anchos.
+- **RESET_DEV_BLOCKED.** PostgreSQL 18.4, 39 migraciones, 62 tablas y 56 FORCE RLS. El candidato espera 49. La identidad Google verificada coincide con la allowlist. 7243 sin listener. Sin respaldo, borrado, reinstalación del bundle ni revocación.
+- Siguiente: el operador revisa la galería local. Para DEV, definir si se autoriza actualizar a 49 o se mantiene una versión compatible con 39 antes de adaptar S4 y ensayar recuperación. PF1 preservado. Producción NO-GO.
+
+## Referencias anteriores
+
+### RUN-65 · PF1
+
 - Base 1d1d4571ffb57f859e106a54ad6bf713f02f48e3, rama ci/postgres-diagnostics-8bc6b4c, árbol inicial limpio. Protocolo v1.2 y ub-mode RUN-20.
 - **PF1 / RUN-65 · PARCIAL CON BLOQUEOS.** [Evidencia y continuación](VALIDATION.md#run-65--pf1). A: fuentes/versiones por SHA-256, autoridad de plataforma por función e historial de curación; falta ensayo del circuito completo.
 - B: descarga multipart por partes con escritor transaccional y revalidación del original. Node 33 MiB 5/5 y 12 vectores SHA nativos. C: lectura limitada a Productos/Inventario con admisión previa y lease vigente, política local PASS.
@@ -9,7 +19,6 @@
 - Build .NET de integración y pruebas focales 7/7 PASS. Formato C# focal en copia LF y tipos estrictos de APIs TS PASS. Build frontend bloqueado por ausencia de tsc/dependencias. Vitest, E4 de navegador, PostgreSQL aislado, restore y L3 NOT_RUN.
 - Siguiente: recuperar dependencias frontend del lockfile en un runner autorizado y ejecutar L1/L2 de A–D sobre el candidato. Para D, acordar autoridad de mantenimiento y evidencia externa antes del ensayo entre dos clusters aislados. Flags off. Producción NO-GO.
 
-## Referencias anteriores
 
 ### RUN-64 · PWA
 

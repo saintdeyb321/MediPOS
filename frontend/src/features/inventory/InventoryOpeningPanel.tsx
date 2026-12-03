@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { DataTable } from '../../shared/ui/DataTable'
 import { useQueryClient } from '@tanstack/react-query'
 import { ApiErrorState, useRuntime, useWorkspace } from '../access'
 import { scopedKey } from '../../shared/api/contracts'
@@ -135,15 +136,14 @@ export function InventoryOpeningPanel({ blocked }: { blocked: boolean }) {
       ? <Button onClick={() => void posting.open(finish)}>Actualizar inventario con la apertura confirmada</Button>
       : <Button disabled={!api || posting.busy} onClick={() => void posting.recover()}>Consultar constancia de apertura</Button>)}
     {rows.length > 0 && <>
-      <div className="operation-table" role="region" tabIndex={0} aria-label="Filas de apertura para revisar">
-      <table><caption>Filas revisadas antes de registrar existencias</caption>
+      <DataTable label="Filas de apertura para revisar"><caption>Filas revisadas antes de registrar existencias</caption>
         <thead><tr><th scope="col">Código</th><th scope="col" className="table-number">Cantidad base</th><th scope="col" className="table-number">Costo base</th><th scope="col">Lote</th><th scope="col">Vence</th><th scope="col">Acción</th></tr></thead>
         <tbody>{rows.map((row, index) => <tr key={JSON.stringify([index, row.productCode, row.batchNumber, row.expirationDate])}>
           <td>{row.productCode}</td><td className="table-number">{decimalLabel(row.quantityBase)}</td><td className="table-number">{decimalLabel(row.unitCostBase, 4)}</td>
           <td>{row.batchNumber ?? '—'}</td><td>{row.expirationDate ?? '—'}</td><td><Button variant="quiet" disabled={disabled}
             onClick={() => removeRow(index)}>Quitar fila {index + 1}</Button></td>
         </tr>)}</tbody>
-      </table></div>
+      </DataTable>
       <TextField label="Referencia del conteo o documento de apertura" disabled={disabled} maxLength={256}
         value={reference} onChange={event => setReference(event.target.value)} />
       <FormFooter><Button disabled={disabled || !reference.trim() || manualDirty} onClick={() => {

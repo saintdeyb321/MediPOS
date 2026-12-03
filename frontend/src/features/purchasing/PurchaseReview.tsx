@@ -1,4 +1,5 @@
 import { useQueries } from '@tanstack/react-query'
+import { DataTable } from '../../shared/ui/DataTable'
 import { catalogApi } from '../catalog'
 import { ApiErrorState, useRuntime, useWorkspace } from '../access'
 import { scopedKey } from '../../shared/api/contracts'
@@ -24,7 +25,7 @@ export function PurchaseReview({ view, disabled, confirm }: { view: PurchaseView
     <p>{view.purchase.supplierId ? 'Proveedor registrado: localízalo en el directorio paginado; aparecerá marcado como proveedor de esta recepción.' : 'Recepción sin proveedor registrado.'}</p>
     {view.purchase.confirmedAt && <p>Confirmación del servidor: <DateText value={view.purchase.confirmedAt} />. No repetir la recepción.</p>}
     {products.some(row => row.isError) && <ApiErrorState error={products.find(row => row.isError)?.error} title="No pudimos verificar los productos de la recepción" />}
-    <div className="operation-table" role="region" aria-label="Líneas guardadas de la recepción" tabIndex={0}><table><caption>Líneas consultadas en el servidor</caption><thead><tr><th>Producto / presentación guardada</th><th>Cantidad / base</th><th>Costo por presentación</th><th>Lote / vencimiento</th></tr></thead><tbody>{view.lines.map(line => <tr key={line.id}><td>{products[ids.indexOf(line.businessProductId)]?.data?.product.name ?? 'Nombre no disponible'} · {line.unitNameSnapshot}</td><td>{decimalLabel(line.quantity)} / {decimalLabel(line.baseQuantity)}</td><td>S/ {decimalLabel(line.unitCost, 2)}</td><td>{line.batchNumber ?? 'No informado'} / {line.expirationDate ?? 'No informado'}</td></tr>)}</tbody></table></div>
+    <DataTable label="Líneas guardadas de la recepción" density="compact"><caption>Líneas consultadas en el servidor</caption><thead><tr><th>Producto / presentación guardada</th><th>Cantidad / base</th><th>Costo por presentación</th><th>Lote / vencimiento</th></tr></thead><tbody>{view.lines.map(line => <tr key={line.id}><td>{products[ids.indexOf(line.businessProductId)]?.data?.product.name ?? 'Nombre no disponible'} · {line.unitNameSnapshot}</td><td>{decimalLabel(line.quantity)} / {decimalLabel(line.baseQuantity)}</td><td>S/ {decimalLabel(line.unitCost, 2)}</td><td>{line.batchNumber ?? 'No informado'} / {line.expirationDate ?? 'No informado'}</td></tr>)}</tbody></DataTable>
     {!view.lines.length && <p>La recepción todavía no tiene líneas persistidas.</p>}
     <p>Importe documental calculado desde las líneas guardadas: S/ {decimalLabel(receiptTotal(view.lines), 2)}.</p>
     {view.purchase.status === 'draft' && <><p>Confirma solo la mercadería que recibiste físicamente en {w.branch.name}. Esta acción registra los lotes y el ingreso de stock.</p>

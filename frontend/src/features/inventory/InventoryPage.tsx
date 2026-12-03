@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { DataTable } from '../../shared/ui/DataTable'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
 import { Boxes, X } from 'lucide-react'
@@ -94,26 +95,20 @@ function InventoryWorkspace() {
         description={offset > 0 ? 'Vuelve a la página anterior.' : product ? 'Quita el filtro para buscar en toda la sucursal.'
           : mode === 'stock' ? 'Registra una recepción de compra para incorporar los primeros productos.'
           : mode === 'lots' ? 'Los lotes aparecerán al registrar una recepción con existencias.' : 'Aquí aparecen lotes con saldo positivo que vencen en los próximos 30 días, según la hora de Lima.'} />}
-      {mode === 'stock' && Boolean(stock.data?.length) && !stock.isError && <div className="operation-table" role="region" aria-label="Tabla de existencias" tabIndex={0}>
-        <table><thead><tr><th scope="col">Producto</th><th scope="col" className="table-number">Disponible (base)</th></tr></thead>
-          <tbody>{stock.data?.map(row => <tr key={row.businessProductId}><td><ProductLabel name={row.productName} id={row.businessProductId} onSelect={!product && !write.busy && !write.pending ? filterProduct : undefined} /></td><td className="table-number">{decimalLabel(row.quantityAvailableBase)}</td></tr>)}</tbody></table>
-      </div>}
-      {mode === 'lots' && Boolean(lots.data?.length) && !lots.isError && <div className="operation-table" role="region" aria-label="Tabla de lotes" tabIndex={0}>
-        <table><thead><tr><th scope="col">Producto</th><th scope="col">Lote y vencimiento</th><th scope="col" className="table-number">Disponible (base)</th><th scope="col" className="table-action">Acción</th></tr></thead>
+      {mode === 'stock' && Boolean(stock.data?.length) && !stock.isError && <DataTable label="Tabla de existencias"><thead><tr><th scope="col">Producto</th><th scope="col" className="table-number">Disponible (base)</th></tr></thead>
+          <tbody>{stock.data?.map(row => <tr key={row.businessProductId}><td><ProductLabel name={row.productName} id={row.businessProductId} onSelect={!product && !write.busy && !write.pending ? filterProduct : undefined} /></td><td className="table-number">{decimalLabel(row.quantityAvailableBase)}</td></tr>)}</tbody></DataTable>}
+      {mode === 'lots' && Boolean(lots.data?.length) && !lots.isError && <DataTable label="Tabla de lotes"><thead><tr><th scope="col">Producto</th><th scope="col">Lote y vencimiento</th><th scope="col" className="table-number">Disponible (base)</th><th scope="col" className="table-action">Acción</th></tr></thead>
           <tbody>{lots.data?.map(row => <tr key={row.inventoryLotId}><td><ProductLabel name={row.productName} id={row.businessProductId} onSelect={!product && !write.busy && !write.pending ? filterProduct : undefined} /></td>
             <td><strong>{row.batchNumber ?? 'Sin número de lote'}</strong><LotExpiry value={row.expirationDate} today={today} /></td>
             <td className="table-number">{decimalLabel(row.quantityAvailableBase)}</td>
             <td className="table-action"><Button variant="quiet" disabled={write.locked} onClick={() => { setDirty(false); setLot(row); setAdjustmentOpen(true) }}>Ajustar lote {row.batchNumber ?? 'sin número'}</Button></td>
-          </tr>)}</tbody></table>
-      </div>}
+          </tr>)}</tbody></DataTable>}
       {mode === 'expiring' && Boolean(expiring.data?.length) && !expiring.isError && <>
         <p className="data-caption">Lotes con saldo positivo. Consulta su número en la pestaña Lotes.</p>
-        <div className="operation-table" role="region" aria-label="Tabla de vencimientos" tabIndex={0}>
-          <table><caption>Lotes próximos a vencer · 30 días (Lima)</caption><thead><tr><th scope="col">Producto</th><th scope="col">Vencimiento</th><th scope="col" className="table-number">Disponible (base)</th>{w.access.role === 'owner' && <th scope="col" className="table-number">Valor de costo</th>}<th scope="col" className="table-number">Valor potencial de venta</th></tr></thead>
+        <DataTable label="Tabla de vencimientos"><caption>Lotes próximos a vencer · 30 días (Lima)</caption><thead><tr><th scope="col">Producto</th><th scope="col">Vencimiento</th><th scope="col" className="table-number">Disponible (base)</th>{w.access.role === 'owner' && <th scope="col" className="table-number">Valor de costo</th>}<th scope="col" className="table-number">Valor potencial de venta</th></tr></thead>
             <tbody>{expiring.data?.map(row => <tr key={row.inventoryLotId}><td>{row.productName}</td><td><DateText value={row.expirationDate} dateOnly /></td><td className="table-number">{decimalLabel(row.quantityAvailableBase)}</td>
               {w.access.role === 'owner' && <td className="table-number">{row.costValue === null ? 'No disponible' : `S/ ${decimalLabel(row.costValue, 2)}`}</td>}
-              <td className="table-number">S/ {decimalLabel(row.potentialSaleValue, 2)}</td></tr>)}</tbody></table>
-        </div>
+              <td className="table-number">S/ {decimalLabel(row.potentialSaleValue, 2)}</td></tr>)}</tbody></DataTable>
       </>}
     </DataSection>
     <Modal open={adjustmentOpen && lot !== null} title="Ajustar lote" onClose={() => { setAdjustmentOpen(false); setLot(null); setDirty(false) }} onRecoveryClose={() => setAdjustmentOpen(false)} dirty={dirty} busy={write.busy} recovery={write.pending}>

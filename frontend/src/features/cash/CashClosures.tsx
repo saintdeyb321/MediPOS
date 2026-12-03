@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { DataTable } from '../../shared/ui/DataTable'
 import type { ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { ApiErrorState, useRuntime, useWorkspace } from '../access'
@@ -52,11 +53,10 @@ export function CashClosures({ blocked, select, tabs }: { blocked: boolean; sele
     {history.isFetching && <p role="status">Consultando cierres…</p>}
     {history.isError && <ApiErrorState error={history.error} title="No pudimos consultar los cierres" retry={blocked ? undefined : () => void history.refetch()} />}
     {page?.items.length === 0 && <p>No hay cierres para este intervalo y página.</p>}
-    {!!page?.items.length && <div className="operation-table" role="region" aria-label="Cierres de esta sucursal" tabIndex={0}>
-      <table><thead><tr><th scope="col">Operador</th><th scope="col">Cierre</th><th scope="col" className="table-number">Esperado</th><th scope="col" className="table-number">Contado</th><th scope="col" className="table-number">Diferencia</th><th scope="col" className="table-action">Arqueo</th></tr></thead>
+    {!!page?.items.length && <DataTable label="Cierres de esta sucursal"><thead><tr><th scope="col">Operador</th><th scope="col">Cierre</th><th scope="col" className="table-number">Esperado</th><th scope="col" className="table-number">Contado</th><th scope="col" className="table-number">Diferencia</th><th scope="col" className="table-action">Arqueo</th></tr></thead>
         <tbody>{page.items.map(row => <tr key={row.cashSessionId}><td>{row.displayName}</td><td><DateText value={row.closedAt} /></td>
           <td className="table-number">S/ {decimalLabel(row.expectedCashAmount, 2)}</td><td className="table-number">S/ {decimalLabel(row.countedCashAmount, 2)}</td><td className="table-number">S/ {decimalLabel(row.cashDifference, 2)}</td>
           <td className="table-action"><Button variant="quiet" disabled={blocked || history.isFetching} onClick={() => select(row.cashSessionId)}>Ver arqueo de {row.displayName}</Button></td></tr>)}</tbody>
-      </table></div>}
+      </DataTable>}
   </DataSection>
 }

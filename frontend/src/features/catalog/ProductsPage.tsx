@@ -1,4 +1,5 @@
 import { EditLocalProduct } from './EditLocalProduct'
+import { DataTable } from '../../shared/ui/DataTable'
 import { useState } from 'react'
 import { PageControls } from '../../shared/ui/PageControls'
 import { useQuery } from '@tanstack/react-query'
@@ -172,10 +173,10 @@ function CatalogWorkspace() {
       {globals.isPending && <p role="status">Consultando catálogo global…</p>}
       {globals.isError && <ApiErrorState error={globals.error} title="No pudimos consultar el catálogo global" retry={() => void globals.refetch()} />}
       {globals.data && !globals.isError && <>{!globals.data.length && <p>No hay productos globales en esta página.</p>}
-        {globals.data.length > 0 && <div className="catalog-table" role="region" aria-label="Productos globales" tabIndex={0}><table>
+        {globals.data.length > 0 && <DataTable label="Productos globales">
           <thead><tr><th scope="col">Producto</th><th scope="col">Categoría</th><th scope="col">Marca o laboratorio</th><th scope="col">Acción</th></tr></thead>
           <tbody>{globals.data.map(item => <tr key={item.id}><td>{item.name}</td><td>{categoryName(item.categoryId)}</td><td>{item.brandOrLaboratory}</td><td><Button variant="quiet" disabled={write.locked} onClick={() => openCreate(item)}>Añadir {item.name} a mi botica</Button></td></tr>)}</tbody>
-        </table></div>}</>}
+        </DataTable>}</>}
     </>}
     {mode === 'products' && <>
       {products.isPending && <p role="status">Consultando productos…</p>}
@@ -189,11 +190,11 @@ function CatalogWorkspace() {
         {item.medicine && <details className="catalog-composition"><summary>Composición documentada</summary><p>{item.medicine.components.map(row => row.ingredient + ' ' + row.strengthNormalized).join(' · ')}</p></details>}
         <div className="catalog-card-price"><small>Minorista · unidad base</small><strong>S/ {decimalLabel(item.retailPrice, 2)}</strong><small>Mayorista: {item.wholesalePrice ? `S/ ${decimalLabel(item.wholesalePrice, 2)}` : 'Sin configurar'}</small></div>
         <Button variant="secondary" disabled={write.busy || (write.pending && task !== null && selected !== item.id)} onClick={() => openDetail(item.id)}>Ver detalle y presentaciones</Button>
-      </li>)}</ul> : <div className="catalog-table" role="region" aria-label="Lista de productos" tabIndex={0}><table className="business-product-table"><thead><tr><th scope="col">Producto / código</th><th scope="col" className="catalog-extra">Categoría</th><th scope="col" className="catalog-extra">Marca / lab.</th><th scope="col" className="catalog-price" aria-label="Precio por unidad base">Precio base</th><th scope="col">Estado</th><th scope="col">Detalle</th></tr></thead><tbody>{visibleProducts.map(item => <tr key={item.id}>
+      </li>)}</ul> : <DataTable label="Lista de productos" density="compact" tableClassName="business-product-table"><thead><tr><th scope="col">Producto / código</th><th scope="col" className="catalog-extra">Categoría</th><th scope="col" className="catalog-extra">Marca / lab.</th><th scope="col" className="catalog-price" aria-label="Precio por unidad base">Precio base</th><th scope="col">Estado</th><th scope="col">Detalle</th></tr></thead><tbody>{visibleProducts.map(item => <tr key={item.id}>
         <td>{item.name}<small>{item.internalCode} · {item.productType === 'medicine' ? 'Medicamento' : 'Venta general'}</small>{item.barcode && <small>Barras: {item.barcode}</small>}</td><td className="catalog-extra">{categoryName(item.categoryId)}</td><td className="catalog-extra">{item.brandOrLaboratory}</td>
         <td className="catalog-price"><span>S/ {decimalLabel(item.retailPrice, 2)}</span>{item.wholesalePrice && <small>Mayorista S/ {decimalLabel(item.wholesalePrice, 2)}</small>}</td><td><Badge tone={item.isActive ? 'success' : 'neutral'}>{item.isActive ? 'Activo' : 'Inactivo'}</Badge></td>
         <td><Button variant="quiet" disabled={write.busy || (write.pending && task !== null && selected !== item.id)} aria-label={`Ver ${item.name}`} onClick={() => openDetail(item.id)}>Ver</Button></td>
-      </tr>)}</tbody></table></div>}</>}
+      </tr>)}</tbody></DataTable>}</>}
     </>}
     </DataSection>
     <Drawer open={detailOpen} title="Detalle del producto" onClose={() => setDetailOpen(false)}>

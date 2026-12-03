@@ -1,4 +1,5 @@
 import { useNavigationProtection } from '../../shared/ui/NavigationProtection'
+import { DataTable } from '../../shared/ui/DataTable'
 import { useEffect, useId, useState } from 'react'
 import { ProductLookup } from '../catalog'
 import type { ProductDetail } from '../catalog'
@@ -37,7 +38,7 @@ export function ReceiptEditor({ disabled, replacing, save, direct, onDirtyChange
         <Button disabled={!candidate} onClick={() => { if (candidate) { setLines(current => [...current, candidate]); setQuantity(''); setCost(''); setBatch(''); setExpiration('') } }}>Agregar línea a la recepción</Button>
       </div>}
     </fieldset>
-    {lines.length > 0 && <><div className="operation-table" role="region" aria-label="Líneas de recepción para revisar" tabIndex={0}><table><caption>Líneas locales · aún sin stock</caption><thead><tr><th>Producto / presentación</th><th>Cantidad / base</th><th>Costo por presentación</th><th>Lote / vencimiento</th><th>Acción</th></tr></thead><tbody>{lines.map(row => <tr key={row.key}><td>{row.name} · {row.unitName}</td><td>{decimalLabel(row.input.quantity)} / {decimalLabel(row.baseQuantity)}</td><td>S/ {decimalLabel(row.input.unitCost, 2)}</td><td>{row.input.batchNumber ?? 'No informado'} / {row.input.expirationDate ?? 'No informado'}</td><td><Button variant="quiet" disabled={disabled} onClick={() => { setLines(current => current.filter(item => item.key !== row.key)) }}>Quitar {row.name}</Button></td></tr>)}</tbody></table></div>
+    {lines.length > 0 && <><DataTable label="Líneas de recepción para revisar" density="compact"><caption>Líneas locales · aún sin stock</caption><thead><tr><th>Producto / presentación</th><th>Cantidad / base</th><th>Costo por presentación</th><th>Lote / vencimiento</th><th>Acción</th></tr></thead><tbody>{lines.map(row => <tr key={row.key}><td>{row.name} · {row.unitName}</td><td>{decimalLabel(row.input.quantity)} / {decimalLabel(row.baseQuantity)}</td><td>S/ {decimalLabel(row.input.unitCost, 2)}</td><td>{row.input.batchNumber ?? 'No informado'} / {row.input.expirationDate ?? 'No informado'}</td><td><Button variant="quiet" disabled={disabled} onClick={() => { setLines(current => current.filter(item => item.key !== row.key)) }}>Quitar {row.name}</Button></td></tr>)}</tbody></DataTable>
       {unfinished && <p>Agrega la línea en edición o vacía sus campos antes de continuar.</p>}
       <FormFooter><strong>Total documental: S/ {decimalLabel(receiptTotal(lines.map(row => row.input)), 2)}</strong>
         <Button disabled={disabled || unfinished} onClick={() => direct ? direct(lines) : save?.(lines.map(row => row.input))}>{direct ? 'Confirmar recepción e ingresar stock' : 'Guardar líneas y revisar recepción'}</Button></FormFooter>

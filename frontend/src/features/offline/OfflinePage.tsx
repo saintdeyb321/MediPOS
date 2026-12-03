@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { DataTable } from '../../shared/ui/DataTable'
 import { Link } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
 import { ApiErrorState, useRuntime, useWorkspace } from '../access'
@@ -100,8 +101,7 @@ function OfflineWorkspace() {
 export function OutboxTable({ rows, base }: { rows: OutboxRow[]; base?: string }) {
   const labels = { pending: 'Pendiente: sin confirmar', accepted: 'Aceptada por el servidor', conflict: 'Conflicto: no se registró venta', rejected: 'Rechazada: requiere revisión' }
   if (!rows.length) return <p>No hay eventos en esta cuenta y sucursal.</p>
-  return <div className="operation-table" role="region" aria-label="Tabla de sincronización" tabIndex={0}>
-    <table>
+  return <DataTable label="Tabla de sincronización">
       <caption>Eventos locales y respuestas del servidor</caption>
       <thead><tr>{['Fecha declarada · Lima', 'Estado', 'Resultado', 'Intentos'].map(label => <th scope="col" key={label}>{label}</th>)}</tr></thead>
       <tbody>{rows.map(row => <tr key={row.id}>
@@ -120,8 +120,7 @@ export function OutboxTable({ rows, base }: { rows: OutboxRow[]; base?: string }
         </td>
         <td>{row.attempts}</td>
       </tr>)}</tbody>
-    </table>
-  </div>
+    </DataTable>
 }
 
 function conflictReference(key: string): string | null | 'unavailable' {

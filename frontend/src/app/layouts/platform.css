@@ -6,7 +6,7 @@
 .platform-brand > span { display: flex; align-items: center; gap: 8px; font-size: .875rem; color: var(--nav-text); }
 .platform-shell .navigation-rail nav { display: grid; gap: var(--space-1); }
 .platform-account { margin-top: auto; display: grid; gap: 12px; padding: 16px 8px 0; border-top: 1px solid var(--nav-active); font-size: .875rem; color: var(--nav-text); }
-.platform-main { min-width: 0; padding: var(--space-5) var(--page-gutter); }
+.platform-main { min-width: 0; width: 100%; max-width: var(--content-width); margin-inline: auto; padding: var(--space-5) var(--page-gutter); }
 .platform-mobile { display: none; }
 .entry-page { min-height: 100dvh; max-width: 640px; margin: auto; padding: 32px 20px; display: flex; flex-direction: column; gap: 20px; align-items: stretch; justify-content: center; }
 .platform-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
@@ -34,7 +34,8 @@
 .platform-directory .data-section-content { padding-block-start: 0; }
 .platform-directory .data-section-toolbar { padding-block: var(--space-1); }
 .platform-directory .platform-filters > label { display: grid; gap: var(--space-1); min-inline-size: 0; }
-.platform-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 12px 20px; }
+.platform-filters { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-2) var(--space-3); }
+.platform-filters .form-field { flex: 1 1 11rem; max-inline-size: 24rem; }
 .platform-filters label:has(input[type='checkbox']) { display: flex; gap: 8px; align-items: center; align-self: center; }
 .platform-read-error { display: grid; justify-items: start; gap: 8px; }
 .platform-read-error p { margin: 0; }

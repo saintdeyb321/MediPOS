@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { DataTable } from '../../shared/ui/DataTable'
 import { useQuery } from '@tanstack/react-query'
 import { ApiErrorState, useRuntime, useWorkspace } from '../access'
 import { ApiError } from '../../shared/api/http'
@@ -83,11 +84,9 @@ function AuditWorkspace() {
       {rows && <>
         <p className="data-caption">Todo el negocio · <DateText value={applied.fromUtc} /> a <DateText value={applied.toUtc} /> (fin excluido, hora de Lima)</p>
         {rows.length === 0 ? <EmptyState title="No hay registros en esta página." description="Ajusta el intervalo o consulta otra página." /> :
-          <div className="operation-table" role="region" aria-label="Tabla de eventos de auditoría" tabIndex={0}>
-            <table><thead><tr>{['Fecha · Lima', 'Acción', 'Tipo', 'Detalle'].map(name => <th scope="col" key={name}>{name}</th>)}</tr></thead>
+          <DataTable label="Tabla de eventos de auditoría"><thead><tr>{['Fecha · Lima', 'Acción', 'Tipo', 'Detalle'].map(name => <th scope="col" key={name}>{name}</th>)}</tr></thead>
               <tbody>{rows.map(row => <tr key={row.auditId}><td><DateText value={row.occurredAt} /></td><td>{row.action}</td><td>{row.entityType}</td><td><Button variant="quiet" onClick={() => setSelected(row.auditId)}>Ver evento</Button></td></tr>)}</tbody>
-            </table>
-          </div>}
+            </DataTable>}
       </>}
     </DataSection>
     <Drawer open={selectedId !== null} title="Detalle del evento de auditoría" onClose={() => setSelected(null)}>

@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { DataTable } from '../../shared/ui/DataTable'
 import { useQuery } from '@tanstack/react-query'
 import { ApiErrorState, isUuid, useRuntime, useWorkspace } from '../access'
 import { ApiError } from '../../shared/api/http'
@@ -31,12 +32,12 @@ export function PurchaseLookup({ consult, busy, fixedId }: { consult: (id: strin
     {!reference && <p className="data-caption">Busca por número o referencia del comprobante.</p>}
     {reference && result.data && !result.isError && <>
       {!result.data.length ? <p role="status">No hay coincidencias para esta referencia.</p>
-        : <div className="operation-table" role="region" aria-label="Recepciones encontradas" tabIndex={0}><table>
+        : <DataTable label="Recepciones encontradas">
           <thead><tr><th scope="col">Referencia</th><th scope="col">Fecha</th><th scope="col">Estado</th><th scope="col">Acción</th></tr></thead>
           <tbody>{result.data.map(row => <tr key={row.id}><td>{row.documentReference ?? 'Sin referencia'}</td><td><DateText value={row.createdAt} /></td>
             <td><Badge tone={row.status === 'confirmed' ? 'success' : 'info'}>{row.status === 'confirmed' ? 'Confirmada' : 'Borrador'}</Badge></td>
             <td><Button variant="quiet" aria-label={`Consultar recepción de ${row.createdAt}`} disabled={busy || Boolean(fixedId && fixedId.toLowerCase() !== row.id.toLowerCase())} onClick={() => consult(row.id)}>Abrir</Button></td>
-          </tr>)}</tbody></table></div>}
+          </tr>)}</tbody></DataTable>}
       <PageControls offset={offset} count={result.data.length} busy={result.isFetching} change={setOffset} /></>}
     <details><summary>Buscar por código de soporte</summary><form onSubmit={event => { event.preventDefault(); consult(id.trim()) }}>
       <TextField label="Identificador de la recepción original" value={id} onChange={event => setId(event.target.value)} />

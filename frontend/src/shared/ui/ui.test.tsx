@@ -2,8 +2,9 @@ import { describe, expect, it, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { Button, IconButton } from './Button'
-import { SearchField, TextField } from './TextField'
+import { SearchField, SelectField, TextField } from './TextField'
 import { Steps } from './Steps'
+import { DataTable } from './DataTable'
 import { ErrorState, LoadingState } from './States'
 
 describe('accessible UI primitives', () => {
@@ -50,4 +51,31 @@ describe('accessible UI primitives', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Volver a intentar' }))
     expect(retry).toHaveBeenCalledOnce()
   })
+  it('names the scroll region and preserves native table, row and numeric cell semantics', () => {
+    render(<DataTable label="Tabla de stock" density="compact" footer={<p>Datos de esta sucursal</p>}>
+      <caption>Existencias</caption>
+      <thead><tr><th scope="col">Producto</th><th scope="col">Cantidad exacta</th></tr></thead>
+      <tbody><tr><th scope="row">Producto de prueba</th><td className="table-number">0.012500</td></tr></tbody>
+    </DataTable>)
+    const region = screen.getByRole('region', { name: 'Tabla de stock' })
+    expect(region).toHaveAttribute('tabindex', '0')
+    expect(region).toHaveAttribute('data-density', 'compact')
+    expect(screen.getByRole('table', { name: 'Existencias' })).toBeInTheDocument()
+    expect(screen.getByRole('rowheader', { name: 'Producto de prueba' })).toBeInTheDocument()
+    expect(screen.getByRole('cell', { name: '0.012500' })).toBeInTheDocument()
+    expect(screen.getByText('Datos de esta sucursal')).not.toHaveRole('cell')
+  })
+
+  it('labels native selects and preserves local option values and validation messages', async () => {
+    const changed = vi.fn()
+    render(<SelectField label="Orden del reporte" hint="El servidor ordena los resultados" onChange={changed}>
+      <option value="amount_desc">Importe descendente</option><option value="count_asc">Cantidad ascendente</option>
+    </SelectField>)
+    const select = screen.getByRole('combobox', { name: 'Orden del reporte' })
+    expect(select).toHaveAccessibleDescription('El servidor ordena los resultados')
+    await userEvent.selectOptions(select, 'count_asc')
+    expect(select).toHaveValue('count_asc')
+    expect(changed).toHaveBeenCalledOnce()
+  })
+
 })

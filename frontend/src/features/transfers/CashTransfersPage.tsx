@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useState } from 'react'
+import { DataTable } from '../../shared/ui/DataTable'
 import { ArrowLeft, Banknote } from 'lucide-react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ApiErrorState, useRuntime, useWorkspace } from '../access'
@@ -86,7 +87,7 @@ function CashTransfersWorkspace() {
       {branches.isError && <ApiErrorState error={branches.error} title="No pudimos consultar sucursales" retry={() => void branches.refetch()} />}
       {pending.data && !pending.isError && (pending.data.items.length === 0
         ? <EmptyState title="No hay sencillo pendiente en esta página y filtro." description="Consulta otra página o cambia el destino si tienes acceso." />
-        : <div className="operation-table" role="region" aria-label="Listado de sencillo pendiente" tabIndex={0}><table><thead><tr><th scope="col">Origen → destino</th><th scope="col" className="table-number">Importe PEN</th><th scope="col">Despacho</th><th scope="col" className="table-action">Acción</th></tr></thead><tbody>{pending.data.items.map(row => <tr key={row.id}><td>{label(row.sourceBranchId)} → {label(row.destinationBranchId)}</td><td className="table-number">{decimalLabel(row.amount, 2)}</td><td><DateText value={row.dispatchedAt} /></td><td className="table-action"><Button variant="quiet" disabled={tracked.busy || (dispatchOpen && !t && !tracked.pending) || tracked.keyedCreation || Boolean(tracked.pending && !tracked.unidentified && !equalId(tracked.id, row.id))} aria-label={`Consultar sencillo de ${label(row.sourceBranchId)}`} onClick={() => { setDirectory(false); setDispatchOpen(false); void tracked.consult(row.id) }}>Ver</Button></td></tr>)}</tbody></table></div>)}
+        : <DataTable label="Listado de sencillo pendiente"><thead><tr><th scope="col">Origen → destino</th><th scope="col" className="table-number">Importe PEN</th><th scope="col">Despacho</th><th scope="col" className="table-action">Acción</th></tr></thead><tbody>{pending.data.items.map(row => <tr key={row.id}><td>{label(row.sourceBranchId)} → {label(row.destinationBranchId)}</td><td className="table-number">{decimalLabel(row.amount, 2)}</td><td><DateText value={row.dispatchedAt} /></td><td className="table-action"><Button variant="quiet" disabled={tracked.busy || (dispatchOpen && !t && !tracked.pending) || tracked.keyedCreation || Boolean(tracked.pending && !tracked.unidentified && !equalId(tracked.id, row.id))} aria-label={`Consultar sencillo de ${label(row.sourceBranchId)}`} onClick={() => { setDirectory(false); setDispatchOpen(false); void tracked.consult(row.id) }}>Ver</Button></td></tr>)}</tbody></DataTable>)}
     </DataSection></div>
     <div hidden={(editor || resume) && !tracked.pending && !tracked.error}><details className="transfer-support" open={Boolean(tracked.pending)}
       onToggle={event => { if (tracked.pending && !event.currentTarget.open) event.currentTarget.open = true }}>

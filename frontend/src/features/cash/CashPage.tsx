@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { DataTable } from '../../shared/ui/DataTable'
 import { Link } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
 import { Banknote } from 'lucide-react'
@@ -107,11 +108,11 @@ export function CashManagement({ cash, embedded = false, blocked = false }: { ca
       {active.isPending && <p>Consultando cajas activas…</p>}
       {active.isError && <ApiErrorState error={active.error} title="No pudimos consultar las cajas activas" retry={() => void active.refetch()} />}
       {active.data && !active.isError && <>{!active.data.length && <p>No hay cajas en esta página.</p>}
-        {active.data.length > 0 && <div className="operation-table" role="region" aria-label="Cajas activas en esta sucursal" tabIndex={0}><table>
+        {active.data.length > 0 && <DataTable label="Cajas activas en esta sucursal">
           <thead><tr><th scope="col">Operador</th><th scope="col" className="table-number">Ventas acumuladas</th><th scope="col">Acción</th></tr></thead>
           <tbody>{active.data.map(row => <tr key={row.cashSessionId}><td>{row.displayName}</td><td className="table-number">S/ {decimalLabel(row.accumulatedSales, 2)}</td>
             <td><Button variant="quiet" disabled={close.busy || close.pending} onClick={() => pick(row.cashSessionId)}>Revisar caja de {row.displayName}</Button></td></tr>)}</tbody>
-        </table></div>}</>}
+        </DataTable>}</>}
     </DataSection>}
   </>
 }
