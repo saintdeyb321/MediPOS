@@ -57,6 +57,7 @@ internal sealed class PlatformDirectoryReader(MediPosDbContext context, IService
         "CANCELADA" or "CANCELLED" => "cancelled",
         "VENCIDA" or "EXPIRED" => "expired",
         "VIGENTE" or "CURRENT" => "current",
+        "POR VENCER" or "VENCE PRONTO" => "expiring",
         "PURGE_PENDING" or "RETIRO PENDIENTE" => "purge_pending",
         "PURGED" or "RETIRADA" => "purged",
         _ => null

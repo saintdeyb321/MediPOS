@@ -2,9 +2,11 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using MediPOS.Api.Errors;
+using MediPOS.Application.Errors;
 using MediPOS.Application.Modules.Catalog.OfficialCuration;
 using MediPOS.Application.Modules.Catalog.OfficialImport;
 using MediPOS.Domain.Modules.Catalog.OfficialCuration;
+using MediPOS.Infrastructure.Modules.Catalog.OfficialImport;
 using Microsoft.Net.Http.Headers;
 
 namespace MediPOS.Api.Platform;
@@ -25,10 +27,27 @@ public static partial class PlatformLicenseEndpoints
                 CanImport = settings.CanImport(actor),
                 CanReview = settings.CanReview(actor),
                 CanPublish = settings.CanPublish(actor),
-                Inputs = settings.Inputs.Select(input => new { input.Source, input.Version, input.Sha256 })
+                Inputs = settings.Inputs.Select(input => new { input.Source, input.Version, input.Sha256, input.OriginalWorkbookSha256 })
             });
         })).WithName("medipos.platform.official.sources");
         group.MapPost("/imports", StageOfficial).WithName("medipos.platform.official.import");
+        MapRead(group, "/imports/by-source", context => CatalogRead(context, ["source", "version"], async () =>
+        {
+            var input = ApprovedInput(context.RequestServices.GetRequiredService<OfficialCatalogWeb>(), context);
+            return Results.Ok(await context.RequestServices.GetRequiredService<GetOfficialCatalogImportBatchHandler>()
+                .FindAsync(input.Source.Code, input.Version, input.Sha256, context.RequestAborted));
+        })).WithName("medipos.platform.official.import_by_source");
+        MapRead(group, "/imports/comparison", context => CatalogRead(context, ["source", "version", "baseline"], async () =>
+        {
+            var settings = context.RequestServices.GetRequiredService<OfficialCatalogWeb>();
+            var input = ApprovedInput(settings, context);
+            ApprovedOfficialInput? baseline = context.Request.Query.TryGetValue("baseline", out var version)
+                ? settings.Inputs.SingleOrDefault(item => item.Source.Code == input.Source.Code && item.Version == version.ToString())
+                    ?? throw new HttpBoundaryException(403, "official_catalog.source_not_authorized")
+                : null;
+            return Results.Ok(await context.RequestServices.GetRequiredService<GetOfficialCatalogImportBatchHandler>()
+                .CompareAsync(input.Source.Code, input.Version, input.Sha256, baseline?.Version, baseline?.Sha256, context.RequestAborted));
+        })).WithName("medipos.platform.official.import_comparison");
         MapRead(group, "/imports/{batchId}", context => CatalogRead(context, ["offset"], async () =>
             Results.Ok(await context.RequestServices.GetRequiredService<GetOfficialCatalogStagingRowsHandler>()
                 .HandleAsync(new(Id(context, "batchId"), Offset: Offset(context), Limit: 25), context.RequestAborted))))
@@ -42,6 +61,20 @@ public static partial class PlatformLicenseEndpoints
             Results.Ok(await context.RequestServices.GetRequiredService<GetOfficialCatalogCandidateHandler>()
                 .HandleAsync(new(Id(context, "candidateId"), RevisionLimit: 25, AuditLimit: 25), context.RequestAborted))))
             .WithName("medipos.platform.official.candidate");
+        MapRead(group, "/candidates/observed", context => CatalogRead(context, ["ids"], async () =>
+        {
+            var ids = context.Request.Query["ids"].ToString().Split(',');
+            if (ids.Length is < 1 or > 25 || ids.Distinct(StringComparer.Ordinal).Count() != ids.Length)
+                throw new HttpBoundaryException(400, "official_catalog.bulk_selection_invalid");
+            var handler = context.RequestServices.GetRequiredService<GetOfficialCatalogCandidateHandler>();
+            var result = new List<OfficialObservedCandidate>(ids.Length);
+            foreach (var id in ids.Select(BootstrapIdentifier))
+            {
+                var value = await handler.HandleAsync(new(id, RevisionLimit: 1, AuditLimit: 1), context.RequestAborted);
+                result.Add(new(id, value.Curation.Version, value.Curation.Status, value.Curation.ApprovedVersion, value.Publication?.ApprovedVersion));
+            }
+            return Results.Ok(result);
+        })).WithName("medipos.platform.official.candidates_observed");
         group.MapPost("/rows/{rowId}/prepare", (HttpContext context, PrepareOfficialCatalogCandidateHandler handler) =>
             CatalogWrite<OfficialEmpty, OfficialCatalogCuration>(context, false, (_, token) => handler.HandleAsync(new(Id(context, "rowId")), token)))
             .WithName("medipos.platform.official.prepare");
@@ -54,6 +87,22 @@ public static partial class PlatformLicenseEndpoints
             CatalogWrite<OfficialPublish, OfficialCatalogPublishResult>(context, true, (request, token) =>
                 handler.HandleAsync(new(Id(context, "candidateId"), request.ApprovedVersion), token)))
             .WithName("medipos.platform.official.publish");
+        group.MapPost("/candidates/bulk-approve", (HttpContext context, ReviewOfficialCatalogCandidateHandler handler) =>
+            CatalogWrite<OfficialBulkDecision, IReadOnlyList<OfficialBulkResult>>(context, false, (request, token) =>
+            {
+                if (request.Reason is not { Length: > 0 and <= 512 } reason || string.IsNullOrWhiteSpace(reason) || reason.Any(char.IsControl))
+                    throw new HttpBoundaryException(400, "official_catalog.bulk_reason_required");
+                return DecideBatchAsync(request, async (item, cancellation) =>
+                {
+                    await handler.HandleAsync(new(item.CandidateId, item.Version, "approve", reason), cancellation);
+                }, token);
+            }))
+            .WithName("medipos.platform.official.bulk_approve");
+        group.MapPost("/candidates/bulk-publish", (HttpContext context, PublishApprovedOfficialCatalogCandidateHandler handler) =>
+            CatalogWrite<OfficialBulkDecision, IReadOnlyList<OfficialBulkResult>>(context, true, (request, token) =>
+                DecideBatchAsync(request, async (item, cancellation) =>
+                    { await handler.HandleAsync(new(item.CandidateId, item.Version), cancellation); }, token)))
+            .WithName("medipos.platform.official.bulk_publish");
     }
 
     private static Task<IResult> CatalogRead(HttpContext context, string[] query, Func<Task<IResult>> read) =>
@@ -68,7 +117,7 @@ public static partial class PlatformLicenseEndpoints
         context.RequestServices.GetRequiredService<SessionOfficialCatalog>().RequireMemberAsync(context.RequestAborted);
 
     private static async Task<IResult> StageOfficial(HttpContext context, StageOfficialCatalogImportHandler handler, OfficialCatalogWeb settings,
-        OfficialCatalogImportOptions options)
+        OfficialCatalogImportOptions options, IOfficialCatalogFilePreparer preparer)
     {
         var actor = await CatalogActor(context);
         using var lease = context.RequestServices.GetRequiredService<PlatformApiRateLimiter>().Acquire(actor);
@@ -77,17 +126,33 @@ public static partial class PlatformLicenseEndpoints
         if (context.Request.Query.Count != fields.Length ||
             context.Request.Query.Any(item => !fields.Contains(item.Key, StringComparer.Ordinal) || item.Value.Count != 1))
             throw new HttpBoundaryException(400, "platform.invalid_query");
-        var approved = settings.Inputs.SingleOrDefault(input => input.Source.Code == context.Request.Query["source"].ToString() &&
-            input.Version == context.Request.Query["version"].ToString()) ?? throw new HttpBoundaryException(403, "official_catalog.source_not_authorized");
+        var approved = ApprovedInput(settings, context);
         if (context.Request.ContentLength > options.MaximumFileBytes) throw new HttpBoundaryException(413, "platform.body_too_large");
+        var workbook = approved.OriginalWorkbookSha256;
         if (context.Request.Headers.ContentEncoding.Count != 0 || !MediaTypeHeaderValue.TryParse(context.Request.ContentType, out var type) ||
-            !string.Equals(type.MediaType.Value, "text/csv", StringComparison.OrdinalIgnoreCase) ||
-            type.Charset.HasValue && !string.Equals(type.Charset.Value, "utf-8", StringComparison.OrdinalIgnoreCase))
-            throw new HttpBoundaryException(415, "official_catalog.csv_required");
+            !string.Equals(type.MediaType.Value, workbook is null ? "text/csv" :
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", StringComparison.OrdinalIgnoreCase) ||
+            type.Charset.HasValue && (workbook is not null || !string.Equals(type.Charset.Value, "utf-8", StringComparison.OrdinalIgnoreCase)))
+            throw new HttpBoundaryException(415, workbook is null ? "official_catalog.csv_required" : "official_catalog.xlsx_required");
         context.Response.Headers.CacheControl = "private, no-store";
-        return Results.Ok(await handler.HandleAsync(new(approved.Source.Code, approved.Version, null, context.Request.Query["file"].ToString(),
-            OfficialCatalogInput.Format, context.Request.Body, approved.Sha256), context.RequestAborted));
+        var token = context.RequestAborted;
+        var command = new StageOfficialCatalogImportCommand(approved.Source.Code, approved.Version, null, context.Request.Query["file"].ToString(),
+            OfficialCatalogInput.Format, context.Request.Body, approved.Sha256);
+        if (workbook is null) return Results.Ok(await handler.HandleAsync(command, token));
+
+        await using var original = await preparer.PrepareAsync(context.Request.Body, options, token);
+        if (!string.Equals(original.ChecksumSha256, workbook, StringComparison.Ordinal))
+            throw new HttpBoundaryException(403, "official_catalog.source_checksum_unapproved");
+        await using var normalized = new FileStream(Path.Combine(options.TemporaryDirectory, Guid.NewGuid().ToString("N") + ".csv"), FileMode.CreateNew,
+            FileAccess.ReadWrite, FileShare.None, 65536, FileOptions.Asynchronous | FileOptions.SequentialScan | FileOptions.DeleteOnClose);
+        await DigemidWorkbook.NormalizeAsync(original.Content, normalized, original.ChecksumSha256, options, token);
+        normalized.Position = 0;
+        return Results.Ok(await handler.HandleAsync(command with { InputStream = normalized }, token));
     }
+
+    private static ApprovedOfficialInput ApprovedInput(OfficialCatalogWeb settings, HttpContext context) =>
+        settings.Inputs.SingleOrDefault(input => input.Source.Code == context.Request.Query["source"].ToString() &&
+            input.Version == context.Request.Query["version"].ToString()) ?? throw new HttpBoundaryException(403, "official_catalog.source_not_authorized");
 
     private static async Task<IResult> CatalogWrite<T, TResult>(HttpContext context, bool publish, Func<T, CancellationToken, Task<TResult>> write)
     {
@@ -112,6 +177,40 @@ public static partial class PlatformLicenseEndpoints
 
     private sealed record OfficialEmpty;
     private sealed record OfficialPublish([property: JsonRequired] long ApprovedVersion);
+    private sealed record OfficialBulkItem([property: JsonRequired] Guid CandidateId, [property: JsonRequired] long Version);
+    private sealed record OfficialBulkDecision([property: JsonRequired] IReadOnlyList<OfficialBulkItem> Items, string? Reason);
+    private sealed record OfficialBulkResult(Guid CandidateId, bool Confirmed, string? Code);
+    private sealed record OfficialObservedCandidate(Guid CandidateId, long Version, string Status, long? ApprovedVersion, long? PublishedVersion);
+
+    private static async Task<IReadOnlyList<OfficialBulkResult>> DecideBatchAsync(OfficialBulkDecision request,
+        Func<OfficialBulkItem, CancellationToken, Task> decision, CancellationToken token)
+    {
+        if (request.Items is not { Count: >= 1 and <= 25 } ||
+            request.Items.Any(item => item is null || item.CandidateId == Guid.Empty || item.Version < 1) ||
+            request.Items.Select(item => item.CandidateId).Distinct().Count() != request.Items.Count)
+            throw new HttpBoundaryException(400, "official_catalog.bulk_selection_invalid");
+
+        // Each entry uses the original transactional, versioned handler. A response
+        // failure can leave a committed prefix; callers reconcile the same candidates.
+        var results = new List<OfficialBulkResult>(request.Items.Count);
+        foreach (var item in request.Items)
+        {
+            token.ThrowIfCancellationRequested();
+            try
+            {
+                await decision(item, token);
+                results.Add(new(item.CandidateId, true, null));
+            }
+            catch (ApplicationErrorException error) when (error.Error.Category is ErrorCategory.Conflict or ErrorCategory.Validation or ErrorCategory.NotFound)
+            {
+                results.Add(new(item.CandidateId, false, error.Error.Code));
+                // On an indeterminate result, report the committed prefix and stop.
+                if (error.Error.Code is "official_catalog.curation_persistence_failed" or "official_catalog.curation_failure_audit_unavailable")
+                    break;
+            }
+        }
+        return results;
+    }
     private sealed record OfficialReview([property: JsonRequired] long ExpectedVersion, [property: JsonRequired] string Action,
         [property: JsonRequired] string Reason, OfficialCatalogProposal? CorrectedProposal, string DuplicateResolution = "unresolved", Guid? ExistingGlobalProductId = null);
 }

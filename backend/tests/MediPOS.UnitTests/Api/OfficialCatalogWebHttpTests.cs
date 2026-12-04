@@ -56,5 +56,13 @@ public sealed class OfficialCatalogWebHttpTests
         using var publisherDenied = await Send(host, "POST", $"/platform/official-catalog/candidates/{Guid.NewGuid():D}/publish",
             new { approvedVersion = 1 }, await host.Csrf());
         Assert.Equal(HttpStatusCode.Forbidden, publisherDenied.StatusCode);
+        foreach (var action in new[] { "bulk-approve", "bulk-publish" })
+        {
+            using var denied = await Send(host, "POST", "/platform/official-catalog/candidates/" + action,
+                new { items = new[] { new { candidateId = Guid.NewGuid(), version = 1 } } }, await host.Csrf());
+            Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+        }
+        using var unapprovedReceipt = await Send(host, "GET", "/platform/official-catalog/imports/by-source?source=synthetic&version=unapproved");
+        Assert.Equal(HttpStatusCode.Forbidden, unapprovedReceipt.StatusCode);
     }
 }

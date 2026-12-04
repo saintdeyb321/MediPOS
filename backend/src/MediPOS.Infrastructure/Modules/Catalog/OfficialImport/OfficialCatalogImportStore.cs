@@ -97,6 +97,38 @@ internal sealed class OfficialCatalogImportStore(MediPosDbContext context) : IOf
     }
     public async Task<OfficialCatalogImportBatch?> FindAsync(Guid batch, CancellationToken token)
     { await AccessAsync(token).ConfigureAwait(false); return await context.OfficialCatalogImportBatches.AsNoTracking().SingleOrDefaultAsync(value => value.Id == batch, token).ConfigureAwait(false); }
+    public async Task<OfficialCatalogImportBatch?> FindBySourceAsync(string source, string version, CancellationToken token)
+    {
+        await AccessAsync(token).ConfigureAwait(false);
+        return await context.OfficialCatalogImportBatches.AsNoTracking().SingleOrDefaultAsync(
+            batch => batch.SourceCode == source && batch.SourceVersion == version, token).ConfigureAwait(false);
+    }
+    public async Task<OfficialCatalogImportComparison> CompareAsync(Guid current, Guid? baseline, CancellationToken token)
+    {
+        await AccessAsync(token).ConfigureAwait(false);
+        // A completed staging batch is immutable. Match only the stable source identifier,
+        // flag every repeated key (including its first occurrence), and ignore physical provenance in the diff.
+        return await context.Database.SqlQuery<OfficialCatalogImportComparison>($"""
+            WITH source_rows AS (
+                SELECT source_record_id, validation_status, duplicate_signals, raw_fields - 'XlsxRow' - 'OriginalWorkbookSha256' AS data,
+                    count(*) OVER (PARTITION BY source_record_id) AS copies
+                FROM official_catalog_staging_rows WHERE import_batch_id = {current}
+            ), previous AS (
+                SELECT source_record_id, validation_status, duplicate_signals, raw_fields - 'XlsxRow' - 'OriginalWorkbookSha256' AS data,
+                    count(*) OVER (PARTITION BY source_record_id) AS copies,
+                    row_number() OVER (PARTITION BY source_record_id ORDER BY row_number) AS first
+                FROM official_catalog_staging_rows WHERE import_batch_id = {baseline ?? Guid.Empty}
+            ), decisions AS (
+                SELECT CASE WHEN s.validation_status <> 'valid' OR s.source_record_id IS NULL OR s.copies <> 1 OR cardinality(s.duplicate_signals) > 0
+                    OR (p.source_record_id IS NOT NULL AND (p.copies <> 1 OR p.validation_status <> 'valid' OR cardinality(p.duplicate_signals) > 0))
+                    THEN 'exception' WHEN p.source_record_id IS NULL THEN 'added' WHEN s.data = p.data THEN 'unchanged' ELSE 'changed' END AS kind
+                FROM source_rows s LEFT JOIN previous p ON s.source_record_id = p.source_record_id AND p.first = 1
+            )
+            SELECT count(*) FILTER (WHERE kind = 'added') AS "Added", count(*) FILTER (WHERE kind = 'changed') AS "Changed",
+                count(*) FILTER (WHERE kind = 'unchanged') AS "Unchanged", count(*) FILTER (WHERE kind = 'exception') AS "Exceptions"
+            FROM decisions
+            """).SingleAsync(token).ConfigureAwait(false);
+    }
     public async Task<OfficialCatalogStoredPage> ReadPageAsync(GetOfficialCatalogStagingRowsCommand query, int take, CancellationToken token)
     {
         await AccessAsync(token).ConfigureAwait(false);

@@ -15,6 +15,9 @@ artifacts/
 /frontend/dist.before-*/
 .dotnet/
 
+# Local source catalog originals. Keep bulk datasets outside Git.
+/DIGEMIND/*.xlsx
+
 # Local configuration and credentials
 .env
 .env.*

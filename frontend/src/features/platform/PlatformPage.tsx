@@ -16,6 +16,7 @@ import { PlatformCategories, PlatformHome } from './PlatformAreas'
 import { PlatformReadError } from './PlatformAdmissionError'
 import { PlatformTenantDirectory } from './PlatformTenantDirectory'
 import { PlatformTenantDetails } from './PlatformTenantDetails'
+import { PlatformGlobalCatalog } from './PlatformGlobalCatalog'
 import { OfficialCatalogPanel } from './OfficialCatalogPanel'
 import { PlatformRecovery } from './PlatformRecovery'
 import { licenseActions, platformDestination, platformLicenseLabel } from './presentation'
@@ -103,6 +104,7 @@ function PlatformConsole({ http, userId, expiresAt, serverTime, admitted }: { ht
     {area === 'home' && <PlatformHome p={p} destination={next => platformDestination(params, area, next)} />}
     {inDirectory && area !== 'home' && <PlatformTenantDirectory key={area} p={p} area={area} select={p.select} />}
     {area === 'catalog' && <><PlatformCategories p={p} create={() => openTask('category')} />
+      <PlatformGlobalCatalog http={http} identity={userId + '/' + (expiresAt ?? '')} admitted={p.admitted && !p.denied} categories={p.categories.data ?? []} />
       <OfficialCatalogPanel http={http} identity={userId + '/' + (expiresAt ?? '')} disabled={p.locked} categories={p.categories.data ?? []} /></>}
     {!current && <Notice>Selecciona un área desde el menú de plataforma.</Notice>}
     <PlatformTenantDetails p={p} open={detailOpen} close={p.closeDetails} manage={manage} />

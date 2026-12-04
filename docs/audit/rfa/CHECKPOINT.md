@@ -2,14 +2,20 @@
 
 ## Ejecución activa
 
-- **RUN-68 · BLUE_STUDIO_UX_GLOBAL_CANDIDATO** sobre f7b8a28. [Evidencia](VALIDATION.md#run-68--blue-studio-ux-global-y-digemid). Cambios locales RUN-67 y PF1 preservados.
+- **RUN-69 · DEV actualizado para revisión parcial**, base cc130423821fcd4d09892bce12e16b65b2f3c1f7. [Evidencia](VALIDATION.md#run-69--catálogo-digemid-y-control-dev). PF1 y RESET_DEV_VERIFIED conservados.
+- XLSX original SHA-256 77c28f67946410bc8944937ee0f6ea8cb4300ac41e203daf4d6141d062da3584. GREEN PostgreSQL 18.4 aislado: 18.460 filas reconciliadas, 17.255 válidas, 1.205 inválidas, 2.895 señales de duplicados. Altas propuestas 14.559, excepciones 3.901. Interrupción a las 200 filas, reanudación, replay y trazabilidad PASS. Hash normalizado 64121c0d02fd62230c150bc51f6c981a6eb17b687984dde7d148a817ddaaa1ad.
+- Comparación entre versiones, publicación y búsqueda PASS con datos sintéticos; adopción UI verificada hasta abrir el formulario. 147 .NET, 76 Vitest, 133 vistas Chromium sintéticas, builds y lint PASS. Pendientes flujo masivo de preparación clínica, refresh web, código DIGEMID publicado y adopción comercial con una referencia real.
+- DEV backend/frontend instalados, PID 20280, readiness 200, plataforma anónima 401, catálogo oficial 404 con flags off. index-v6KBysty.js, 32 assets y HTML/SW verificados. PostgreSQL conserva 49 migraciones y cero boticas y referencias globales.
+- Siguiente: acreditar condiciones de reutilización del Observatorio aplicables a MediPOS y aprovisionar las autoridades separadas. El lector SaaS requiere habilitar TLS del servidor PostgreSQL y validar VerifyFull. Con esos requisitos, fijar manifest privado, ensayar publicación aislada de revisiones autorizadas y luego evaluar carga DEV. Producción NO-GO.
+
+
+## Referencias anteriores
+
+### RUN-68 · Blue Studio\n\n- **RUN-68 · BLUE_STUDIO_UX_GLOBAL_CANDIDATO** sobre f7b8a28. [Evidencia](VALIDATION.md#run-68--blue-studio-ux-global-y-digemid). Cambios locales RUN-67 y PF1 preservados.
 - A–D/F: composición, búsqueda, datos, métricas y cuenta compartidos. Build/lint, 212 casos Vitest focalizados (con revalidaciones), 7 unitarias de configuración, build de integración y PostgreSQL 18.4 desechable PASS. Chromium sintético final 133 vistas y controles en escritorio/tablet/móvil PASS. La tabla de licencias móvil permite desplazar hasta la acción con el teclado.
 - DEV sirve index-zQGskZrX.js, index/JS/CSS/SW verificados por HTTPS. Readiness 200, plataforma anónima 401, PID 24204. Se conservaron backend, esquema 49 y datos del estado verificado en RUN-67.
 - Siguiente: el operador revisa la galería y localhost:7243/plataforma. Búsqueda SaaS ampliada pendiente de credencial dedicada TLS y habilitación explícita del backend; el recorrido Google y el hardware POS quedan para aceptación.
 - DIGEMID: falta una exportación oficial concreta con fecha, versión, SHA-256 y condiciones verificables de reutilización, así como roles separados de carga, curación y publicación. Con ese insumo fijar el manifiesto PF1, normalizar y probar publicación y selección en un destino aislado antes de considerar DEV. Publicación real NOT_RUN. Producción NO-GO.
-
-
-## Referencias anteriores
 
 ### RUN-67 · Reset y actualización DEV
 

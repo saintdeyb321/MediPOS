@@ -58,3 +58,12 @@ GRANT UPDATE (resolved_at) ON public.notifications TO :"runtime";
 ```
 
 Verifica UPDATE por columna solo para resolved_at y ausencia de UPDATE de tabla, DELETE y TRUNCATE. El trigger debe rechazar una segunda resolución, el cambio de contenido y los DELETE. Mantén las lecturas inmutables. Rollback de 47 conserva la revocación de permisos inferidos. El script DEV ya contempla el permiso de columna al detectar esa columna pero requiere autorización separada para ejecutarse.
+
+
+## Catálogo oficial DIGEMID
+
+La carga de un XLSX exige una exportación aprobada del Observatorio, versión y cobertura identificadas, permiso de reutilización verificable y dos huellas SHA-256. Conservar el original fuera de Git. En la configuración privada de OfficialCatalogWeb, asociar el XLSX mediante OriginalWorkbookSha256 y su salida normalizada mediante Sha256, además de la fuente, versión y evidencia de reutilización. Véase [RUN-69](../docs/audit/rfa/VALIDATION.md#run-69--catálogo-digemid-y-control-dev) para los dos hashes observados en la muestra. Los roles web de carga, revisión y publicación se conceden explícitamente y usan tres credenciales PostgreSQL restringidas distintas de la comercial.
+
+En Plataforma → Catálogo global → Actualizar catálogo DIGEMID, elige la versión autorizada y el XLSX original. Pulsa Validar archivo y revisa los conteos. Si se pierde la respuesta, usa Consultar estado de esta versión. La comparación usa otra versión validada cuando existe. Corrige las excepciones y confirma solo revisiones verificadas. Las operaciones de una página se pueden agrupar en una sola confirmación, y una respuesta incierta exige volver a consultar las mismas revisiones. Los comercios consultan las referencias publicadas desde Productos → Catálogo global y completan localmente precios y presentaciones al adoptar.
+
+La búsqueda por código DIGEMID publicado y las actualizaciones de referencias oficiales ya publicadas desde la interfaz requieren completar y acreditar sus respectivos contratos. El lector global SaaS exige TLS VerifyFull sobre el destino DEV y aprovisionamiento independiente antes de activar sus flags.

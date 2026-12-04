@@ -1,5 +1,7 @@
 using System.Globalization;
 using MediPOS.Api.Errors;
+using MediPOS.Api.Tenant;
+using MediPOS.Application.Modules.Catalog;
 using MediPOS.Application.Modules.IdentityAccess.Authentication;
 using MediPOS.Application.Modules.TenancyLicensing;
 
@@ -19,6 +21,15 @@ public static partial class PlatformLicenseEndpoints
             return Results.Json(await c.RequestServices.GetRequiredService<MediPOS.Application.Modules.Catalog.PlatformCategoryQueries>()
                 .ReadAsync(limit, c.RequestAborted));
         })).WithName("medipos.platform.categories.list");
+        MapRead(group, "/catalog/products", c => ReadDirectory(c, ["q", "offset", "limit"], async () =>
+        {
+            var offset = TenantHttp.BoundedCount(c, "offset", 0, 0, PlatformGlobalCatalogQueries.MaximumOffset);
+            var limit = TenantHttp.BoundedCount(c, "limit", 50, 1, 100);
+            c.Response.Headers.CacheControl = "private, no-store";
+            var rows = await c.RequestServices.GetRequiredService<PlatformGlobalCatalogQueries>()
+                .ReadAsync(offset, limit, c.Request.Query["q"].ToString(), c.RequestAborted);
+            return Results.Json(rows.Select(TenantEndpoints.GlobalProductResponse.From).ToArray());
+        })).WithName("medipos.platform.products.list");
         MapRead(group, "/session", (HttpContext c) => ReadDirectory(c, [], () => Task.FromResult<IResult>(Results.Json(new { allowed = true })), PlatformRequestKind.Admission))
             .WithName("medipos.platform.session");
         MapRead(group, "/tenants", (HttpContext c) => ReadDirectory(c, ["afterTenantId", "limit", "q", "overview"], async () =>

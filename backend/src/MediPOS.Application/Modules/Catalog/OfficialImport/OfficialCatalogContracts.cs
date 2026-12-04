@@ -28,6 +28,7 @@ public sealed record OfficialCatalogStagingRowResult(Guid Id, int RowNumber, str
     string? OriginalStrengthText, string? OriginalDosageFormText, string? OriginalRouteText, IReadOnlyDictionary<string, string> RawFields,
     string ValidationStatus, IReadOnlyList<string> ValidationErrorCodes, IReadOnlyList<string> DuplicateSignals, int? DuplicateOfRowNumber, DateTimeOffset CreatedAtUtc, string RowChecksumSha256);
 public sealed record OfficialCatalogStagingPage(OfficialCatalogBatchResult Batch, IReadOnlyList<OfficialCatalogStagingRowResult> Rows, int Offset, int Limit, bool HasMore);
+public sealed record OfficialCatalogImportComparison(long Added, long Changed, long Unchanged, long Exceptions);
 
 public sealed record OfficialCatalogImportOptions
 {
@@ -59,6 +60,8 @@ public interface IOfficialCatalogImportStore
     Task<OfficialCatalogImportBatch> CompleteAsync(Guid batch, Guid lease, int parsedRows, DateTimeOffset now, CancellationToken token);
     Task<bool> FailAsync(Guid batch, Guid lease, string failureCode, DateTimeOffset now, CancellationToken token);
     Task<OfficialCatalogImportBatch?> FindAsync(Guid batch, CancellationToken token);
+    Task<OfficialCatalogImportBatch?> FindBySourceAsync(string source, string version, CancellationToken token);
+    Task<OfficialCatalogImportComparison> CompareAsync(Guid current, Guid? baseline, CancellationToken token);
     Task<OfficialCatalogStoredPage> ReadPageAsync(GetOfficialCatalogStagingRowsCommand query, int take, CancellationToken token);
 }
 public sealed record OfficialCatalogImportObservation(Guid? ImportBatchId, string SourceCode, string SourceVersion, int Rows, long DurationMilliseconds, string Result, string? FailureCode);

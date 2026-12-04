@@ -97,6 +97,29 @@ public sealed class GetOfficialCatalogImportBatchHandler(IOfficialCatalogAdminis
         var batch = await store.FindAsync(command.BatchId, token).ConfigureAwait(false) ?? throw OfficialCatalogErrors.Error("batch_not_found", ErrorCategory.NotFound);
         await OfficialCatalogErrors.RequireActorAsync(administration, token).ConfigureAwait(false); return OfficialCatalogMapping.Batch(batch);
     }
+
+    public async Task<OfficialCatalogBatchResult> FindAsync(string source, string version, string checksum, CancellationToken token)
+    {
+        await OfficialCatalogErrors.RequireActorAsync(administration, token).ConfigureAwait(false);
+        var batch = await store.FindBySourceAsync(source, version, token).ConfigureAwait(false)
+            ?? throw OfficialCatalogErrors.Error("batch_not_found", ErrorCategory.NotFound);
+        if (!string.Equals(batch.SourceChecksumSha256, checksum, StringComparison.Ordinal))
+            throw OfficialCatalogErrors.Error("source_version_conflict", ErrorCategory.Conflict);
+        await OfficialCatalogErrors.RequireActorAsync(administration, token).ConfigureAwait(false);
+        return OfficialCatalogMapping.Batch(batch);
+    }
+
+    public async Task<OfficialCatalogImportComparison> CompareAsync(string source, string version, string checksum,
+        string? baselineVersion, string? baselineChecksum, CancellationToken token)
+    {
+        var batch = await FindAsync(source, version, checksum, token).ConfigureAwait(false);
+        var baseline = baselineVersion is null ? null : await FindAsync(source, baselineVersion, baselineChecksum!, token).ConfigureAwait(false);
+        if (batch.Status != OfficialCatalogStates.Staged || baseline is not null && (baseline.Id == batch.Id || baseline.Status != OfficialCatalogStates.Staged))
+            throw OfficialCatalogErrors.Error("comparison_requires_validated_versions", ErrorCategory.Conflict);
+        var result = await store.CompareAsync(batch.Id, baseline?.Id, token).ConfigureAwait(false);
+        await OfficialCatalogErrors.RequireActorAsync(administration, token).ConfigureAwait(false);
+        return result;
+    }
 }
 public sealed class GetOfficialCatalogStagingRowsHandler(IOfficialCatalogAdministration administration, IOfficialCatalogImportStore store)
 {

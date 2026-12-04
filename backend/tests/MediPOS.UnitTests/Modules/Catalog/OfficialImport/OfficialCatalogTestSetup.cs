@@ -91,6 +91,9 @@ internal sealed class OfficialCatalogTestSetup
             batch.Fail(lease, code, now); return Task.FromResult(true);
         }
         public Task<OfficialCatalogImportBatch?> FindAsync(Guid id, CancellationToken token) => Task.FromResult(Batches.GetValueOrDefault(id));
+        public Task<OfficialCatalogImportBatch?> FindBySourceAsync(string source, string version, CancellationToken token) =>
+            Task.FromResult(Batches.Values.SingleOrDefault(batch => batch.SourceCode == source && batch.SourceVersion == version));
+        public Task<OfficialCatalogImportComparison> CompareAsync(Guid current, Guid? baseline, CancellationToken token) => throw new NotSupportedException();
         public Task<OfficialCatalogStoredPage> ReadPageAsync(GetOfficialCatalogStagingRowsCommand query, int take, CancellationToken token) => Task.FromResult(new OfficialCatalogStoredPage(Batches.GetValueOrDefault(query.BatchId),
             Rows.Where(row => row.ImportBatchId == query.BatchId && (query.Status is null || row.ValidationStatus == query.Status) && (query.ErrorCode is null || row.ValidationErrorCodes.Contains(query.ErrorCode, StringComparer.Ordinal)) &&
                 (query.DuplicateSignal is null || row.DuplicateSignals.Contains(query.DuplicateSignal, StringComparer.Ordinal)))

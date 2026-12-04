@@ -39,6 +39,7 @@ function fixture() {
       const row = { id: id(9), name, isActive: true, createdAt: time }; state.categories.push(row)
       if (state.lost) throw new TypeError('Synthetic lost response'); return json(state.mismatchedCategory ? { ...row, name: 'Otro nombre' } : row, 201)
     }
+    if (p === '/platform/catalog/products') return json([])
     if (p === '/platform/catalog/categories') return state.categoryFailure ? json({ code: 'platform.rate_limited' }, state.categoryFailure) : json(state.invisible ? [] : state.categories)
     if (p === '/platform/tenants') return state.listFailure ? json({ code: state.listFailure === 409 ? 'tenant.scope_conflict' : 'unit.read_failed' }, state.listFailure) : json({ items: [tenant()], evaluatedAt: state.evaluatedAt, totalTenants: state.totalTenants, expandedSearch: state.expandedSearch, overview: state.overview, nextAfterTenantId: String(path).includes('afterTenantId=') ? null : state.nextTenant })
     if (p?.endsWith('/details')) return state.detailFailure ? json({ code: 'access.platform_denied' }, state.detailFailure) : json({ tenant: tenant(), license: license(), initialOwnerUserId: state.owner })
@@ -529,4 +530,18 @@ it('rounds remaining fractions up using the server instant and clamps expiry to 
     expect(remainingLicenseDays(end, endMs + offset)).toBe(days)
   }
   expect(remainingLicenseDays(end, NaN)).toBeNull()
+})
+
+it('searches published global references through the authorized server directory without a write', async () => {
+  const fake = fixture()
+  mount(fake, '?area=catalog')
+  const search = await screen.findByRole('searchbox', { name: 'Buscar referencias globales' })
+  await screen.findByText('Sin referencias en esta página')
+  fireEvent.change(search, { target: { value: 'EE-' } })
+  fireEvent.change(search, { target: { value: 'EE-05129' } })
+  await screen.findByText('Sin coincidencias')
+  const reads = fake.reads('/platform/catalog/products')
+  expect(reads).toHaveLength(2)
+  expect(new URL(String(reads[1]?.[0]), 'https://example.invalid').searchParams.get('q')).toBe('EE-05129')
+  expect(fake.writes()).toHaveLength(0)
 })

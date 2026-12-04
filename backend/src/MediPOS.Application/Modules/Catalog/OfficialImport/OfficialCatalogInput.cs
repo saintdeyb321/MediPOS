@@ -28,6 +28,11 @@ public static class OfficialCatalogInput
         string Field(string name) => fields.TryGetValue(name, out var value) ? value : string.Empty;
         if (string.IsNullOrWhiteSpace(Field("SourceRecordId"))) errors.Add("official_catalog.record_id_missing");
         if (string.IsNullOrWhiteSpace(Field("Name"))) errors.Add("official_catalog.name_missing");
+        if (fields.ContainsKey("OriginalWorkbookSha256"))
+        {
+            if (Field("SourceRecordId").Any(character => !char.IsAsciiDigit(character))) errors.Add("official_catalog.digemid_code_invalid");
+            if (Field("Situación") != "ACT") errors.Add("official_catalog.digemid_status_requires_review");
+        }
         foreach (var field in fields)
         {
             var maximum = field.Key switch

@@ -71,7 +71,8 @@ AS $search$
         OR l.status = p_status
         OR (l.status = ANY(p_operational) AND (
              (p_status = 'current' AND l.starts_at <= p_at AND p_at < l.expires_at)
-          OR (p_status = 'expired' AND p_at >= l.expires_at))))
+          OR (p_status = 'expired' AND p_at >= l.expires_at)
+          OR (p_status = 'expiring' AND l.starts_at <= p_at AND p_at < l.expires_at AND l.expires_at <= p_at + interval '168 hours'))))
     ORDER BY t.tenant_id LIMIT (CASE WHEN p_limit BETWEEN 1 AND 100 THEN p_limit + 1 ELSE 0 END)
 $search$;
 ALTER FUNCTION public.platform_directory_search(text, text, timestamptz, text[], uuid, integer) OWNER TO medipos_platform_directory;

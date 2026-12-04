@@ -12,9 +12,27 @@ public sealed class CatalogDirectoryReader(MediPosDbContext context, Presentatio
     public async Task<IReadOnlyList<CategoryDetails>> CategoriesAsync(int offset, int limit, CancellationToken token) =>
         (await context.Categories.AsNoTracking().Where(value => value.IsActive).OrderBy(value => value.Id).Skip(offset).Take(limit).ToListAsync(token).ConfigureAwait(false))
         .Select(CategoryDetails.From).ToArray();
-    public async Task<IReadOnlyList<GlobalProductDetails>> GlobalProductsAsync(int offset, int limit, CancellationToken token) =>
-        (await context.GlobalProducts.AsNoTracking().Include(value => value.MedicineProfile).Where(value => value.IsActive).OrderBy(value => value.Id).Skip(offset).Take(limit).ToListAsync(token).ConfigureAwait(false))
+    public async Task<IReadOnlyList<GlobalProductDetails>> GlobalProductsAsync(int offset, int limit, CancellationToken token, string search = "") =>
+        (await GlobalPage(context.GlobalProducts.AsNoTracking(), offset, limit, search).ToListAsync(token).ConfigureAwait(false))
         .Select(GlobalProductDetails.From).ToArray();
+
+    public static IQueryable<GlobalProduct> GlobalPage(IQueryable<GlobalProduct> products, int offset, int limit, string search)
+    {
+        var rows = products.Include(value => value.MedicineProfile).Where(value => value.IsActive);
+        if (search.Length > 0)
+        {
+            var pattern = LiteralPattern(search);
+            rows = rows.Where(product => EF.Functions.ILike(product.Name, pattern, "\\") ||
+                EF.Functions.ILike(product.BrandOrLaboratory, pattern, "\\") ||
+                (product.MedicineProfile != null &&
+                    (EF.Functions.ILike(product.MedicineProfile.Data.SanitaryRegistration ?? "", pattern, "\\") ||
+                     EF.Functions.ILike(product.MedicineProfile.Data.NormalizedStrength, pattern, "\\") ||
+                     EF.Property<string[]>(product.MedicineProfile.Data, "_activeIngredients")
+                        .Any(ingredient => EF.Functions.ILike(ingredient, pattern, "\\")))));
+        }
+        return rows.OrderBy(product => product.Id).Skip(offset).Take(limit);
+    }
+
     public async Task<IReadOnlyList<BusinessProductDetails>> ProductsAsync(Guid tenantId, int offset, int limit, CancellationToken token,
         CatalogProductFilters? filters = null)
     {
@@ -35,7 +53,7 @@ public sealed class CatalogDirectoryReader(MediPosDbContext context, Presentatio
         }
         if (filters.Text.Length > 0)
         {
-            var pattern = "%" + filters.Text.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("%", "\\%", StringComparison.Ordinal).Replace("_", "\\_", StringComparison.Ordinal) + "%";
+            var pattern = LiteralPattern(filters.Text);
             rows = rows.Where(product => EF.Functions.ILike(product.Name, pattern, "\\") ||
                 EF.Functions.ILike(product.InternalCode, pattern, "\\") ||
                 EF.Functions.ILike(product.BrandOrLaboratory, pattern, "\\") ||
@@ -44,6 +62,8 @@ public sealed class CatalogDirectoryReader(MediPosDbContext context, Presentatio
         }
         return rows.OrderBy(product => product.Id).Skip(offset).Take(limit);
     }
+    private static string LiteralPattern(string text) => "%" + text.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("%", "\\%", StringComparison.Ordinal).Replace("_", "\\_", StringComparison.Ordinal) + "%";
+
     public async Task<CatalogProductView?> ProductAsync(Guid tenantId, Guid productId, CancellationToken token)
     {
         context.SelectTenant(tenantId);

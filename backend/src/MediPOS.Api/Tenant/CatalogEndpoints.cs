@@ -28,8 +28,9 @@ public static partial class TenantEndpoints
         }).Accepts<LocalDataRequest>("application/json").WithName("tenant.local_product.correct");
         tenants.MapGet("/categories", async (HttpContext c, CatalogDirectoryQueries queries) => TenantHttp.Response(await queries.CategoriesAsync(TenantHttp.Tenant(c), TenantHttp.Offset(c), TenantHttp.Limit(c), c.RequestAborted)))
             .Produces<IReadOnlyList<CategoryDetails>>().WithName("tenant.categories.list").WithQuery<TenantOpenApi.Page>();
-        tenants.MapGet("/global-products", async (HttpContext c, CatalogDirectoryQueries queries) => TenantHttp.Response((await queries.GlobalProductsAsync(TenantHttp.Tenant(c), TenantHttp.Offset(c), TenantHttp.Limit(c), c.RequestAborted)).Select(GlobalProductResponse.From).ToArray()))
-            .Produces<GlobalProductResponse[]>().WithName("tenant.global_products.list").WithQuery<TenantOpenApi.Page>();
+        tenants.MapGet("/global-products", async (HttpContext c, CatalogDirectoryQueries queries) => TenantHttp.Response((await queries.GlobalProductsAsync(TenantHttp.Tenant(c),
+            TenantHttp.BoundedCount(c, "offset", 0, 0, PlatformGlobalCatalogQueries.MaximumOffset), TenantHttp.Limit(c), c.RequestAborted, TenantHttp.Query(c, "q") ?? "")).Select(GlobalProductResponse.From).ToArray()))
+            .Produces<GlobalProductResponse[]>().WithName("tenant.global_products.list").WithQuery<GlobalCatalogFilter>();
         tenants.MapGet("/products", async (HttpContext c, CatalogDirectoryQueries queries) =>
         {
             var filters = new CatalogProductFilters(TenantHttp.Query(c, "q") ?? "", TenantHttp.OptionalId(c, "categoryId"),
@@ -95,6 +96,7 @@ public static partial class TenantEndpoints
         }).Accepts<UnitsRequest>("application/json").Produces<IReadOnlyList<ProductUnitDetails>>().WithName("tenant.products.units");
     }
 
+    public sealed record GlobalCatalogFilter(string? Q, int Offset = 0, int Limit = 50);
     public sealed record OperationalCatalogFilter(string? Q, Guid? CategoryId, int Offset = 0, int Limit = 50);
     public sealed record LocalDataRequest([property: JsonRequired] string ExpectedRevision, [property: JsonRequired] string Name,
         [property: JsonRequired] Guid CategoryId, [property: JsonRequired] string BrandOrLaboratory, string? Barcode = null, MedicineInput? Medicine = null);

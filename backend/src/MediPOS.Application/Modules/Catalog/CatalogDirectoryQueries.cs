@@ -1,6 +1,7 @@
 using MediPOS.Application.Errors;
 using MediPOS.Application.Modules.Catalog.ReplaceProductUnits;
 using MediPOS.Application.Modules.IdentityAccess.OperationalAccess;
+using MediPOS.Application.Modules.IdentityAccess.Authentication;
 
 namespace MediPOS.Application.Modules.Catalog;
 
@@ -14,7 +15,7 @@ public sealed record CatalogProductFilters(string Text = "", Guid? CategoryId = 
 public interface ICatalogDirectoryReader
 {
     Task<IReadOnlyList<CategoryDetails>> CategoriesAsync(int offset, int limit, CancellationToken token);
-    Task<IReadOnlyList<GlobalProductDetails>> GlobalProductsAsync(int offset, int limit, CancellationToken token);
+    Task<IReadOnlyList<GlobalProductDetails>> GlobalProductsAsync(int offset, int limit, CancellationToken token, string search = "");
     Task<IReadOnlyList<BusinessProductDetails>> ProductsAsync(Guid tenantId, int offset, int limit, CancellationToken token, CatalogProductFilters? filters = null);
     Task<CatalogProductView?> ProductAsync(Guid tenantId, Guid productId, CancellationToken token);
 }
@@ -22,8 +23,14 @@ public sealed class CatalogDirectoryQueries(ICatalogDirectoryReader reader, ITen
 {
     public Task<IReadOnlyList<CategoryDetails>> CategoriesAsync(Guid tenantId, int offset, int limit, CancellationToken token) =>
         ReadAdminAsync(tenantId, offset, limit, () => reader.CategoriesAsync(offset, limit, token), token);
-    public Task<IReadOnlyList<GlobalProductDetails>> GlobalProductsAsync(Guid tenantId, int offset, int limit, CancellationToken token) =>
-        ReadAdminAsync(tenantId, offset, limit, () => reader.GlobalProductsAsync(offset, limit, token), token);
+    public async Task<IReadOnlyList<GlobalProductDetails>> GlobalProductsAsync(Guid tenantId, int offset, int limit, CancellationToken token, string search = "")
+    {
+        search = PlatformGlobalCatalogQueries.Validate(offset, limit, search);
+        await authorization.RequireAsync(tenantId, null, null, TenantOperation.Administration, token).ConfigureAwait(false);
+        var rows = await reader.GlobalProductsAsync(offset, limit, token, search).ConfigureAwait(false);
+        await authorization.RequireAsync(tenantId, null, null, TenantOperation.Administration, token).ConfigureAwait(false);
+        return rows;
+    }
     public Task<IReadOnlyList<BusinessProductDetails>> ProductsAsync(Guid tenantId, int offset, int limit, CancellationToken token,
         CatalogProductFilters? filters = null)
     {
@@ -52,4 +59,21 @@ public sealed class CatalogDirectoryQueries(ICatalogDirectoryReader reader, ITen
         await authorization.RequireAsync(tenantId, null, null, TenantOperation.Administration, token).ConfigureAwait(false);
         return result;
     }
+}
+
+public sealed class PlatformGlobalCatalogQueries(ICatalogDirectoryReader reader, IPlatformAdministration administration)
+{
+    public const int MaximumOffset = 100_000;
+
+    public async Task<IReadOnlyList<GlobalProductDetails>> ReadAsync(int offset, int limit, string search, CancellationToken token)
+    {
+        var actor = await PlatformAdministrationAccess.RequireAsync(administration, null, token).ConfigureAwait(false);
+        var products = await reader.GlobalProductsAsync(offset, limit, token, Validate(offset, limit, search)).ConfigureAwait(false);
+        await PlatformAdministrationAccess.RequireAsync(administration, actor, token).ConfigureAwait(false);
+        return products;
+    }
+
+    internal static string Validate(int offset, int limit, string search) =>
+        offset is >= 0 and <= MaximumOffset && limit is >= 1 and <= 100 && search.Length <= CatalogProductFilters.MaximumTextLength && !search.Any(char.IsControl)
+            ? search.Trim() : throw new ApplicationErrorException(ApplicationErrors.InvalidRequest);
 }

@@ -22,6 +22,7 @@ import { DataSection } from '../../shared/ui/DataSection'
 import { PageToolbar } from '../../shared/ui/PageToolbar'
 import { Badge } from '../../shared/ui/Badge'
 import { EmptyState } from '../../shared/ui/States'
+import { GlobalReferenceTable } from './GlobalReferenceTable'
 import { catalogApi } from './api'
 import { useCategories } from './useCategories'
 import type { CatalogProductFilters, GlobalProduct, ProductDetail } from './api'
@@ -34,9 +35,9 @@ import './catalog.css'
 
 const pageSize = 50
 
-function directoryOffset(value: string | null) {
+function directoryOffset(value: string | null, maximum = 10_000) {
   const offset = Number(value)
-  return value && /^\d{1,5}$/.test(value) && offset <= 10000 && offset % pageSize === 0 ? offset : 0
+  return value && /^\d{1,6}$/.test(value) && offset <= maximum && offset % pageSize === 0 ? offset : 0
 }
 
 export function ProductsPage() {
@@ -54,7 +55,11 @@ function CatalogWorkspace() {
   const [params, setParams] = useSearchParams()
   const mode = params.get('catalogo') === 'global' ? 'global' : 'products'
   const offset = directoryOffset(params.get('catalogPage'))
-  const globalOffset = directoryOffset(params.get('globalPage'))
+  const globalOffset = directoryOffset(params.get('globalPage'), 100_000)
+  const globalSearch = (params.get('globalQ') ?? '').trim().slice(0, 128)
+  const [globalDraft, setGlobalDraft] = useState<{ previous: string; value: string }>()
+  const globalText = globalDraft?.previous === globalSearch ? globalDraft.value : globalSearch
+  const globalEditing = globalText.trim() !== globalSearch
   const category = params.get('categoria')
   const status = params.get('estado')
   const filters: CatalogProductFilters = {
@@ -99,7 +104,7 @@ function CatalogWorkspace() {
   const api = () => { if (!http) throw new ApiError(0, 'client.https_required'); return catalogApi(http) }
   const products = useQuery({ queryKey: key('catalog-products', offset, filters), queryFn: ({ signal }) => api().list(w, offset, pageSize, signal, filters), enabled: Boolean(http && mode === 'products'), retry: false, staleTime: 0 })
   const categories = useCategories()
-  const globals = useQuery({ queryKey: key('catalog-global', globalOffset), queryFn: ({ signal }) => api().global(w, globalOffset, pageSize, signal), enabled: Boolean(http && mode === 'global'), retry: false, staleTime: 0 })
+  const globals = useQuery({ queryKey: key('catalog-global', globalOffset, globalSearch), queryFn: ({ signal }) => api().global(w, globalOffset, pageSize, signal, globalSearch), enabled: Boolean(http && mode === 'global'), retry: false, staleTime: 0 })
   const detail = useQuery({ queryKey: key('catalog-detail', selected), queryFn: ({ signal }) => api().detail(w, selected, signal), enabled: Boolean(http && selected && detailOpen), retry: false, staleTime: 0 })
   const categoryName = (id: string) => categories.data?.find(row => row.id === id)?.name ?? 'No disponible en las categorías consultables'
   const filtered = Boolean(filters.text || filters.categoryId || filters.status !== 'all')
@@ -107,6 +112,10 @@ function CatalogWorkspace() {
   const searching = draftFilterKey !== filterKey
   const visibleProducts = searching ? undefined : products.data
   useDebouncedCommit(draftFilterKey, filterKey, () => applyFilters(filterInput), Boolean(http) && mode === 'products' && !write.pending)
+  useDebouncedCommit(globalText.trim(), globalSearch, () => {
+    setGlobalDraft(undefined)
+    updateDirectory({ globalQ: globalText.trim(), globalPage: null }, true)
+  }, Boolean(http) && mode === 'global' && !write.pending)
   function clearFilters() { applyFilters({ text: '', categoryId: '', status: 'all' }) }
   function openDetail(id: string) { setReviewed(false); setSelected(id); setDetailOpen(true) }
   function closeCreate() { setCreateOpen(false); setDirty(false); setGlobal(null); setFormEpoch(value => value + 1) }
@@ -157,7 +166,10 @@ function CatalogWorkspace() {
           <Button disabled={write.locked} onClick={() => openCreate(null)}><Plus size={18} aria-hidden="true" />Nuevo producto</Button>
         </div>}
       </div>}
-      toolbar={mode === 'products' && <PageToolbar>
+      toolbar={mode === 'global' ? <SmartSearch label="Buscar referencias globales" placeholder="Nombre, ingrediente, concentración o registro"
+        maxLength={128} disabled={!http || write.pending} value={globalText}
+        onChange={event => setGlobalDraft({ previous: globalSearch, value: event.target.value })}
+        onClear={() => setGlobalDraft({ previous: globalSearch, value: '' })} /> : <PageToolbar>
         <form className="catalog-filters" aria-label="Filtros de mis productos" onSubmit={event => {
           event.preventDefault()
           if (draftFilterKey !== filterKey) applyFilters(filterInput)
@@ -169,16 +181,16 @@ function CatalogWorkspace() {
         </form>
       </PageToolbar>}
       footer={mode === 'global'
-        ? <PageControls size={pageSize} offset={globalOffset} change={value => updateDirectory({ globalPage: value ? String(value) : null })} count={globals.isError ? undefined : globals.data?.length} busy={globals.isFetching} />
+        ? !globalEditing && <PageControls size={pageSize} offset={globalOffset} maxOffset={100_000} change={value => updateDirectory({ globalPage: value ? String(value) : null })} count={globals.isError ? undefined : globals.data?.length} busy={globals.isFetching} />
         : mode === 'products' && !searching && <PageControls size={pageSize} offset={offset} change={value => updateDirectory({ catalogPage: value ? String(value) : null })} count={products.isError ? undefined : products.data?.length} busy={products.isFetching} />}>
     {mode === 'global' && <>
-      {globals.isPending && <p role="status">Consultando catálogo global…</p>}
-      {globals.isError && <ApiErrorState error={globals.error} title="No pudimos consultar el catálogo global" retry={() => void globals.refetch()} />}
-      {globals.data && !globals.isError && <>{!globals.data.length && <p>No hay productos globales en esta página.</p>}
-        {globals.data.length > 0 && <DataTable label="Productos globales">
-          <thead><tr><th scope="col">Producto</th><th scope="col">Categoría</th><th scope="col">Marca o laboratorio</th><th scope="col">Acción</th></tr></thead>
-          <tbody>{globals.data.map(item => <tr key={item.id}><td>{item.name}</td><td>{categoryName(item.categoryId)}</td><td>{item.brandOrLaboratory}</td><td><Button variant="quiet" disabled={write.locked} onClick={() => openCreate(item)}>Añadir {item.name} a mi botica</Button></td></tr>)}</tbody>
-        </DataTable>}</>}
+      {(globalEditing || globals.isPending) && <p role="status">Consultando catálogo global…</p>}
+      {!globalEditing && globals.isError && <ApiErrorState error={globals.error} title="No pudimos consultar el catálogo global" retry={() => void globals.refetch()} />}
+      {!globalEditing && globals.data && !globals.isError && (globals.data.length
+        ? <GlobalReferenceTable rows={globals.data} category={categoryName} action={item =>
+          <Button variant="quiet" disabled={write.locked} onClick={() => openCreate(item)}>Añadir {item.name} a mi botica</Button>} />
+        : globalSearch ? <EmptyState title="Sin coincidencias" description="Prueba con otro término." />
+          : <p>No hay productos globales en esta página.</p>)}
     </>}
     {mode === 'products' && <>
       {(searching || products.isPending) && <p role="status">Consultando productos…</p>}

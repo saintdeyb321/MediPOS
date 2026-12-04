@@ -45,13 +45,21 @@ export const businessProduct = object<BusinessProduct>({ ...globalShape, tenantI
   retailPrice: decimal, wholesalePrice: nullable(decimal), isActive: boolean, createdAt: utc })
 const detail = object<ProductDetail>({ product: businessProduct, units: array(productUnit), revision: text })
 const category = object<Category>({ id: uuid, name: text, isActive: boolean, createdAt: utc })
-const globalProduct = object<GlobalProduct>(globalShape)
+export const parseGlobalCatalog = array(object<GlobalProduct>(globalShape))
 export type CatalogProductFilters = { text: string; categoryId: string; status: 'all' | 'active' | 'inactive' }
 
 function page(offset: number, limit: number) {
   if (!Number.isInteger(offset) || offset < 0 || offset > 10000 || !Number.isInteger(limit) || limit < 1 || limit > 100) throw new RangeError('Invalid catalog page')
   return new URLSearchParams({ offset: String(offset), limit: String(limit) })
 }
+
+export function globalCatalogQuery(offset: number, limit: number, search: string) {
+  if (!Number.isInteger(offset) || offset < 0 || offset > 100_000 || !Number.isInteger(limit) || limit < 1 || limit > 100) throw new RangeError('Invalid catalog page')
+  const query = new URLSearchParams({ offset: String(offset), limit: String(limit) })
+  if (search.trim()) query.set('q', search.trim())
+  return query
+}
+
 function scopedProduct(data: unknown, scope: BranchScope, id?: string) {
   const result = businessProduct(data)
   requireScope({ tenantId: result.tenantId, branchId: scope.branchId }, scope)
@@ -85,8 +93,8 @@ export function catalogApi(http: HttpClient) {
     async categories(scope: BranchScope, offset = 0, limit = 100, signal?: AbortSignal) {
       return array(category)(await http.request(`${root(scope)}/categories?${page(offset, limit)}`, { signal, exactNumbers: true }))
     },
-    async global(scope: BranchScope, offset = 0, limit = 50, signal?: AbortSignal) {
-      return array(globalProduct)(await http.request(`${root(scope)}/global-products?${page(offset, limit)}`, { signal, exactNumbers: true }))
+    async global(scope: BranchScope, offset = 0, limit = 50, signal?: AbortSignal, search = '') {
+      return parseGlobalCatalog(await http.request(`${root(scope)}/global-products?${globalCatalogQuery(offset, limit, search)}`, { signal, exactNumbers: true }))
     },
     async detail(scope: BranchScope, id: string, signal?: AbortSignal) {
       const result = detail(await http.request(`${branchPath(scope)}/products/${uuid(id)}`, { signal, exactNumbers: true }))

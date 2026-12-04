@@ -11,7 +11,7 @@ using Npgsql;
 
 namespace MediPOS.Api.Platform;
 
-internal sealed record ApprovedOfficialInput(OfficialCatalogSource Source, string Version, string Sha256);
+internal sealed record ApprovedOfficialInput(OfficialCatalogSource Source, string Version, string Sha256, string? OriginalWorkbookSha256 = null);
 
 internal sealed class OfficialCatalogWeb(IReadOnlyList<ApprovedOfficialInput> inputs,
     HashSet<Guid> importers, HashSet<Guid> reviewers, HashSet<Guid> publishers) : IOfficialCatalogSourceRegistry, IOfficialCatalogPublicationSource
@@ -41,11 +41,13 @@ internal sealed class OfficialCatalogWeb(IReadOnlyList<ApprovedOfficialInput> in
         {
             var code = ReadText(input, "SourceCode", 64);
             var hash = ReadText(input, "Sha256", 64);
+            var original = input["OriginalWorkbookSha256"];
             if (!code.All(character => char.IsAsciiLetterOrDigit(character) || character is '-' or '_') ||
-                hash.Length != 64 || !hash.All(char.IsAsciiHexDigit)) throw Invalid();
+                hash.Length != 64 || !hash.All(char.IsAsciiHexDigit) ||
+                original is not null && (original.Length != 64 || !original.All(char.IsAsciiHexDigit))) throw Invalid();
             return new ApprovedOfficialInput(new(code, ReadText(input, "Institution", 160), ReadText(input, "OfficialReference", 512),
                 ReadText(input, "ReuseAuthorization", 512), ReadText(input, "Coverage", 512), ReadText(input, "RecordIdentifierDescription", 512)),
-                ReadText(input, "Version", 128), hash.ToLowerInvariant());
+                ReadText(input, "Version", 128), hash.ToLowerInvariant(), original?.ToLowerInvariant());
         }).ToArray();
         if (inputs.Length is < 1 or > 64 || inputs.Select(input => (input.Source.Code, input.Version)).Distinct().Count() != inputs.Length ||
             inputs.GroupBy(input => input.Source.Code, StringComparer.Ordinal).Any(group => group.Select(input => input.Source).Distinct().Count() != 1))

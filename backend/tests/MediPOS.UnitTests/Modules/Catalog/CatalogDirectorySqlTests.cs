@@ -9,6 +9,19 @@ namespace MediPOS.UnitTests.Modules.Catalog;
 public sealed class CatalogDirectorySqlTests
 {
     [Fact]
+    public void GlobalLookupsApplyClinicalFiltersBeforeProjectionPage()
+    {
+        using var context = new MediPosDbContext(new DbContextOptionsBuilder<MediPosDbContext>().UseNpgsql().Options, new TenantDataContext());
+        var sql = CatalogDirectoryReader.GlobalPage(context.GlobalProducts, 18_400, 50, "%_").ToQueryString();
+        var where = sql[sql.IndexOf("WHERE", StringComparison.Ordinal)..sql.IndexOf("ORDER BY", StringComparison.Ordinal)];
+        Assert.Contains("active_ingredients", where, StringComparison.Ordinal);
+        Assert.Contains("normalized_strength", where, StringComparison.Ordinal);
+        Assert.Contains("sanitary_registration", where, StringComparison.Ordinal);
+        Assert.Contains("ILIKE", where, StringComparison.Ordinal);
+        Assert.Contains("ESCAPE", where, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void FilteredCatalogDirectoryTranslatesIngredientSearchAndPaginatesAfterThePredicates()
     {
         using var context = new MediPosDbContext(new DbContextOptionsBuilder<MediPosDbContext>().UseNpgsql().Options, new TenantDataContext());

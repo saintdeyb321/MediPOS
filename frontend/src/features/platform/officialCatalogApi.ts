@@ -3,11 +3,16 @@ import type { HttpClient } from '../../shared/api/http'
 import { ApiError } from '../../shared/api/http'
 
 const source = object({ code: text, institution: text, officialReference: text, reuseAuthorization: text, coverage: text, recordIdentifierDescription: text })
-const input = object({ source, version: text, sha256: text })
+const input = object({ source, version: text, sha256: text, originalWorkbookSha256: value => value === undefined ? null : nullable(text)(value) })
 const scopes = object({ canImport: boolean, canReview: boolean, canPublish: boolean, inputs: array(input) })
 const batch = object({ id: uuid, sourceCode: text, sourceVersion: text, sourceChecksumSha256: text,
   status: text, totalRows: uint, validRows: uint, invalidRows: uint, duplicateRows: uint })
-const row = object({ id: uuid, rowNumber: uint, originalName: text, originalRegistration: nullable(text),
+const comparison = object({ added: uint, changed: uint, unchanged: uint, exceptions: uint })
+function sourceRow(value: unknown) {
+  const rowNumber = value && typeof value === 'object' && 'XlsxRow' in value ? value.XlsxRow : null
+  return typeof rowNumber === 'string' && /^\d{1,7}$/.test(rowNumber) ? rowNumber : null
+}
+const row = object({ rawFields: sourceRow, id: uuid, rowNumber: uint, originalName: text, originalRegistration: nullable(text),
   validationStatus: text, validationErrorCodes: array(text), duplicateSignals: array(text) })
 const component = object({ ingredient: text, strength: text })
 const proposal = object({ productType: oneOf('medicine', 'retail'), name: text, laboratory: text, registration: nullable(text),
@@ -17,6 +22,10 @@ const match = object({ globalProductId: uuid, kind: oneOf('official_identity', '
 const candidate = object({ id: uuid, importBatchId: uuid, status: text, version: uint, approvedVersion: nullable(uint), errors: array(text),
   proposal, duplicateEvidence: array(match), publishedGlobalProductId: nullable(uuid) })
 const page = object({ candidates: array(candidate), hasMore: boolean })
+const observed = array(object({ candidateId: uuid, version: uint, status: text, approvedVersion: nullable(uint), publishedVersion: nullable(uint) }))
+const bulkResult = array(object({ candidateId: uuid, confirmed: boolean, code: nullable(text) }))
+export type OfficialBatchIntent = { mode: 'approve' | 'publish'; items: { candidateId: string; version: number }[] }
+
 const decision = object({ id: uuid, version: uint, action: text, atUtc: utc, reason: text })
 const detail = object({ curation: candidate, batch, decisions: array(decision), hasMoreDecisions: boolean,
   publication: nullable(object({ approvedVersion: uint, publishedAtUtc: utc })) })
@@ -27,14 +36,21 @@ export type OfficialReview = {
   expectedVersion: number; action: 'save_correction' | 'request_correction' | 'reject' | 'approve'; reason: string
   correctedProposal?: OfficialProposal; duplicateResolution?: 'unresolved' | 'distinct' | 'link_existing'; existingGlobalProductId?: string
 }
+function verifiedBatch(value: unknown, input: OfficialInput) {
+  const saved = batch(value)
+  if (saved.sourceCode !== input.source.code || saved.sourceVersion !== input.version || saved.sourceChecksumSha256 !== input.sha256)
+    throw new Error('Different official batch')
+  return saved
+}
+
 const root = '/platform/official-catalog'
 
 export function officialCatalogApi(http: HttpClient) {
   async function read<T>(path: string, decode: (value: unknown) => T, signal?: AbortSignal) {
     return decode(await http.request(root + path, { exactNumbers: true, signal }))
   }
-  async function write<T>(path: string, body: unknown, decode: (value: unknown) => T, signal: AbortSignal, file?: File) {
-    const result = await http.request(root + path, { method: 'POST', body, officialCsvBody: file,
+  async function write<T>(path: string, body: unknown, decode: (value: unknown) => T, signal: AbortSignal, file?: File, workbook = false) {
+    const result = await http.request(root + path, { method: 'POST', body, ...(file && (workbook ? { officialXlsxBody: file } : { officialCsvBody: file })),
       exactNumbers: true, signal, timeoutMs: file ? 60_000 : undefined })
     try { return decode(result) }
     catch { throw new ApiError(0, 'client.outcome_unknown', undefined, true) }
@@ -51,12 +67,20 @@ export function officialCatalogApi(http: HttpClient) {
     }, signal),
     stage: (input: OfficialInput, file: File, signal: AbortSignal) => write('/imports?' + new URLSearchParams({
       source: input.source.code, version: input.version, file: file.name,
-    }), undefined, value => {
-      const saved = batch(value)
-      if (saved.sourceCode !== input.source.code || saved.sourceVersion !== input.version || saved.sourceChecksumSha256 !== input.sha256)
-        throw new Error('Different official batch')
-      return saved
-    }, signal, file),
+    }), undefined, value => verifiedBatch(value, input), signal, file, Boolean(input.originalWorkbookSha256)),
+    importBySource: (input: OfficialInput, signal: AbortSignal) => read('/imports/by-source?' + new URLSearchParams({
+      source: input.source.code, version: input.version,
+    }), value => verifiedBatch(value, input), signal),
+    compare: (input: OfficialInput, baseline: string, signal: AbortSignal) => {
+      const query = new URLSearchParams({ source: input.source.code, version: input.version })
+      if (baseline) query.set('baseline', baseline)
+      return read('/imports/comparison?' + query, comparison, signal)
+    },
+    decideBatch: (intent: OfficialBatchIntent, reason: string, signal: AbortSignal) =>
+      write('/candidates/bulk-' + intent.mode, { items: intent.items, ...(intent.mode === 'approve' ? { reason } : {}) }, bulkResult, signal),
+    observeBatch: (intent: OfficialBatchIntent, signal: AbortSignal) => read('/candidates/observed?' + new URLSearchParams({
+      ids: intent.items.map(item => uuid(item.candidateId)).join(','),
+    }), observed, signal),
     prepare: (id: string, signal: AbortSignal) => write('/rows/' + uuid(id) + '/prepare', {}, candidate, signal),
     review: (id: string, review: OfficialReview, signal: AbortSignal) => write('/candidates/' + uuid(id) + '/review', review, candidate, signal),
     publish: (id: string, version: number, signal: AbortSignal) => write('/candidates/' + uuid(id) + '/publish',

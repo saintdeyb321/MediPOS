@@ -228,6 +228,7 @@ public static class DependencyInjection
         services.AddScoped<IGlobalCatalogStore, GlobalCatalogStore>();
         services.AddScoped<IBusinessProductStore, BusinessProductStore>();
         services.AddScoped<ICatalogDirectoryReader, CatalogDirectoryReader>();
+        services.AddScoped<PlatformGlobalCatalogQueries>();
         services.AddScoped<CatalogDirectoryQueries>();
         services.AddScoped<PlatformCategoryQueries>();
         services.AddScoped<IProductSearchStore, ProductSearchStore>();
