@@ -1,4 +1,12 @@
-## Ejecución activa · RUN-75
+## Ejecución activa · RUN-76
+
+- Base limpia `3f4c0f49222d2bfe92d222b0d780222518bc365c`. Se conserva RUN-75 y se usa Git/rg por índice histórico.
+- Procedencia del XLSX cotejada con SHA y `Zone.Identifier` del Observatorio. Decisión acotada a extracción factual para simulación privada DEV conforme al DL 822, arts. 9.d y 78. Fecha de publicación no acreditada.
+- Candidato con manifiesto DEV aislado, procesamiento por páginas de staging con handlers originales, exclusión de filas ambiguas y proyección de código mediante lector dedicado. Normalizador del candidato reprodujo SHA `64121c0d…a1ad`, 8.584.382 bytes.
+- Instalado únicamente DEV 7243/5434, PID `19740`, readiness/SPA 200, plataforma anónima 401 y 31 assets cotejados, `index-1xsmNT0h.js`. El manifiesto privado reemplazó el origen sintético y conservó la configuración anterior en custodia. `psql` preinstalación verificó PostgreSQL 18.4 TLS, cero lotes, filas, perfiles, publicaciones y categorías activas Medicamentos.
+- L1 PASS: 26 .NET, 6 Vitest de reejecución serial, build y ESLint. Chromium confirmó el bundle nuevo y mostró ingreso Google. Pendiente sesión del Superadmin para crear categoría general, ejecutar XLSX y lotes, reconciliar SQL, búsqueda/recarga y adopción con Owner de simulación. Producción NO-GO.
+
+## RUN-75 · Admisión y frontend
 
 - Corrección posterior. `Modal`, `Drawer` y navegación directa cierran ediciones ordinarias. Conservan petición activa, recuperación persistente y confirmaciones destructivas. Nexus informó índice 79 commits detrás y 16 consumidores directos históricos. La revisión de `rg` se aplicó al árbol actual.
 - DIGEMID usa una sola acción XLSX. La UI excluye el origen sintético, muestra referencias confirmadas e invalida directorio, historial y catálogo de boticas mediante una señal sin datos entre pestañas. El lector DEV admite búsqueda por código exacto. El DTO público carece de columna de código.

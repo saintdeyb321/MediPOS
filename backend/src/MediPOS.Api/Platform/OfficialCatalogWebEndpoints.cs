@@ -29,7 +29,7 @@ public static partial class PlatformLicenseEndpoints
                 CanImport = settings.CanImport(actor),
                 CanReview = settings.CanReview(actor),
                 CanPublish = settings.CanPublish(actor),
-                Inputs = settings.Inputs.Select(input => new { input.Source, input.Version, input.Sha256, input.OriginalWorkbookSha256, input.SourcePublishedAtUtc })
+                Inputs = settings.Inputs.Select(input => new { input.Source, input.Version, input.Sha256, input.OriginalWorkbookSha256, input.SourcePublishedAtUtc, input.DevReferenceOnly })
             });
         })).WithName("medipos.platform.official.sources");
         MapRead(group, "/publications", context => CatalogRead(context, [], async () =>
@@ -42,6 +42,10 @@ public static partial class PlatformLicenseEndpoints
             return Results.Ok(versions);
         })).WithName("medipos.platform.official.publications");
         group.MapPost("/imports", StageOfficial).WithName("medipos.platform.official.import");
+        if (app.Services.GetRequiredService<OfficialCatalogWeb>().Inputs.Any(input => input.DevReferenceOnly))
+            group.MapPost("/imports/dev-reference-page", (HttpContext context, DevReferenceCatalogPage processor) =>
+                CatalogWrite<DevReferencePageRequest, DevReferencePageResult>(context, true, processor.RunAsync))
+                .WithName("medipos.platform.official.dev_reference_page");
         MapRead(group, "/imports/by-source", context => CatalogRead(context, ["source", "version"], async () =>
         {
             var input = ApprovedInput(context.RequestServices.GetRequiredService<OfficialCatalogWeb>(), context);

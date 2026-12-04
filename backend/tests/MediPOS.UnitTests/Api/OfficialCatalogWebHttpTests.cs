@@ -157,10 +157,13 @@ public sealed class OfficialCatalogWebHttpTests
     }
 
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, true)]
-    [InlineData(true, false)]
-    public async Task SimulationManifestRequiresIsolatedDevelopmentAndTheSameVerifiedDatabase(bool isolatedDevelopment, bool wrongDatabase)
+    [InlineData(false, false, false)]
+    [InlineData(true, true, false)]
+    [InlineData(true, false, false)]
+    [InlineData(false, false, true)]
+    [InlineData(true, true, true)]
+    [InlineData(true, false, true)]
+    public async Task LocalCatalogManifestRequiresIsolatedDevelopmentAndTheSameVerifiedDatabase(bool isolatedDevelopment, bool wrongDatabase, bool reference)
     {
         await using var source = await GoogleAuthenticationHttpTests.Host.CreateAsync();
         var google = source.App.Services.GetRequiredService<GoogleAuthenticationSettings>();
@@ -180,7 +183,13 @@ public sealed class OfficialCatalogWebHttpTests
             config["urls"] = LocalDevelopmentPlatform.Origin;
             config["AllowedHosts"] = "localhost";
         }
-        config["OfficialCatalogWeb:ApprovedInputs:0:SourceCode"] = "dev_simulation_run73";
+        var sourceCode = reference ? "digemid_opm" : "dev_simulation_run73";
+        config["OfficialCatalogWeb:ApprovedInputs:0:SourceCode"] = sourceCode;
+        if (reference)
+        {
+            config["OfficialCatalogWeb:ApprovedInputs:0:DevReferenceOnly"] = "true";
+            config["OfficialCatalogWeb:ApprovedInputs:0:OriginalWorkbookSha256"] = new string('1', 64);
+        }
         config.Remove("OfficialCatalogWeb:ApprovedInputs:0:SourcePublishedAtUtc");
         const string target = "Host=127.0.0.1;Port=5434;Database=medipos_dev;SSL Mode=VerifyFull;Root Certificate=qa.crt";
         config["ConnectionStrings:MediPosDatabase"] = target + ";Username=medipos_runtime";
@@ -195,7 +204,8 @@ public sealed class OfficialCatalogWebHttpTests
         {
             await using var app = global::Program.CreateApplication(arguments);
             var registry = app.Services.GetRequiredService<IOfficialCatalogPublicationSource>();
-            Assert.True(registry.IsApproved("dev_simulation_run73", "v1", new string('0', 64), null));
+            Assert.True(registry.IsApproved(sourceCode, "v1", new string('0', 64), null));
+            Assert.False(registry.IsApproved(sourceCode, "v1", new string('1', 64), null));
         }
     }
 

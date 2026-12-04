@@ -37,6 +37,7 @@ public sealed record OfficialCatalogPublishedVersion(string SourceCode, string S
 public interface IOfficialCatalogPublicationHistory
 {
     Task<IReadOnlyList<OfficialCatalogPublishedVersion>> ReadAsync(string[] sources, CancellationToken token);
+    Task<IReadOnlyDictionary<Guid, string>> DigemidCodesAsync(Guid[] productIds, CancellationToken token);
 }
 public interface IOfficialCatalogPublicationStore
 {

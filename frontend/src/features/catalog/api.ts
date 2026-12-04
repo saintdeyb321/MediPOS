@@ -27,7 +27,7 @@ export const productSearch = object<ProductSearch>({ directMatches: array(produc
 export interface MedicineInput { components: { ingredient: string; strengthNormalized: string }[]; dosageForm: string; route: string | null; sanitaryRegistration: string | null }
 export interface Medicine extends MedicineInput { activeIngredients: string[]; normalizedStrength: string }
 export interface Category { id: string; name: string; isActive: boolean; createdAt: string }
-export interface GlobalProduct { id: string; productType: 'medicine' | 'retail'; name: string; categoryId: string; brandOrLaboratory: string; barcode: string | null; medicine: Medicine | null }
+export interface GlobalProduct { id: string; productType: 'medicine' | 'retail'; name: string; categoryId: string; brandOrLaboratory: string; barcode: string | null; medicine: Medicine | null; digemidCode?: string }
 export interface BusinessProduct extends GlobalProduct { tenantId: string; globalProductId: string | null; internalCode: string; retailPrice: JsonNumber; wholesalePrice: JsonNumber | null; isActive: boolean; createdAt: string }
 export interface ProductDetail { product: BusinessProduct; units: ProductUnit[]; revision: string }
 export interface PricesInput { retailPrice: JsonNumber; wholesalePrice: JsonNumber | null }
@@ -45,7 +45,7 @@ export const businessProduct = object<BusinessProduct>({ ...globalShape, tenantI
   retailPrice: decimal, wholesalePrice: nullable(decimal), isActive: boolean, createdAt: utc })
 const detail = object<ProductDetail>({ product: businessProduct, units: array(productUnit), revision: text })
 const category = object<Category>({ id: uuid, name: text, isActive: boolean, createdAt: utc })
-export const parseGlobalCatalog = array(object<GlobalProduct>(globalShape))
+export const parseGlobalCatalog = array(object<GlobalProduct>({ ...globalShape, digemidCode: value => value === undefined ? undefined : text(value) }))
 export type CatalogProductFilters = { text: string; categoryId: string; status: 'all' | 'active' | 'inactive' }
 
 function page(offset: number, limit: number) {

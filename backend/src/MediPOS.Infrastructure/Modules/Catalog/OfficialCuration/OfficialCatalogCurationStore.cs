@@ -33,6 +33,20 @@ internal sealed class OfficialCatalogCurationStore(MediPosDbContext context, IOf
             .ToArrayAsync(token).ConfigureAwait(false);
     }
 
+    public async Task<IReadOnlyDictionary<Guid, string>> DigemidCodesAsync(Guid[] productIds, CancellationToken token)
+    {
+        ReviewOnly();
+        if (productIds.Length == 0) return new Dictionary<Guid, string>();
+        if (productIds.Length > 100) throw OfficialCatalogErrors.Error("curation_query_invalid");
+        await AccessAsync(token).ConfigureAwait(false);
+        var codes = await context.OfficialCatalogPublications.AsNoTracking()
+            .Where(row => row.SourceCode == "digemid_opm" && productIds.Contains(row.GlobalProductId))
+            .Select(row => new { row.GlobalProductId, row.OfficialIdentity }).ToArrayAsync(token).ConfigureAwait(false);
+        return codes.Where(row => row.OfficialIdentity is { Length: >= 1 and <= 32 } code && code.All(char.IsAsciiDigit))
+            .GroupBy(row => row.GlobalProductId).Where(group => group.Count() == 1)
+            .ToDictionary(group => group.Key, group => group.Single().OfficialIdentity!);
+    }
+
     private async Task ReauthorizeAsync(OfficialCatalogActor initial, CancellationToken token)
     {
         var actor = await OfficialCurationAccess.RequireAsync(authority, publisher, token).ConfigureAwait(false);

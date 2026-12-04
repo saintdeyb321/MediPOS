@@ -1,5 +1,15 @@
 # RFA2 · Validación conductual y persistencia
 
+## RUN-76 · DIGEMID referencial privado en DEV
+
+Base `3f4c0f49222d2bfe92d222b0d780222518bc365c`. Documentada la procedencia local `HostUrl` del Observatorio en `Zone.Identifier`, la declaración de descarga del operador y el SHA-256 `77c28f67946410bc8944937ee0f6ea8cb4300ac41e203daf4d6141d062da3584`. La inferencia de alcance interno se limita a atributos factuales, conforme a los arts. 9.d y 78 del DL 822, con prohibición operativa de uso asistencial, redistribución y traslado a producción en el alcance autorizado. Esta decisión interna no acredita aprobación de DIGEMID. Se dejó nula la fecha oficial. El binario del candidato reprodujo el SHA normalizado `64121c0d02fd62230c150bc51f6c981a6eb17b687984dde7d148a817ddaaa1ad` en 8.584.382 bytes. [DL 822](https://www.wipo.int/wipolex/es/legislation/details/3412) · [Observatorio](https://www.digemid.minsa.gob.pe/webDigemid/notas/2025/observatorio-de-precios-de-medicamentos-cuenta-con-catalogo-de-mas-de-16-mil-productos-a-consultar/)
+
+El manifiesto exige Development aislado, `127.0.0.1:5434`, `medipos_dev` y TLS VerifyFull. Se reemplazó el origen sintético en la configuración privada con rollback de API, frontend y configuración. Se conservaron CSRF, límite administrativo, roles dedicados, allowlist y handlers versionados. La publicación referencial por cursor se limita a una carga inicial aprobada, conserva la auditoría del mismo actor y excluye combinaciones, filas incompletas y conflictos. Los códigos del directorio se leen por página mediante el lector dedicado. La aceptación de este recorrido nuevo con datos reales permanece pendiente.
+
+DEV PID `19740`, readiness/SPA 200, plataforma anónima 401, 31 assets por SHA-256. Chromium comprobó `/assets/index-1xsmNT0h.js` y quedó en el ingreso Google. API `494b4bb05842b4b7f9c12fecaf089ff42367c39dccb6b4a2db70cb19066f65f5`. `psql` por TLS en PostgreSQL 18.4 confirmó 0 lotes, 0 filas, 0 excepciones, 0 candidatos, 0 publicaciones, 0 referencias, 0 perfiles y 0 categorías activas Medicamentos antes de la instalación. Carga, publicación, búsqueda autenticada, persistencia tras recarga y adopción NOT_RUN. La intervención pendiente es el login Google del Superadmin.
+
+L1 26/26 .NET, build API y frontend, ESLint y diff-check PASS. Una primera ejecución .NET se anuló por imposibilidad de conectar testhost dentro del sandbox. La primera pasada Vitest en paralelo dejó una espera vencida en la prueba de designación Owner. Esa prueba y cinco casos focales de catálogo pasaron 6/6 en una reejecución sin compilación concurrente. Sin CI integral. Producción NO-GO.
+
 ## RUN-75 · Cierre directo y frescura del catálogo
 
 Eliminada la confirmación de descarte en las primitivas y en los editores de Compras y Transferencias. Se mantienen las guardas de escritura activa, conciliación y acciones destructivas. `rg` del árbol frontend verificó ausencia del componente, propiedades y textos retirados. El índice GitNexus estaba 79 commits atrás y sirvió solo para orientar el alcance.

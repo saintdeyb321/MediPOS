@@ -12,7 +12,8 @@ using Npgsql;
 
 namespace MediPOS.Api.Platform;
 
-internal sealed record ApprovedOfficialInput(OfficialCatalogSource Source, string Version, string Sha256, string? OriginalWorkbookSha256 = null, DateTimeOffset? SourcePublishedAtUtc = null);
+internal sealed record ApprovedOfficialInput(OfficialCatalogSource Source, string Version, string Sha256,
+    string? OriginalWorkbookSha256 = null, DateTimeOffset? SourcePublishedAtUtc = null, bool DevReferenceOnly = false);
 
 internal sealed class OfficialCatalogWeb(IReadOnlyList<ApprovedOfficialInput> inputs,
     HashSet<Guid> importers, HashSet<Guid> reviewers, HashSet<Guid> publishers) : IOfficialCatalogSourceRegistry, IOfficialCatalogPublicationSource
@@ -43,12 +44,19 @@ internal sealed class OfficialCatalogWeb(IReadOnlyList<ApprovedOfficialInput> in
             var code = ReadText(input, "SourceCode", 64);
             var hash = ReadText(input, "Sha256", 64);
             var original = input["OriginalWorkbookSha256"];
+            var referenceOnly = input["DevReferenceOnly"] switch
+            {
+                null => false,
+                var text when bool.TryParse(text, out var enabled) => enabled,
+                _ => throw Invalid(),
+            };
             if (!code.All(character => char.IsAsciiLetterOrDigit(character) || character is '-' or '_') ||
                 hash.Length != 64 || !hash.All(char.IsAsciiHexDigit) ||
+                referenceOnly && (!isolatedDevelopment || code != "digemid_opm" || original is null) ||
                 original is not null && (original.Length != 64 || !original.All(char.IsAsciiHexDigit))) throw Invalid();
             return new ApprovedOfficialInput(new(code, ReadText(input, "Institution", 160), ReadText(input, "OfficialReference", 512),
                 ReadText(input, "ReuseAuthorization", 512), ReadText(input, "Coverage", 512), ReadText(input, "RecordIdentifierDescription", 512)),
-                ReadText(input, "Version", 128), hash.ToLowerInvariant(), original?.ToLowerInvariant(), ReadPublishedAt(input));
+                ReadText(input, "Version", 128), hash.ToLowerInvariant(), original?.ToLowerInvariant(), ReadPublishedAt(input), referenceOnly);
         }).ToArray();
         if (inputs.Length is < 1 or > 64 || inputs.Select(input => (input.Source.Code, input.Version)).Distinct().Count() != inputs.Length ||
             inputs.GroupBy(input => input.Source.Code, StringComparer.Ordinal).Any(group => group.Select(input => input.Source).Distinct().Count() != 1))
@@ -60,11 +68,14 @@ internal sealed class OfficialCatalogWeb(IReadOnlyList<ApprovedOfficialInput> in
         if (catalogConnections.Any(connection => connection.SslMode != SslMode.VerifyFull) ||
             catalogConnections.Append(operational).Select(connection => connection.Username).Distinct(StringComparer.Ordinal).Count() != 4)
             throw Invalid();
-        if (inputs.Any(input => input.Source.Code.StartsWith("dev_simulation_", StringComparison.OrdinalIgnoreCase)) &&
+        if (inputs.Any(input => input.DevReferenceOnly || input.Source.Code.StartsWith("dev_simulation_", StringComparison.OrdinalIgnoreCase)) &&
             (!isolatedDevelopment || catalogConnections.Any(connection => connection.Host != operational.Host ||
                 connection.Port != operational.Port || connection.Database != operational.Database ||
                 connection.RootCertificate != operational.RootCertificate)))
             throw Invalid();
+        if (inputs.Any(input => input.DevReferenceOnly) &&
+            (operational is not { Host: "127.0.0.1", Port: 5434, Database: "medipos_dev", SslMode: SslMode.VerifyFull } ||
+             string.IsNullOrWhiteSpace(operational.RootCertificate))) throw Invalid();
         var settings = new OfficialCatalogWeb(inputs, imports, reviews, publishes);
         services.AddSingleton(settings);
         services.AddOfficialCatalogAdministration<SessionOfficialCatalog, OfficialCatalogWeb>(configuration);
@@ -72,6 +83,7 @@ internal sealed class OfficialCatalogWeb(IReadOnlyList<ApprovedOfficialInput> in
         services.AddSingleton<IOfficialCatalogPublicationSource>(settings);
         services.AddOfficialCatalogCuration<SessionOfficialCatalog>(configuration);
         services.AddScoped<SessionOfficialCatalog>();
+        if (inputs.Any(input => input.DevReferenceOnly)) services.AddScoped<DevReferenceCatalogPage>();
         services.Replace(ServiceDescriptor.Scoped<IOfficialCatalogAdministration>(provider => provider.GetRequiredService<SessionOfficialCatalog>()));
         services.Replace(ServiceDescriptor.Scoped<IOfficialCatalogCurationAdministration>(provider => provider.GetRequiredService<SessionOfficialCatalog>()));
         return true;

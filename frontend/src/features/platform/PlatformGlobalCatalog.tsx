@@ -44,6 +44,7 @@ export function PlatformGlobalCatalog({ http, identity, admitted, disabled, cate
   </DataSection>
     <Modal open={Boolean(selected && admitted)} title={selected?.name ?? 'Ficha de referencia'} onClose={() => setSelected(null)} cancelLabel="Cerrar ficha">
       {selected && <dl className="summary-grid">
+        {selected.digemidCode && <div><dt>Código DIGEMID</dt><dd>{selected.digemidCode}</dd></div>}
         <div><dt>Marca o laboratorio</dt><dd>{selected.brandOrLaboratory || 'Sin dato'}</dd></div>
         {selected.barcode && <div><dt>Código de barras</dt><dd>{selected.barcode}</dd></div>}
         {selected.medicine && <>

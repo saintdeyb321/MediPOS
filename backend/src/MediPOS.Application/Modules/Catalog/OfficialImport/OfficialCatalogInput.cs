@@ -3,6 +3,8 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using MediPOS.Application.Errors;
+using MediPOS.Domain.Modules.Catalog;
+using MediPOS.Domain.Modules.Catalog.OfficialCuration;
 using MediPOS.Domain.Modules.Catalog.OfficialImport;
 
 namespace MediPOS.Application.Modules.Catalog.OfficialImport;
@@ -21,6 +23,8 @@ public static class OfficialCatalogInput
     private static readonly Regex StrengthShape = new(@"^\s*\d+(?:[.,]\d+)?\s*(?:mcg|(?-i:[\u00B5\u03BC])g|mg|g|mL|L|IU|UI|%)(?:\s*/\s*\d*(?:[.,]\d+)?\s*(?:mcg|(?-i:[\u00B5\u03BC])g|mg|g|mL|L))?(?:\s*\+\s*\d+(?:[.,]\d+)?\s*(?:mcg|(?-i:[\u00B5\u03BC])g|mg|g|mL|L|IU|UI|%)(?:\s*/\s*\d*(?:[.,]\d+)?\s*(?:mcg|(?-i:[\u00B5\u03BC])g|mg|g|mL|L))?)*\s*$",
         RegexOptions.CultureInvariant | RegexOptions.IgnoreCase | RegexOptions.NonBacktracking, TimeSpan.FromSeconds(1));
     private static readonly Regex Whitespace = new(@"\s+", RegexOptions.CultureInvariant | RegexOptions.NonBacktracking, TimeSpan.FromSeconds(1));
+    private static readonly Regex SingleIngredient = new(@"\A[\p{L}\p{M}][\p{L}\p{M}0-9 \-]*\z",
+        RegexOptions.CultureInvariant | RegexOptions.NonBacktracking, TimeSpan.FromMilliseconds(100));
     private static readonly string[] ClinicalColumns = ["Ingredients", "Strength", "DosageForm", "Presentation"];
     public static OfficialCatalogStagingRow Validate(OfficialCatalogSourceRow row, Guid batch, DateTimeOffset now)
     {
@@ -60,6 +64,22 @@ public static class OfficialCatalogInput
         return OfficialCatalogStagingRow.Create(batch, row.RowNumber, fields, raw, Hash(raw), Hash(potential), id.Length == 0 ? null : Hash(id), errors, now);
     }
     private static string Hash(string text) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
+
+    // The caller must verify the DEV-only signed-off manifest and require both review and publication authority.
+    public static OfficialCatalogProposal? DevReferenceProposal(OfficialCatalogStagingRowResult row, string workbookSha256, Guid category)
+    {
+        var ingredient = row.OriginalIngredientsText?.Trim();
+        if (row.ValidationStatus != OfficialCatalogStates.Valid || row.DuplicateSignals.Count != 0 ||
+            row.RawFields.GetValueOrDefault("OriginalWorkbookSha256") != workbookSha256 || row.RawFields.GetValueOrDefault("Situación") != "ACT" ||
+            row.SourceRecordId is not { Length: >= 1 and <= 32 } code || !code.All(char.IsAsciiDigit) ||
+            string.IsNullOrWhiteSpace(row.OriginalRegistration) || ingredient is not { Length: > 0 } || !SingleIngredient.IsMatch(ingredient) ||
+            ingredient.Split(' ', StringSplitOptions.RemoveEmptyEntries).Any(word => word.Equals("y", StringComparison.OrdinalIgnoreCase) ||
+                word.Equals("con", StringComparison.OrdinalIgnoreCase) || word.Equals("and", StringComparison.OrdinalIgnoreCase))) return null;
+        var proposal = new OfficialCatalogProposal(ProductType.Medicine, row.OriginalName.Trim(), row.OriginalLaboratory?.Trim() ?? "",
+            row.OriginalRegistration.Trim(), row.OriginalPresentation?.Trim() ?? "", [new(ingredient, row.OriginalStrengthText?.Trim() ?? "")],
+            row.OriginalDosageFormText?.Trim() ?? "", null, category, code, true, true);
+        return proposal.Errors().Count == 0 ? proposal : null;
+    }
 }
 
 public sealed class OfficialCatalogDuplicateAnchors

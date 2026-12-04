@@ -126,6 +126,8 @@ public static partial class TenantEndpoints
     }
     public sealed record GlobalProductResponse(Guid Id, ProductType ProductType, string Name, Guid CategoryId, string BrandOrLaboratory, string? Barcode, MedicineResponse? Medicine)
     {
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? DigemidCode { get; init; }
         internal static GlobalProductResponse From(GlobalProductDetails value) => new(value.Id, value.ProductType, value.Name, value.CategoryId, value.BrandOrLaboratory, value.Barcode, MedicineResponse.From(value.Medicine));
     }
     public sealed record ProductWithUnitsResponse(ProductResponse Product, IReadOnlyList<ProductUnitDetails> Units, string Revision);

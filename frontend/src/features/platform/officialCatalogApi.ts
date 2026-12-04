@@ -5,7 +5,7 @@ import { ApiError } from '../../shared/api/http'
 const source = object({ code: text, institution: text, officialReference: text, reuseAuthorization: text, coverage: text, recordIdentifierDescription: text })
 const optionalUtc = (value: unknown) => value === undefined ? null : nullable(utc)(value)
 const input = object({ source, version: text, sha256: text, originalWorkbookSha256: value => value === undefined ? null : nullable(text)(value),
-  sourcePublishedAtUtc: optionalUtc })
+  sourcePublishedAtUtc: optionalUtc, devReferenceOnly: value => value === undefined ? false : boolean(value) })
 const scopes = object({ canImport: boolean, canReview: boolean, canPublish: boolean, inputs: array(input) })
 const batch = object({ id: uuid, sourceCode: text, sourceVersion: text, sourceChecksumSha256: text,
   sourcePublishedAtUtc: optionalUtc, status: text, totalRows: uint, validRows: uint, invalidRows: uint, duplicateRows: uint })
@@ -71,6 +71,14 @@ export function officialCatalogApi(http: HttpClient) {
     catch { throw new ApiError(0, 'client.outcome_unknown', undefined, true) }
   }
   return {
+    async processDevReferencePage(batchId: string, offset: number, signal: AbortSignal) {
+      const value = await http.request(root + '/imports/dev-reference-page', { method: 'POST', body: { batchId: uuid(batchId), offset: uint(offset) }, signal, timeoutMs: 60_000 })
+      const result = object({ scanned: uint, published: uint, previouslyPublished: uint, exceptions: uint, nextOffset: nullable(uint) })(value)
+      if (result.scanned !== result.published + result.previouslyPublished + result.exceptions || result.scanned > 500 ||
+        result.nextOffset !== null && (result.scanned !== 500 || result.nextOffset !== offset + result.scanned))
+        throw new ApiError(0, 'client.outcome_unknown', undefined, true)
+      return result
+    },
     scopes: (signal: AbortSignal) => read('/sources', scopes, signal),
     publications: (signal: AbortSignal) => read('/publications',
       array(object({ sourceCode: text, sourceVersion: text, publishedAtUtc: utc })), signal),

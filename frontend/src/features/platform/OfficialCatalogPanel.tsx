@@ -109,6 +109,8 @@ function OfficialCatalogWorkspace({ http, identity, categories, disabled, access
   const [error, setError] = useState<unknown>(null)
   const [notice, setNotice] = useState('')
   const [publishedNames, setPublishedNames] = useState<string[]>([])
+  const [confirmReference, setConfirmReference] = useState(false)
+  const [referenceProgress, setReferenceProgress] = useState('')
   const controller = useRef<AbortController | null>(null)
   useEffect(() => () => controller.current?.abort(), [])
 
@@ -250,12 +252,46 @@ function OfficialCatalogWorkspace({ http, identity, categories, disabled, access
     : []
   const readyToPublish = visible.filter(item => item.status === 'approved' && item.approvedVersion !== null)
   const staged = observedBatch?.batch.status === 'staged'
-  const stage = selected?.status === 'approved' || selected?.status === 'published' || staged && queueMode === 'approved' || bulkIntent?.mode === 'publish'
+  const devReference = staged && selectedInput?.devReferenceOnly && access.canImport && access.canReview && access.canPublish
+  const stage = confirmReference || selected?.status === 'approved' || selected?.status === 'published' || staged && queueMode === 'approved' || bulkIntent?.mode === 'publish'
     ? 2 : staged || selected || pending || bulkIntent ? 1 : 0
+
+  async function publishReference(signal: AbortSignal) {
+    if (!devReference || !observedBatch) return
+    const batch = observedBatch.batch
+    const cursorKey = `medipos:official-dev-reference:${identity}/${batch.id}`
+    const saved = sessionStorage.getItem(cursorKey)
+    let offset: number | null = saved === null ? 0 : Number(saved)
+    if (!Number.isInteger(offset) || offset < 0 || offset > batch.totalRows) throw new Error('Cursor de publicación inválido')
+    let available = 0; let exceptions = 0
+    while (offset !== null) {
+      sessionStorage.setItem(cursorKey, String(offset))
+      try {
+        const page = await api.processDevReferencePage(batch.id, offset, signal)
+        signal.throwIfAborted()
+        available += page.published + page.previouslyPublished
+        exceptions += page.exceptions
+        offset = page.nextOffset
+        setReferenceProgress(`${offset ?? batch.totalRows} de ${batch.totalRows} filas recorridas. ${available} publicadas y ${exceptions} excepciones en esta ejecución.`)
+      } catch (error) {
+        if (!(error instanceof ApiError) || error.code !== 'platform.rate_limited' || !error.retryAfterSeconds || error.retryAfterSeconds > 60) throw error
+        setReferenceProgress('Límite de plataforma alcanzado. Continuará cuando se libere el cupo.')
+        await new Promise<void>((resolve, reject) => {
+          const timer = window.setTimeout(() => { signal.removeEventListener('abort', stop); resolve() }, error.retryAfterSeconds! * 1000)
+          function stop() { window.clearTimeout(timer); reject(signal.reason) }
+          signal.addEventListener('abort', stop, { once: true })
+          if (signal.aborted) stop()
+        })
+      }
+    }
+    sessionStorage.removeItem(cursorKey)
+    return 'Recorrido referencial DEV completado. Las excepciones permanecen en revisión.'
+  }
 
   function resetFileSelection() {
     setFile(null); setBatchId(''); setBaseline(''); setSelectedId(''); setQueueOffset(0); setRowOffset(0)
     setPane('review'); setQueueMode(access.canReview ? 'ready' : 'approved'); setConfirming(false); setNotice(''); setError(null); setPublishedNames([])
+    setConfirmReference(false); setReferenceProgress('')
   }
 
   function showBatch(mode: OfficialBatchIntent['mode']) {
@@ -324,6 +360,7 @@ function OfficialCatalogWorkspace({ http, identity, categories, disabled, access
     {denied && <Notice tone="warning">La consulta requiere autorización específica para el catálogo oficial.</Notice>}
     {error != null && !denied && <ApiErrorState error={error} />}
     {notice && <p role="status">{notice}</p>}
+    {referenceProgress && <p role="status">{referenceProgress}</p>}
     {publishedNames.length > 0 && <section aria-label="Referencias confirmadas" className="operation-body">
       <h3>Referencias confirmadas</h3><ul>{publishedNames.map((name, index) => <li key={index}>{name}</li>)}</ul>
     </section>}
@@ -353,6 +390,7 @@ function OfficialCatalogWorkspace({ http, identity, categories, disabled, access
       {stage === 1 && observedBatch && <section className="operation-body" aria-label="Resultado de validación">
         <h3>{observedBatch.batch.sourceCode} · {observedBatch.batch.sourceVersion}</h3>
         <p>{states[observedBatch.batch.status] ?? observedBatch.batch.status} · {observedBatch.batch.validRows} válidos · {observedBatch.batch.invalidRows} inválidos · {observedBatch.batch.duplicateRows} con coincidencias</p>
+        {devReference && <Button variant="secondary" disabled={locked} onClick={() => setConfirmReference(true)}>Revisar publicación referencial DEV</Button>}
         {canCompare && <>
           <SelectField label="Comparar con otra versión validada" value={baseline} onChange={event => setBaseline(event.target.value)}>
             <option value="">Carga inicial</option>
@@ -394,6 +432,14 @@ function OfficialCatalogWorkspace({ http, identity, categories, disabled, access
             onClick={() => void run(async signal => { const saved = await api.prepare(row.id, signal); signal.throwIfAborted(); setQueueOffset(0); setSelectedId(saved.id) })}>Preparar revisión</Button>}</td>
         </tr>)}</tbody></DataTable>
         <PageControls size={25} offset={rowOffset} count={observedBatch.hasMore ? 25 : 0} busy={locked || rows.isFetching} change={setRowOffset} /></>}
+      </section>}
+      {confirmReference && devReference && <section className="operation-body" aria-label="Publicación referencial DEV">
+        <Notice tone="warning">Uso interno DEV. Se publican los registros factuales elegibles. Las combinaciones, coincidencias conflictivas y filas incompletas requieren revisión.</Notice>
+        <Button disabled={locked} onClick={() => void run(async signal => {
+          try { return await publishReference(signal) }
+          finally { if (!signal.aborted) void globalCatalogPublished(client) }
+        })}>{referenceProgress ? 'Conciliar y continuar publicación DEV' : 'Publicar elegibles DEV'}</Button>
+        <Button variant="secondary" disabled={locked} onClick={() => setConfirmReference(false)}>Volver al resumen</Button>
       </section>}
       {stage > 0 && (access.canReview || access.canPublish) && <section className="operation-body" aria-label={stage === 2 ? 'Publicación' : 'Candidatos oficiales'}>
         <h3>{stage === 2 ? 'Publicar revisiones aprobadas' : 'Candidatos oficiales'}</h3>

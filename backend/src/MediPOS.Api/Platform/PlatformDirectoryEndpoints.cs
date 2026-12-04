@@ -2,6 +2,7 @@ using System.Globalization;
 using MediPOS.Api.Errors;
 using MediPOS.Api.Tenant;
 using MediPOS.Application.Modules.Catalog;
+using MediPOS.Application.Modules.Catalog.OfficialCuration;
 using MediPOS.Application.Modules.IdentityAccess.Authentication;
 using MediPOS.Application.Modules.TenancyLicensing;
 
@@ -28,7 +29,11 @@ public static partial class PlatformLicenseEndpoints
             c.Response.Headers.CacheControl = "private, no-store";
             var rows = await c.RequestServices.GetRequiredService<PlatformGlobalCatalogQueries>()
                 .ReadAsync(offset, limit, c.Request.Query["q"].ToString(), c.RequestAborted);
-            return Results.Json(rows.Select(TenantEndpoints.GlobalProductResponse.From).ToArray());
+            var history = c.RequestServices.GetService<IOfficialCatalogPublicationHistory>();
+            var codes = history is not null && rows.Count > 0
+                ? await history.DigemidCodesAsync(rows.Select(row => row.Id).ToArray(), c.RequestAborted) : null;
+            return Results.Json(rows.Select(row => TenantEndpoints.GlobalProductResponse.From(row) with
+                { DigemidCode = codes?.GetValueOrDefault(row.Id) }).ToArray());
         })).WithName("medipos.platform.products.list");
         MapRead(group, "/session", (HttpContext c) => ReadDirectory(c, [], () => Task.FromResult<IResult>(Results.Json(new { allowed = true })), PlatformRequestKind.Admission))
             .WithName("medipos.platform.session");
