@@ -15,7 +15,7 @@ using Npgsql;
 namespace MediPOS.Infrastructure.Modules.Catalog.OfficialRefresh;
 
 internal sealed class OfficialCatalogRefreshStore(MediPosDbContext context, IOfficialCatalogCurationAdministration authority,
-    bool publisher) : IOfficialCatalogRefreshStore, IOfficialCatalogRefreshApplicationStore, IAsyncDisposable
+    bool publisher, IOfficialCatalogPublicationSource? approvedSource = null) : IOfficialCatalogRefreshStore, IOfficialCatalogRefreshApplicationStore, IAsyncDisposable
 {
     private Task AccessAsync(CancellationToken token) => OfficialCatalogDatabaseAccess.RequireAsync(context, publisher, token);
     private void Reviewer()
@@ -50,8 +50,15 @@ internal sealed class OfficialCatalogRefreshStore(MediPosDbContext context, IOff
     private async Task<long> ProductVersionAsync(Guid id, CancellationToken token) =>
         await context.OfficialCatalogRefreshes.Where(value => value.GlobalProductId == id && value.AppliedProductVersion != null)
             .MaxAsync(value => value.AppliedProductVersion, token).ConfigureAwait(false) ?? 0;
+    private void RequireApprovedInput(OfficialCatalogImportBatch batch)
+    {
+        if (approvedSource is not null && !approvedSource.IsApproved(batch.SourceCode, batch.SourceVersion, batch.SourceChecksumSha256, batch.SourcePublishedAtUtc))
+            throw OfficialCatalogErrors.Error("source_checksum_unapproved", ErrorCategory.Forbidden);
+    }
+
     private async Task RequireSourceAdvanceAsync(OfficialCatalogPublication origin, OfficialCatalogImportBatch batch, CancellationToken token)
     {
+        RequireApprovedInput(batch);
         var latest = await OfficialCatalogRefreshQueries.LatestAppliedBatch(context.OfficialCatalogVersionHistories.AsNoTracking(),
             context.OfficialCatalogImportBatches.AsNoTracking(), origin.SourceCode, origin.OfficialIdentity)
             .FirstOrDefaultAsync(token).ConfigureAwait(false) ??
@@ -67,6 +74,31 @@ internal sealed class OfficialCatalogRefreshStore(MediPosDbContext context, IOff
         context.OfficialCatalogVersionHistories.Add(OfficialCatalogVersionHistory.Capture(refresh, action, reason, actor.ActorId, actor.CorrelationId, now));
         context.OfficialCatalogPlatformAudits.Add(OfficialCatalogPlatformAudit.Create(refresh.Id, refresh.Version, actor.ActorId, actor.CorrelationId, "refresh_" + action, now));
     }
+    public async Task<OfficialCatalogRefreshTarget?> TargetAsync(Guid candidateId, CancellationToken token)
+    {
+        Reviewer();
+        await AccessAsync(token).ConfigureAwait(false);
+        await using var read = await context.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, token).ConfigureAwait(false);
+        await context.Database.ExecuteSqlRawAsync("SET TRANSACTION READ ONLY", token).ConfigureAwait(false);
+        var candidate = await context.OfficialCatalogCurations.AsNoTracking().SingleOrDefaultAsync(value => value.Id == candidateId, token).ConfigureAwait(false)
+            ?? throw OfficialCatalogErrors.Error("curation_not_found", ErrorCategory.NotFound);
+        if (candidate.SourceRecordId is not { Length: > 0 } officialIdentity || candidate.Status == OfficialCurationStates.Published) return null;
+        var origin = await context.OfficialCatalogPublications.AsNoTracking().SingleOrDefaultAsync(value => value.SourceCode == candidate.SourceCode &&
+            value.OfficialIdentity == officialIdentity && value.ImportBatchId != candidate.ImportBatchId, token).ConfigureAwait(false);
+        if (origin is null) return null;
+        var refresh = await context.OfficialCatalogRefreshes.AsNoTracking().SingleOrDefaultAsync(value => value.CurationId == candidate.Id &&
+            value.ImportBatchId == candidate.ImportBatchId && value.PublicationId == origin.Id, token).ConfigureAwait(false);
+        if (refresh?.Status is "applied" or "rejected" or "kept_previous" or "referred")
+            return new(origin.Id, candidate.ImportBatchId, null, refresh);
+
+        var batch = await context.OfficialCatalogImportBatches.AsNoTracking().SingleAsync(value => value.Id == candidate.ImportBatchId, token).ConfigureAwait(false);
+        string? blocked = null;
+        try { await RequireSourceAdvanceAsync(origin, batch, token).ConfigureAwait(false); }
+        catch (ApplicationErrorException error) when (error.Error.Category is ErrorCategory.Conflict or ErrorCategory.Forbidden)
+        { blocked = error.Error.Code; }
+        return new(origin.Id, batch.Id, blocked, refresh);
+    }
+
     public async Task<OfficialCatalogRefresh> PrepareAsync(PrepareOfficialCatalogRefreshCommand command, OfficialCatalogActor actor, DateTimeOffset now, CancellationToken token)
     {
         Reviewer(); await AccessAsync(token).ConfigureAwait(false); context.ChangeTracker.Clear();

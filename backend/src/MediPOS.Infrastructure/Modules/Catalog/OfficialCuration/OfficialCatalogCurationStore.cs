@@ -23,7 +23,10 @@ internal sealed class OfficialCatalogCurationStore(MediPosDbContext context, IOf
                       join batch in context.OfficialCatalogImportBatches.AsNoTracking() on origin.ImportBatchId equals batch.Id
                       where sources.Contains(origin.SourceCode)
                       select new { origin.SourceCode, batch.SourceVersion, origin.PublishedAtUtc };
-        return await origins.GroupBy(origin => new { origin.SourceCode, origin.SourceVersion })
+        var updates = context.OfficialCatalogVersionHistories.AsNoTracking()
+            .Where(entry => entry.Action == "applied" && sources.Contains(entry.SourceCode))
+            .Select(entry => new { entry.SourceCode, entry.SourceVersion, PublishedAtUtc = entry.AtUtc });
+        return await origins.Concat(updates).GroupBy(origin => new { origin.SourceCode, origin.SourceVersion })
             .Select(group => new { group.Key.SourceCode, group.Key.SourceVersion, PublishedAtUtc = group.Max(origin => origin.PublishedAtUtc) })
             .OrderByDescending(version => version.PublishedAtUtc).ThenBy(version => version.SourceCode).ThenBy(version => version.SourceVersion)
             .Take(20).Select(version => new OfficialCatalogPublishedVersion(version.SourceCode, version.SourceVersion, version.PublishedAtUtc))
@@ -145,7 +148,7 @@ internal sealed class OfficialCatalogCurationStore(MediPosDbContext context, IOf
         try { candidate.RequirePublishable(command.ApprovedVersion, candidate.DuplicateEvidence); }
         catch (Exception error) when (error is ArgumentException or InvalidOperationException) { throw DomainError(error); }
         var batch = await BatchAsync(candidate, token).ConfigureAwait(false);
-        if (approvedSource is not null && !approvedSource.IsApproved(batch.SourceCode, batch.SourceVersion, batch.SourceChecksumSha256))
+        if (approvedSource is not null && !approvedSource.IsApproved(batch.SourceCode, batch.SourceVersion, batch.SourceChecksumSha256, batch.SourcePublishedAtUtc))
             throw OfficialCatalogErrors.Error("source_checksum_unapproved", ErrorCategory.Forbidden);
         var proposal = candidate.Proposal; Identity(candidate, proposal);
         await CategoryAsync(proposal, token).ConfigureAwait(false);

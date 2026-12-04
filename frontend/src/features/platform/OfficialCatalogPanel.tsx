@@ -14,8 +14,9 @@ import { MetricGrid } from '../../shared/ui/MetricCard'
 import { SelectField, TextField } from '../../shared/ui/TextField'
 import { Notice } from '../../shared/ui/Notice'
 import { officialCatalogApi } from './officialCatalogApi'
-import type { OfficialBatchIntent } from './officialCatalogApi'
+import type { OfficialBatchIntent, OfficialRefreshDecision } from './officialCatalogApi'
 import { OfficialCatalogReview } from './OfficialCatalogReview'
+import { OfficialRefreshControls } from './OfficialRefreshControls'
 
 const unavailable = (error: unknown) => error instanceof ApiError && [401, 403, 404].includes(error.status)
 const states: Record<string, string> = { pending_review: 'Pendiente de revisión', needs_correction: 'Requiere corrección',
@@ -57,11 +58,11 @@ export function OfficialCatalogPanel(props: Props) {
   </>
 }
 
-type PendingDecision = { id: string; version: number }
+type PendingDecision = { id: string; version: number; surface?: "refresh" }
 function readPendingDecision(key: string): PendingDecision | null {
   try {
     const raw = JSON.parse(sessionStorage.getItem(key) ?? 'null') as PendingDecision | null
-    return raw ? { id: uuid(raw.id), version: uint(raw.version) } : null
+    return raw ? { id: uuid(raw.id), version: uint(raw.version), ...(raw.surface === 'refresh' ? { surface: 'refresh' } : {}) } : null
   } catch { return null }
 }
 
@@ -113,6 +114,10 @@ function OfficialCatalogWorkspace({ http, identity, categories, disabled, access
   const readDenied = [error, queue.error, rows.error, detail.error].some(unavailable)
   const observedBatch = rows.isSuccess ? rows.data : undefined
   const selected = detail.isSuccess ? detail.data.curation : undefined
+  const canHaveRefresh = selected?.duplicateEvidence.some(item => item.kind === 'official_identity') || pending?.surface === 'refresh'
+  const refresh = useQuery({ queryKey: [...key, 'refresh', selectedId], queryFn: ({ signal }) => api.refreshTarget(selectedId, signal),
+    enabled: Boolean(open && selectedId && canHaveRefresh && (access.canReview || access.canPublish)), retry: false, refetchOnWindowFocus: false })
+  const target = refresh.isSuccess ? refresh.data.target : null
   const selectedInput = access?.inputs[choice]
   const canCompare = Boolean(selectedInput && observedBatch?.batch.status === 'staged' &&
     observedBatch.batch.sourceCode === selectedInput.source.code && observedBatch.batch.sourceVersion === selectedInput.version)
@@ -129,7 +134,7 @@ function OfficialCatalogWorkspace({ http, identity, categories, disabled, access
   async function run(action: (signal: AbortSignal) => Promise<string | void>, original?: PendingDecision, kind?: 'stage' | 'bulk') {
     if (locked || controller.current) return
     if (original) {
-      try { sessionStorage.setItem(decisionKey, JSON.stringify({ id: original.id, version: original.version })) }
+      try { sessionStorage.setItem(decisionKey, JSON.stringify({ id: original.id, version: original.version, surface: original.surface })) }
       catch { setNotice('El navegador no pudo conservar la revisión. No se envió la decisión.'); return }
     }
     const abort = new AbortController()
@@ -146,27 +151,55 @@ function OfficialCatalogWorkspace({ http, identity, categories, disabled, access
         void client.invalidateQueries({ queryKey: [...key, 'publications'] })
         void client.invalidateQueries({ queryKey: ['platform', identity, 'global-products'] })
       }
-      if (original) await client.invalidateQueries({ queryKey: [...key, 'candidate', original.id] })
+      if (original) await client.invalidateQueries({ queryKey: [...key, original.surface ?? 'candidate', original.id] })
       setNotice(message ?? 'El servidor confirmó la operación.')
     } catch (failure) {
       if (!abort.signal.aborted) {
         setError(failure)
         if (failure instanceof ApiError && failure.outcomeUnknown) {
           if (kind === 'stage') setStagePending(true)
-          if (original) setPending({ id: original.id, version: original.version })
+          if (original) setPending({ id: original.id, version: original.version, surface: original.surface })
           setNotice(original ? 'Consulta el candidato original antes de registrar otra decisión.'
             : kind === 'stage' ? 'Consulta el estado de esta versión para recuperar la carga original.' : kind === 'bulk' ? 'Consulta la selección original antes de continuar.' : 'Consulta de nuevo la fila original.')
         } else if (original && failure instanceof ApiError) {
           clearDecision()
         } else if (original) {
-          setPending({ id: original.id, version: original.version })
+          setPending({ id: original.id, version: original.version, surface: original.surface })
         }
         if (failure instanceof ApiError && failure.status === 409 && original)
-          await client.invalidateQueries({ queryKey: [...key, 'candidate', original.id] })
+          await client.invalidateQueries({ queryKey: [...key, original.surface ?? 'candidate', original.id] })
       }
     } finally {
       controller.current = null
       if (!abort.signal.aborted) setBusy(false)
+    }
+  }
+
+  async function consultDecision() {
+    if (!pending || busy || detail.isFetching || refresh.isFetching) return
+    const original = pending
+    const currentVersion = original.surface === 'refresh'
+      ? await refresh.refetch().then(result => result.isSuccess ? result.data.target?.refresh?.version : undefined)
+      : await detail.refetch().then(result => result.isSuccess && result.data.curation.id === original.id ? result.data.curation.version : undefined)
+    if (currentVersion === undefined || currentVersion <= original.version) {
+      setNotice('Todavía no hay una revisión posterior verificable. La decisión sigue pendiente.')
+      return
+    }
+    clearDecision()
+    setError(null)
+    setNotice('Se verificó una revisión posterior. Consulta su estado antes de continuar.')
+  }
+
+  function refreshDecision(decision: 'prepare' | 'apply' | OfficialRefreshDecision) {
+    if (!selected || !target || target.blockCode || refresh.isFetching || detail.isFetching) return
+    const current = target.refresh
+    const marker = { id: selected.id, version: current?.version ?? 0, surface: 'refresh' } as const
+    if (decision === 'prepare' && !current && access.canReview) {
+      void run(async signal => { await api.prepareRefresh(selected.id, target, signal) }, marker)
+    } else if (decision === 'apply' && current?.approvedVersion != null && access.canPublish) {
+      void run(async signal => { await api.applyRefresh(current.id, current.approvedVersion!, signal) }, marker)
+    } else if (typeof decision === 'object' && current && access.canReview) {
+      void run(async signal => { await api.reviewRefresh(current.id, current.version, decision, signal) }, marker)
     }
   }
 
@@ -276,6 +309,7 @@ function OfficialCatalogWorkspace({ http, identity, categories, disabled, access
         <label>Fuente y versión aprobadas<select value={choice} disabled={locked || stagePending} onChange={event => { setChoice(Number(event.target.value)); setFile(null); setBatchId(''); setBaseline('') }}>
           {access.inputs.map((input, index) => <option key={input.source.code + '/' + input.version} value={index}>{input.source.institution} · {input.version}</option>)}
         </select></label>
+        {selectedInput?.sourcePublishedAtUtc && <p>Publicación oficial <DateText value={selectedInput.sourcePublishedAtUtc} /></p>}
         {selectedInput && <dl className="data-summary"><div><dt>Referencia oficial</dt><dd>{selectedInput.source.officialReference}</dd></div>
           <div><dt>Permiso de reutilización</dt><dd>{selectedInput.source.reuseAuthorization}</dd></div>
           <div><dt>Cobertura</dt><dd>{selectedInput.source.coverage}</dd></div></dl>}
@@ -357,16 +391,9 @@ function OfficialCatalogWorkspace({ http, identity, categories, disabled, access
         </ConfirmDialog>
         {queue.isFetching && <p role="status">Consultando candidatos…</p>}
         {queue.isError && <ApiErrorState error={queue.error} retry={() => void queue.refetch()} />}
-        {pending && <Button variant="secondary" disabled={busy || detail.isFetching} onClick={() => void detail.refetch().then(result => {
-          if (!result.isSuccess || result.data.curation.id !== pending.id) return
-          if (result.data.curation.version <= pending.version) {
-            setNotice('El candidato conserva la versión anterior. La decisión sigue pendiente de verificar.')
-            return
-          }
-          clearDecision()
-          setError(null)
-          setNotice('Consulta el historial de la versión actual antes de continuar.')
-        })}>Consultar candidato original</Button>}
+        {pending && <Button variant="secondary" disabled={busy || detail.isFetching || refresh.isFetching} onClick={() => void consultDecision()}>
+          {pending.surface === 'refresh' ? 'Consultar actualización original' : 'Consultar candidato original'}
+        </Button>}
         {queue.isSuccess && queue.data.candidates.length === 0 && <p>No hay candidatos en esta página.</p>}
         {queue.isSuccess && queue.data.candidates.map(item => <Button key={item.id} variant="quiet" aria-pressed={item.id === selectedId}
           disabled={busy || Boolean(pending)} onClick={() => { setSelectedId(item.id); setConfirming(false) }}>{item.proposal.name} · {states[item.status] ?? item.status}</Button>)}
@@ -387,6 +414,11 @@ function OfficialCatalogWorkspace({ http, identity, categories, disabled, access
             </li>)}</ul>}
             {detail.data.hasMoreDecisions && <p>Se muestra un resumen del historial.</p>}
           </details>
+          {canHaveRefresh && refresh.isFetching && <p role="status">Consultando la referencia publicada…</p>}
+          {canHaveRefresh && refresh.isError && <ApiErrorState error={refresh.error} retry={() => void refresh.refetch()} />}
+          {target && <OfficialRefreshControls key={selected.id + '/' + (target.refresh?.version ?? 0)}
+            target={target} candidate={selected} categories={categories} canReview={access.canReview} canPublish={access.canPublish}
+            busy={locked || detail.isFetching || refresh.isFetching} decide={refreshDecision} />}
           {access.canReview && selected.status !== 'published' && selected.status !== 'rejected' &&
             <OfficialCatalogReview key={selected.id + '/' + selected.version} candidate={selected} categories={categories} busy={locked || detail.isFetching}
               review={review => void run(async signal => { await api.review(selected.id, review, signal) }, selected)} />}

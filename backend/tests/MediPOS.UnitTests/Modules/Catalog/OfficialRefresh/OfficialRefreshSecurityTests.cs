@@ -25,6 +25,7 @@ public sealed class OfficialRefreshSecurityTests
         await Denied(() => new PrepareOfficialCatalogRefreshHandler(auth, store, TimeProvider.System).HandleAsync(new(Guid.NewGuid(), Guid.NewGuid()), token));
         await Denied(() => new ReviewOfficialCatalogRefreshHandler(auth, store, TimeProvider.System).HandleAsync(new(Guid.NewGuid(), 1, "approve", "Review"), token));
         await Denied(() => new ApplyApprovedOfficialCatalogRefreshHandler(auth, store, TimeProvider.System).HandleAsync(new(Guid.NewGuid(), 1), token));
+        await Denied(() => new GetOfficialCatalogRefreshTargetHandler(auth, store).HandleAsync(Guid.NewGuid(), token));
         await Denied(() => new GetOfficialCatalogRefreshQueueHandler(auth, store).HandleAsync(new(), token));
         await Denied(() => new GetOfficialCatalogRefreshHistoryHandler(auth, store).HandleAsync(new(), token));
         Assert.Equal(0, store.Calls);
@@ -93,6 +94,7 @@ public sealed class OfficialRefreshSecurityTests
     // Pure application port, never a persistence/transaction substitute.
     private sealed class Port : IOfficialCatalogRefreshStore, IOfficialCatalogRefreshApplicationStore
     {
+        public Task<OfficialCatalogRefreshTarget?> TargetAsync(Guid candidateId, CancellationToken token) => Called<OfficialCatalogRefreshTarget?>();
         internal int Calls { get; private set; }
         internal bool CancelApply { get; init; }
         internal Exception? Failure { get; init; }

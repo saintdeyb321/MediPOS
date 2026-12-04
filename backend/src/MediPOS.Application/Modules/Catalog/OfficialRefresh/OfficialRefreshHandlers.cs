@@ -4,6 +4,19 @@ using MediPOS.Domain.Modules.Catalog.OfficialRefresh;
 
 namespace MediPOS.Application.Modules.Catalog.OfficialRefresh;
 
+public sealed class GetOfficialCatalogRefreshTargetHandler(IOfficialCatalogCurationAdministration authority, IOfficialCatalogRefreshStore store)
+{
+    public async Task<OfficialCatalogRefreshTarget?> HandleAsync(Guid candidateId, CancellationToken token)
+    {
+        var actor = await OfficialCurationAccess.RequireAsync(authority, false, token).ConfigureAwait(false);
+        if (candidateId == Guid.Empty) throw OfficialCatalogErrors.Error("refresh_query_invalid");
+        var target = await store.TargetAsync(candidateId, token).ConfigureAwait(false);
+        var current = await OfficialCurationAccess.RequireAsync(authority, false, token).ConfigureAwait(false);
+        if (current.ActorId != actor.ActorId) throw OfficialCatalogErrors.Error("refresh_actor_changed", MediPOS.Application.Errors.ErrorCategory.Forbidden);
+        return target;
+    }
+}
+
 public sealed class PrepareOfficialCatalogRefreshHandler(IOfficialCatalogCurationAdministration authority, IOfficialCatalogRefreshStore store, TimeProvider clock)
 {
     public async Task<OfficialCatalogRefresh> HandleAsync(PrepareOfficialCatalogRefreshCommand command, CancellationToken token)

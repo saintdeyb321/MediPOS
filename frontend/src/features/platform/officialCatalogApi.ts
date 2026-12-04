@@ -3,10 +3,12 @@ import type { HttpClient } from '../../shared/api/http'
 import { ApiError } from '../../shared/api/http'
 
 const source = object({ code: text, institution: text, officialReference: text, reuseAuthorization: text, coverage: text, recordIdentifierDescription: text })
-const input = object({ source, version: text, sha256: text, originalWorkbookSha256: value => value === undefined ? null : nullable(text)(value) })
+const optionalUtc = (value: unknown) => value === undefined ? null : nullable(utc)(value)
+const input = object({ source, version: text, sha256: text, originalWorkbookSha256: value => value === undefined ? null : nullable(text)(value),
+  sourcePublishedAtUtc: optionalUtc })
 const scopes = object({ canImport: boolean, canReview: boolean, canPublish: boolean, inputs: array(input) })
 const batch = object({ id: uuid, sourceCode: text, sourceVersion: text, sourceChecksumSha256: text,
-  status: text, totalRows: uint, validRows: uint, invalidRows: uint, duplicateRows: uint })
+  sourcePublishedAtUtc: optionalUtc, status: text, totalRows: uint, validRows: uint, invalidRows: uint, duplicateRows: uint })
 const comparison = object({ added: uint, changed: uint, unchanged: uint, exceptions: uint })
 function sourceRow(value: unknown) {
   const rowNumber = value && typeof value === 'object' && 'XlsxRow' in value ? value.XlsxRow : null
@@ -38,10 +40,23 @@ export type OfficialReview = {
 }
 function verifiedBatch(value: unknown, input: OfficialInput) {
   const saved = batch(value)
-  if (saved.sourceCode !== input.source.code || saved.sourceVersion !== input.version || saved.sourceChecksumSha256 !== input.sha256)
+  const expected = input.sourcePublishedAtUtc
+  const observed = saved.sourcePublishedAtUtc
+  // Both values originate from .NET UTC timestamps. Compare all six persisted microsecond digits.
+  const timestamp = (value: string | null) => value?.replace(/(?:\.([0-9]{1,7}))?(?:Z|\+00:00)$/, (_, fraction: string | undefined) =>
+    '.' + (fraction ?? '').padEnd(7, '0') + 'Z') ?? null
+  if (saved.sourceCode !== input.source.code || saved.sourceVersion !== input.version || saved.sourceChecksumSha256 !== input.sha256 ||
+    timestamp(observed) !== timestamp(expected))
     throw new Error('Different official batch')
   return saved
 }
+
+const refreshMetadata = object({ name: text, laboratory: text, categoryId: nullable(uuid) })
+const refreshRevision = object({ id: uuid, status: text, version: uint, approvedVersion: nullable(uint),
+  changeClassification: text, sourceVersion: text, globalProductId: uuid, previous: refreshMetadata, proposed: nullable(refreshMetadata) })
+const refreshTarget = nullable(object({ publicationId: uuid, importBatchId: uuid, blockCode: nullable(text), refresh: nullable(refreshRevision) }))
+export type OfficialRefreshTarget = NonNullable<ReturnType<typeof refreshTarget>>
+export type OfficialRefreshDecision = { action: 'save_correction' | 'approve' | 'keep_previous'; reason: string; correctedProposal?: OfficialProposal }
 
 const root = '/platform/official-catalog'
 
@@ -69,6 +84,21 @@ export function officialCatalogApi(http: HttpClient) {
       if (result.curation.id !== id || result.curation.importBatchId !== result.batch.id) throw new Error('Different official candidate')
       return result
     }, signal),
+    refreshTarget: (id: string, signal: AbortSignal) => read('/candidates/' + uuid(id) + '/refresh', object({ target: refreshTarget }), signal),
+    prepareRefresh: (id: string, target: OfficialRefreshTarget, signal: AbortSignal) =>
+      write('/candidates/' + uuid(id) + '/refresh', { publicationId: target.publicationId, importBatchId: target.importBatchId }, refreshRevision, signal),
+    reviewRefresh: (id: string, version: number, decision: OfficialRefreshDecision, signal: AbortSignal) =>
+      write('/refreshes/' + uuid(id) + '/review', { expectedVersion: version, ...decision }, value => {
+        const result = refreshRevision(value)
+        if (result.id !== id || result.version <= version) throw new Error('Different refresh revision')
+        return result
+      }, signal),
+    applyRefresh: (id: string, version: number, signal: AbortSignal) =>
+      write('/refreshes/' + uuid(id) + '/apply', { approvedVersion: version }, value => {
+        const result = object({ refreshId: uuid, globalProductId: uuid, version: uint, productVersion: uint, alreadyApplied: boolean })(value)
+        if (result.refreshId !== id || result.version <= version) throw new Error('Different refresh receipt')
+        return result
+      }, signal),
     stage: (input: OfficialInput, file: File, signal: AbortSignal) => write('/imports?' + new URLSearchParams({
       source: input.source.code, version: input.version, file: file.name,
     }), undefined, value => verifiedBatch(value, input), signal, file, Boolean(input.originalWorkbookSha256)),

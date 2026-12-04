@@ -5,7 +5,9 @@ using MediPOS.Api.Errors;
 using MediPOS.Application.Errors;
 using MediPOS.Application.Modules.Catalog.OfficialCuration;
 using MediPOS.Application.Modules.Catalog.OfficialImport;
+using MediPOS.Application.Modules.Catalog.OfficialRefresh;
 using MediPOS.Domain.Modules.Catalog.OfficialCuration;
+using MediPOS.Domain.Modules.Catalog.OfficialRefresh;
 using MediPOS.Infrastructure.Modules.Catalog.OfficialImport;
 using Microsoft.Net.Http.Headers;
 
@@ -27,7 +29,7 @@ public static partial class PlatformLicenseEndpoints
                 CanImport = settings.CanImport(actor),
                 CanReview = settings.CanReview(actor),
                 CanPublish = settings.CanPublish(actor),
-                Inputs = settings.Inputs.Select(input => new { input.Source, input.Version, input.Sha256, input.OriginalWorkbookSha256 })
+                Inputs = settings.Inputs.Select(input => new { input.Source, input.Version, input.Sha256, input.OriginalWorkbookSha256, input.SourcePublishedAtUtc })
             });
         })).WithName("medipos.platform.official.sources");
         MapRead(group, "/publications", context => CatalogRead(context, [], async () =>
@@ -93,6 +95,29 @@ public static partial class PlatformLicenseEndpoints
             }
             return Results.Ok(result);
         })).WithName("medipos.platform.official.candidates_observed");
+        MapRead(group, "/candidates/{candidateId}/refresh", context => CatalogRead(context, [], async () =>
+        {
+            var target = await context.RequestServices.GetRequiredService<GetOfficialCatalogRefreshTargetHandler>()
+                .HandleAsync(Id(context, "candidateId"), context.RequestAborted);
+            return Results.Ok(new
+            {
+                Target = target is null ? null : new { target.PublicationId, target.ImportBatchId, target.BlockCode,
+                    Refresh = target.Refresh is null ? null : RefreshView(target.Refresh) },
+            });
+        })).WithName("medipos.platform.official.refresh_target");
+        group.MapPost("/candidates/{candidateId}/refresh", (HttpContext context, PrepareOfficialCatalogRefreshHandler handler) =>
+            CatalogWrite<OfficialRefreshPrepare, OfficialRefreshView>(context, false, async (request, token) =>
+                RefreshView(await handler.HandleAsync(new(request.PublicationId, request.ImportBatchId, Id(context, "candidateId")), token))))
+            .WithName("medipos.platform.official.refresh_prepare");
+        group.MapPost("/refreshes/{refreshId}/review", (HttpContext context, ReviewOfficialCatalogRefreshHandler handler) =>
+            CatalogWrite<OfficialRefreshReview, OfficialRefreshView>(context, false, async (request, token) =>
+                RefreshView(await handler.HandleAsync(new(Id(context, "refreshId"), request.ExpectedVersion, request.Action,
+                    request.Reason, request.CorrectedProposal), token))))
+            .WithName("medipos.platform.official.refresh_review");
+        group.MapPost("/refreshes/{refreshId}/apply", (HttpContext context, ApplyApprovedOfficialCatalogRefreshHandler handler) =>
+            CatalogWrite<OfficialPublish, OfficialCatalogRefreshApplyResult>(context, true, (request, token) =>
+                handler.HandleAsync(new(Id(context, "refreshId"), request.ApprovedVersion), token)))
+            .WithName("medipos.platform.official.refresh_apply");
         group.MapPost("/rows/{rowId}/prepare", (HttpContext context, PrepareOfficialCatalogCandidateHandler handler) =>
             CatalogWrite<OfficialEmpty, OfficialCatalogCuration>(context, false, (_, token) => handler.HandleAsync(new(Id(context, "rowId")), token)))
             .WithName("medipos.platform.official.prepare");
@@ -164,7 +189,7 @@ public static partial class PlatformLicenseEndpoints
             throw new HttpBoundaryException(415, workbook is null ? "official_catalog.csv_required" : "official_catalog.xlsx_required");
         context.Response.Headers.CacheControl = "private, no-store";
         var token = context.RequestAborted;
-        var command = new StageOfficialCatalogImportCommand(approved.Source.Code, approved.Version, null, context.Request.Query["file"].ToString(),
+        var command = new StageOfficialCatalogImportCommand(approved.Source.Code, approved.Version, approved.SourcePublishedAtUtc, context.Request.Query["file"].ToString(),
             OfficialCatalogInput.Format, context.Request.Body, approved.Sha256);
         if (workbook is null) return Results.Ok(await handler.HandleAsync(command, token));
 
@@ -203,6 +228,16 @@ public static partial class PlatformLicenseEndpoints
             ? result : throw new HttpBoundaryException(400, "platform.invalid_query");
     }
 
+    private static OfficialRefreshView RefreshView(OfficialCatalogRefresh refresh) => new(refresh.Id, refresh.Status, refresh.Version,
+        refresh.ApprovedVersion, refresh.ChangeClassification, refresh.SourceVersion, refresh.GlobalProductId,
+        Metadata(refresh.Previous.Proposal), refresh.Proposed is { } proposed ? Metadata(proposed.Proposal) : null);
+    private static OfficialRefreshMetadata Metadata(OfficialCatalogProposal proposal) => new(proposal.Name, proposal.Laboratory, proposal.CategoryId);
+    private sealed record OfficialRefreshMetadata(string Name, string Laboratory, Guid? CategoryId);
+    private sealed record OfficialRefreshView(Guid Id, string Status, long Version, long? ApprovedVersion, string ChangeClassification,
+        string SourceVersion, Guid GlobalProductId, OfficialRefreshMetadata Previous, OfficialRefreshMetadata? Proposed);
+    private sealed record OfficialRefreshPrepare([property: JsonRequired] Guid PublicationId, [property: JsonRequired] Guid ImportBatchId);
+    private sealed record OfficialRefreshReview([property: JsonRequired] long ExpectedVersion, [property: JsonRequired] string Action,
+        [property: JsonRequired] string Reason, OfficialCatalogProposal? CorrectedProposal = null);
     private sealed record OfficialEmpty;
     private sealed record OfficialPublish([property: JsonRequired] long ApprovedVersion);
     private sealed record OfficialPrepareRows([property: JsonRequired] IReadOnlyList<Guid> RowIds);

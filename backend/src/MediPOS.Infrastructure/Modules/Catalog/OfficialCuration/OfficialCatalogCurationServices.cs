@@ -40,6 +40,7 @@ public static class OfficialCatalogCurationServices
         services.AddScoped<GetOfficialCatalogCandidateHandler>(); services.AddScoped<GetOfficialCatalogDuplicateCandidatesHandler>();
         services.AddScoped<IOfficialCatalogRefreshStore>(provider => CreateRefresh(provider, reviewer.ConnectionString, false));
         services.AddScoped<IOfficialCatalogRefreshApplicationStore>(provider => CreateRefresh(provider, publisher.ConnectionString, true));
+        services.AddScoped<GetOfficialCatalogRefreshTargetHandler>();
         services.AddScoped<PrepareOfficialCatalogRefreshHandler>(); services.AddScoped<ReviewOfficialCatalogRefreshHandler>();
         services.AddScoped<ApplyApprovedOfficialCatalogRefreshHandler>(); services.AddScoped<GetOfficialCatalogRefreshQueueHandler>();
         services.AddScoped<GetOfficialCatalogRefreshHistoryHandler>();
@@ -56,7 +57,8 @@ public static class OfficialCatalogCurationServices
     {
         var context = new MediPosDbContext(new DbContextOptionsBuilder<MediPosDbContext>().UseNpgsql(connection).Options, new TenantDataContext());
         context.AllowOfficialCatalogRefreshWrites(publisher);
-        return new(context, provider.GetRequiredService<IOfficialCatalogCurationAdministration>(), publisher);
+        return new(context, provider.GetRequiredService<IOfficialCatalogCurationAdministration>(), publisher,
+            provider.GetService<IOfficialCatalogPublicationSource>());
     }
     private static NpgsqlConnectionStringBuilder Read(IConfiguration configuration, string name)
     {

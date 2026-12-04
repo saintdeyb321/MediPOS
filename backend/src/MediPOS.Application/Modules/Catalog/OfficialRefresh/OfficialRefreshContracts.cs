@@ -17,8 +17,10 @@ public sealed record GetOfficialCatalogRefreshHistoryCommand(Guid? RefreshId = n
 public sealed record OfficialCatalogRefreshPage(IReadOnlyList<OfficialCatalogRefresh> Refreshes, bool HasMore);
 public sealed record OfficialCatalogVersionHistoryPage(IReadOnlyList<OfficialCatalogVersionHistory> Entries, bool HasMore);
 public sealed record OfficialCatalogRefreshApplyResult(Guid RefreshId, Guid GlobalProductId, long Version, long ProductVersion, bool AlreadyApplied);
+public sealed record OfficialCatalogRefreshTarget(Guid PublicationId, Guid ImportBatchId, string? BlockCode, OfficialCatalogRefresh? Refresh);
 public interface IOfficialCatalogRefreshStore
 {
+    Task<OfficialCatalogRefreshTarget?> TargetAsync(Guid candidateId, CancellationToken token);
     Task<OfficialCatalogRefresh> PrepareAsync(PrepareOfficialCatalogRefreshCommand command, OfficialCatalogActor actor, DateTimeOffset now, CancellationToken token);
     Task<OfficialCatalogRefresh> ReviewAsync(ReviewOfficialCatalogRefreshCommand command, OfficialCatalogActor actor, DateTimeOffset now, CancellationToken token);
     Task<OfficialCatalogRefreshPage> QueueAsync(GetOfficialCatalogRefreshQueueCommand command, CancellationToken token);

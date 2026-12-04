@@ -606,3 +606,63 @@ it('does not present import for a disabled official-catalog capability', async (
   expect(screen.queryByRole('button', { name: /^(Importar|Actualizar) catálogo$/ })).not.toBeInTheDocument()
   expect(fake.reads('/platform/official-catalog/publications')).toHaveLength(0)
 })
+
+
+it('reconciles a lost official refresh preparation using the same candidate and without a second write', async () => {
+  const fake = fixture()
+  const candidateId = id(61)
+  const publicationId = id(62)
+  const batchId = id(63)
+  const refreshId = id(64)
+  const root = '/platform/official-catalog'
+  const batch = { id: batchId, sourceCode: 'fixture', sourceVersion: 'v2', sourceChecksumSha256: '0'.repeat(64),
+    sourcePublishedAtUtc: time, status: 'staged', totalRows: 1, validRows: 1, invalidRows: 0, duplicateRows: 0 }
+  const proposed = { name: 'Referencia corregida', laboratory: 'Laboratorio documentado', categoryId: id(8) }
+  const previous = { ...proposed, name: 'Referencia inicial' }
+  const candidate = { id: candidateId, importBatchId: batchId, status: 'pending_review', version: 2, approvedVersion: null,
+    errors: [], proposal: { ...proposed, productType: 'retail', registration: null, presentation: 'Envase', components: [],
+      dosageForm: '', route: null, officialIdentity: 'fixture-code', identityVerified: true, clinicalDataVerified: false },
+    duplicateEvidence: [{ globalProductId: id(65), kind: 'official_identity', name: previous.name }], publishedGlobalProductId: null }
+  const revision = { id: refreshId, globalProductId: id(65), status: 'pending_review', version: 1, approvedVersion: null,
+    changeClassification: 'metadata_changed', sourceVersion: 'v2', previous, proposed }
+  const candidatePath = root + '/candidates/' + candidateId
+  let prepared = false
+  const fallback = fake.fetcher.getMockImplementation()!
+  fake.fetcher.mockImplementation(async (url, init) => {
+    const path = new URL(String(url), 'https://medipos.example.test').pathname
+    if (path === root + '/sources') return json({ canReview: true, canImport: true, canPublish: false, inputs: [
+      { source: { code: 'fixture', institution: 'Fuente sintética', officialReference: 'Referencia', reuseAuthorization: 'Prueba',
+        coverage: 'Prueba', recordIdentifierDescription: 'Código' }, version: 'v2', sha256: batch.sourceChecksumSha256,
+        sourcePublishedAtUtc: time },
+    ] })
+    if (path === root + '/publications') return json([{ sourceCode: 'fixture', sourceVersion: 'v1', publishedAtUtc: time }])
+    if (path === root + '/imports/by-source') return json({ ...batch, sourcePublishedAtUtc: time.replace('Z', '+00:00') })
+    if (path === root + '/imports/' + batchId) return json({ batch, rows: [], hasMore: false })
+    if (path === root + '/imports/comparison') return json({ added: 0, changed: 1, unchanged: 0, exceptions: 0 })
+    if (path === root + '/candidates') return json({ candidates: String(url).includes('queue=ready') ? [] : [candidate], hasMore: false })
+    if (path === candidatePath) return json({ curation: candidate, batch, decisions: [], hasMoreDecisions: false, publication: null })
+    if (path === candidatePath + '/refresh') {
+      if (init?.method === 'POST') {
+        expect(JSON.parse(String(init.body))).toEqual({ publicationId, importBatchId: batchId })
+        prepared = true
+        throw new TypeError('Synthetic lost refresh response')
+      }
+      return json({ target: { publicationId, importBatchId: batchId, blockCode: null, refresh: prepared ? revision : null } })
+    }
+    return fallback(url, init)
+  })
+  mount(fake, '?area=catalog')
+  fireEvent.click(await screen.findByRole('button', { name: 'Actualizar catálogo' }))
+  const dialog = within(await screen.findByRole('dialog', { name: 'Actualizar catálogo' }))
+  fireEvent.click(dialog.getByRole('button', { name: 'Consultar estado de esta versión' }))
+  fireEvent.change(await dialog.findByRole('combobox', { name: 'Cola de revisión' }), { target: { value: '' } })
+  fireEvent.click(await dialog.findByRole('button', { name: /Referencia corregida/ }))
+  fireEvent.click(await dialog.findByRole('button', { name: 'Preparar actualización' }))
+  const recover = await dialog.findByRole('button', { name: 'Consultar actualización original' })
+  expect(dialog.getByRole('button', { name: 'Preparar actualización' })).toBeDisabled()
+  fireEvent.click(recover)
+  await dialog.findByText('Versión de origen v2 · revisión 1')
+  expect(dialog.queryByRole('button', { name: 'Consultar actualización original' })).not.toBeInTheDocument()
+  expect(dialog.queryByRole('button', { name: 'Aplicar actualización aprobada' })).not.toBeInTheDocument()
+  expect(fake.writes()).toHaveLength(1)
+})

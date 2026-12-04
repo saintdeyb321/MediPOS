@@ -1,3 +1,13 @@
+## RUN-71 · Desbloqueo operativo DEV
+
+- Base `2ee1c8505108eac9ef3965183266ef0861ca119f` verificada, árbol inicial limpio. DEV PostgreSQL 18.4 con 49 migraciones, cero boticas y referencias. El 7243 estaba apagado. El clúster también aloja LAB; TLS apagado, sin lector y conexión VerifyFull rechazada.
+- Se solicitó autorización de alcance y una autoridad de aprovisionamiento delegada. La cuenta de servicio de Windows usa NetworkService y pg_hba vigente admite conexiones loopback con SCRAM. Se preparó rollback de TLS en el runbook. Sin cambios al clúster compartido.
+- Los 18.460 registros, ambas huellas y resultados RUN-69/70 se reutilizan. No se ha acreditado el derecho aplicable de reutilización del XLSX exacto ni la fecha oficial de publicación de la versión.
+- DEV restablecido en 7243 con las huellas instaladas de RUN-70, HTTP readiness 200. PostgreSQL confirmó cero logins delegados CREATEROLE sin superusuario/BYPASSRLS y un único propietario de los objetos necesarios, no elegible. Los roles son de clúster. PostgreSQL 18 concede al creador CREATEROLE no superusuario una membresía admin automática que no puede retirar por sí solo; los scripts actuales exigen ausencia de membresías.
+- DIGEMID: manifiesto admite fecha oficial UTC y la vincula al hash exacto. Conectada revisión/aplicación versionada al diálogo, reutilizando OfficialRefresh, autoridad por sesión, CSRF y revisión conservadora. Corte focal 113 .NET y 49 Vitest PASS, build backend/frontend y lint PASS. Falta navegador real porque el controlador de Chrome se detuvo al no poder establecer la URL de la ventana de Windows.
+- **RUN71_BLOQUEADO_OPERATIVO.** Instalado candidato en DEV 7243, PID 16164, readiness 200, 31 assets comprobados y `index-CBDZ2lui.js` activo. PostgreSQL 49 migraciones, cero boticas y referencias. Falta autorización específica de TLS y roles compatibles con las guardas vigentes, o un destino DEV aislado ya aprovisionado. Para DIGEMID se requiere permiso del XLSX exacto, fecha oficial y validación persistida en aislamiento antes de cargar DEV. [Evidencia](VALIDATION.md#run-71--desbloqueo-operativo-dev). Producción NO-GO.
+
+
 ## RUN-70 · Cierre UX y catálogo operativo
 
 - Base verificada: `6a87c5bf9d6f09009bea046eeae5ff1e1246818a`. Árbol limpio al iniciar. Se conservan RESET_DEV_VERIFIED, PF1 y los conteos RUN-69.

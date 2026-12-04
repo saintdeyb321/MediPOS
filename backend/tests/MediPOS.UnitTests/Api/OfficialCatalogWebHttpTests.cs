@@ -1,4 +1,8 @@
 using System.Net;
+using MediPOS.Application.Modules.Catalog.OfficialImport;
+using MediPOS.Application.Modules.Catalog.OfficialRefresh;
+using MediPOS.Domain.Modules.Catalog.OfficialRefresh;
+using Microsoft.Extensions.DependencyInjection;
 using static MediPOS.UnitTests.Api.TenantApiHttpTests;
 
 namespace MediPOS.UnitTests.Api;
@@ -24,20 +28,7 @@ public sealed class OfficialCatalogWebHttpTests
         var state = SeedBranch();
         await using var host = await Host(state, platform: true, extraConfiguration: config =>
         {
-            config["OfficialCatalogWeb:Enabled"] = "true";
-            config["OfficialCatalogWeb:Importers:0"] = (scoped ? state.User.Id : Guid.NewGuid()).ToString("D");
-            config["ConnectionStrings:OfficialCatalogDatabase"] = "Host=localhost;Database=unused_auth_test;Username=synthetic_importer";
-            config["ConnectionStrings:OfficialCatalogReviewDatabase"] = "Host=localhost;Database=unused_auth_test;Username=synthetic_reviewer";
-            config["ConnectionStrings:OfficialCatalogPublicationDatabase"] = "Host=localhost;Database=unused_auth_test;Username=synthetic_publisher";
-            const string prefix = "OfficialCatalogWeb:ApprovedInputs:0:";
-            config[prefix + "SourceCode"] = "synthetic";
-            config[prefix + "Version"] = "v1";
-            config[prefix + "Sha256"] = new string('0', 64);
-            config[prefix + "Institution"] = "Fixture";
-            config[prefix + "OfficialReference"] = "Fixture artifact";
-            config[prefix + "ReuseAuthorization"] = "Synthetic only";
-            config[prefix + "Coverage"] = "Synthetic";
-            config[prefix + "RecordIdentifierDescription"] = "Synthetic ID";
+            SetCatalog(config, scoped ? state.User.Id : Guid.NewGuid());
         });
         const string sources = "/platform/official-catalog/sources";
         using (var anonymous = await Send(host, "GET", sources))
@@ -46,7 +37,13 @@ public sealed class OfficialCatalogWebHttpTests
         using (var response = await Send(host, "GET", sources))
         {
             Assert.Equal(scoped ? HttpStatusCode.OK : HttpStatusCode.Forbidden, response.StatusCode);
-            if (scoped) Assert.True(response.Headers.CacheControl?.NoStore);
+            if (scoped)
+            {
+                Assert.True(response.Headers.CacheControl?.NoStore);
+                using var result = System.Text.Json.JsonDocument.Parse(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+                Assert.Equal("2026-10-03T16:25:00.123456+00:00", result.RootElement.GetProperty("inputs")[0]
+                    .GetProperty("sourcePublishedAtUtc").GetString());
+            }
         }
         if (scoped)
         {
@@ -73,4 +70,128 @@ public sealed class OfficialCatalogWebHttpTests
         using var unapprovedReceipt = await Send(host, "GET", "/platform/official-catalog/imports/by-source?source=synthetic&version=unapproved");
         Assert.Equal(HttpStatusCode.Forbidden, unapprovedReceipt.StatusCode);
     }
+    [Fact]
+    public async Task RefreshRoutesRequireExplicitRoleAndRecheckCsrfBeforeWrites()
+    {
+        var state = SeedBranch();
+        var candidateId = Guid.NewGuid();
+        var publicationId = Guid.NewGuid();
+        var read = new RefreshReader(candidateId, publicationId);
+        await using var host = await Host(state, platform: true,
+            configureServices: services => services.AddSingleton<IOfficialCatalogRefreshStore>(read), extraConfiguration: config =>
+        {
+            SetCatalog(config, state.User.Id);
+            config["OfficialCatalogWeb:Reviewers:0"] = state.User.Id.ToString("D");
+        });
+        string candidate = $"/platform/official-catalog/candidates/{candidateId:D}/refresh";
+        string refresh = $"/platform/official-catalog/refreshes/{Guid.NewGuid():D}";
+        using (var anonymous = await Send(host, "GET", candidate))
+            Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
+        await PlatformLicenseHttpTests.Login(host);
+        using (var target = await Json(host, "GET", candidate))
+        {
+            var document = target.RootElement.GetProperty("target");
+            Assert.Equal(publicationId, document.GetProperty("publicationId").GetGuid());
+            Assert.Equal("official_catalog.refresh_source_order_unverified", document.GetProperty("blockCode").GetString());
+        }
+        using (var prepareWithoutCsrf = await Send(host, "POST", candidate))
+            await Problem(prepareWithoutCsrf, 400, "auth.csrf_invalid");
+        using (var reviewWithoutCsrf = await Send(host, "POST", refresh + "/review"))
+            await Problem(reviewWithoutCsrf, 400, "auth.csrf_invalid");
+        using (var applyWithoutPublisherScope = await Send(host, "POST", refresh + "/apply",
+            new { approvedVersion = 3 }, await host.Csrf()))
+            Assert.Equal(HttpStatusCode.Forbidden, applyWithoutPublisherScope.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("2026-10-03")]
+    [InlineData("2026-10-03T16:25:00.1234567Z")]
+    [InlineData("2026-10-03T16:25:00-05:00")]
+    [InlineData("not-an-instant")]
+    public async Task ManifestRejectsAnUnverifiedTimestampRepresentation(string malformed)
+    {
+        var state = SeedBranch();
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+        {
+            await using var host = await Host(state, platform: true, extraConfiguration: config =>
+            {
+                SetCatalog(config, state.User.Id);
+                config["OfficialCatalogWeb:ApprovedInputs:0:SourcePublishedAtUtc"] = malformed;
+            });
+        });
+        Assert.Contains("approved file versions", error.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("OfficialCatalogDatabase")]
+    [InlineData("OfficialCatalogReviewDatabase")]
+    [InlineData("OfficialCatalogPublicationDatabase")]
+    public async Task OfficialWebRequiresVerifiedPostgreSqlForEveryDedicatedConnection(string connection)
+    {
+        var state = SeedBranch();
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+        {
+            await using var host = await Host(state, platform: true, extraConfiguration: config =>
+            {
+                SetCatalog(config, state.User.Id);
+                var key = "ConnectionStrings:" + connection;
+                config[key] = config[key].Replace("VerifyFull", "Require", StringComparison.Ordinal);
+            });
+        });
+        Assert.Contains("TLS VerifyFull", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ApprovedHashCannotBeReusedWithDifferentSourceChronology()
+    {
+        var state = SeedBranch();
+        await using var host = await Host(state, platform: true, extraConfiguration: config => SetCatalog(config, state.User.Id));
+        var source = host.App.Services.GetRequiredService<IOfficialCatalogPublicationSource>();
+        var officialDate = new DateTimeOffset(2026, 10, 3, 16, 25, 0, TimeSpan.Zero).AddTicks(1234560);
+        string checksum = new('0', 64);
+        Assert.True(source.IsApproved("synthetic", "v1", checksum, officialDate));
+        Assert.False(source.IsApproved("synthetic", "v1", checksum, null));
+        Assert.False(source.IsApproved("synthetic", "v1", checksum, officialDate.AddSeconds(1)));
+        Assert.False(source.IsApproved("synthetic", "v1", new string('1', 64), officialDate));
+    }
+
+    private static void SetCatalog(Dictionary<string, string> config, Guid importer)
+    {
+        config["OfficialCatalogWeb:Enabled"] = "true";
+        config["OfficialCatalogWeb:Importers:0"] = importer.ToString("D");
+        config["ConnectionStrings:OfficialCatalogDatabase"] = "Host=localhost;Database=unused_auth_test;Username=synthetic_importer;SSL Mode=VerifyFull";
+        config["ConnectionStrings:OfficialCatalogReviewDatabase"] = "Host=localhost;Database=unused_auth_test;Username=synthetic_reviewer;SSL Mode=VerifyFull";
+        config["ConnectionStrings:OfficialCatalogPublicationDatabase"] = "Host=localhost;Database=unused_auth_test;Username=synthetic_publisher;SSL Mode=VerifyFull";
+        const string prefix = "OfficialCatalogWeb:ApprovedInputs:0:";
+        config[prefix + "SourceCode"] = "synthetic";
+        config[prefix + "Version"] = "v1";
+        config[prefix + "Sha256"] = new string('0', 64);
+        config[prefix + "Institution"] = "Fixture";
+        config[prefix + "OfficialReference"] = "Fixture artifact";
+        config[prefix + "ReuseAuthorization"] = "Synthetic only";
+        config[prefix + "Coverage"] = "Synthetic";
+        config[prefix + "RecordIdentifierDescription"] = "Synthetic ID";
+        config["OfficialCatalogWeb:ApprovedInputs:0:SourcePublishedAtUtc"] = "2026-10-03T16:25:00.123456Z";
+    }
+
+
+    private sealed class RefreshReader(Guid candidate, Guid publication) : IOfficialCatalogRefreshStore
+    {
+        public Task<OfficialCatalogRefreshTarget?> TargetAsync(Guid candidateId, CancellationToken token)
+        {
+            Assert.Equal(candidate, candidateId);
+            return Task.FromResult<OfficialCatalogRefreshTarget?>(new(publication, Guid.NewGuid(),
+                "official_catalog.refresh_source_order_unverified", null));
+        }
+
+        public Task<OfficialCatalogRefresh> PrepareAsync(PrepareOfficialCatalogRefreshCommand command, OfficialCatalogActor actor, DateTimeOffset now,
+            CancellationToken token) => throw new NotSupportedException();
+        public Task<OfficialCatalogRefresh> ReviewAsync(ReviewOfficialCatalogRefreshCommand command, OfficialCatalogActor actor, DateTimeOffset now,
+            CancellationToken token) => throw new NotSupportedException();
+        public Task<OfficialCatalogRefreshPage> QueueAsync(GetOfficialCatalogRefreshQueueCommand command, CancellationToken token) => throw new NotSupportedException();
+        public Task<OfficialCatalogVersionHistoryPage> HistoryAsync(GetOfficialCatalogRefreshHistoryCommand command, CancellationToken token) => throw new NotSupportedException();
+        public Task RecordFailureAsync(Guid target, long? version, OfficialCatalogActor actor, string action, string code, DateTimeOffset now,
+            CancellationToken token) => throw new NotSupportedException();
+    }
+
 }
