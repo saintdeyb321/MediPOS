@@ -14,7 +14,7 @@ import { Panel } from '../../shared/ui/Panel'
 import { Drawer, Modal } from '../../shared/ui/Modal'
 import { DataSection } from '../../shared/ui/DataSection'
 import { PageToolbar } from '../../shared/ui/PageToolbar'
-import { SearchField } from '../../shared/ui/TextField'
+import { SmartSearch } from '../../shared/ui/TextField'
 import { Badge } from '../../shared/ui/Badge'
 import { DateText } from '../../shared/ui/DateText'
 import { employeesApi, sameId } from './api'
@@ -107,7 +107,7 @@ function EmployeesWorkspace() {
       {w.session.preauthorizedEmployeeInvitations && <Button variant="quiet" aria-pressed={section === 'gmail'} onClick={() => setSection('gmail')}>Acceso por Gmail</Button>}
       <Button variant="quiet" aria-pressed={section === 'invitations'} onClick={() => setSection('invitations')}>Invitaciones</Button>
     </nav>}
-    toolbar={section === 'team' && <PageToolbar actions={<div className="segmented-control" role="group" aria-label="Vista de personal"><Button variant="quiet" aria-pressed={viewMode === 'cards'} onClick={() => setViewMode('cards')}><LayoutGrid size={18} aria-hidden="true" />Tarjetas</Button><Button variant="quiet" aria-pressed={viewMode === 'list'} onClick={() => setViewMode('list')}><List size={18} aria-hidden="true" />Lista</Button></div>}><SearchField label="Filtrar nombres de esta página" value={filter} onChange={event => setFilter(event.target.value)} /></PageToolbar>}
+    toolbar={section === 'team' && <PageToolbar actions={<div className="segmented-control" role="group" aria-label="Vista de personal"><Button variant="quiet" aria-pressed={viewMode === 'cards'} onClick={() => setViewMode('cards')}><LayoutGrid size={18} aria-hidden="true" />Tarjetas</Button><Button variant="quiet" aria-pressed={viewMode === 'list'} onClick={() => setViewMode('list')}><List size={18} aria-hidden="true" />Lista</Button></div>}><SmartSearch label="Filtrar nombres de esta página" placeholder="Nombre del integrante" onClear={() => setFilter('')} value={filter} onChange={event => setFilter(event.target.value)} /></PageToolbar>}
     footer={section === 'team' && <PageControls offset={offset} count={employees.isError ? undefined : employees.data?.length} busy={employees.isFetching || write.busy || Boolean(write.pending)} change={page} />}>
       <EmployeeInvitationsPanel active={section === 'invitations'} createOpen={invitationOpen} onCreateClose={() => setInvitationOpen(false)} onCreateOpen={() => { setSection('invitations'); setInvitationOpen(true) }} />
       {w.session.preauthorizedEmployeeInvitations && <GmailDesignationsPanel active={section === 'gmail'} onOpen={() => setSection('gmail')} branches={complete ? branches.data : []} />}

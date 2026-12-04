@@ -72,7 +72,12 @@
   --data-cell-inline: clamp(0.625rem, 1.5vw, 1rem);
   --data-cell-block: 0.75rem;
   --data-cell-compact: 0.5rem;
-  --section-inset: clamp(0.75rem, 2vw, 1.125rem);
+  --directory-readable-width: 28rem;
+  --related-gap: var(--space-2);
+  --control-gap: var(--space-3);
+  --section-inset: var(--space-4);
+  --surface-gap: var(--space-4);
+  --section-gap: var(--space-6);
   --content-width: 94rem;
   --page-gutter: clamp(0.75rem, 2vw, 1.75rem);
   --dialog-padding: clamp(0.75rem, 2.5vw, 1.25rem);

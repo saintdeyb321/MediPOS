@@ -85,8 +85,7 @@ async function begin(fake: ReturnType<typeof operationServer>) {
   return screen.findByRole('region', { name: 'Productos y lotes' })
 }
 async function pickProduct(region = screen) {
-  fireEvent.change(region.getByRole('textbox', { name: 'Buscar producto por nombre, ingrediente o código' }), { target: { value: 'ingrediente' } })
-  fireEvent.click(region.getByRole('button', { name: 'Buscar productos' }))
+  fireEvent.change(region.getByRole('searchbox', { name: 'Buscar producto por nombre, ingrediente o código' }), { target: { value: 'ingrediente' } })
   fireEvent.click(await screen.findByRole('button', { name: 'Consultar Producto sintético unitario' }))
   fireEvent.click(await screen.findByRole('button', { name: 'Usar producto consultado' }))
 }
@@ -234,7 +233,7 @@ it('recovers the original creation after a lost response and reload, even with a
 it('preserves manual verification for a legacy unkeyed marker without using an older purchase as proof', async () => {
   const fake = operationServer(); fake.state.purchases = [{ ...purchase, id: id(99), documentReference: 'REF-UNIT', status: 'confirmed', confirmedAt: time, confirmedByActorId: id(1) }]
   mountOperation(fake, <PurchasesPage />, '?receiptPending=create')
-  fireEvent.change(screen.getByRole('textbox', { name: 'Referencia de la recepción a consultar' }), { target: { value: 'REF-UNIT' } }); fireEvent.click(screen.getByRole('button', { name: 'Buscar referencia' }))
+  fireEvent.change(screen.getByRole('searchbox', { name: 'Referencia de la recepción a consultar' }), { target: { value: 'REF-UNIT' } })
   fireEvent.click(await screen.findByRole('button', { name: 'Consultar recepción de ' + time }))
   await screen.findByRole('heading', { name: 'MERCADERÍA REGISTRADA' })
   expect(screen.getByTestId('location').textContent).toContain('receiptPending=create'); expect(screen.queryByRole('button', { name: 'Nueva recepción' })).not.toBeInTheDocument(); expect(fake.writes()).toHaveLength(0)
@@ -364,11 +363,11 @@ it('keeps the chosen directory query and unsaved receipt fields when returning t
   fireEvent.change(reference, { target: { value: 'REF-LOCAL' } })
   fireEvent.click(screen.getByRole('button', { name: 'Volver a compras' }))
   expect(screen.queryByRole('form', { name: 'Nueva recepción' })).not.toBeInTheDocument()
-  fireEvent.change(screen.getByRole('textbox', { name: 'Referencia de la recepción a consultar' }), { target: { value: 'REF-BÚSQUEDA' } })
+  fireEvent.change(screen.getByRole('searchbox', { name: 'Referencia de la recepción a consultar' }), { target: { value: 'REF-BÚSQUEDA' } })
   fireEvent.click(screen.getByRole('button', { name: 'Retomar recepción' }))
   expect(screen.getByRole('textbox', { name: 'Referencia del comprobante (opcional)' })).toHaveValue('REF-LOCAL')
   fireEvent.click(screen.getByRole('button', { name: 'Volver a compras' }))
-  expect(screen.getByRole('textbox', { name: 'Referencia de la recepción a consultar' })).toHaveValue('REF-BÚSQUEDA')
+  expect(screen.getByRole('searchbox', { name: 'Referencia de la recepción a consultar' })).toHaveValue('REF-BÚSQUEDA')
   expect(fake.writes()).toHaveLength(0)
 })
 it('cancels the initial receipt read when starting a new one so its late response cannot replace the workspace', async () => {

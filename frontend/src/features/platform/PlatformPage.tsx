@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { useSearchParams } from 'react-router'
-import { Building2, CircleUserRound, KeyRound, Layers3, ShieldCheck, UserRoundCheck } from 'lucide-react'
+import { Navigate, useSearchParams } from 'react-router'
+import { Building2, KeyRound, Layers3, ShieldCheck, UserRoundCheck } from 'lucide-react'
 import { Button } from '../../shared/ui/Button'
 import { TextField } from '../../shared/ui/TextField'
 import { Notice } from '../../shared/ui/Notice'
@@ -12,7 +12,7 @@ import type { LicenseAction, LicenseChangeInput, PlanMonths } from './api'
 import { usePlatformAdmission } from './usePlatformAdmission'
 import { categoryNameKey, usePlatformConsole } from './usePlatformConsole'
 import { NewTenantForm } from './NewTenantDialog'
-import { PlatformAccount, PlatformCategories, PlatformHome } from './PlatformAreas'
+import { PlatformCategories, PlatformHome } from './PlatformAreas'
 import { PlatformReadError } from './PlatformAdmissionError'
 import { PlatformTenantDirectory } from './PlatformTenantDirectory'
 import { PlatformTenantDetails } from './PlatformTenantDetails'
@@ -27,7 +27,6 @@ const sections = {
   owners: { title: 'Propietarios pendientes', description: 'El propietario reclama el acceso al ingresar con el Gmail designado y verificado.', icon: UserRoundCheck },
   licenses: { title: 'Licencias', description: 'Consulta vigencia, estado y cupo de sucursales.', icon: KeyRound },
   catalog: { title: 'Catálogo global', description: 'Categorías compartidas como referencia por las boticas.', icon: Layers3 },
-  account: { title: 'Mi cuenta', description: 'Tu sesión y alcance administrativo.', icon: CircleUserRound },
 } as const
 type Task = 'create' | 'category' | 'owner' | 'license'
 
@@ -89,6 +88,7 @@ function PlatformConsole({ http, userId, expiresAt, serverTime, admitted }: { ht
   const changedAddress = Boolean(ownerEmail.trim() && ownerEmail.trim().toLowerCase() !== owner?.email.toLowerCase())
   const actions = p.data && licenseActions(p.data.license.status)
   const canChange = !p.locked && actions?.[action] && (action !== 'renew' || Boolean(termMonths))
+  if (area === 'account') return <Navigate replace to={platformDestination(params, area, 'home')} />
   if (p.denied) return <Notice tone="error">La autoridad de plataforma ya no está disponible. Vuelve a ingresar o solicita su revisión.</Notice>
   return <div className="operations platform-console">
     <PageHeader title={current?.title ?? 'Plataforma'} eyebrow="" icon={current?.icon}
@@ -104,7 +104,6 @@ function PlatformConsole({ http, userId, expiresAt, serverTime, admitted }: { ht
     {inDirectory && area !== 'home' && <PlatformTenantDirectory key={area} p={p} area={area} select={p.select} />}
     {area === 'catalog' && <><PlatformCategories p={p} create={() => openTask('category')} />
       <OfficialCatalogPanel http={http} identity={userId + '/' + (expiresAt ?? '')} disabled={p.locked} categories={p.categories.data ?? []} /></>}
-    {area === 'account' && <PlatformAccount expiresAt={expiresAt} />}
     {!current && <Notice>Selecciona un área desde el menú de plataforma.</Notice>}
     <PlatformTenantDetails p={p} open={detailOpen} close={p.closeDetails} manage={manage} />
 

@@ -28,6 +28,17 @@ public sealed class PlatformOverviewConfigurationTests
     }
 
     [Fact]
+    public void ExpandedSearchCannotUseTheCommercialRuntimeWithoutTheDedicatedReader()
+    {
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["ConnectionStrings:MediPosDatabase"] = Runtime,
+            ["PlatformApi:DirectorySearch"] = "true",
+        }).Build();
+        Assert.Throws<InvalidOperationException>(() => new ServiceCollection().AddInfrastructure(config));
+    }
+
+    [Fact]
     public void DedicatedTlsPrincipalAndDisabledDefaultCanBeComposedWithoutOpeningADatabase()
     {
         var restricted = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>

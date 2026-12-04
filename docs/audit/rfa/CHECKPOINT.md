@@ -2,13 +2,32 @@
 
 ## Ejecución activa
 
+- **RUN-68 · BLUE_STUDIO_UX_GLOBAL_CANDIDATO** sobre f7b8a28. [Evidencia](VALIDATION.md#run-68--blue-studio-ux-global-y-digemid). Cambios locales RUN-67 y PF1 preservados.
+- A–D/F: composición, búsqueda, datos, métricas y cuenta compartidos. Build/lint, 212 casos Vitest focalizados (con revalidaciones), 7 unitarias de configuración, build de integración y PostgreSQL 18.4 desechable PASS. Chromium sintético final 133 vistas y controles en escritorio/tablet/móvil PASS. La tabla de licencias móvil permite desplazar hasta la acción con el teclado.
+- DEV sirve index-zQGskZrX.js, index/JS/CSS/SW verificados por HTTPS. Readiness 200, plataforma anónima 401, PID 24204. Se conservaron backend, esquema 49 y datos del estado verificado en RUN-67.
+- Siguiente: el operador revisa la galería y localhost:7243/plataforma. Búsqueda SaaS ampliada pendiente de credencial dedicada TLS y habilitación explícita del backend; el recorrido Google y el hardware POS quedan para aceptación.
+- DIGEMID: falta una exportación oficial concreta con fecha, versión, SHA-256 y condiciones verificables de reutilización, así como roles separados de carga, curación y publicación. Con ese insumo fijar el manifiesto PF1, normalizar y probar publicación y selección en un destino aislado antes de considerar DEV. Publicación real NOT_RUN. Producción NO-GO.
+
+
+## Referencias anteriores
+
+### RUN-67 · Reset y actualización DEV
+
+- RUN-67 sobre f7b8a28c117c8be87a26c069484178df0638c6ef, ci/postgres-diagnostics-8bc6b4c. [Evidencia](VALIDATION.md#run-67--reset-y-actualización-dev).
+- **RESET_DEV_VERIFIED.** Respaldo privado completo de 39, restauración comparada con rollback PASS y ensayo del reset/upgrade PASS antes del COMMIT.
+- PostgreSQL 18.4, 49 migraciones, 67 tablas, 61 FORCE RLS, un único usuario Google verificado coincidente con la allowlist y cero filas en las demás tablas de datos. Runtime restringido por loopback.
+- Blue Studio instalado en frontend/dist. DEV https-local 7243, PID 24204 por loopback en la comprobación, HTTP 200 en readiness/React y coincidencia de JS/CSS/SW. Auth y plataforma anónimos 401.
+- Siguiente: limpiar almacenamiento PWA en el perfil DEV, iniciar sesión con Google y comprobar directorio vacío. PF1 y Blue Studio preservados. Producción NO-GO.
+
+
+### RUN-66 · Blue Studio global
+
 - RUN-66 sobre 6e1235ee306936c6402a06525bc064c0719cecc2, rama ci/postgres-diagnostics-8bc6b4c, árbol inicial limpio. [Evidencia y matriz por módulo](VALIDATION.md#run-66--blue-studio-global-y-preflight-reset-dev).
 - **BLUE_STUDIO_GLOBAL_CANDIDATO.** DataTable en 25 usos, filtros nativos compartidos, métricas compactas, cabeceras, estados, navegación y composición comercial preservadas.
 - Build TypeScript/Vite, lint y 292 Vitest focales distintos PASS. Chromium 158, 133 capturas por versión más focos y reflow emulado. Cero overflow de página y errores JS en la matriz del bundle final. Filtros de Productos sin cruce en cuatro anchos.
 - **RESET_DEV_BLOCKED.** PostgreSQL 18.4, 39 migraciones, 62 tablas y 56 FORCE RLS. El candidato espera 49. La identidad Google verificada coincide con la allowlist. 7243 sin listener. Sin respaldo, borrado, reinstalación del bundle ni revocación.
 - Siguiente: el operador revisa la galería local. Para DEV, definir si se autoriza actualizar a 49 o se mantiene una versión compatible con 39 antes de adaptar S4 y ensayar recuperación. PF1 preservado. Producción NO-GO.
 
-## Referencias anteriores
 
 ### RUN-65 · PF1
 

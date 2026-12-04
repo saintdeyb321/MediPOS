@@ -4,7 +4,7 @@ import { Link, Navigate, useSearchParams } from 'react-router'
 import { ApiErrorState, roleLabels } from '../access'
 import { Badge } from '../../shared/ui/Badge'
 import { Button } from '../../shared/ui/Button'
-import { SearchField } from '../../shared/ui/TextField'
+import { SmartSearch } from '../../shared/ui/TextField'
 import { Panel } from '../../shared/ui/Panel'
 import { PageHeader } from '../../shared/ui/PageHeader'
 import { EmptyState, LoadingState } from '../../shared/ui/States'
@@ -29,7 +29,7 @@ export function TenantSelection() {
     {tenants.isSuccess && !rows.length && <Panel><EmptyState title="Aún no tienes una botica asignada"
       description="Usa la cuenta de Google que recibió la invitación o solicita acceso al responsable de la botica."
       icon={<Store />} /></Panel>}
-    {rows.length >= 5 && <SearchField label="Filtrar boticas mostradas" value={filter} onChange={event => setFilter(event.target.value)} />}
+    {rows.length >= 5 && <SmartSearch label="Filtrar boticas mostradas" placeholder="Nombre de botica" onClear={() => setFilter('')} value={filter} onChange={event => setFilter(event.target.value)} />}
     {rows.length > 0 && !visible.length && <p>No hay coincidencias entre las boticas mostradas.</p>}
     {visible.length > 0 && <div className="selection-grid">
       {visible.map(tenant => <Link key={tenant.tenantId} className="selection-card" aria-label={`Entrar a ${tenant.tradingName} como ${roleLabels[tenant.role]}`} to={`/boticas/${tenant.tenantId}/sucursales`}>

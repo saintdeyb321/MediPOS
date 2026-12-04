@@ -75,7 +75,7 @@ function AuditWorkspace() {
           <TextField label="Hasta (Lima, exclusivo)" type="datetime-local" required value={draft.to} onChange={event => setDraft({ ...draft, to: event.target.value })} />
           <Button type="submit" disabled={!http || !validPeriod(filters) || query.isFetching}>Consultar historial</Button>
         </div>
-        <InlineHelp title="Filtrar una entidad con su identificador"><TextField label="Identificador de entidad (opcional)" value={draft.entityId} onChange={event => setDraft({ ...draft, entityId: event.target.value })} /></InlineHelp>
+        <details className="advanced-fields"><summary>Filtrar una entidad con su identificador</summary><TextField label="Identificador de entidad (opcional)" value={draft.entityId} onChange={event => setDraft({ ...draft, entityId: event.target.value })} /></details>
         {!validPeriod(filters) && <p>Indica un intervalo en Lima mayor que cero y de hasta 31 días.</p>}
       </form>
     } footer={<PageControls offset={applied.offset} count={query.isError ? undefined : rows?.length} busy={query.isFetching} change={offset => { setSelected(null); setApplied({ ...applied, offset }) }} />}>

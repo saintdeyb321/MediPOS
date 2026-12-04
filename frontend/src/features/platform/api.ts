@@ -49,6 +49,7 @@ export function platformApi(http: HttpClient) {
       if (!after && !search) query.set('overview', 'true')
       const parsePage = object({ items: array(summary), nextAfterTenantId: nullable(uuid), evaluatedAt: optionalDate,
         totalTenants: value => value === undefined ? null : uint(value),
+        expandedSearch: value => value === undefined ? false : boolean(value),
         overview: value => value === undefined ? null : nullable(globalOverview)(value) })
       const result = parsePage(await http.request('/platform/tenants?' + query, { signal, exactNumbers: true }))
       if (result.items.length > 20) throw new ApiError(0, 'client.unexpected_response'); return result

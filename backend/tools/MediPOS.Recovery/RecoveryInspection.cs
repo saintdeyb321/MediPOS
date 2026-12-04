@@ -141,10 +141,15 @@ public static class RecoveryInspection
         await RecoveryDatabaseGuard.RequireAsync(connection, """
             SELECT NOT EXISTS (
                 SELECT 1 FROM pg_proc p JOIN pg_roles r ON r.oid=p.proowner
-                WHERE p.oid=to_regprocedure('public.platform_global_overview(timestamptz,text[])') AND
-                    (r.rolname<>'medipos_platform_overview' OR r.rolcanlogin OR r.rolsuper OR r.rolbypassrls OR
+                JOIN (VALUES (to_regprocedure('public.platform_global_overview(timestamptz,text[])'), 'medipos_platform_overview'),
+                    (to_regprocedure('public.platform_directory_search(text,text,timestamptz,text[],uuid,integer)'), 'medipos_platform_directory'))
+                    AS expected(function_oid, owner) ON expected.function_oid=p.oid
+                WHERE (r.rolname<>expected.owner OR r.rolcanlogin OR r.rolsuper OR r.rolbypassrls OR
                      r.rolcreatedb OR r.rolcreaterole OR r.rolreplication OR NOT p.prosecdef OR
                      NOT coalesce(p.proconfig @> ARRAY['row_security=on'], false) OR
+                     (expected.owner='medipos_platform_directory' AND
+                        (r.rolinherit OR NOT coalesce(p.proconfig @> ARRAY['search_path=pg_catalog, pg_temp'], false) OR
+                         EXISTS (SELECT 1 FROM pg_auth_members m WHERE m.member=r.oid OR m.roleid=r.oid))) OR
                      NOT EXISTS (SELECT 1 FROM pg_roles reader WHERE reader.rolname='medipos_platform_overview_reader'
                        AND NOT (reader.rolsuper OR reader.rolbypassrls OR reader.rolcreatedb OR reader.rolcreaterole OR reader.rolreplication)
                        AND NOT EXISTS (SELECT 1 FROM pg_auth_members m WHERE m.member=reader.oid)

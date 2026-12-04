@@ -19,7 +19,7 @@ async function request() {
   fireEvent.click(screen.getByRole('button', { name: 'Nueva transferencia' }))
   await waitFor(() => expect(screen.getByRole('combobox', { name: 'Sucursal origen' })).toBeEnabled())
   fireEvent.change(screen.getByRole('combobox', { name: 'Sucursal origen' }), { target: { value: other.id } })
-  fireEvent.change(screen.getByRole('textbox', { name: /Buscar producto por nombre/ }), { target: { value: 'sintético' } }); fireEvent.click(screen.getByRole('button', { name: 'Buscar productos' }))
+  fireEvent.change(screen.getByRole('searchbox', { name: /Buscar producto por nombre/ }), { target: { value: 'sintético' } })
   fireEvent.click(await screen.findByRole('button', { name: 'Consultar ' + detail.product.name })); fireEvent.click(await screen.findByRole('button', { name: 'Usar producto consultado' }))
   fireEvent.change(screen.getByRole('combobox', { name: 'Presentación solicitada' }), { target: { value: detail.units[0]!.id } }); fireEvent.change(screen.getByRole('textbox', { name: 'Cantidad solicitada' }), { target: { value: '2' } })
   fireEvent.click(screen.getByRole('button', { name: 'Agregar producto a la solicitud' }))

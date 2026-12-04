@@ -156,7 +156,8 @@ public static class DependencyInjection
             services.AddHostedService<ExpirationAlertsScheduler>();
         services.AddScoped<ITenancyLicensingStore, TenancyLicensingStore>();
         services.AddSingleton(PlatformOverviewSettings.Create(bool.TryParse(configuration["PlatformApi:GlobalOverview"], out var globalOverview) && globalOverview,
-            connectionString, configuration.GetConnectionString("PlatformOverview")));
+            connectionString, configuration.GetConnectionString("PlatformOverview"),
+            bool.TryParse(configuration["PlatformApi:DirectorySearch"], out var directorySearch) && directorySearch));
         services.AddScoped<IPlatformDirectoryReader, PlatformDirectoryReader>();
         services.AddScoped<ITenantStructureSnapshotReader, TenantStructureSnapshotReader>();
         services.AddScoped<TenantStructureExport>();

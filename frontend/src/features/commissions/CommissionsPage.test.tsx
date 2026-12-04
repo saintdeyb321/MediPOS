@@ -6,7 +6,7 @@ import { commissionServer, detail, id, mountTransfers, rule, workspace } from '.
 async function enable() { const toggle = await screen.findByRole('button', { name: 'Cambiar habilitación' }); await waitFor(() => expect(toggle).toBeEnabled()); fireEvent.click(toggle); const button = await screen.findByRole('button', { name: 'Confirmar habilitación de comisiones' }); await waitFor(() => expect(button).toBeEnabled()); fireEvent.click(button); fireEvent.click(button) }
 async function saveRule() {
   fireEvent.click(screen.getByRole('button', { name: 'Nueva regla' }))
-  const area = within(screen.getByRole('region', { name: 'Nueva regla de comisión' })); fireEvent.change(area.getByRole('textbox', { name: /Buscar producto/ }), { target: { value: 'sintético' } }); fireEvent.click(area.getByRole('button', { name: 'Buscar productos' }))
+  const area = within(screen.getByRole('region', { name: 'Nueva regla de comisión' })); fireEvent.change(area.getByRole('searchbox', { name: /Buscar producto/ }), { target: { value: 'sintético' } })
   fireEvent.click(await area.findByRole('button', { name: 'Consultar ' + detail.product.name })); fireEvent.click(await area.findByRole('button', { name: 'Usar producto consultado' }))
   fireEvent.change(area.getByRole('textbox', { name: 'Comisión fija PEN por unidad base' }), { target: { value: '1.0001' } }); fireEvent.click(area.getAllByText('Entrada UTC avanzada y precisión exacta')[0]!); fireEvent.change(area.getByRole('textbox', { name: 'Vigente desde: instante UTC exacto' }), { target: { value: rule.validFrom } })
   const button = area.getByRole('button', { name: 'Confirmar nueva regla de comisión' }); fireEvent.click(button); fireEvent.click(button)

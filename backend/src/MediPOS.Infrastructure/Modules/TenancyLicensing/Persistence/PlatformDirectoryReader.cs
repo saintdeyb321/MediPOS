@@ -23,33 +23,74 @@ internal sealed class PlatformDirectoryReader(MediPosDbContext context, IService
         var metrics = overview && settings.Enabled
             ? await OverviewAsync(now, token).ConfigureAwait(false) : null;
         int? total = overview && metrics is null ? await directory.CountAsync(token).ConfigureAwait(false) : null;
-        if (search is not null)
+        List<PlatformTenantSummary> rows;
+        if (search is not null && settings.DirectorySearch)
+            rows = await ExpandedSearchAsync(afterTenantId, limit, search, now, token).ConfigureAwait(false);
+        else
         {
-            var pattern = "%" + search.Replace("!", "!!", StringComparison.Ordinal)
-                .Replace("%", "!%", StringComparison.Ordinal).Replace("_", "!_", StringComparison.Ordinal) + "%";
-            directory = directory.Where(tenant => EF.Functions.ILike(tenant.TradingName, pattern, "!"));
+            if (search is not null)
+            {
+                var pattern = SearchPattern(search);
+                directory = directory.Where(tenant => EF.Functions.ILike(tenant.TradingName, pattern, "!"));
+            }
+            rows = await directory.Where(t => !afterTenantId.HasValue || t.Id.CompareTo(afterTenantId.Value) > 0)
+                .OrderBy(t => t.Id).Take(limit + 1).Select(t => new PlatformTenantSummary(t.Id, t.TradingName, t.CreatedAt))
+                .ToListAsync(token).ConfigureAwait(false);
         }
-        var rows = await directory.Where(t => !afterTenantId.HasValue || t.Id.CompareTo(afterTenantId.Value) > 0)
-            .OrderBy(t => t.Id).Take(limit + 1).Select(t => new PlatformTenantSummary(t.Id, t.TradingName, t.CreatedAt))
-            .ToListAsync(token).ConfigureAwait(false);
         var page = new List<PlatformTenantSummary>();
         foreach (var row in rows.Take(limit))
         {
             page.Add(row with { Administration = await AdministrationAsync(row.TenantId, actor, now, token).ConfigureAwait(false) });
         }
-        return new(page, rows.Count > limit ? rows[limit - 1].TenantId : null, now, total, metrics);
+        return new(page, rows.Count > limit ? rows[limit - 1].TenantId : null, now, total, metrics, settings.DirectorySearch);
     }
+
+    private static string SearchPattern(string value) => "%" + value.Replace("!", "!!", StringComparison.Ordinal)
+        .Replace("%", "!%", StringComparison.Ordinal).Replace("_", "!_", StringComparison.Ordinal) + "%";
+
+    private static string? StatusFilter(string search) => search.ToUpperInvariant() switch
+    {
+        "TRIAL" or "PRUEBA" or "PRUEBA GRATUITA" => "trial",
+        "ACTIVA" or "ACTIVE" => "active",
+        "GRACIA" or "EN GRACIA" or "GRACE" => "grace",
+        "SUSPENDIDA" or "SUSPENDED" => "suspended",
+        "CANCELADA" or "CANCELLED" => "cancelled",
+        "VENCIDA" or "EXPIRED" => "expired",
+        "VIGENTE" or "CURRENT" => "current",
+        "PURGE_PENDING" or "RETIRO PENDIENTE" => "purge_pending",
+        "PURGED" or "RETIRADA" => "purged",
+        _ => null
+    };
+
+    private async Task<List<PlatformTenantSummary>> ExpandedSearchAsync(Guid? after, int limit, string search, DateTimeOffset now, CancellationToken token)
+    {
+        await using var connection = new NpgsqlConnection(settings.ConnectionString);
+        await connection.OpenAsync(token).ConfigureAwait(false);
+        await using var command = new NpgsqlCommand("SELECT * FROM public.platform_directory_search(@pattern, @status, @at, @operational, @after, @limit)", connection);
+        command.Parameters.AddWithValue("pattern", SearchPattern(search));
+        command.Parameters.AddWithValue("status", NpgsqlTypes.NpgsqlDbType.Text, (object?)StatusFilter(search) ?? DBNull.Value);
+        command.Parameters.AddWithValue("at", now);
+        command.Parameters.AddWithValue("operational", OperationalStatuses(now));
+        command.Parameters.AddWithValue("after", NpgsqlTypes.NpgsqlDbType.Uuid, (object?)after ?? DBNull.Value);
+        command.Parameters.AddWithValue("limit", limit);
+        await using var reader = await command.ExecuteReaderAsync(token).ConfigureAwait(false);
+        var rows = new List<PlatformTenantSummary>();
+        while (await reader.ReadAsync(token).ConfigureAwait(false))
+            rows.Add(new(reader.GetGuid(0), reader.GetString(1), reader.GetFieldValue<DateTimeOffset>(2)));
+        return rows;
+    }
+
+    private static string[] OperationalStatuses(DateTimeOffset now) => Enum.GetValues<LicenseStatus>()
+        .Where(status => License.ValidityAt(status, now, now.AddTicks(1), now) == LicenseValidity.Current)
+        .Select(Configurations.LicenseCodes.StatusToCode).ToArray();
 
     private async Task<PlatformOverview> OverviewAsync(DateTimeOffset now, CancellationToken token)
     {
-        var operational = Enum.GetValues<LicenseStatus>()
-            .Where(status => License.ValidityAt(status, now, now.AddTicks(1), now) == LicenseValidity.Current)
-            .Select(Configurations.LicenseCodes.StatusToCode).ToArray();
         await using var connection = new NpgsqlConnection(settings.ConnectionString);
         await connection.OpenAsync(token).ConfigureAwait(false);
         await using var command = new NpgsqlCommand("SELECT * FROM public.platform_global_overview(@at, @operational)", connection);
         command.Parameters.AddWithValue("at", now);
-        command.Parameters.AddWithValue("operational", operational);
+        command.Parameters.AddWithValue("operational", OperationalStatuses(now));
         await using var reader = await command.ExecuteReaderAsync(token).ConfigureAwait(false);
         if (!await reader.ReadAsync(token).ConfigureAwait(false))
             throw new InvalidOperationException("Platform aggregate database identity rejected.");
@@ -119,13 +160,22 @@ internal sealed class PlatformDirectoryReader(MediPosDbContext context, IService
 
 internal sealed class PlatformOverviewSettings
 {
-    private PlatformOverviewSettings(string? connectionString) => ConnectionString = connectionString;
+    private PlatformOverviewSettings(string? connectionString, bool directorySearch = false)
+    {
+        ConnectionString = connectionString;
+        DirectorySearch = directorySearch;
+    }
     internal string? ConnectionString { get; }
+    internal bool DirectorySearch { get; }
     internal bool Enabled => ConnectionString is not null;
 
-    internal static PlatformOverviewSettings Create(bool enabled, string runtime, string? configured)
+    internal static PlatformOverviewSettings Create(bool enabled, string runtime, string? configured, bool directorySearch = false)
     {
-        if (!enabled) return new(null);
+        if (!enabled)
+        {
+            if (directorySearch) throw new InvalidOperationException("Expanded directory requires the dedicated platform reader.");
+            return new(null);
+        }
         try
         {
             var operational = new NpgsqlConnectionStringBuilder(runtime);
@@ -134,7 +184,7 @@ internal sealed class PlatformOverviewSettings
                 operational.Username != reader.Username && reader.SslMode == SslMode.VerifyFull &&
                 !string.IsNullOrEmpty(reader.Host) && !string.IsNullOrEmpty(reader.Database) &&
                 reader.Host == operational.Host && reader.Port == operational.Port && reader.Database == operational.Database)
-                return new(reader.ConnectionString);
+                return new(reader.ConnectionString, directorySearch);
         }
         catch (ArgumentException) { /* Never relay connection string parse details. */ }
         throw new InvalidOperationException("Global overview requires its dedicated reader on the same PostgreSQL target with TLS verify-full.");

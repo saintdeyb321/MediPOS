@@ -12,7 +12,6 @@ import { BadgePercent } from 'lucide-react'
 import { DataSection } from '../../shared/ui/DataSection'
 import { FilterBar } from '../../shared/ui/PageToolbar'
 import { PageHeader } from '../../shared/ui/PageHeader'
-import { InlineHelp } from '../../shared/ui/FormLayout'
 import { PageControls } from '../../shared/ui/PageControls'
 import { Notice } from '../../shared/ui/Notice'
 import { Badge } from '../../shared/ui/Badge'
@@ -54,7 +53,7 @@ function CommissionsWorkspace() {
       {write.pending === 'deactivate' && <p>Una desactivación incierta solo se concilia al observar inactiva la misma revisión original; no basta otra regla ni una lectura todavía activa.</p>}
     </div></Panel>}
     <DataSection className="commission-directory"
-      toolbar={<FilterBar label="Reglas y revisiones"><InlineHelp title="Filtrar reglas por producto"><ProductLookup disabled={write.locked} onSelect={value => { setProduct(value.product.id); setProductName(value.product.name); setOffset(0) }} /></InlineHelp>{product && <Button variant="quiet" disabled={write.locked} onClick={() => { setProduct(''); setProductName(''); setOffset(0) }}>Quitar filtro de reglas · {productName}</Button>}<label><input type="checkbox" checked={inactive} disabled={write.locked} onChange={event => { setInactive(event.target.checked); setOffset(0) }} /> Incluir reglas inactivas e historial</label>
+      toolbar={<FilterBar label="Reglas y revisiones"><ProductLookup disabled={write.locked} onSelect={value => { setProduct(value.product.id); setProductName(value.product.name); setOffset(0) }} />{product && <Button variant="quiet" disabled={write.locked} onClick={() => { setProduct(''); setProductName(''); setOffset(0) }}>Quitar filtro de reglas · {productName}</Button>}<label><input type="checkbox" checked={inactive} disabled={write.locked} onChange={event => { setInactive(event.target.checked); setOffset(0) }} /> Incluir reglas inactivas e historial</label>
         <Button disabled={write.locked || !api} onClick={() => { setDirty(false); setRuleHidden(false); setRuleOpen(true) }}>Nueva regla</Button>
       </FilterBar>}
       footer={<PageControls offset={offset} count={rules.isError ? undefined : rules.data?.length} busy={write.busy || rules.isFetching} change={setOffset} />}>

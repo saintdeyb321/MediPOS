@@ -1,6 +1,7 @@
 import { EditLocalProduct } from './EditLocalProduct'
 import { DataTable } from '../../shared/ui/DataTable'
 import { useState } from 'react'
+import { useDebouncedCommit } from '../../shared/ui/useDebouncedCommit'
 import { PageControls } from '../../shared/ui/PageControls'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router'
@@ -13,7 +14,7 @@ import { Button } from '../../shared/ui/Button'
 import { Panel } from '../../shared/ui/Panel'
 import { Notice } from '../../shared/ui/Notice'
 import { PageHeader } from '../../shared/ui/PageHeader'
-import { SearchField, TextField } from '../../shared/ui/TextField'
+import { SmartSearch, TextField } from '../../shared/ui/TextField'
 import { Drawer, Modal } from '../../shared/ui/Modal'
 import '../../shared/styles/operations.css'
 import { ActionMenu } from '../../shared/ui/ActionMenu'
@@ -66,7 +67,7 @@ function CatalogWorkspace() {
   const filterInput = draft?.base === filterKey ? draft.filters : filters
   function setFilterInput(next: CatalogProductFilters) { setDraft({ base: filterKey, filters: next }) }
 
-  function updateDirectory(changes: Record<string, string | null>) {
+  function updateDirectory(changes: Record<string, string | null>, replace = false) {
     setParams(current => {
       const next = new URLSearchParams(current)
       for (const [name, value] of Object.entries(changes)) {
@@ -74,14 +75,14 @@ function CatalogWorkspace() {
         else next.delete(name)
       }
       return next
-    }, { replace: Boolean(write.pending) })
+    }, { replace: replace || Boolean(write.pending) })
   }
   function setMode(next: 'products' | 'global') {
     if (next !== mode) updateDirectory({ catalogo: next === 'global' ? 'global' : null })
   }
   function applyFilters(value: CatalogProductFilters) {
     setDraft(undefined)
-    updateDirectory({ q: value.text.trim(), categoria: value.categoryId, estado: value.status === 'all' ? null : value.status, catalogPage: null })
+    updateDirectory({ q: value.text.trim(), categoria: value.categoryId, estado: value.status === 'all' ? null : value.status, catalogPage: null }, true)
   }
   const directorySearch = new URLSearchParams()
   for (const key of ['q', 'categoria', 'estado', 'catalogPage']) {
@@ -101,9 +102,11 @@ function CatalogWorkspace() {
   const globals = useQuery({ queryKey: key('catalog-global', globalOffset), queryFn: ({ signal }) => api().global(w, globalOffset, pageSize, signal), enabled: Boolean(http && mode === 'global'), retry: false, staleTime: 0 })
   const detail = useQuery({ queryKey: key('catalog-detail', selected), queryFn: ({ signal }) => api().detail(w, selected, signal), enabled: Boolean(http && selected && detailOpen), retry: false, staleTime: 0 })
   const categoryName = (id: string) => categories.data?.find(row => row.id === id)?.name ?? 'No disponible en las categorías consultables'
-  const visibleProducts = products.data
   const filtered = Boolean(filters.text || filters.categoryId || filters.status !== 'all')
-  const editedFilters = filterInput.text.trim() !== filters.text || filterInput.categoryId !== filters.categoryId || filterInput.status !== filters.status
+  const draftFilterKey = JSON.stringify({ ...filterInput, text: filterInput.text.trim() })
+  const searching = draftFilterKey !== filterKey
+  const visibleProducts = searching ? undefined : products.data
+  useDebouncedCommit(draftFilterKey, filterKey, () => applyFilters(filterInput), Boolean(http) && mode === 'products' && !write.pending)
   function clearFilters() { applyFilters({ text: '', categoryId: '', status: 'all' }) }
   function openDetail(id: string) { setReviewed(false); setSelected(id); setDetailOpen(true) }
   function closeCreate() { setCreateOpen(false); setDirty(false); setGlobal(null); setFormEpoch(value => value + 1) }
@@ -157,18 +160,17 @@ function CatalogWorkspace() {
       toolbar={mode === 'products' && <PageToolbar>
         <form className="catalog-filters" aria-label="Filtros de mis productos" onSubmit={event => {
           event.preventDefault()
-          if (editedFilters) applyFilters(filterInput)
+          if (draftFilterKey !== filterKey) applyFilters(filterInput)
         }}>
-          <SearchField label="Buscar en mis productos" placeholder="Nombre, código, marca o ingrediente" maxLength={128} value={filterInput.text} onChange={event => setFilterInput({ ...filterInput, text: event.target.value })} />
+          <SmartSearch onClear={() => setFilterInput({ ...filterInput, text: '' })} label="Buscar en mis productos" placeholder="Nombre, código, marca o ingrediente" maxLength={128} value={filterInput.text} onChange={event => setFilterInput({ ...filterInput, text: event.target.value })} />
           <label>Categoría<select value={filterInput.categoryId} onChange={event => setFilterInput({ ...filterInput, categoryId: event.target.value })}><option value="">Todas</option>{!categories.isError && categories.data?.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}</select></label>
           <label>Estado<select value={filterInput.status} onChange={event => setFilterInput({ ...filterInput, status: event.target.value as CatalogProductFilters['status'] })}><option value="all">Todos</option><option value="active">Activos</option><option value="inactive">Inactivos</option></select></label>
-          <Button type="submit" variant="secondary" disabled={!http || !editedFilters}>Aplicar filtros</Button>
           {filtered && <Button variant="quiet" onClick={clearFilters}>Limpiar filtros</Button>}
         </form>
       </PageToolbar>}
       footer={mode === 'global'
         ? <PageControls size={pageSize} offset={globalOffset} change={value => updateDirectory({ globalPage: value ? String(value) : null })} count={globals.isError ? undefined : globals.data?.length} busy={globals.isFetching} />
-        : mode === 'products' && <PageControls size={pageSize} offset={offset} change={value => updateDirectory({ catalogPage: value ? String(value) : null })} count={products.isError ? undefined : products.data?.length} busy={products.isFetching} />}>
+        : mode === 'products' && !searching && <PageControls size={pageSize} offset={offset} change={value => updateDirectory({ catalogPage: value ? String(value) : null })} count={products.isError ? undefined : products.data?.length} busy={products.isFetching} />}>
     {mode === 'global' && <>
       {globals.isPending && <p role="status">Consultando catálogo global…</p>}
       {globals.isError && <ApiErrorState error={globals.error} title="No pudimos consultar el catálogo global" retry={() => void globals.refetch()} />}
@@ -179,8 +181,8 @@ function CatalogWorkspace() {
         </DataTable>}</>}
     </>}
     {mode === 'products' && <>
-      {products.isPending && <p role="status">Consultando productos…</p>}
-      {products.isError && <ApiErrorState error={products.error} title="No pudimos consultar los productos" retry={() => void products.refetch()} />}
+      {(searching || products.isPending) && <p role="status">Consultando productos…</p>}
+      {!searching && products.isError && <ApiErrorState error={products.error} title="No pudimos consultar los productos" retry={() => void products.refetch()} />}
       {visibleProducts && !products.isError && <>{!visibleProducts.length ? <EmptyState
         title={offset > 0 ? 'No hay productos en esta página' : filtered ? 'Sin coincidencias en mis productos' : 'Sin productos'}
         description={offset > 0 ? 'Vuelve a la página anterior.' : filtered ? 'Ajusta los filtros para buscar de nuevo.' : 'Crea un producto o añade una referencia del catálogo global.'}

@@ -64,7 +64,10 @@ if($migrations.Count -ne 39 -or $migrations[-1] -cne '20261030041215_AddInitialO
 $inspection=Join-Path $PSScriptRoot 'MediPOS.Recovery\RecoveryInspection.cs'
 $match=[regex]::Match([IO.File]::ReadAllText($inspection),'(?s)private const string SchemaSql = """\s*(.*?)\s*""";')
 if(-not $match.Success){throw 'Existing recovery schema inventory cannot be reused'}
-$schemaSql=$match.Groups[1].Value
+# Deparse equivalent Boolean grouping consistently after pg_dump re-parses expressions.
+$schemaSql=$match.Groups[1].Value.Replace('pg_get_constraintdef(k.oid)','pg_get_constraintdef(k.oid,true)')
+$schemaSql=$schemaSql.Replace('pg_get_expr(p.polqual,p.polrelid)','pg_get_expr(p.polqual,p.polrelid,true)')
+$schemaSql=$schemaSql.Replace('pg_get_expr(p.polwithcheck,p.polrelid)','pg_get_expr(p.polwithcheck,p.polrelid,true)')
 if($SelfTest){
     $sample=@('; dbname: medipos_dev');$n=1
     foreach($table in $all){$sample+=($n.ToString()+'; 0 1 TABLE DATA public '+$table+' postgres');$n++}

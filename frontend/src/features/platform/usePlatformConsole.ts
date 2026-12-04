@@ -28,8 +28,13 @@ export function usePlatformConsole(http: HttpClient, userId: string, sessionExpi
   useEffect(() => { latest.current = params }, [params])
 
   const tenantId = params.get('tenant') ?? ''
-  const after = area === 'home' ? undefined : params.get('after-' + area) ?? params.get('after') ?? undefined
-  const search = area === 'home' ? undefined : params.get('q-' + area) ?? undefined
+  // Keep search terms out of browser history. Updating the term and cursor
+  // together avoids querying new results from the previous pagination boundary.
+  const [searchByArea, setSearchByArea] = useState<Record<string, { term: string; after?: string }>>({})
+  const localSearch = searchByArea[area]
+  const urlCursor = params.get('after-' + area) ?? params.get('after') ?? undefined
+  const after = area === 'home' ? undefined : localSearch ? localSearch.after : urlCursor
+  const search = area === 'home' ? undefined : (localSearch?.term ?? params.get('q-' + area)) || undefined
   const pending = params.get('platformPending')
   const creationKey = params.get('creationKey')
   const categoryPending = params.get('categoryPending')
@@ -44,6 +49,7 @@ export function usePlatformConsole(http: HttpClient, userId: string, sessionExpi
   const canRead = admitted && !authorityLost
   const directory = ['home', 'businesses', 'owners', 'licenses'].includes(area)
   const list = useQuery({ ...queryOptions, queryKey: [...listKey, after, search], queryFn: ({ signal }) => api.tenants(after, signal, search), enabled: canRead && directory })
+  const expandedSearch = canRead && (list.data?.expandedSearch ?? client.getQueryData<Page>([...listKey, undefined, undefined])?.expandedSearch ?? false)
   const detail = useQuery({ ...queryOptions, queryKey: detailKey, queryFn: ({ signal }) => api.tenant(tenantId, signal), enabled: canRead && showDetail && isUuid(tenantId) })
   const initialOwner = useQuery({ ...queryOptions, queryKey: ownerKey, queryFn: ({ signal }) => api.initialOwner(tenantId, signal), enabled: canRead && showOwner && detail.isSuccess && isUuid(tenantId) })
   const categories = useQuery({ ...queryOptions, queryKey: categoryKey, queryFn: ({ signal }) => api.categories(signal), enabled: canRead && area === 'catalog' && !categoryPending })
@@ -262,9 +268,11 @@ export function usePlatformConsole(http: HttpClient, userId: string, sessionExpi
 
   useNavigationProtection({ busy, pending: hasPending })
   return { list, detail, initialOwner, changeOwner, data, tenantId, after, busy, locked, error, notice, failedAt, cooldown, pending, creationKey, denied, admitted, reconciliationRead, refresh,
-    search,
+    search, expandedSearch,
     searchDirectory: (value: string) => {
-      if (admitted && !busy && !denied) mark({ ['q-' + area]: value.trim(), ['after-' + area]: null, after: null })
+      if (!admitted || busy || denied) return
+      setSearchByArea(current => ({ ...current, [area]: { term: value.trim() } }))
+      if (urlCursor || latest.current.has('q-' + area)) mark({ ['q-' + area]: null, ['after-' + area]: null, after: null })
     },
     pendingLicense, categories, categoriesRead, categoryPending, readCategories, createCategory,
     acknowledgeCategory: () => {
@@ -283,7 +291,9 @@ export function usePlatformConsole(http: HttpClient, userId: string, sessionExpi
       mark(hasPending ? { ficha: 'oculta' } : { tenant: null, ficha: null })
     },
     page: (id: string | null) => {
-      if (!busy && !denied) mark({ ['after-' + area]: id, after: null })
+      if (busy || denied) return
+      if (localSearch) setSearchByArea(current => ({ ...current, [area]: { term: localSearch.term, after: id ?? undefined } }))
+      else mark({ ['after-' + area]: id, after: null })
     },
     create, reconcileCreation, change,
     acknowledge: () => {

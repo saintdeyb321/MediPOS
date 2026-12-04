@@ -3,7 +3,7 @@ import { Pill, Package, Plus } from 'lucide-react'
 import type { ProductMatch } from '../catalog'
 import { ApiErrorState } from '../access'
 import { Panel } from '../../shared/ui/Panel'
-import { SearchField } from '../../shared/ui/TextField'
+import { SmartSearch } from '../../shared/ui/TextField'
 import { EmptyState, LoadingState } from '../../shared/ui/States'
 import { Button } from '../../shared/ui/Button'
 import { Badge } from '../../shared/ui/Badge'
@@ -108,7 +108,7 @@ export function ProductSearchPanel({ onSelect, disabled }: { onSelect: (selectio
   }
   return (
     <Panel className="product-workspace" aria-label="Búsqueda y resultados">
-      <div className="pos-search"><SearchField id={searchId} label="Buscar producto" placeholder="Nombre, principio activo o código de barras" maxLength={128} value={input}
+      <div className="pos-search"><SmartSearch id={searchId} label="Buscar producto" placeholder="Nombre, principio activo o código de barras" maxLength={128} value={input} onClear={() => { focusAfterScan.current = ''; scanProduct.current = ''; setInput('') }}
         disabled={!connected || disabled} onChange={event => { focusAfterScan.current = ''; scanProduct.current = ''; setInput(event.target.value) }}
         onKeyDown={event => {
           if (event.key !== 'Enter' || event.nativeEvent.isComposing || !text || disabled) return

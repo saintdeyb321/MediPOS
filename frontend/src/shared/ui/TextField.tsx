@@ -1,6 +1,6 @@
 import { useId } from 'react'
 import type { InputHTMLAttributes, ReactNode, SelectHTMLAttributes } from 'react'
-import { Search } from 'lucide-react'
+import { Search, X } from 'lucide-react'
 
 export function FormField({ id, label, hint, error, children }: { id: string; label: string; hint?: string; error?: string; children: ReactNode }) {
   return (
@@ -17,9 +17,9 @@ function descriptionIds(id: string, existing: string | undefined, hint?: string,
   return [existing, hint && id + '-hint', error && id + '-error'].filter(Boolean).join(' ') || undefined
 }
 
-type TextFieldProps = Omit<InputHTMLAttributes<HTMLInputElement>, 'size'> & { label: string; hint?: string; error?: string; leading?: ReactNode }
+type TextFieldProps = Omit<InputHTMLAttributes<HTMLInputElement>, 'size'> & { label: string; hint?: string; error?: string; leading?: ReactNode; trailing?: ReactNode }
 
-export function TextField({ label, hint, error, leading, id: providedId, ...props }: TextFieldProps) {
+export function TextField({ label, hint, error, leading, trailing, id: providedId, ...props }: TextFieldProps) {
   const generatedId = useId()
   const id = providedId ?? generatedId
   const describedBy = descriptionIds(id, props['aria-describedby'], hint, error)
@@ -28,14 +28,24 @@ export function TextField({ label, hint, error, leading, id: providedId, ...prop
       <div className={`input-shell${error ? ' invalid' : ''}`}>
         {leading && <span aria-hidden="true">{leading}</span>}
         <input {...props} id={id} aria-describedby={describedBy} aria-invalid={error ? true : props['aria-invalid']} />
+        {trailing}
       </div>
     </FormField>
   )
 }
 
-export function SearchField(props: Omit<TextFieldProps, 'leading' | 'type'>) {
-  return <TextField {...props} type="search" leading={<Search size={20} />} />
+type SmartSearchProps = Omit<TextFieldProps, 'leading' | 'trailing' | 'type'> & { onClear?: () => void }
+
+export function SmartSearch({ onClear, ...props }: SmartSearchProps) {
+  return <TextField {...props} type="search" leading={<Search size={19} aria-hidden="true" />}
+    trailing={onClear && props.value && <button type="button" className="search-clear" aria-label="Limpiar búsqueda"
+      disabled={props.disabled} onClick={event => {
+        event.currentTarget.parentElement?.querySelector('input')?.focus()
+        onClear()
+      }}><X size={17} aria-hidden="true" /></button>} />
 }
+
+export const SearchField = SmartSearch
 
 type SelectFieldProps = SelectHTMLAttributes<HTMLSelectElement> & { label: string; hint?: string; error?: string }
 

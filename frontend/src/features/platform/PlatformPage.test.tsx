@@ -7,6 +7,7 @@ import { createMediPosService } from '../access'
 import { HttpClient } from '../../shared/api/http'
 import { PlatformLayout } from '../../app/layouts/PlatformLayout'
 import { PlatformPage } from './PlatformPage'
+import { remainingLicenseDays } from './presentation'
 
 // Synthetic transport only: these tests do not certify Google or PostgreSQL.
 const id = (n: number) => `019a0162-0000-7000-8000-${String(n).padStart(12, '0')}`
@@ -14,7 +15,7 @@ const time = '2026-10-17T12:00:00Z'
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } })
 type Invitation = { invitationId: string; email: string; status: 'pending' | 'claimed' | 'revoked'; createdAt: string; userId: string | null }
 function fixture() {
-  const state = { admission: 200, serverTime: undefined as string | undefined, evaluatedAt: undefined as string | undefined, totalTenants: undefined as number | undefined, overview: undefined as Record<string, number> | undefined, validity: undefined as string | undefined, categoryFailure: 0, mismatchedCategory: false, lost: false, invisible: false, reject: 0, listFailure: 0, afterReceiptListFailure: 0, detailFailure: 0, ownerReadFailure: 0, nextTenant: null as string | null, receipt: false, owner: null as string | null, invitation: null as Invitation | null, status: 'trial', expiresAt: '2026-11-16T12:00:00Z', categories: [] as { id: string; name: string; isActive: boolean; createdAt: string }[] }
+  const state = { admission: 200, serverTime: undefined as string | undefined, evaluatedAt: undefined as string | undefined, totalTenants: undefined as number | undefined, expandedSearch: undefined as boolean | undefined, overview: undefined as Record<string, number> | undefined, validity: undefined as string | undefined, categoryFailure: 0, mismatchedCategory: false, lost: false, invisible: false, reject: 0, listFailure: 0, afterReceiptListFailure: 0, detailFailure: 0, ownerReadFailure: 0, nextTenant: null as string | null, receipt: false, owner: null as string | null, invitation: null as Invitation | null, status: 'trial', expiresAt: '2026-11-16T12:00:00Z', categories: [] as { id: string; name: string; isActive: boolean; createdAt: string }[] }
   const license = () => ({ tenantId: id(2), licenseId: id(3), status: state.status, startsAt: time, expiresAt: state.expiresAt, maxBranches: 2 })
   const tenant = () => ({ tenantId: id(2), tradingName: 'Synthetic QA botica', createdAt: time, administration: { licenseStatus: state.status, validity: state.validity, expiresAt: license().expiresAt, maxBranches: 2, ownerStatus: state.invitation?.status ?? (state.owner ? 'active' : 'unassigned'), ownerEmail: state.invitation?.email ?? null, ownerName: null } })
   const fetcher = vi.fn<typeof fetch>().mockImplementation(async (path, init) => {
@@ -39,7 +40,7 @@ function fixture() {
       if (state.lost) throw new TypeError('Synthetic lost response'); return json(state.mismatchedCategory ? { ...row, name: 'Otro nombre' } : row, 201)
     }
     if (p === '/platform/catalog/categories') return state.categoryFailure ? json({ code: 'platform.rate_limited' }, state.categoryFailure) : json(state.invisible ? [] : state.categories)
-    if (p === '/platform/tenants') return state.listFailure ? json({ code: state.listFailure === 409 ? 'tenant.scope_conflict' : 'unit.read_failed' }, state.listFailure) : json({ items: [tenant()], evaluatedAt: state.evaluatedAt, totalTenants: state.totalTenants, overview: state.overview, nextAfterTenantId: String(path).includes('afterTenantId=') ? null : state.nextTenant })
+    if (p === '/platform/tenants') return state.listFailure ? json({ code: state.listFailure === 409 ? 'tenant.scope_conflict' : 'unit.read_failed' }, state.listFailure) : json({ items: [tenant()], evaluatedAt: state.evaluatedAt, totalTenants: state.totalTenants, expandedSearch: state.expandedSearch, overview: state.overview, nextAfterTenantId: String(path).includes('afterTenantId=') ? null : state.nextTenant })
     if (p?.endsWith('/details')) return state.detailFailure ? json({ code: 'access.platform_denied' }, state.detailFailure) : json({ tenant: tenant(), license: license(), initialOwnerUserId: state.owner })
     if (p?.endsWith('/initial-owner')) return state.ownerReadFailure ? json({ code: 'unit.read_failed' }, state.ownerReadFailure) : json({ invitation: state.invitation })
     if (p?.endsWith('/initial-owner/change') || p?.endsWith('/initial-owner/revoke')) {
@@ -260,10 +261,13 @@ it('requires a category read, prevents duplicate creation and closes on confirme
   expect(fake.writes()).toHaveLength(1); expect(new Headers(fake.writes()[0]![1]!.headers).has('Idempotency-Key')).toBe(false)
   expect(fake.reads('/platform/catalog/categories')).toHaveLength(1)
   expect(screen.getByRole('heading', { name: 'Medicamentos' })).toBeInTheDocument()
-  fireEvent.click(screen.getByRole('link', { name: 'Mi cuenta' }))
+  expect(screen.queryByRole('link', { name: 'Mi cuenta' })).not.toBeInTheDocument()
+  expect(screen.getAllByText('Cuenta administrativa')).toHaveLength(2)
+  fireEvent.click(screen.getByRole('link', { name: 'Propietarios pendientes' }))
+  await screen.findByRole('heading', { name: 'Propietarios pendientes' })
   expect(screen.queryByText('Categoría creada.')).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Nueva botica' })).not.toBeInTheDocument()
-  expect(fake.reads('/platform/tenants')).toHaveLength(0)
+  expect(fake.reads('/platform/tenants')).toHaveLength(1)
 })
 it('keeps a lost category intent after an empty read and blocks ambiguous duplicate names', async () => {
   const fake = fixture(); mount(fake, '?area=catalog&categoryPending=Medicamentos')
@@ -278,6 +282,7 @@ it('keeps a lost category intent after an empty read and blocks ambiguous duplic
 it('shows an expired Trial against server time without replacing its stored status or sending writes', async () => {
   const fake = fixture(); fake.state.serverTime = '2026-11-16T12:00:00Z'; mount(fake, '?area=licenses')
   await screen.findByText('Prueba gratuita · vencimiento superado')
+  fireEvent.click(screen.getByText('Filtros de esta página'))
   fireEvent.change(screen.getByRole('combobox', { name: 'Estado de licencia en esta página' }), { target: { value: 'trial' } })
   expect(screen.getByRole('rowheader', { name: 'Synthetic QA botica' })).toBeInTheDocument()
   expect(fake.state.status).toBe('trial')
@@ -289,13 +294,13 @@ it('shows the server total independently of page metrics and searches the direct
   mount(fake)
   const metrics = within(await screen.findByRole('region', { name: 'Indicadores de plataforma' }))
   expect(metrics.getByText('36')).toBeInTheDocument()
-  expect(metrics.getByText('1')).toBeInTheDocument()
-  expect(metrics.getByText('Licencias vencidas en esta página')).toBeInTheDocument()
+  expect(metrics.queryByText(/Licencias vencidas/)).not.toBeInTheDocument()
+  expect(metrics.getByText(/resumen global de licencias y propietarios requiere/)).toBeInTheDocument()
   fireEvent.click(screen.getByRole('link', { name: 'Boticas' }))
-  const search = screen.getByRole('textbox', { name: 'Buscar botica' })
+  const search = screen.getByRole('searchbox', { name: 'Buscar botica' })
   fireEvent.change(search, { target: { value: 'QA & %' } })
   expect(fake.reads('/platform/tenants')).toHaveLength(1)
-  fireEvent.click(screen.getByRole('button', { name: 'Buscar' }))
+  expect(screen.queryByRole('button', { name: 'Buscar' })).not.toBeInTheDocument()
   await waitFor(() => expect(fake.reads('/platform/tenants')).toHaveLength(2))
   const path = String(fake.reads('/platform/tenants')[1]?.[0])
   expect(new URL(path, 'https://example.invalid').searchParams.get('q')).toBe('QA & %')
@@ -389,8 +394,7 @@ it('navigates all six areas using one shared directory read and a scoped categor
   fireEvent.click(screen.getByRole('button', { name: 'Cerrar Ficha de botica' }))
   fireEvent.click(navigation.getByRole('link', { name: 'Catálogo global' }))
   await screen.findByText('No hay categorías activas.')
-  fireEvent.click(navigation.getByRole('link', { name: 'Mi cuenta' }))
-  await screen.findByRole('heading', { name: 'Mi cuenta' })
+  expect(navigation.queryByRole('link', { name: 'Mi cuenta' })).not.toBeInTheDocument()
   expect(fake.reads('/platform/session')).toHaveLength(1)
   expect(fake.reads('/platform/tenants')).toHaveLength(1)
   expect(fake.reads('/platform/catalog/categories')).toHaveLength(1)
@@ -452,8 +456,8 @@ it('cancels a directory read when leaving for an unrelated area', async () => {
   })
   mount(fake, '?area=businesses')
   await waitFor(() => expect(signal?.aborted).toBe(false))
-  fireEvent.click(screen.getByRole('link', { name: 'Mi cuenta' }))
-  await screen.findByRole('heading', { name: 'Mi cuenta' })
+  fireEvent.click(screen.getByRole('link', { name: 'Catálogo global' }))
+  await screen.findByRole('heading', { name: 'Catálogo global' })
   await waitFor(() => expect(signal?.aborted).toBe(true))
   expect(fake.reads('/platform/tenants')).toHaveLength(1)
   expect(fake.writes()).toHaveLength(0)
@@ -472,8 +476,8 @@ it('keeps cached data and navigation after a transient admission limit while blo
     expect(screen.getByRole('rowheader', { name: 'Synthetic QA botica' })).toBeInTheDocument()
     expect(action).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Reconsultar acceso' })).toBeDisabled()
-    fireEvent.click(screen.getByRole('link', { name: 'Mi cuenta' }))
-    await screen.findByRole('heading', { name: 'Mi cuenta' })
+    fireEvent.click(screen.getByRole('link', { name: 'Catálogo global' }))
+    await screen.findByRole('heading', { name: 'Catálogo global' })
     expect(fake.writes()).toHaveLength(0)
     expect(fake.reads('/platform/session')).toHaveLength(2)
   } finally { vi.useRealTimers() }
@@ -489,4 +493,40 @@ it('keeps a mismatched post-create category response pending instead of reportin
   await within(dialog).findByRole('heading', { name: 'No pudimos cargar la información' })
   expect(within(dialog).getByRole('button', { name: 'Continuar tras conciliar categoría' })).toBeDisabled()
   expect(fake.writes()).toHaveLength(1); expect(screen.queryByText('Categoría creada.')).not.toBeInTheDocument()
+})
+
+it('uses the directory capability, resets the cursor and keeps a Gmail search out of navigation history', async () => {
+  const fake = fixture()
+  fake.state.expandedSearch = true
+  mount(fake, '?area=businesses&after-businesses=' + id(4))
+  const search = await screen.findByRole('searchbox', { name: 'Buscar en el directorio' })
+  fireEvent.change(search, { target: { value: 'owner@' } })
+  fireEvent.change(search, { target: { value: 'owner@example.invalid' } })
+  await waitFor(() => expect(fake.reads('/platform/tenants')).toHaveLength(2))
+  const url = new URL(String(fake.reads('/platform/tenants')[1]?.[0]), 'https://example.invalid')
+  expect(url.searchParams.get('q')).toBe('owner@example.invalid')
+  expect(url.searchParams.has('afterTenantId')).toBe(false)
+  await waitFor(() => expect(screen.getByTestId('location')).not.toHaveTextContent(/owner|after-businesses/i))
+  fireEvent.click(screen.getByRole('button', { name: 'Limpiar búsqueda' }))
+  expect(search).toHaveFocus()
+  expect(search).toHaveValue('')
+  expect(fake.writes()).toHaveLength(0)
+})
+
+it('redirects an old account link without dropping the original operation marker', async () => {
+  const fake = fixture()
+  mount(fake, '?area=account&creationKey=' + id(9))
+  await screen.findByRole('heading', { name: 'Inicio de plataforma' })
+  expect(screen.getByTestId('location')).toHaveTextContent('creationKey=' + id(9))
+  expect(fake.writes()).toHaveLength(0)
+})
+
+it('rounds remaining fractions up using the server instant and clamps expiry to zero', () => {
+  const end = '2026-12-10T15:00:00Z'
+  const day = 86_400_000
+  const endMs = Date.parse(end)
+  for (const [offset, days] of [[-7 * day - 1, 8], [-7 * day, 7], [-1, 1], [0, 0], [1, 0]] as const) {
+    expect(remainingLicenseDays(end, endMs + offset)).toBe(days)
+  }
+  expect(remainingLicenseDays(end, NaN)).toBeNull()
 })

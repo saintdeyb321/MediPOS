@@ -3,7 +3,8 @@ import { useQuery } from '@tanstack/react-query'
 import { ApiErrorState, useRuntime, useWorkspace } from '../access'
 import { scopedKey } from '../../shared/api/contracts'
 import { ApiError } from '../../shared/api/http'
-import { SearchField } from '../../shared/ui/TextField'
+import { SmartSearch } from '../../shared/ui/TextField'
+import { useDebouncedCommit } from '../../shared/ui/useDebouncedCommit'
 import { catalogApi } from './api'
 
 export type ProductChoice = { id: string; name: string }
@@ -19,11 +20,7 @@ export function InlineProductLookup({ onSelect, disabled }: {
   const [open, setOpen] = useState(false)
   const [active, setActive] = useState(-1)
   const term = text.trim()
-  useEffect(() => {
-    if (!open || disabled || term.length < 2 || term === query) return
-    const timer = window.setTimeout(() => setQuery(term), 250)
-    return () => window.clearTimeout(timer)
-  }, [term, query, open, disabled])
+  useDebouncedCommit(term, query, () => setQuery(term), Boolean(http) && open && !disabled && term.length >= 2)
   const showing = !disabled && open && term.length >= 2
   const current = showing && term === query
   const results = useQuery({
@@ -56,10 +53,11 @@ export function InlineProductLookup({ onSelect, disabled }: {
   return <form className="inline-product-lookup" role="search" onBlur={event => {
     if (!event.currentTarget.contains(event.relatedTarget)) { setOpen(false); setActive(-1) }
   }} onSubmit={event => { event.preventDefault(); searchOrChoose() }}>
-    <SearchField label="Buscar producto" placeholder="Nombre, ingrediente o código" role="combobox"
+    <SmartSearch label="Buscar producto" placeholder="Nombre, ingrediente o código" role="combobox"
       value={text} maxLength={256} autoComplete="off" disabled={disabled || !http}
       aria-autocomplete="list" aria-expanded={showing} aria-controls={showing ? id : undefined}
       aria-activedescendant={showing && matches[active] ? `${id}-${active}` : undefined}
+      onClear={() => { setText(''); setQuery(''); setActive(-1) }}
       onFocus={() => setOpen(true)} onChange={event => { setText(event.target.value); setOpen(true); setActive(-1) }}
       onKeyDown={event => {
         if (event.nativeEvent.isComposing) return

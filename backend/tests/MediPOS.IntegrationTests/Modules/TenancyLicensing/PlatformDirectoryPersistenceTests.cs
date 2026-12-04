@@ -168,6 +168,8 @@ public sealed class PlatformDirectoryPersistenceTests(PostgreSqlFixture fixture)
         await admin.Database.ExecuteSqlRawAsync(
             "GRANT EXECUTE ON FUNCTION public.platform_global_overview(timestamptz,text[]) TO medipos_test_runtime", Token);
         await admin.Database.ExecuteSqlRawAsync(provision, Token);
+        using var directoryScript = new StreamReader(typeof(PlatformDirectoryPersistenceTests).Assembly.GetManifestResourceStream("platform-directory-search.sql")!);
+        await admin.Database.ExecuteSqlRawAsync(await directoryScript.ReadToEndAsync(Token), Token);
         await using var identity = IdentityAccessTestSetup.CreateServices(fixture, TimeProvider.System);
         await using var seedScope = identity.CreateAsyncScope();
         var actor = (await IdentityAccessTestSetup.CreateUserAsync(seedScope.ServiceProvider)).Id;
@@ -181,6 +183,13 @@ public sealed class PlatformDirectoryPersistenceTests(PostgreSqlFixture fixture)
                 runtime.Database.ExecuteSqlRawAsync("SELECT * FROM public.platform_global_overview(now(), ARRAY['trial'])", Token));
             Assert.Equal("42501", forbidden.SqlState);
         }
+        await using (var transaction = await runtime.Database.BeginTransactionAsync(Token))
+        {
+            await runtime.Database.ExecuteSqlInterpolatedAsync($"SELECT set_config('medipos.platform_actor_id', {actor.ToString("D")}, true)", Token);
+            var forbidden = await Assert.ThrowsAsync<PostgresException>(() => runtime.Database.ExecuteSqlRawAsync(
+                "SELECT * FROM public.platform_directory_search('%synthetic%',null,now(),ARRAY['trial'],null,20)", Token));
+            Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, forbidden.SqlState);
+        }
         Assert.False(await runtime.Database.SqlQuery<bool>($"SELECT pg_has_role(session_user, 'medipos_platform_overview', 'MEMBER') AS \"Value\"").SingleAsync(Token));
         Assert.False(await runtime.Database.SqlQuery<bool>($"SELECT pg_has_role(session_user, 'medipos_platform_overview_reader', 'MEMBER') AS \"Value\"").SingleAsync(Token));
         Assert.Equal(0, await runtime.Database.SqlQuery<long>($"SELECT count(*) AS \"Value\" FROM public.licenses").SingleAsync(Token));
@@ -189,7 +198,7 @@ public sealed class PlatformDirectoryPersistenceTests(PostgreSqlFixture fixture)
         var baseline = await ReadOverviewAsync(admin, clock.AddMinutes(15));
         for (var index = 0; index < 21; index++)
             await Create(services, actor, Guid.NewGuid(), expiresAt: clock.AddDays(5));
-        await Create(services, actor, Guid.NewGuid(), "synthetic-overview@example.invalid");
+        var pending = await Create(services, actor, Guid.NewGuid(), "synthetic-overview@example.invalid");
         var assigned = await Create(services, actor, Guid.NewGuid());
         await using (var scope = services.CreateAsyncScope())
             await scope.ServiceProvider.GetRequiredService<CreateMembershipHandler>().BootstrapOwnerAsync(assigned.TenantId, owner, actor, Token);
@@ -206,6 +215,20 @@ public sealed class PlatformDirectoryPersistenceTests(PostgreSqlFixture fixture)
         Assert.Equal(baseline.ExpiredLicenses + 1, summary.ExpiredLicenses);
         Assert.Equal(baseline.PendingOwners + 1, summary.PendingOwners);
         Assert.Equal(baseline.TenantsWithActiveOwner + 1, summary.TenantsWithActiveOwner);
+        await using var search = await admin.Database.BeginTransactionAsync(Token);
+        await admin.Database.ExecuteSqlRawAsync("SET LOCAL SESSION AUTHORIZATION medipos_platform_overview_reader", Token);
+        const string emailPattern = "%synthetic-overview@example.invalid%";
+        Assert.False(await admin.Database.SqlQuery<bool>($"""
+            SELECT has_column_privilege(session_user, 'public.users', 'email', 'SELECT') AS "Value"
+            """).SingleAsync(Token));
+        var page = await admin.Database.SqlQuery<Guid>($"""
+            SELECT tenant_id AS "Value" FROM public.platform_directory_search({emailPattern},null,{clock},ARRAY['trial'],null,1)
+            """).ToListAsync(Token);
+        Assert.Equal(pending.TenantId, Assert.Single(page));
+        Assert.Empty(await admin.Database.SqlQuery<Guid>($"""
+            SELECT tenant_id AS "Value" FROM public.platform_directory_search({emailPattern},null,{clock},ARRAY['trial'],{pending.TenantId},1)
+            """).ToListAsync(Token));
+        await search.RollbackAsync(Token);
     }
 
     [Fact]

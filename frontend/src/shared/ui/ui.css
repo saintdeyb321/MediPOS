@@ -96,6 +96,9 @@
 .input-shell > span { display: flex; color: var(--text-muted); }
 .input-shell input { min-width: 0; width: 100%; min-height: var(--control-height); background: transparent; border: 0; outline: none; color: var(--text); }
 .input-shell input::placeholder { color: var(--text-muted); opacity: 1; }
+.input-shell:has(.search-clear) input::-webkit-search-cancel-button { appearance: none; }
+.search-clear { display: grid; place-items: center; flex-shrink: 0; min-inline-size: 2.75rem; min-block-size: 2.75rem; color: var(--text-muted); border-radius: var(--radius-sm); background: transparent; }
+.search-clear:hover:not(:disabled) { color: var(--primary); background: var(--primary-soft); }
 :is(.operations, .catalog-page, .platform-console, .task-dialog, .transaction-layout) select, .select-field {
   min-block-size: var(--control-height);
   max-inline-size: 100%;

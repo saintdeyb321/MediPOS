@@ -96,7 +96,8 @@ function OfficialCatalogWorkspace({ http, identity, categories, disabled }: Prop
     {error != null && !denied && <ApiErrorState error={error} />}
     {notice && <p role="status">{notice}</p>}
     {access && !denied && <>
-      {access.canImport && <form className="operation-body" onSubmit={event => {
+      {access.canImport && !access.inputs.length && <Notice tone="warning">Aún no hay una fuente y versión aprobadas para cargar.</Notice>}
+      {access.canImport && access.inputs.length > 0 && <form className="operation-body" onSubmit={event => {
         event.preventDefault()
         if (!selectedInput || !file) return
         void run(async signal => { const result = await api.stage(selectedInput, file, signal); signal.throwIfAborted(); setBatchId(result.id); setRowOffset(0) })

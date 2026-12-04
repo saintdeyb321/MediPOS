@@ -13,7 +13,7 @@ import { checkoutStorageKey, legacyConfirmationKey, posOfflineEnabled } from '..
 import { Button } from '../../shared/ui/Button'
 import { Panel } from '../../shared/ui/Panel'
 import { Notice } from '../../shared/ui/Notice'
-import { TextField } from '../../shared/ui/TextField'
+import { SmartSearch, TextField } from '../../shared/ui/TextField'
 import { priceFor } from '../../shared/api/presentationPricing'
 import { decimalLabel } from '../../shared/api/decimal'
 import type { CatalogItem } from './api'
@@ -129,7 +129,7 @@ export function ContingencyPage({ posScope, onQueued, embedded = false }: { posS
         {invalid && <p role="alert">{invalid}</p>}{total && <p>Total provisional: S/ {total}</p>}<label>Medio declarado<select value={method} disabled={busy} onChange={event => { setMethod(event.target.value); setReviewed(false) }}>{[['cash', 'Efectivo'], ['yape', 'Yape'], ['plin', 'Plin'], ['card', 'Tarjeta'], ['transfer', 'Transferencia']].map(([v, label]) => <option key={v} value={v}>{label}</option>)}</select></label>
         <TextField label="Importe declarado, sin procesamiento externo" value={payment} disabled={busy} inputMode="decimal" onChange={event => { setPayment(event.target.value); setReviewed(false) }} /><label><input type="checkbox" disabled={busy} checked={reviewed} onChange={event => setReviewed(event.target.checked)} /> Revisé el importe y autorizo guardar este evento pendiente y sincronizarlo al recuperar conexión con esta misma cuenta verificada. No es una confirmación del servidor.</label><FormFooter><Button disabled={busy || pendingOnline || !reviewed || !total || Boolean(invalid)} onClick={() => void queue()}>Guardar una vez en outbox local</Button></FormFooter>
       </div></Panel>}>
-      <Panel><div className="operation-body offline-catalog"><h2>Catálogo descargado</h2><TextField label="Buscar en catálogo descargado" value={query} onChange={event => setQuery(event.target.value)} />
+      <Panel><div className="operation-body offline-catalog"><h2>Catálogo descargado</h2><SmartSearch label="Buscar en catálogo descargado" placeholder="Nombre o código en este equipo" onClear={() => setQuery('')} value={query} onChange={event => setQuery(event.target.value)} />
         {query.trim().length >= 2 && !matches.length && <p>No hay coincidencias en el catálogo descargado.</p>}
         <div className="offline-catalog-list">{matches.map(item => <section className="workflow-context" key={item.businessProductId}><h3>{item.product?.name}</h3>{item.product?.medicine && <p>{item.product.medicine.activeIngredients.join(' + ')} · {item.product.medicine.normalizedStrength} · {item.product.medicine.dosageForm}</p>}<p>Precio por unidad base: S/ {decimalLabel(item.product!.retailPrice, 2)} · stock orientativo base: {item.stock && decimalLabel(item.stock.sellableStockBase)}</p>
           {item.product?.units.filter(unit => unit.isActive).flatMap(unit => (lease.catalogVersion === 2 ? ['retail', 'wholesale'] as const : ['retail'] as const).flatMap(priceKind => {

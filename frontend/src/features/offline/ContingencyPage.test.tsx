@@ -16,7 +16,7 @@ beforeEach(() => vi.stubGlobal('indexedDB', new IDBFactory()))
 it('requires a real online preparation instead of inventing a session, products or a cash session', async () => {
   const fake = employeeServer(); mountEmployees(fake, <ContingencyPage />)
   await screen.findByText(/No hay una preparación vigente/)
-  expect(screen.queryByRole('textbox', { name: 'Buscar en catálogo descargado' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('searchbox', { name: 'Buscar en catálogo descargado' })).not.toBeInTheDocument()
   expect(fake.fetcher).not.toHaveBeenCalled()
 })
 it('keeps offline tools disabled when the local queue cannot be verified and recovers by reading again', async () => {
@@ -87,7 +87,7 @@ it('links only a received accepted event to the existing authenticated sale/tick
 it('displays downloaded exact prices, queues one durable provisional event after consent, and never confirms it locally', async () => {
   const l = lease(); await offlineStorage.prepare(l, [item()], true)
   const fake = employeeServer(); const view = mountEmployees(fake, <ContingencyPage />)
-  fireEvent.change(await screen.findByRole('textbox', { name: 'Buscar en catálogo descargado' }), { target: { value: 'sintético' } })
+  fireEvent.change(await screen.findByRole('searchbox', { name: 'Buscar en catálogo descargado' }), { target: { value: 'sintético' } })
   await screen.findByRole('heading', { name: 'Producto sintético unitario' })
   expect(screen.getByText(/Catálogo preparado/).querySelector('time')).toHaveAttribute('datetime', new Date(l.preparedAt).toISOString())
   expect(screen.getByText(/Preparación hasta/).querySelector('time')).toHaveAttribute('datetime', new Date(l.expiresAt).toISOString())
