@@ -10,6 +10,7 @@ namespace MediPOS.Api.Authentication;
 public static class LocalDevelopmentPlatform
 {
     public const string EnableKey = "PlatformAdministration:Development:Enabled";
+    private const string IsolatedDatabaseKey = "PlatformAdministration:Development:UseIsolatedDatabase";
     public const string Origin = "https://localhost:7243";
 
     public static bool IsEnabled(IConfiguration configuration)
@@ -30,8 +31,14 @@ public static class LocalDevelopmentPlatform
         try
         {
             var connection = new NpgsqlConnectionStringBuilder(configuration.GetConnectionString("MediPosDatabase"));
-            if (connection.Host is not ("localhost" or "127.0.0.1" or "::1") || connection.Port != 5432 ||
-                connection.Database != "medipos_dev" || connection.Username != "medipos_runtime") throw Invalid();
+            var isolatedSetting = configuration[IsolatedDatabaseKey];
+            var isolated = false;
+            if (isolatedSetting is not null && !bool.TryParse(isolatedSetting, out isolated)) throw Invalid();
+            var allowedEndpoint = isolated
+                ? connection is { Host: "127.0.0.1", Port: 5434, SslMode: SslMode.VerifyFull } &&
+                  !string.IsNullOrWhiteSpace(connection.RootCertificate)
+                : connection is { Host: "localhost" or "127.0.0.1" or "::1", Port: 5432 };
+            if (!allowedEndpoint || connection.Database != "medipos_dev" || connection.Username != "medipos_runtime") throw Invalid();
         }
         catch (ArgumentException) { throw Invalid(); }
     }

@@ -26,7 +26,7 @@ export function PlatformGlobalCatalog({ http, identity, admitted, disabled, cate
       '/platform/catalog/products?' + globalCatalogQuery(offset, size, search), { signal })) })
   const rows = admitted && !editing && !result.isError ? result.data : undefined
   return <DataSection tabs={<h2>Referencias publicadas</h2>}
-    toolbar={<div className="platform-context"><SmartSearch label="Buscar referencias globales" placeholder="Nombre, ingrediente, concentración o registro" maxLength={128}
+    toolbar={<div className="platform-context"><SmartSearch label="Buscar referencias globales" placeholder="Nombre o registro" maxLength={128}
       value={draft} disabled={!admitted} onChange={event => setDraft(event.target.value)} onClear={() => setDraft('')} />
       <OfficialCatalogPanel http={http} identity={identity} admitted={admitted} disabled={disabled} categories={categories} />
     </div>}

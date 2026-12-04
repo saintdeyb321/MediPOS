@@ -28,7 +28,8 @@
 .platform-filters label:has(input[type='checkbox']) { display: flex; gap: 8px; align-items: center; align-self: center; }
 .platform-read-error { display: grid; justify-items: start; gap: 8px; }
 .platform-read-error p { margin: 0; }
-.platform-context { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; }
+.platform-context { display: flex; flex-wrap: wrap; gap: var(--control-gap); align-items: center; justify-content: space-between; }
+.platform-context > .form-field { flex: 1 1 min(100%, 24rem); min-inline-size: 0; }
 .platform-account summary { display: flex; align-items: center; min-block-size: var(--control-height); gap: var(--related-gap); cursor: pointer; }
 .platform-account-actions { display: grid; justify-items: start; gap: var(--related-gap); margin-block-start: var(--control-gap); }
 .platform-account-actions a { color: inherit; }

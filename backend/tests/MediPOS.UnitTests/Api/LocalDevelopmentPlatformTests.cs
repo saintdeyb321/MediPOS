@@ -43,6 +43,37 @@ public sealed class LocalDevelopmentPlatformTests
         Assert.Throws<InvalidOperationException>(() => PlatformApiSettings.IsEnabled(config, false, false, true, true));
     }
 
+    [Fact]
+    public void IsolatedDevelopmentDatabaseRequiresAnExplicitOptInAndVerifiedTls()
+    {
+        var config = Configuration(Guid.NewGuid());
+        const string key = "PlatformAdministration:Development:UseIsolatedDatabase";
+        const string connection = "Host=127.0.0.1;Port=5434;Database=medipos_dev;Username=medipos_runtime";
+        const string verifiedTls = ";SSL Mode=VerifyFull;Root Certificate=run72-ca.crt";
+        config["ConnectionStrings:MediPosDatabase"] = connection + verifiedTls;
+        Assert.Throws<InvalidOperationException>(() => LocalDevelopmentPlatform.Validate(config));
+
+        config[key] = "true";
+        LocalDevelopmentPlatform.Validate(config);
+
+        foreach (var unsafeConnection in new[]
+        {
+            connection + ";SSL Mode=VerifyFull", connection + ";SSL Mode=Require;Root Certificate=run72-ca.crt",
+            connection.Replace("127.0.0.1", "192.0.2.1", StringComparison.Ordinal) + verifiedTls,
+            connection.Replace("5434", "5432", StringComparison.Ordinal) + verifiedTls,
+            connection.Replace("medipos_dev", "medipos_lab", StringComparison.Ordinal) + verifiedTls,
+            connection.Replace("medipos_runtime", "postgres", StringComparison.Ordinal) + verifiedTls
+        })
+        {
+            config["ConnectionStrings:MediPosDatabase"] = unsafeConnection;
+            Assert.Throws<InvalidOperationException>(() => LocalDevelopmentPlatform.Validate(config));
+        }
+
+        config["ConnectionStrings:MediPosDatabase"] = connection + verifiedTls;
+        config[key] = "invalid";
+        Assert.Throws<InvalidOperationException>(() => LocalDevelopmentPlatform.Validate(config));
+    }
+
     [Theory]
     [InlineData("no-opt-in")]
     [InlineData("invalid-opt-in")]

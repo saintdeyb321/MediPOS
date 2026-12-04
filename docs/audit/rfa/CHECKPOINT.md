@@ -1,3 +1,11 @@
+## RUN-72 · Superadmin operativo DEV
+
+- Base `d0fe4fcb1074612f9fa1027c66428e8f1e324c77`, árbol inicial limpio. Compartido 5432 conserva DEV/LAB, 49 migraciones en DEV, 5434 libre; HTTPS DEV 7243 activo.
+- Sesión real en navegador de Codex reprodujo avisos de Licencias/Propietarios y DIGEMID desactivado. Se corrigieron el ancho y el texto de ejemplo del buscador; bundle `index-CzJq0WuH.js` instalado y comprobado en Chromium a 390 y 1280 px con la sesión original. Boticas mostró un vacío real y un solo buscador.
+- Para copia completa se requiere la credencial local administrativa ya configurada, solo para lectura y respaldo de medipos_dev en 5432. Se solicitó autorización expresa junto con el bootstrap temporal en 5434. La instancia compartida no se modificará.
+- El backend rechazaba 5434 en la admisión local. El candidato habilita esa combinación solo con opt-in privado, `127.0.0.1:5434`, `medipos_dev`, `medipos_runtime`, VerifyFull y CA explícita. RED 1/1 en el caso nuevo, GREEN 44/44 en el corte focal. Build de API, build/lint de React y 44/44 Vitest de Plataforma PASS. El candidato backend está compilado y no instalado.
+- Siguiente operación tras autorización: `backend/obj/run72/bootstrap.ps1 -AuthorizedSourceBackup`, comprobar TLS/ACL/RLS y restauración exacta, luego `backend/obj/run72/cutover.ps1 -AfterVerifiedRestore` y reingreso Google. Scripts locales ignorados por Git, validados en sintaxis y pendientes de ejecución. `RUN72_PARCIAL`. [Evidencia diferencial](VALIDATION.md#run-72--superadmin-operativo-dev).
+
 ## RUN-71 · Desbloqueo operativo DEV
 
 - Base `2ee1c8505108eac9ef3965183266ef0861ca119f` verificada, árbol inicial limpio. DEV PostgreSQL 18.4 con 49 migraciones, cero boticas y referencias. El 7243 estaba apagado. El clúster también aloja LAB; TLS apagado, sin lector y conexión VerifyFull rechazada.

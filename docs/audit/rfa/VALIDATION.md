@@ -1,5 +1,20 @@
 # RFA2 · Validación conductual y persistencia
 
+## RUN-72 · Superadmin operativo DEV
+
+Base `d0fe4fcb1074612f9fa1027c66428e8f1e324c77`. PostgreSQL compartido 18.4 en 5432 con `medipos_dev` (49 migraciones, cero boticas y referencias publicadas) y LAB. TLS apagado en el compartido. Puerto 5434 libre en el preflight. Sin cambios de configuración, roles ni datos en el clúster compartido.
+
+| Frontera | HTTP y persistencia | Resultado visual | Estado |
+|---|---|---|---|
+| Inicio y Boticas | Admisión real Google; conteo DEV de cero boticas. Métricas globales y escrituras pendientes. | Boticas vacía con un buscador. Inicio y navegación accesibles. | Lectura base PASS; métricas y acciones BLOCKED |
+| Propietarios y Licencias | Lector no aprovisionado; sin `ScopeAvailable=true` ni cambios persistidos. | Aviso de indisponibilidad visible en ambas rutas. | BLOCKED |
+| Medicamentos y Categorías | Sin cambios del catálogo. Sin fuente aprobada ni publicación. | Chromium a 390 y 1280 px, buscador sin recorte con el bundle final; pestañas y vacío de categorías observados. | UX PASS; carga, búsqueda con datos y adopción BLOCKED |
+| Candidato y destino | DEV PID 16164, readiness 200, plataforma sin sesión 401. 31 activos locales y 15 respuestas verificadas por hash, HTML `D0C9310357803CEDA27AF6FB9218C42E0564F60CB5AD4CA4688D9C29DFEBBE8F`. | Bundle `index-CzJq0WuH.js` instalado sin pérdida de la sesión original. | Frontend PASS; corte backend, restore y TLS PostgreSQL NOT_RUN |
+
+**L1** Puerta DEV en 5434 RED antes del cambio y 44/44 .NET GREEN después. Plataforma 44/44 Vitest, builds API/React, ESLint y diff check PASS. Se probó en memoria la generación de CA, cadena y SAN IP/DNS; aún falta la conexión PostgreSQL VerifyFull y sus negativas. Se prepararon scripts locales de respaldo, restauración y corte con rollback. La autorización administrativa para respaldo de DEV en 5432 y bootstrap aislado en 5434 quedó solicitada.
+
+**DIGEMID** El SHA del XLSX coincide con RUN-69/70. Pendientes la publicación oficial del archivo exacto y la autorización aplicable a carga DEV y reutilización comercial. Se conserva desactivado `OfficialCatalogWeb`. `RUN72_PARCIAL`, producción NO-GO.
+
 <a id="run-48"></a>
 ## RUN-48 · Cierre funcional MB03-C
 
