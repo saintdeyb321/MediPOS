@@ -47,12 +47,12 @@ function fixture() {
     if (p === '/platform/official-catalog/publications') return json(state.publications)
     if (p === '/platform/catalog/products') return json([])
     if (p === '/platform/catalog/categories') return state.categoryFailure ? json({ code: 'platform.rate_limited' }, state.categoryFailure) : json(state.invisible ? [] : state.categories)
-    if (p === '/platform/tenants') return state.listFailure ? json({ code: state.listFailure === 409 ? 'tenant.scope_conflict' : 'unit.read_failed' }, state.listFailure) : json({ items: state.scopeAvailable ? [tenant()] : [], scopeAvailable: state.scopeAvailable, evaluatedAt: state.evaluatedAt, totalTenants: state.totalTenants, expandedSearch: state.expandedSearch, overview: state.overview, nextAfterTenantId: String(path).includes('afterTenantId=') ? null : state.nextTenant })
+    if (p === '/platform/tenants') return state.listFailure ? json({ code: state.listFailure === 409 ? 'tenant.scope_conflict' : 'unit.read_failed' }, state.listFailure) : json({ items: state.scopeAvailable && state.totalTenants !== 0 ? [tenant()] : [], scopeAvailable: state.scopeAvailable, evaluatedAt: state.evaluatedAt, totalTenants: state.totalTenants, expandedSearch: state.expandedSearch, overview: state.overview, nextAfterTenantId: String(path).includes('afterTenantId=') ? null : state.nextTenant })
     if (p?.endsWith('/details')) return state.detailFailure ? json({ code: 'access.platform_denied' }, state.detailFailure) : json({ tenant: tenant(), license: license(), initialOwnerUserId: state.owner })
     if (p?.endsWith('/initial-owner')) return state.ownerReadFailure ? json({ code: 'unit.read_failed' }, state.ownerReadFailure) : json({ invitation: state.invitation })
     if (p?.endsWith('/initial-owner/change') || p?.endsWith('/initial-owner/revoke')) {
-      const body = JSON.parse(String(init?.body)) as { expectedInvitationId: string; email?: string }
-      expect(body.expectedInvitationId).toBe(state.invitation?.invitationId)
+      const body = JSON.parse(String(init?.body)) as { expectedInvitationId: string | null; email?: string }
+      expect(body.expectedInvitationId).toBe(state.invitation?.invitationId ?? null)
       state.invitation = { invitationId: body.email ? id(7) : id(6), email: body.email ?? state.invitation!.email, status: body.email ? 'pending' : 'revoked', createdAt: time, userId: null }
       if (state.lost) throw new TypeError('Synthetic lost response'); return json(state.invitation)
     }
@@ -179,6 +179,26 @@ it.each(['change', 'revoke'])('uses the original invitation identity for Owner %
   expect(JSON.parse(String(fake.writes()[0]![1]!.body))).toMatchObject({ expectedInvitationId: id(6) })
   await waitFor(() => expect(screen.getByTestId('location')).not.toHaveTextContent('ownerExpected'))
 })
+it.each(['licenses', 'owners'])('opens the same atomic creation form from an empty %s directory', async area => {
+  const fake = fixture(); fake.state.totalTenants = 0; mount(fake, '?area=' + area)
+  await create()
+  await screen.findByText('Botica creada. La constancia confirmó el alta.')
+  expect(fake.writes().map(([path]) => path)).toEqual(['/platform/tenants/with-owner'])
+})
+
+it.each([null, 'revoked'] as const)('designates an eligible Owner from a %s invitation without bootstrapping an existing user', async status => {
+  const fake = fixture()
+  if (status) fake.state.invitation = { ...pending(), status }
+  mount(fake, '?area=businesses&tenant=' + id(2))
+  fireEvent.click(await screen.findByRole('button', { name: 'Designar primer propietario' }))
+  const dialog = within(screen.getByRole('dialog', { name: 'Designar primer propietario' }))
+  expect(dialog.getByLabelText('Gmail del propietario')).toHaveValue('')
+  fireEvent.change(dialog.getByLabelText('Gmail del propietario'), { target: { value: 'new.owner@example.invalid' } })
+  fireEvent.click(dialog.getByRole('button', { name: 'Registrar designación' }))
+  await screen.findByText('Designación pendiente registrada.')
+  expect(fake.writes().map(([path]) => path)).toEqual(['/platform/tenants/' + id(2) + '/initial-owner/change'])
+})
+
 it('shows an already claimed Owner without permitting an initial reassignment', async () => {
   const fake = fixture(); fake.state.owner = id(4); fake.state.invitation = { ...pending(), status: 'claimed', userId: id(4) }; mount(fake, '?tenant=' + id(2))
   await screen.findByText(/Propietario inicial registrado/)

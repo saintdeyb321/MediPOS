@@ -47,19 +47,27 @@ public sealed class InitialOwnerInvitations(IInitialOwnerInvitationStore store, 
         await PlatformAdministrationAccess.RequireAsync(platform, actor, token).ConfigureAwait(false);
         return result;
     }
-    public async Task<InitialOwnerDetails> ChangeAsync(Guid tenantId, Guid expectedInvitationId, string? replacementEmail, CancellationToken token)
+    public async Task<InitialOwnerDetails> ChangeAsync(Guid tenantId, Guid? expectedInvitationId, string? replacementEmail, CancellationToken token)
     {
         var actor = await PlatformAdministrationAccess.RequireAsync(platform, null, token).ConfigureAwait(false);
         var email = replacementEmail is null ? null : GoogleEmailAddress.Normalize(replacementEmail) ?? throw new ApplicationErrorException(ApplicationErrors.InvalidRequest);
-        if (tenantId == Guid.Empty || expectedInvitationId == Guid.Empty) throw new ApplicationErrorException(ApplicationErrors.InvalidRequest);
+        if (tenantId == Guid.Empty || expectedInvitationId == Guid.Empty || expectedInvitationId is null && email is null)
+            throw new ApplicationErrorException(ApplicationErrors.InvalidRequest);
         await using var scope = await provisioning.BeginAsync(tenantId, token).ConfigureAwait(false) ?? throw new ApplicationErrorException(ApplicationErrors.LicenseNotFound);
         if (scope.TenantId != tenantId) throw new ApplicationErrorException(ApplicationErrors.TenantScopeConflict);
         await PlatformAdministrationAccess.RequireAsync(platform, actor, token).ConfigureAwait(false);
         await store.SetPlatformAsync(actor, token).ConfigureAwait(false);
         var row = await store.CurrentAsync(tenantId, token).ConfigureAwait(false);
-        if (row is null || row.TenantId != tenantId || row.Id != expectedInvitationId || row.Status != "pending" || await identities.HasOwnerHistoryAsync(tenantId, token).ConfigureAwait(false))
+        if (row?.Id != expectedInvitationId || row is not null && row.TenantId != tenantId ||
+            row?.Status == "claimed" || await identities.HasOwnerHistoryAsync(tenantId, token).ConfigureAwait(false))
             throw new ApplicationErrorException(Conflict);
-        if (email != row.NormalizedEmail)
+        if (row is null || row.Status == "revoked")
+        {
+            if (email is null || !scope.AllowsOperation(clock.GetUtcNow())) throw new ApplicationErrorException(Conflict);
+            row = InitialOwnerInvitation.Create(tenantId, email, actor, row?.CreationRequestKey ?? Guid.NewGuid(), clock.GetUtcNow());
+            await store.AddAsync(row, Audit(row, actor, AuditAction.InitialOwnerInvited, clock.GetUtcNow()), token).ConfigureAwait(false);
+        }
+        else if (email != row.NormalizedEmail)
         {
             var before = State(row); row.Revoke(actor, clock.GetUtcNow());
             await store.SaveAsync(row, Audit(row, actor, AuditAction.InitialOwnerRevoked, clock.GetUtcNow(), before), token).ConfigureAwait(false);

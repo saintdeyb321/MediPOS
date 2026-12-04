@@ -23,10 +23,12 @@ public static partial class PlatformLicenseEndpoints
         using var lease = context.RequestServices.GetRequiredService<PlatformApiRateLimiter>().Acquire(actor);
         await ValidateCsrf(context);
         var request = await Read<InitialOwnerRequest>(context);
-        if (revoke && request.Email is not null || !revoke && string.IsNullOrWhiteSpace(request.Email)) throw new HttpBoundaryException(400, "platform.invalid_json");
+        if (revoke && (request.Email is not null || request.ExpectedInvitationId is null) ||
+            !revoke && string.IsNullOrWhiteSpace(request.Email)) throw new HttpBoundaryException(400, "platform.invalid_json");
         var result = await owners.ChangeAsync(BootstrapIdentifier(context.Request.RouteValues["tenantId"] as string),
-            BootstrapIdentifier(request.ExpectedInvitationId), revoke ? null : request.Email, context.RequestAborted);
+            request.ExpectedInvitationId is null ? null : BootstrapIdentifier(request.ExpectedInvitationId),
+            revoke ? null : request.Email, context.RequestAborted);
         return Results.Json(result);
     }
-    private sealed record InitialOwnerRequest([property: JsonRequired] string ExpectedInvitationId, string? Email = null);
+    private sealed record InitialOwnerRequest([property: JsonRequired] string? ExpectedInvitationId, string? Email = null);
 }

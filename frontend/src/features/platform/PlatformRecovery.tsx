@@ -8,7 +8,7 @@ import type { PlatformConsoleState } from './PlatformTenantDirectory'
 
 const pendingActions = new Map([
   ['renew', 'Renovar licencia'], ['suspend', 'Suspender licencia'], ['reactivate', 'Reactivar licencia'],
-  ['owner-change', 'Corregir Gmail pendiente'], ['owner-revoke', 'Revocar asignación pendiente'],
+  ['owner-change', 'Corregir Gmail pendiente'], ['owner-revoke', 'Revocar asignación pendiente'], ['owner-designate', 'Designar primer propietario'],
 ])
 
 export function PlatformRecovery({ p, kind, recovered }: { p: PlatformConsoleState; kind: 'creation' | 'operation' | 'category'; recovered?: () => void }) {

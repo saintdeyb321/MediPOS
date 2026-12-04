@@ -126,6 +126,26 @@ public sealed class InitialOwnerOnboardingTests
         await Assert.ThrowsAsync<ApplicationErrorException>(() => service.ChangeAsync(row.TenantId, replaced.InvitationId, null, Token));
     }
     [Fact]
+    public async Task AFormerTenantCanReceiveItsFirstDesignationAndARevokedInvitationRequiresAFreshRow()
+    {
+        var state = new State(); var service = state.Service(); var tenant = Guid.NewGuid();
+        var first = await service.ChangeAsync(tenant, null, "owner@example.test", Token);
+        await Assert.ThrowsAsync<ApplicationErrorException>(() => service.ChangeAsync(tenant, null, "owner@example.test", Token));
+        var revoked = await service.ChangeAsync(tenant, first.InvitationId, null, Token);
+        Assert.Equal("revoked", revoked.Status);
+        await SignIn(state, "subject", "owner@example.test", true); Assert.Empty(state.Memberships);
+        state.Operable = false;
+        await Assert.ThrowsAsync<ApplicationErrorException>(() => service.ChangeAsync(tenant, revoked.InvitationId, "owner@example.test", Token));
+        state.Operable = true;
+        var fresh = await service.ChangeAsync(tenant, revoked.InvitationId, "owner@example.test", Token);
+        Assert.NotEqual(first.InvitationId, fresh.InvitationId);
+        Assert.Equal("revoked", state.Invitations[0].Status);
+        Assert.Equal(2, state.Audits.Count(audit => audit.Action == AuditAction.InitialOwnerInvited));
+        await SignIn(state, "subject", "owner@example.test", true);
+        Assert.Equal(tenant, Assert.Single(state.Memberships).TenantId);
+        await Assert.ThrowsAsync<ApplicationErrorException>(() => service.ChangeAsync(tenant, fresh.InvitationId, "other@example.test", Token));
+    }
+    [Fact]
     public async Task TheLegacyHandlerCannotSilentlyDiscardOwnerEmailOutsideTheReservation()
     {
         var state = new State(); var db = new CreateTenantIdempotencyTests.TestDatabase(); var store = new CreateTenantIdempotencyTests.TestStore(db);

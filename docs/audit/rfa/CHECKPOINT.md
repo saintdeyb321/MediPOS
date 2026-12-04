@@ -1,3 +1,12 @@
+## RUN-74 · Recuperación funcional de Superadmin
+
+- Base `fa015dd460f300826b170292de29a5bdca39c126`, árbol inicial limpio. El índice GitNexus apunta a `ecfb687`; se usaron referencias, blame y diffs dirigidos. Licencias ya tenía `ScopeAvailable` operativo en Chrome y carecía de acción en vacío.
+- Licencias/Propietarios reutilizan el alta atómica si el total es cero, y ofrecen regreso a Boticas en los demás casos. Se conservaron drawer, licencias, recuperación y métricas existentes.
+- Gmail se regulariza mediante `initial-owner/change` y el candado existente. Una fila ausente o revocada requiere observación exacta, licencia operativa y ausencia de historial Owner. La fila revocada conserva su estado y el reclamo sigue bajo Google verificado.
+- Catálogo conserva pipeline, versión, auditoría y recuperación. Archivo → Revisar → Publicar y preparación desde el resumen. Categoría de simulación creada en Chrome, persistida tras recarga y confirmada por SQL `1`. El selector de archivos automatizado no seleccionó el CSV y SQL confirma lotes/publicaciones `0/0`.
+- L1 123 .NET y 48 Vitest PASS, builds/lint y diff-check PASS. DEV PID 15376, readiness 200, 32 assets por hash, `index-eBJFTu05.js`, PostgreSQL 5434; LAB/5432 intactos. [Evidencia](VALIDATION.md#run-74--recuperación-funcional-de-superadmin).
+- Siguiente acción: reingreso de Superadmin tras reinicio y selección manual del CSV RUN-73 para retomar el piloto. Alta con Gmail y reclamo dependen de la identidad real autorizada. `DIGEMID_REAL_READY` bloqueado por términos aplicables al XLSX. Producción NO-GO.
+
 ## RUN-73 · Desbloqueo operativo de DEV
 
 - Base `0878252da1a25f7b3e4fe5a1c10488ee32b3ec87`. Respaldo privado de DEV en 5432, restauración en 5434 y cotejo de datos, 49 migraciones, ownership, ACL y FORCE RLS aprobados. Se conservaron roles de origen y se revocó el administrador temporal. Rechazos de CA errónea, SAN erróneo, texto plano y lectura global desde runtime aprobados en PostgreSQL real.

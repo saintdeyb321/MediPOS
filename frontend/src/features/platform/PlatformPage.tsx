@@ -77,7 +77,7 @@ function PlatformConsole({ http, userId, expiresAt, serverTime, admitted }: { ht
   function categoryRecovered() { setTask(null); setTaskHidden(false); setCategoryName('') }
   function manage(next: 'owner' | 'license') {
     if (next === 'owner') {
-      setOwnerEmail(p.initialOwner.data?.email ?? '')
+      setOwnerEmail(p.initialOwner.data?.status === 'pending' ? p.initialOwner.data.email : '')
       setRevoking(false)
     } else if (p.data) {
       const allowed = licenseActions(p.data.license.status)
@@ -91,15 +91,18 @@ function PlatformConsole({ http, userId, expiresAt, serverTime, admitted }: { ht
   const duplicate = p.categories.data?.some(row => categoryNameKey(row.name) === categoryNameKey(categoryName))
   const canCreateCategory = !p.locked && hydratedCategory && categoryName.trim().length > 0 && categoryName.trim().length <= 128 && !duplicate
   const owner = p.initialOwner.data
-  const canEditOwner = !p.locked && p.data && !p.data.initialOwnerUserId && p.initialOwner.isSuccess && !p.initialOwner.isFetching && owner?.status === 'pending'
-  const changedAddress = Boolean(ownerEmail.trim() && ownerEmail.trim().toLowerCase() !== owner?.email.toLowerCase())
+  const pendingOwner = owner?.status === 'pending'
+  const canEditOwner = !p.locked && p.data && !p.data.initialOwnerUserId && p.initialOwner.isSuccess && !p.initialOwner.isFetching && owner?.status !== 'claimed'
+  const changedAddress = Boolean(ownerEmail.trim() && (!pendingOwner || ownerEmail.trim().toLowerCase() !== owner.email.toLowerCase()))
   const actions = p.data && licenseActions(p.data.license.status)
   const canChange = !p.locked && actions?.[action] && (action !== 'renew' || Boolean(termMonths))
   if (area === 'account') return <Navigate replace to={platformDestination(params, area, 'home')} />
   if (p.denied) return <Notice tone="error">La autoridad de plataforma ya no está disponible. Vuelve a ingresar o solicita su revisión.</Notice>
   return <div className="operations platform-console">
     <PageHeader title={current?.title ?? 'Plataforma'} eyebrow="" icon={current?.icon}
-      action={['home', 'businesses'].includes(area) && <Button disabled={p.locked} onClick={() => openTask('create')}>Nueva botica</Button>} />
+      action={inDirectory && (area === 'home' || area === 'businesses' || p.emptyPlatform
+        ? <Button disabled={p.locked} onClick={() => openTask('create')}>Nueva botica</Button>
+        : <Link className="button secondary" to={platformDestination(params, area, 'businesses')}>Ver boticas</Link>)} />
     {p.notice && !detailOpen && <Notice><span role="status">{p.notice}</span></Notice>}
     {!open && !detailOpen && relevantError}
     {(!open || task !== 'create') && <PlatformRecovery key={p.creationKey ?? 'creation'} p={p} kind="creation" recovered={created} />}
@@ -132,16 +135,16 @@ function PlatformConsole({ http, userId, expiresAt, serverTime, admitted }: { ht
         <Button type="submit" disabled={!canCreateCategory}>Crear categoría</Button>
       </form>
     </Modal>
-    <Modal open={open && task === 'owner'} title="Propietario pendiente" onClose={operationRecovered} onRecoveryClose={() => setTaskHidden(true)} dirty={Boolean(owner && changedAddress)} busy={p.busy} recovery={Boolean(p.pending)}>
+    <Modal open={open && task === 'owner'} title={pendingOwner ? 'Propietario pendiente' : 'Designar primer propietario'} onClose={operationRecovered} onRecoveryClose={() => setTaskHidden(true)} dirty={changedAddress} busy={p.busy} recovery={Boolean(p.pending)}>
       {relevantError}<PlatformRecovery p={p} kind="operation" recovered={operationRecovered} />
       <PlatformReadError error={p.detail.error} failedAt={p.detail.errorUpdatedAt} fetching={p.detail.isFetching} retry={admitted ? () => void p.detail.refetch() : undefined} />
       <PlatformReadError error={p.initialOwner.error} failedAt={p.initialOwner.errorUpdatedAt} fetching={p.initialOwner.isFetching} retry={admitted && p.detail.isSuccess ? () => void p.initialOwner.refetch() : undefined} />
-      {owner && <form className="operation-body" onSubmit={event => { event.preventDefault(); if (canEditOwner && changedAddress && !revoking) { void p.changeOwner(ownerEmail.trim()).then(saved => { if (saved) operationRecovered() }) } }}>
-        {revoking ? <><Notice tone="warning">Revocarás el acceso pendiente de {owner.email} a {p.data?.tenant.tradingName ?? 'esta botica'}.</Notice>
+      {p.initialOwner.isSuccess && <form className="operation-body" onSubmit={event => { event.preventDefault(); if (canEditOwner && changedAddress && !revoking) { void p.changeOwner(ownerEmail.trim()).then(saved => { if (saved) operationRecovered() }) } }}>
+        {revoking && pendingOwner ? <><Notice tone="warning">Revocarás el acceso pendiente de {owner.email} a {p.data?.tenant.tradingName ?? 'esta botica'}.</Notice>
           <div className="form-footer"><Button variant="secondary" onClick={() => setRevoking(false)}>Volver a editar</Button><Button variant="danger" disabled={!canEditOwner} onClick={() => void p.changeOwner(null).then(saved => { if (saved) operationRecovered() })}>Confirmar revocación</Button></div></> :
-          <><TextField label="Gmail del propietario pendiente" type="email" value={ownerEmail} maxLength={320} disabled={!canEditOwner} onChange={event => setOwnerEmail(event.target.value)} />
-            <p>La corrección o revocación solo está disponible antes de que el propietario reclame la asignación.</p>
-            <div className="form-footer"><Button type="submit" disabled={!canEditOwner || !changedAddress}>Guardar Gmail pendiente</Button><Button variant="secondary" disabled={!canEditOwner} onClick={() => setRevoking(true)}>Revocar asignación pendiente</Button></div></>}
+          <><TextField label={pendingOwner ? 'Gmail del propietario pendiente' : 'Gmail del propietario'} type="email" value={ownerEmail} maxLength={320} disabled={!canEditOwner} onChange={event => setOwnerEmail(event.target.value)} />
+            <p>{pendingOwner ? 'La corrección o revocación está disponible hasta que el propietario reclame la asignación.' : 'El propietario reclamará esta nueva designación al ingresar con su Gmail verificado.'}</p>
+            <div className="form-footer"><Button type="submit" disabled={!canEditOwner || !changedAddress}>{pendingOwner ? 'Guardar Gmail pendiente' : 'Registrar designación'}</Button>{pendingOwner && <Button variant="secondary" disabled={!canEditOwner} onClick={() => setRevoking(true)}>Revocar asignación pendiente</Button>}</div></>}
       </form>}
     </Modal>
     <Modal open={open && task === 'license'} title="Gestionar licencia" onClose={operationRecovered} onRecoveryClose={() => setTaskHidden(true)} dirty={Boolean(termMonths)} busy={p.busy} recovery={Boolean(p.pending)}>

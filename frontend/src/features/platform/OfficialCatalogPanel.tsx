@@ -11,6 +11,7 @@ import { DateText } from '../../shared/ui/DateText'
 import { Modal } from '../../shared/ui/Modal'
 import { PageControls } from '../../shared/ui/PageControls'
 import { MetricGrid } from '../../shared/ui/MetricCard'
+import { Steps } from '../../shared/ui/Steps'
 import { SelectField, TextField } from '../../shared/ui/TextField'
 import { Notice } from '../../shared/ui/Notice'
 import { officialCatalogApi } from './officialCatalogApi'
@@ -19,6 +20,7 @@ import { OfficialCatalogReview } from './OfficialCatalogReview'
 import { OfficialRefreshControls } from './OfficialRefreshControls'
 
 const unavailable = (error: unknown) => error instanceof ApiError && [401, 403, 404].includes(error.status)
+const importSteps = ['Archivo', 'Revisar', 'Publicar'] as const
 const states: Record<string, string> = { pending_review: 'Pendiente de revisión', needs_correction: 'Requiere corrección',
   approved: 'Aprobado', rejected: 'Rechazado', published: 'Publicado', staged: 'Validado', processing: 'Procesando', failed: 'Fallido' }
 type Props = { http: HttpClient; identity: string; admitted: boolean; disabled: boolean
@@ -232,10 +234,13 @@ function OfficialCatalogWorkspace({ http, identity, categories, disabled, access
   const readyToApprove = visible.filter(item => item.status === 'pending_review' && item.errors.length === 0 &&
     item.duplicateEvidence.length === 0 && item.proposal.identityVerified &&
     (item.proposal.productType !== 'medicine' || item.proposal.clinicalDataVerified))
-  const readyToPrepare = pane === 'rows' && !rows.isFetching && observedBatch?.batch.status === 'staged'
+  const readyToPrepare = pane !== 'exceptions' && !rows.isFetching && observedBatch?.batch.status === 'staged'
     ? observedBatch.rows.filter(row => row.validationStatus === 'valid' && row.duplicateSignals.length === 0)
     : []
   const readyToPublish = visible.filter(item => item.status === 'approved' && item.approvedVersion !== null)
+  const staged = observedBatch?.batch.status === 'staged'
+  const stage = selected?.status === 'approved' || selected?.status === 'published' || readyToPublish.length > 0 || staged && queueMode === 'approved'
+    ? 2 : staged || selected || bulkIntent ? 1 : 0
 
   function showBatch(mode: OfficialBatchIntent['mode']) {
     const candidates = mode === 'approve' ? readyToApprove : readyToPublish
@@ -300,6 +305,7 @@ function OfficialCatalogWorkspace({ http, identity, categories, disabled, access
     {error != null && !denied && <ApiErrorState error={error} />}
     {notice && <p role="status">{notice}</p>}
     {access && !denied && <>
+      <Steps labels={importSteps} current={stage} label="Progreso del catálogo" />
       {!access.inputs.length && <Notice tone="warning">Aún no hay una fuente y versión aprobadas para cargar.</Notice>}
       {access.inputs.length > 0 && <form className="operation-body" onSubmit={event => {
         event.preventDefault()
@@ -309,10 +315,11 @@ function OfficialCatalogWorkspace({ http, identity, categories, disabled, access
         <label>Fuente y versión aprobadas<select value={choice} disabled={locked || stagePending} onChange={event => { setChoice(Number(event.target.value)); setFile(null); setBatchId(''); setBaseline('') }}>
           {access.inputs.map((input, index) => <option key={input.source.code + '/' + input.version} value={index}>{input.source.institution} · {input.version}</option>)}
         </select></label>
-        {selectedInput?.sourcePublishedAtUtc && <p>Publicación oficial <DateText value={selectedInput.sourcePublishedAtUtc} /></p>}
-        {selectedInput && <dl className="data-summary"><div><dt>Referencia oficial</dt><dd>{selectedInput.source.officialReference}</dd></div>
+        {selectedInput && <details><summary>Fuente, permiso y cobertura</summary>
+          {selectedInput.sourcePublishedAtUtc && <p>Publicación oficial <DateText value={selectedInput.sourcePublishedAtUtc} /></p>}
+          <dl className="data-summary"><div><dt>Referencia</dt><dd>{selectedInput.source.officialReference}</dd></div>
           <div><dt>Permiso de reutilización</dt><dd>{selectedInput.source.reuseAuthorization}</dd></div>
-          <div><dt>Cobertura</dt><dd>{selectedInput.source.coverage}</dd></div></dl>}
+          <div><dt>Cobertura</dt><dd>{selectedInput.source.coverage}</dd></div></dl></details>}
         {access.canImport && selectedInput && <label>{selectedInput.originalWorkbookSha256 ? 'Archivo XLSX original aprobado' : 'Archivo CSV aprobado'}
           <input key={selectedInput.version + selectedInput.source.code} type="file" accept={selectedInput.originalWorkbookSha256 ? '.xlsx' : '.csv,text/csv'}
             disabled={locked} onChange={e => setFile(e.target.files?.[0] ?? null)} required />
@@ -351,6 +358,7 @@ function OfficialCatalogWorkspace({ http, identity, categories, disabled, access
               result.code === 'official_catalog.curation_persistence_failed' || result.code === 'official_catalog.curation_failure_audit_unavailable'))
               return 'Preparación incompleta. Consulta candidatos o vuelve a preparar estas mismas filas.'
             const confirmed = results.filter(result => result.confirmed).length
+            if (confirmed) { setQueueMode(''); setQueueOffset(0) }
             return 'Filas preparadas: ' + confirmed + ' de ' + rowIds.length + '.'
           })
         }}>Preparar {readyToPrepare.length} filas válidas</Button>}

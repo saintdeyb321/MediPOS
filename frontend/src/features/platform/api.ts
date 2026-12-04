@@ -34,7 +34,7 @@ export function platformApi(http: HttpClient) {
     }, signal),
     async admission(signal?: AbortSignal) { const result = object({ allowed: boolean })(await http.request('/platform/session', { signal })); if (!result.allowed) throw new ApiError(403, 'access.platform_denied'); return result },
     async initialOwner(tenantId: string, signal?: AbortSignal) { return object({ invitation: nullable(ownerInvitation) })(await http.request(`/platform/tenants/${uuid(tenantId)}/initial-owner`, { signal })).invitation },
-    changeOwner: (tenantId: string, expectedInvitationId: string, email: string | null, signal?: AbortSignal) => mutate(`/platform/tenants/${uuid(tenantId)}/initial-owner/${email === null ? 'revoke' : 'change'}`, { expectedInvitationId: uuid(expectedInvitationId), ...(email === null ? {} : { email }) }, value => {
+    changeOwner: (tenantId: string, expectedInvitationId: string | null, email: string | null, signal?: AbortSignal) => mutate(`/platform/tenants/${uuid(tenantId)}/initial-owner/${email === null ? 'revoke' : 'change'}`, { expectedInvitationId: nullable(uuid)(expectedInvitationId), ...(email === null ? {} : { email }) }, value => {
       const result = ownerInvitation(value)
       const valid = email === null
         ? result.invitationId === expectedInvitationId && result.status === 'revoked'

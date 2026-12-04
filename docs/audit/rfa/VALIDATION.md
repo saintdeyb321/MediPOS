@@ -1,5 +1,19 @@
 # RFA2 · Validación conductual y persistencia
 
+## RUN-74 · Recuperación funcional de Superadmin
+
+Base `fa015dd460f300826b170292de29a5bdca39c126`. Se contrastó la restricción de cabecera introducida en `d3e4fd4` con el navegador real. El bootstrap por UUID histórico sigue fuera del formulario de Gmail; la regularización reutiliza el cambio de designación bajo el candado de licencia y las políticas existentes.
+
+| Flujo | Evidencia | Veredicto |
+|---|---|---|
+| Licencias y Propietarios | Ámbitos SQL en 5434 con cero filas, Licencias abrió en sesión real con SmartSearch. Vitest ejerce el alta única con constancia desde ambos vacíos. | PASS lectura PostgreSQL y contrato UI simulado. Alta real y mutaciones NOT_RUN. |
+| Regularización | Extensión aditiva de `initial-owner/change` para estado sin fila o revocado. Prueba focal de observación exacta, licencia no operativa, historial, reclamo y fila nueva. Sin migración. | PASS lógica con dobles. Escrituras de regularización y reclamo en PostgreSQL NOT_RUN. |
+| Categorías | Alta `Simulación DEV RUN-74` por Chrome, confirmación, recarga y `COUNT=1` con credencial de revisión. | PASS real. |
+| Catálogo sintético | Diálogo autenticado mostró fuente RUN-73 y CSV. Selector automatizado expiró antes de elegir archivo. PostgreSQL `0` lotes y `0` publicaciones para el origen. | BLOCKED carga manual. Curación, publicación y adopción NOT_RUN. |
+| Candidato | Backend SHA `4BF6E609A3F4A854ECF4B65AE161DEABEC670EDE339A106C780EB66F57ED29C2`, HTML SHA `79137824CA403F5578D609B0F8CA65BCB30BBB7B31FCF1AA53F5A3702B880EBC`. API/SPA 200 y plataforma anónima 401. | PASS instalación. Aceptación autenticada del nuevo bundle pendiente de login. |
+
+L1 123 .NET, 48 Vitest, builds y lint PASS. Se repitió el corte Vitest sin carga de compilación después de cinco fallos en la pasada concurrente; el pase final fue 48/48. No se acreditó una causa individual para las esperas de esa primera pasada. L2 lectura PostgreSQL y categoría real únicamente. XLSX real permanece sin términos de reutilización acreditados para el archivo exacto. Producción NO-GO.
+
 ## RUN-73 · Desbloqueo operativo de DEV
 
 Base `0878252da1a25f7b3e4fe5a1c10488ee32b3ec87`, con candidato local diferencial. Respaldo y restore ejecutados con PostgreSQL 18.4. Huellas por tabla y secuencia, 49 migraciones, ownership, DDL, ACL y FORCE RLS reconciliados. Las únicas diferencias textuales del DDL restaurado fueron tres expresiones CHECK con el cast `varchar[] → text[]` desplegado por elemento en el destino y ocho listas de roles RLS con orden invertido. El cotejo exige el mismo contenido después de esas transformaciones específicas. El clúster compartido, LAB y la configuración previa de DEV se conservaron. Bootstrap revocado y rollback privado disponible.

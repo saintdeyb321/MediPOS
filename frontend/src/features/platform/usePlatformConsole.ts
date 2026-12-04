@@ -51,6 +51,12 @@ export function usePlatformConsole(http: HttpClient, userId: string, sessionExpi
   const directoryScope = area === 'owners' || area === 'licenses' ? area : undefined
   const list = useQuery({ ...queryOptions, queryKey: directoryScope ? [...listKey, after, search, directoryScope] : [...listKey, after, search],
     queryFn: ({ signal }) => api.tenants(after, signal, search, directoryScope), enabled: canRead && directory })
+  const scopedEmpty = Boolean(directoryScope && !after && !search && list.isSuccess &&
+    list.data.scopeAvailable && !list.data.items.length && !list.data.nextAfterTenantId)
+  const rootDirectory = useQuery({ ...queryOptions, queryKey: [...listKey, undefined, undefined],
+    queryFn: ({ signal }) => api.tenants(undefined, signal), enabled: canRead && scopedEmpty })
+  const emptyPlatform = scopedEmpty && rootDirectory.isSuccess && !rootDirectory.isFetching &&
+    (rootDirectory.data.overview?.totalTenants ?? rootDirectory.data.totalTenants) === 0
   const expandedSearch = canRead && (list.data?.expandedSearch ?? client.getQueryData<Page>([...listKey, undefined, undefined])?.expandedSearch ?? false)
   const detail = useQuery({ ...queryOptions, queryKey: detailKey, queryFn: ({ signal }) => api.tenant(tenantId, signal), enabled: canRead && showDetail && isUuid(tenantId) })
   const initialOwner = useQuery({ ...queryOptions, queryKey: ownerKey, queryFn: ({ signal }) => api.initialOwner(tenantId, signal), enabled: canRead && showOwner && detail.isSuccess && isUuid(tenantId) })
@@ -250,9 +256,11 @@ export function usePlatformConsole(http: HttpClient, userId: string, sessionExpi
     })
   }
   async function changeOwner(email: string | null) {
-    if (locked || abort.current || !data || data.initialOwnerUserId || !initialOwner.isSuccess || initialOwner.isFetching || initialOwner.data?.status !== 'pending') return
-    const expected = initialOwner.data.invitationId
-    mark({ platformPending: email === null ? 'owner-revoke' : 'owner-change', ownerExpected: expected })
+    if (locked || abort.current || !data || data.initialOwnerUserId || !initialOwner.isSuccess || initialOwner.isFetching || initialOwner.data?.status === 'claimed') return
+    const pendingOwner = initialOwner.data?.status === 'pending'
+    if (email === null && !pendingOwner) return
+    const expected = initialOwner.data?.invitationId ?? null
+    mark({ platformPending: email === null ? 'owner-revoke' : pendingOwner ? 'owner-change' : 'owner-designate', ownerExpected: expected })
     setVerifiedOperation(null)
     return perform(async signal => {
       await cancelReads(ownerKey)
@@ -265,14 +273,14 @@ export function usePlatformConsole(http: HttpClient, userId: string, sessionExpi
       client.setQueryData(ownerKey, changed)
       patchDirectory({ ownerStatus: changed.status, ownerEmail: changed.email, ownerName: null, ownerAssignedAt: changed.createdAt })
       mark({ platformPending: null, ownerExpected: null })
-      report(email === null ? 'Asignación pendiente revocada.' : 'Gmail pendiente actualizado.')
+      report(email === null ? 'Asignación pendiente revocada.' : pendingOwner ? 'Gmail pendiente actualizado.' : 'Designación pendiente registrada.')
       return true
     })
   }
 
   useNavigationProtection({ busy, pending: hasPending })
   return { list, detail, initialOwner, changeOwner, data, tenantId, after, busy, locked, error, notice, failedAt, cooldown, pending, creationKey, denied, admitted, reconciliationRead, refresh,
-    search, expandedSearch,
+    search, expandedSearch, emptyPlatform,
     searchDirectory: (value: string) => {
       if (!admitted || busy || denied) return
       setSearchByArea(current => ({ ...current, [area]: { term: value.trim() } }))

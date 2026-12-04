@@ -27,9 +27,9 @@ export function PlatformTenantDetails({ p, open, close, manage }: { p: PlatformC
         {p.initialOwner.data?.status === 'pending' && <p>Se vinculará en un nuevo login Google de esa cuenta verificada, mientras la licencia permita operar.</p>}
         {p.initialOwner.data?.status === 'revoked' && <p>La asignación fue revocada. Esta fila histórica no concede acceso ni se reutiliza para cambiar de propietario.</p>}
         {detail.initialOwnerUserId && <p>Propietario inicial registrado. El alta inicial permanece cerrada; no es una herramienta de sustitución de Owner.</p>}
-        {!detail.initialOwnerUserId && !p.initialOwner.data && p.initialOwner.isSuccess && <Notice tone="warning">Botica anterior sin asignación pendiente por correo. Requiere regularización explícita; no crees otra botica para corregirla.</Notice>}
+        {!detail.initialOwnerUserId && !p.initialOwner.data && p.initialOwner.isSuccess && <p>Esta botica todavía no tiene un primer propietario designado.</p>}
         {['suspended', 'cancelled', 'purge_pending', 'purged'].includes(detail.license.status) && <Notice tone="warning">Esta licencia restringe la operación. No se promete acceso al destinatario pendiente hasta resolver su estado mediante el contrato permitido.</Notice>}
-        <div className="operation-actions"><Button disabled={p.locked || !p.data || !Object.values(licenseActions(detail.license.status)).some(Boolean)} onClick={() => manage('license')}>Gestionar licencia</Button>{!detail.initialOwnerUserId && p.initialOwner.data?.status === 'pending' && <Button variant="secondary" disabled={p.locked || !p.initialOwner.isSuccess || p.initialOwner.isFetching} onClick={() => manage('owner')}>Corregir o revocar Gmail pendiente</Button>}</div>
+        <div className="operation-actions"><Button disabled={p.locked || !p.data || !Object.values(licenseActions(detail.license.status)).some(Boolean)} onClick={() => manage('license')}>Gestionar licencia</Button>{!detail.initialOwnerUserId && p.initialOwner.isSuccess && p.initialOwner.data?.status !== 'claimed' && <Button variant="secondary" disabled={p.locked || !p.data || p.initialOwner.isFetching} onClick={() => manage('owner')}>{p.initialOwner.data?.status === 'pending' ? 'Corregir o revocar Gmail pendiente' : 'Designar primer propietario'}</Button>}</div>
       </>}
     </div>
   </Drawer>
