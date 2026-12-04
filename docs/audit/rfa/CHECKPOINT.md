@@ -1,3 +1,10 @@
+## RUN-73 · Desbloqueo operativo de DEV
+
+- Base `0878252da1a25f7b3e4fe5a1c10488ee32b3ec87`. Respaldo privado de DEV en 5432, restauración en 5434 y cotejo de datos, 49 migraciones, ownership, ACL y FORCE RLS aprobados. Se conservaron roles de origen y se revocó el administrador temporal. Rechazos de CA errónea, SAN erróneo, texto plano y lectura global desde runtime aprobados en PostgreSQL real.
+- Corte reversible a `127.0.0.1:5434` verificado. El proceso DEV `20932` sirvió la SPA y readiness 200, con plataforma anónima 401. Se comprobó que no conecta a 5432 y que el clúster compartido y LAB conservaron sus listeners.
+- Catálogo: el XLSX coincide en SHA-256. La fecha oficial es opcional para staging/publicación inicial y se exige para ordenar un refresh con histórico. La fecha declarada en la hoja no acredita permiso de carga. Artefacto sintético habilitado exclusivamente en DEV aislado, con tres logins separados. L1 52/52, build API 0 errores y 0 advertencias. API final PID 8128 y hash `5A0DBFF6…D35B`; readiness/SPA 200, plataforma y fuentes anónimas 401. Lector real TLS 1.3 devuelve cero propietarios pendientes y cero licencias. [Evidencia](VALIDATION.md#run-73--desbloqueo-operativo-de-dev).
+- Siguiente paso: devolver el control de la pestaña tras admitir Google Superadmin en 7243. Verificar `ScopeAvailable=true`, métricas, búsquedas, botica de prueba, licencia y, con el alcance autorizado, usar `backend/obj/run73/simulacion-run73.csv` para el piloto. La reclamación requiere la otra identidad Google real autorizada. Producción NO-GO.
+
 ## RUN-72 · Superadmin operativo DEV
 
 - Base `d0fe4fcb1074612f9fa1027c66428e8f1e324c77`, árbol inicial limpio. Compartido 5432 conserva DEV/LAB, 49 migraciones en DEV, 5434 libre; HTTPS DEV 7243 activo.

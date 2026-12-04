@@ -1,5 +1,19 @@
 # RFA2 · Validación conductual y persistencia
 
+## RUN-73 · Desbloqueo operativo de DEV
+
+Base `0878252da1a25f7b3e4fe5a1c10488ee32b3ec87`, con candidato local diferencial. Respaldo y restore ejecutados con PostgreSQL 18.4. Huellas por tabla y secuencia, 49 migraciones, ownership, DDL, ACL y FORCE RLS reconciliados. Las únicas diferencias textuales del DDL restaurado fueron tres expresiones CHECK con el cast `varchar[] → text[]` desplegado por elemento en el destino y ocho listas de roles RLS con orden invertido. El cotejo exige el mismo contenido después de esas transformaciones específicas. El clúster compartido, LAB y la configuración previa de DEV se conservaron. Bootstrap revocado y rollback privado disponible.
+
+| Frontera | Evidencia y persistencia | Estado |
+|---|---|---|
+| Corte a 5434 | Loopback, TLS 1.3 y SCRAM. VerifyFull válido y rechazo de CA, SAN y transporte plano. Lector con funciones y sin acceso a tablas comerciales; runtime sin agregado/directorio incluso con GUC impostada. | PASS real PostgreSQL |
+| API y SPA | PID 8128, conexión efectiva solo a 5434. `/health/ready` y `/` 200, `/platform/session` y `/platform/official-catalog/sources` anónimos 401. SHA HTML `D0C9310357803CEDA27AF6FB9218C42E0564F60CB5AD4CA4688D9C29DFEBBE8F`. | PASS real HTTPS |
+| Propietarios y Licencias | Consultas SQL reales del lector por ambos ámbitos ejecutadas con cero resultados. Falta revalidar API/UI y `ScopeAvailable=true` tras login Google. | PASS SQL, NOT_RUN autenticado |
+| Catálogo de simulación | Origen reservado `dev_simulation_run73` con SHA `e7655370cdc6e2e5326c116851273b24113646d94cd4c41cbebf037a701d46d1`, tres credenciales TLS y alcance de la única identidad de plataforma. Rechazo de ese origen fuera de DEV aislado o con credenciales que apunten a otra base. | PASS configuración, NOT_RUN staging/publicación |
+| XLSX DIGEMID | Huella cotejada con RUN-69/70. La ausencia de `SourcePublishedAtUtc` es compatible con staging y publicación inicial; no permite establecer orden de actualización frente a una versión previa. Acceso público y fecha declarada de actualización no acreditan autorización del XLSX exacto para carga DEV o reutilización comercial. | BLOCKED para incorporación real |
+
+L1 52/52 .NET, build API sin errores ni advertencias. No se iniciaron CI ni operaciones autenticadas aún. Pendientes Google Superadmin, flujos persistidos de prueba, identidad reclamante y fuente real. Producción NO-GO.
+
 ## RUN-72 · Superadmin operativo DEV
 
 Base `d0fe4fcb1074612f9fa1027c66428e8f1e324c77`. PostgreSQL compartido 18.4 en 5432 con `medipos_dev` (49 migraciones, cero boticas y referencias publicadas) y LAB. TLS apagado en el compartido. Puerto 5434 libre en el preflight. Sin cambios de configuración, roles ni datos en el clúster compartido.

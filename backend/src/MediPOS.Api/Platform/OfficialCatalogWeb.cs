@@ -26,7 +26,7 @@ internal sealed class OfficialCatalogWeb(IReadOnlyList<ApprovedOfficialInput> in
         input.Source.Code == sourceCode && input.Version == sourceVersion && input.SourcePublishedAtUtc == sourcePublishedAtUtc &&
         string.Equals(input.Sha256, checksumSha256, StringComparison.OrdinalIgnoreCase));
 
-    internal static bool AddIfEnabled(IServiceCollection services, IConfiguration configuration, bool platformEnabled)
+    internal static bool AddIfEnabled(IServiceCollection services, IConfiguration configuration, bool platformEnabled, bool isolatedDevelopment)
     {
         var section = configuration.GetSection("OfficialCatalogWeb");
         var enabled = section["Enabled"];
@@ -59,6 +59,11 @@ internal sealed class OfficialCatalogWeb(IReadOnlyList<ApprovedOfficialInput> in
             DatabaseConnection("OfficialCatalogPublicationDatabase") };
         if (catalogConnections.Any(connection => connection.SslMode != SslMode.VerifyFull) ||
             catalogConnections.Append(operational).Select(connection => connection.Username).Distinct(StringComparer.Ordinal).Count() != 4)
+            throw Invalid();
+        if (inputs.Any(input => input.Source.Code.StartsWith("dev_simulation_", StringComparison.OrdinalIgnoreCase)) &&
+            (!isolatedDevelopment || catalogConnections.Any(connection => connection.Host != operational.Host ||
+                connection.Port != operational.Port || connection.Database != operational.Database ||
+                connection.RootCertificate != operational.RootCertificate)))
             throw Invalid();
         var settings = new OfficialCatalogWeb(inputs, imports, reviews, publishes);
         services.AddSingleton(settings);

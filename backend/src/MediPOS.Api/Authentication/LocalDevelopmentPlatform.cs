@@ -31,9 +31,7 @@ public static class LocalDevelopmentPlatform
         try
         {
             var connection = new NpgsqlConnectionStringBuilder(configuration.GetConnectionString("MediPosDatabase"));
-            var isolatedSetting = configuration[IsolatedDatabaseKey];
-            var isolated = false;
-            if (isolatedSetting is not null && !bool.TryParse(isolatedSetting, out isolated)) throw Invalid();
+            var isolated = UsesIsolatedDatabase(configuration);
             var allowedEndpoint = isolated
                 ? connection is { Host: "127.0.0.1", Port: 5434, SslMode: SslMode.VerifyFull } &&
                   !string.IsNullOrWhiteSpace(connection.RootCertificate)
@@ -42,6 +40,13 @@ public static class LocalDevelopmentPlatform
         }
         catch (ArgumentException) { throw Invalid(); }
     }
+
+    internal static bool UsesIsolatedDatabase(IConfiguration configuration) => configuration[IsolatedDatabaseKey] switch
+    {
+        null => false,
+        var value when bool.TryParse(value, out var enabled) => enabled,
+        _ => throw Invalid(),
+    };
 
     private static bool ExactOrigin(string? value) => Uri.TryCreate(value, UriKind.Absolute, out var uri) &&
         uri.Scheme == "https" && uri.Host.Equals("localhost", StringComparison.OrdinalIgnoreCase) && uri.Port == 7243 &&

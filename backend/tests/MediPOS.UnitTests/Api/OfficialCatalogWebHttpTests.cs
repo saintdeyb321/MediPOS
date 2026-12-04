@@ -1,4 +1,5 @@
 using System.Net;
+using MediPOS.Api.Authentication;
 using MediPOS.Application.Modules.Catalog.OfficialImport;
 using MediPOS.Application.Modules.Catalog.OfficialRefresh;
 using MediPOS.Domain.Modules.Catalog.OfficialRefresh;
@@ -153,6 +154,49 @@ public sealed class OfficialCatalogWebHttpTests
         Assert.False(source.IsApproved("synthetic", "v1", checksum, null));
         Assert.False(source.IsApproved("synthetic", "v1", checksum, officialDate.AddSeconds(1)));
         Assert.False(source.IsApproved("synthetic", "v1", new string('1', 64), officialDate));
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    public async Task SimulationManifestRequiresIsolatedDevelopmentAndTheSameVerifiedDatabase(bool isolatedDevelopment, bool wrongDatabase)
+    {
+        await using var source = await GoogleAuthenticationHttpTests.Host.CreateAsync();
+        var google = source.App.Services.GetRequiredService<GoogleAuthenticationSettings>();
+        var config = GoogleAuthenticationHttpTests.Host.Configuration(google.KeyRingPath, google.CertificatePath, google.CertificatePassword);
+        var actor = Guid.NewGuid();
+        SetCatalog(config, actor);
+        config["PlatformApi:Enabled"] = "true";
+        config["PlatformAdministration:Enabled"] = "true";
+        config["PlatformAdministration:AdministratorUserIds:0"] = actor.ToString("D");
+        if (isolatedDevelopment)
+        {
+            config["environment"] = "Development";
+            config[LocalDevelopmentPlatform.EnableKey] = "true";
+            config["PlatformAdministration:Development:UseIsolatedDatabase"] = "true";
+            config["Authentication:Google:PublicOrigin"] = LocalDevelopmentPlatform.Origin;
+            config["Authentication:Google:HttpsMode"] = "Direct";
+            config["urls"] = LocalDevelopmentPlatform.Origin;
+            config["AllowedHosts"] = "localhost";
+        }
+        config["OfficialCatalogWeb:ApprovedInputs:0:SourceCode"] = "dev_simulation_run73";
+        config.Remove("OfficialCatalogWeb:ApprovedInputs:0:SourcePublishedAtUtc");
+        const string target = "Host=127.0.0.1;Port=5434;Database=medipos_dev;SSL Mode=VerifyFull;Root Certificate=qa.crt";
+        config["ConnectionStrings:MediPosDatabase"] = target + ";Username=medipos_runtime";
+        config["ConnectionStrings:OfficialCatalogDatabase"] = target + ";Username=synthetic_importer";
+        config["ConnectionStrings:OfficialCatalogReviewDatabase"] = target + ";Username=synthetic_reviewer";
+        config["ConnectionStrings:OfficialCatalogPublicationDatabase"] = (wrongDatabase
+            ? target.Replace("medipos_dev", "medipos_lab", StringComparison.Ordinal) : target) + ";Username=synthetic_publisher";
+        var arguments = config.Select(pair => "--" + pair.Key + "=" + pair.Value).ToArray();
+        if (!isolatedDevelopment || wrongDatabase)
+            Assert.Contains("approved file versions", Assert.Throws<InvalidOperationException>(() => global::Program.CreateApplication(arguments)).Message, StringComparison.Ordinal);
+        else
+        {
+            await using var app = global::Program.CreateApplication(arguments);
+            var registry = app.Services.GetRequiredService<IOfficialCatalogPublicationSource>();
+            Assert.True(registry.IsApproved("dev_simulation_run73", "v1", new string('0', 64), null));
+        }
     }
 
     private static void SetCatalog(Dictionary<string, string> config, Guid importer)

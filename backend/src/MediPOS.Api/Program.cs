@@ -28,7 +28,8 @@ public partial class Program
         var platformApi = PlatformApiSettings.IsEnabled(builder.Configuration, builder.Environment.IsProduction(), authentication is not null, platform is not null, platform?.IsLocalDevelopment == true);
         if (platform?.IsLocalDevelopment == true) LocalDevelopmentPlatform.Configure(builder);
         if (platformApi) builder.Services.AddSingleton<PlatformApiRateLimiter>();
-        var officialCatalog = OfficialCatalogWeb.AddIfEnabled(builder.Services, builder.Configuration, platformApi);
+        var officialCatalog = OfficialCatalogWeb.AddIfEnabled(builder.Services, builder.Configuration, platformApi,
+            platform?.IsLocalDevelopment == true && LocalDevelopmentPlatform.UsesIsolatedDatabase(builder.Configuration));
         var tenantApi = TenantApiSettings.IsEnabled(builder.Configuration, authentication is not null);
         if (tenantApi)
         {
