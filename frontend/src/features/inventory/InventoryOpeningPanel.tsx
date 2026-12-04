@@ -40,8 +40,7 @@ export function InventoryOpeningPanel({ blocked }: { blocked: boolean }) {
   const cost = decimalInput(manual.cost, maximumMoney, 4, true)
   const manualDirty = Object.values(manual).some(Boolean)
   const countReady = !workbook && !!manual.productCode.trim() && !!quantity && !!cost && rows.length < 200
-  const dirty = rows.length > 0 || manualDirty || Boolean(reference)
-  useNavigationProtection({ busy: reading || posting.busy, pending: Boolean(posting.pending), dirty: open && dirty && !posting.pending })
+  useNavigationProtection({ busy: reading || posting.busy, pending: Boolean(posting.pending) })
 
   function close() {
     setOpen(false)
@@ -102,7 +101,7 @@ export function InventoryOpeningPanel({ blocked }: { blocked: boolean }) {
     </Button>
     {!open && notice && <p role="status">{notice}</p>}
     <Modal open={open} title="Apertura de existencias" wide onClose={close} onRecoveryClose={() => setOpen(false)}
-      dirty={dirty} busy={reading || posting.busy} recovery={Boolean(posting.pending)} trackNavigation={false}>
+      busy={reading || posting.busy} recovery={Boolean(posting.pending)} trackNavigation={false}>
     <div className="operation-body">
     <p>Registra el conteo por código del negocio y expresa cantidades y costos en unidades base.</p>
     {!posting.pending && !workbook && <details><summary>Agregar filas manualmente</summary>

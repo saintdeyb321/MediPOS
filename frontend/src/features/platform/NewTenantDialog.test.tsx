@@ -5,7 +5,7 @@ import { NewTenantForm } from './NewTenantDialog'
 // Form/orchestration regression only; no real Google, PostgreSQL or commercial operation.
 it('asks for the pending Gmail before creation, without a UUID or an invitation link', () => {
   const create = vi.fn().mockResolvedValue(undefined)
-  render(<NewTenantForm locked={false} create={create} dirty={vi.fn()} />)
+  render(<NewTenantForm locked={false} create={create} />)
   fireEvent.change(screen.getByLabelText('Nombre comercial'), { target: { value: 'Synthetic onboarding test' } })
   expect(screen.getByRole('button', { name: 'Crear botica y asignación pendiente' })).toBeDisabled()
   fireEvent.change(screen.getByLabelText('Gmail del propietario'), { target: { value: 'future.owner+test@example.invalid' } })
@@ -24,7 +24,7 @@ it('asks for the pending Gmail before creation, without a UUID or an invitation 
 })
 it.each([1, 3, 6, 12])('submits a %i-month calendar period without a client-calculated date', months => {
   const create = vi.fn().mockResolvedValue(undefined)
-  render(<NewTenantForm locked={false} create={create} dirty={vi.fn()} />)
+  render(<NewTenantForm locked={false} create={create} />)
   fireEvent.change(screen.getByLabelText('Nombre comercial'), { target: { value: 'Synthetic botica' } })
   fireEvent.change(screen.getByLabelText('Gmail del propietario'), { target: { value: 'owner@example.invalid' } })
   fireEvent.change(screen.getByRole('combobox', { name: 'Plan de licencia' }), { target: { value: String(months) } })
@@ -37,7 +37,7 @@ it.each([1, 3, 6, 12])('submits a %i-month calendar period without a client-calc
 
 it('does not submit while the original creation is locked for recovery', () => {
   const create = vi.fn()
-  render(<NewTenantForm locked create={create} dirty={vi.fn()} />)
+  render(<NewTenantForm locked create={create} />)
   expect(screen.getByRole('button', { name: 'Crear botica y asignación pendiente' })).toBeDisabled()
   fireEvent.submit(screen.getByRole('button', { name: 'Crear botica y asignación pendiente' }).closest('form')!)
   expect(create).not.toHaveBeenCalled()

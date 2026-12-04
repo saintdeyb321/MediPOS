@@ -1,5 +1,33 @@
 # RFA2 · Validación conductual y persistencia
 
+## RUN-75 · Cierre directo y frescura del catálogo
+
+Eliminada la confirmación de descarte en las primitivas y en los editores de Compras y Transferencias. Se mantienen las guardas de escritura activa, conciliación y acciones destructivas. `rg` del árbol frontend verificó ausencia del componente, propiedades y textos retirados. El índice GitNexus estaba 79 commits atrás y sirvió solo para orientar el alcance.
+
+La carga ofrece `Importar catálogo` tanto en vacío como con histórico. La prueba con transporte simulado envía XLSX, confirma publicación, vuelve a leer el directorio y presenta la referencia con el diálogo aún abierto. El canal entre pestañas invalida solo consultas de catálogo y publicaciones. La revisión conserva su versión original durante revalidaciones. Proveedores invalida únicamente las páginas de su directorio en el ámbito actual.
+
+Verificación local. Primer corte 203/203; cortes de navegación, plataforma y compras 88/88 y de catálogo entre pestañas y plataforma 51/51, con solapamiento. El corte de POS, acceso, personal y transferencias tuvo 121/122 por una aserción que todavía exigía bloquear navegación al quitar una línea local. La regresión corregida pasó 1/1 y sigue comprobando el borrador persistido y cero escrituras. Build Vite/TypeScript, ESLint y `git diff --check` PASS.
+
+Instalación frontend únicamente. DEV PID `23792`, API de RUN-75 conservada, readiness y SPA 200, endpoints protegidos 401 sin sesión. 31 assets y entradas cotejados por SHA-256. Bundle `/assets/index-CQiKHxyq.js`, HTML SHA-256 `3C3F7B867DC70A56A8C3051295EA6528FFB618F75E3E370C34A5121EE5D6EA75`.
+
+`psql` comprobó PostgreSQL 18.4 con TLS VerifyFull y transacción de solo lectura en `127.0.0.1:5434`, 49 migraciones y 0 lotes, filas de staging, excepciones, publicaciones, referencias y perfiles. El flag y el permiso de búsqueda numérica están presentes. La respuesta del directorio excluye el dato de código DIGEMID, por lo que la columna no se presenta.
+
+XLSX original `77c28f67946410bc8944937ee0f6ea8cb4300ac41e203daf4d6141d062da3584`. Normalizado RUN-69 `64121c0d02fd62230c150bc51f6c981a6eb17b687984dde7d148a817ddaaa1ad`. Las 18.460 filas, 14.559 altas propuestas y 3.901 excepciones corresponden al ensayo técnico aislado previo. DIGEMID documenta la consulta y el uso del catálogo para reportar precios. Queda por acreditar el origen del archivo exacto y la base aplicable a su incorporación a DEV, separada de reutilización comercial. Carga y publicación DEV NOT_RUN. La fuente RUN-73 queda excluida del diálogo ordinario. [Referencia oficial](https://www.digemid.minsa.gob.pe/Archivos/Resoluciones/DFAU/2021/RD_DFAU_030_2021.pdf#page=3)
+
+## RUN-75 · Admisión privada y Blue Studio
+
+Base `2b83de740f65d7be7a4c1bba4c6cc5776169a41d`, candidato local. La admisión OIDC valida correo verificado y autoridad antes de emitir sesión. El sondeo de invitaciones de un sujeto nuevo revierte el perfil provisional y el reclamo posterior persiste identidad y vínculo en la transacción autorizada. La aceptación legacy por enlace mantiene la aprobación del Owner como requisito para una sesión comercial.
+
+| Frontera | Evidencia | Veredicto |
+|---|---|---|
+| Admisión y revocación | 81/81 .NET focales, incluido host HTTPS con OIDC sintético, rechazo de sujeto nuevo y revocación de última membresía. | PASS L1. Google real y escrituras de invitación en PostgreSQL NOT_RUN. |
+| Formularios y Catálogo | 131/131 Vitest focales, ESLint, build TypeScript/Vite y build API PASS. Chromium mostró el ingreso sin desborde a 390 y 1280 px. | PASS L1 y vista de ingreso real. Formularios autenticados y aceptación por rol NOT_RUN. |
+| Instalación | PID DEV `23792`, readiness/SPA 200, plataforma y boticas sin sesión 401, 32 assets cotejados. API SHA-256 `DEB55B99182D05647CFF5F1CACD4F8AB45A1FB821FE1F701E236E66E1E1F9EE3`, HTML `1D0748189FA0B153983A7AD888425D80FF5FD8596F972598D2DDF1C8C1EA73F6`. Chromium mostró `index-DZcWH599.js` tras navegación nueva. | PASS instalación DEV. |
+| Reset | Lectura PostgreSQL 18.4 en 5434, 49 migraciones, 66 tablas de aplicación, 61 FORCE RLS, 23 guardas TRUNCATE, usuarios 2, Superadmin verificado 1, boticas 0, categorías 1, medicamentos publicados 0 y lotes sintéticos 0. | Preflight de lectura PASS. Simulaciones autenticadas, reset, conteos finales y limpieza PWA NOT_RUN. |
+| DIGEMID real | XLSX cotejado, SHA-256 `77C28F67946410BC8944937EE0F6EA8CB4300AC41E203DAF4D6141D062DA3584`. | BLOCKED por procedencia exacta y base aplicable al uso interno del archivo. Importación y publicación reales NOT_RUN. |
+
+Producción NO-GO.
+
 ## RUN-74 · Recuperación funcional de Superadmin
 
 Base `fa015dd460f300826b170292de29a5bdca39c126`. Se contrastó la restricción de cabecera introducida en `d3e4fd4` con el navegador real. El bootstrap por UUID histórico sigue fuera del formulario de Gmail; la regularización reutiliza el cambio de designación bajo el candado de licencia y las políticas existentes.

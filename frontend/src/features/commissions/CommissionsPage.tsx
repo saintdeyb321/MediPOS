@@ -33,11 +33,11 @@ export function CommissionsPage() {
 function CommissionsWorkspace() {
   const w = useWorkspace(); const { http } = useRuntime(); const api = useMemo(() => http ? commissionsApi(http) : null, [http])
   const [product, setProduct] = useState(''); const [productName, setProductName] = useState(''); const [inactive, setInactive] = useState(true); const [offset, setOffset] = useState(0); const [reconciled, setReconciled] = useState(false); const [recoveryOffset, setRecoveryOffset] = useState(0)
-  const [ruleOpen, setRuleOpen] = useState(false); const [settingsOpen, setSettingsOpen] = useState(false); const [deactivation, setDeactivation] = useState<Rule | null>(null); const [dirty, setDirty] = useState(false)
+  const [ruleOpen, setRuleOpen] = useState(false); const [settingsOpen, setSettingsOpen] = useState(false); const [deactivation, setDeactivation] = useState<Rule | null>(null)
   const [ruleHidden, setRuleHidden] = useState(false); const [deactivationHidden, setDeactivationHidden] = useState(false)
   const write = useCommissionWrite(action => {
     if (action === 'settings') setSettingsOpen(false)
-    if (action === 'rule') { setRuleOpen(false); setRuleHidden(false); setDirty(false) }
+    if (action === 'rule') { setRuleOpen(false); setRuleHidden(false) }
     if (action === 'deactivate') { setDeactivation(null); setDeactivationHidden(false) }
   })
   const configuration = useQuery({ queryKey: scopedKey(w, 'commissions-settings', w.session.userId, w.access.membershipId), queryFn: ({ signal }) => { if (!api) throw new ApiError(0, 'client.https_required'); return api.settings(w, signal) }, enabled: Boolean(api), retry: false, staleTime: 0, refetchOnWindowFocus: true })
@@ -54,7 +54,7 @@ function CommissionsWorkspace() {
     </div></Panel>}
     <DataSection className="commission-directory"
       toolbar={<FilterBar label="Reglas y revisiones"><ProductLookup disabled={write.locked} onSelect={value => { setProduct(value.product.id); setProductName(value.product.name); setOffset(0) }} />{product && <Button variant="quiet" disabled={write.locked} onClick={() => { setProduct(''); setProductName(''); setOffset(0) }}>Quitar filtro de reglas · {productName}</Button>}<label><input type="checkbox" checked={inactive} disabled={write.locked} onChange={event => { setInactive(event.target.checked); setOffset(0) }} /> Incluir reglas inactivas e historial</label>
-        <Button disabled={write.locked || !api} onClick={() => { setDirty(false); setRuleHidden(false); setRuleOpen(true) }}>Nueva regla</Button>
+        <Button disabled={write.locked || !api} onClick={() => { setRuleHidden(false); setRuleOpen(true) }}>Nueva regla</Button>
       </FilterBar>}
       footer={<PageControls offset={offset} count={rules.isError ? undefined : rules.data?.length} busy={write.busy || rules.isFetching} change={setOffset} />}>
       {rules.isFetching && <p role="status">Consultando reglas…</p>}{rules.isError && <ApiErrorState error={rules.error} title="No pudimos consultar reglas" retry={() => void rules.refetch()} />}
@@ -68,8 +68,8 @@ function CommissionsWorkspace() {
           <fieldset disabled={write.locked || configuration.isFetching || configuration.isError}><legend>Cambiar habilitación</legend><p>{configuration.data.isEnabled ? 'Se dejarán de devengar comisiones en nuevas operaciones.' : 'Las nuevas operaciones podrán devengar comisiones según las reglas vigentes.'} El historial se conserva.</p><Button onClick={() => { if (configuration.data) { void write.run('settings', !configuration.data.isEnabled) } }}>Confirmar {configuration.data.isEnabled ? 'deshabilitación' : 'habilitación'} de comisiones</Button></fieldset>
         </Modal></>}
     </div></Panel>
-    <Modal open={ruleOpen && !ruleHidden} wide title="Nueva regla de comisión" onClose={() => { setRuleOpen(false); setRuleHidden(false); setDirty(false) }} onRecoveryClose={() => setRuleHidden(true)} dirty={dirty} busy={write.busy} recovery={Boolean(write.pending)}>
-      <div className="operation-body" onChangeCapture={() => setDirty(true)}>{write.error != null && <ApiErrorState error={write.error} />}<CommissionRecovery write={write} />{write.notice && <p role="status">{write.notice}</p>}
+    <Modal open={ruleOpen && !ruleHidden} wide title="Nueva regla de comisión" onClose={() => { setRuleOpen(false); setRuleHidden(false) }} onRecoveryClose={() => setRuleHidden(true)} busy={write.busy} recovery={Boolean(write.pending)}>
+      <div className="operation-body">{write.error != null && <ApiErrorState error={write.error} />}<CommissionRecovery write={write} />{write.notice && <p role="status">{write.notice}</p>}
         {ruleOpen && <RuleForm locked={write.locked || !api} save={(productId, rule) => void write.run('rule', { productId, rule })} />}
       </div>
     </Modal>

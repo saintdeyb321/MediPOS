@@ -19,14 +19,19 @@ internal sealed class GmailDesignationStore(MediPosDbContext context) : IGmailDe
 
     public async Task<Guid[]> DiscoverAsync(Guid actor, string subject, string email, DateTimeOffset now, CancellationToken token)
     {
-        if (context.SelectedTenantId.HasValue) throw new InvalidOperationException("Gmail designation discovery requires an unselected tenant.");
         await using var tx = await context.Database.BeginTransactionAsync(token).ConfigureAwait(false);
         await context.Database.ExecuteSqlRawAsync("SET TRANSACTION READ ONLY", token).ConfigureAwait(false);
-        await SetIdentityAsync(actor, subject, token).ConfigureAwait(false);
-        var result = await Rows().Where(row => row.Email == email && row.Status == "pending" && row.ExpiresAt > now)
-            .OrderBy(row => row.TenantId).Select(row => row.TenantId).ToArrayAsync(token).ConfigureAwait(false);
+        var result = await DiscoverInRegistrationAsync(actor, subject, email, now, token).ConfigureAwait(false);
         await tx.CommitAsync(token).ConfigureAwait(false);
         return result;
+    }
+
+    internal async Task<Guid[]> DiscoverInRegistrationAsync(Guid actor, string subject, string email, DateTimeOffset now, CancellationToken token)
+    {
+        if (context.SelectedTenantId.HasValue) throw new InvalidOperationException("Gmail designation discovery requires an unselected tenant.");
+        await SetIdentityAsync(actor, subject, token).ConfigureAwait(false);
+        return await Rows().Where(row => row.Email == email && row.Status == "pending" && row.ExpiresAt > now)
+            .OrderBy(row => row.TenantId).Select(row => row.TenantId).ToArrayAsync(token).ConfigureAwait(false);
     }
 
     public async Task<IReadOnlyList<GmailDesignationRow>> ListAsync(Guid tenant, Guid actor, Guid? intention, Guid? id, int offset, int limit, CancellationToken token)

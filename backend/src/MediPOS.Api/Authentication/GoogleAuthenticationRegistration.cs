@@ -35,6 +35,7 @@ public static class GoogleAuthenticationRegistration
         // Both contracts must use the same scoped source populated only by TicketReceived.
         builder.Services.AddScoped<MediPOS.Application.Modules.IdentityAccess.Authentication.IVerifiedGoogleIdentitySource>(provider => provider.GetRequiredService<VerifiedGoogleIdentitySource>());
         builder.Services.AddScoped<GoogleAuthenticationEvents>();
+        builder.Services.AddScoped<IGoogleSessionAdmission, GoogleSessionAdmission>();
         builder.Services.AddSingleton<ServerSessionTicketStore>();
         builder.Services.AddAntiforgery(options =>
         {
@@ -56,6 +57,15 @@ public static class GoogleAuthenticationRegistration
             options.Cookie.SameSite = SameSiteMode.Lax;
             options.ExpireTimeSpan = TimeSpan.FromMinutes(settings.SessionMinutes);
             options.SlidingExpiration = false;
+            options.Events.OnValidatePrincipal = async context =>
+            {
+                var request = context.HttpContext;
+                if (SessionIdentity.TryGetUser(context.Principal, out var id) &&
+                    await request.RequestServices.GetRequiredService<IGoogleSessionAdmission>()
+                        .AllowsSessionAsync(request, id, request.RequestAborted).ConfigureAwait(false)) return;
+                context.RejectPrincipal();
+                await request.SignOutAsync(SessionScheme).ConfigureAwait(false);
+            };
             options.Events.OnRedirectToLogin = context => AuthProblem.WriteAsync(context.HttpContext, 401, "auth.session_required");
             options.Events.OnRedirectToAccessDenied = context => AuthProblem.WriteAsync(context.HttpContext, 403, "auth.denied");
         }).AddOpenIdConnect(GoogleScheme, options =>
@@ -185,14 +195,26 @@ public static class GoogleAuthenticationRegistration
     {
         app.MapGet("/auth/csrf", (HttpContext context, IAntiforgery csrf) =>
             Results.Json(new { requestToken = csrf.GetAndStoreTokens(context).RequestToken })).WithName("medipos.auth.csrf");
-        app.MapPost("/auth/login", async (HttpContext context, IAntiforgery csrf) =>
+        app.MapPost("/auth/login", async (HttpContext context, IAntiforgery csrf, EmployeeInvitationTickets invitations) =>
         {
             if (!await ValidCsrf(context, csrf)) return;
             if (context.Request.Query.TryGetValue("returnUrl", out var target) && target != "/")
             { await AuthProblem.WriteAsync(context, 400, "auth.redirect_denied"); return; }
+            var properties = new AuthenticationProperties { RedirectUri = "/" };
+            if (context.Request.HasFormContentType && (await context.Request.ReadFormAsync(context.RequestAborted)).TryGetValue("invitationTicket", out var ticket))
+            {
+                try
+                {
+                    if (ticket.Count != 1) throw new MediPOS.Application.Errors.ApplicationErrorException(MediPOS.Application.Modules.IdentityAccess.Invitations.InvitationErrors.Unavailable);
+                    _ = invitations.Read(ticket.ToString());
+                }
+                catch (MediPOS.Application.Errors.ApplicationErrorException)
+                { context.Response.Redirect("/?invitacion=no-disponible"); return; }
+                properties.Items[GoogleAuthenticationEvents.InvitationState] = ticket.ToString();
+            }
             // Revoke the previous session before starting a new round trip; callback creates a fresh session key.
             await context.SignOutAsync(SessionScheme);
-            await context.ChallengeAsync(GoogleScheme, new AuthenticationProperties { RedirectUri = "/" });
+            await context.ChallengeAsync(GoogleScheme, properties);
         }).WithName("medipos.auth.login");
         app.MapGet(GoogleAuthenticationSettings.CallbackPath, (HttpContext context) => AuthProblem.WriteAsync(context, 401, "auth.google_failed"))
             .WithName("medipos.auth.callback");

@@ -64,15 +64,25 @@ public sealed class EmployeeInvitationHandler(IEmployeeInvitationStore store, II
         return new(EmployeeInvitationDetails.From(row, access.MembershipId, clock.GetUtcNow()), true);
     }
 
-    public async Task<InvitationAcceptance> AcceptAsync(AcceptEmployeeInvitationCommand command, CancellationToken token)
+    public Task<InvitationAcceptance> AcceptAsync(AcceptEmployeeInvitationCommand command, CancellationToken token) =>
+        AcceptAsync(command, Actor(), null, token);
+
+    public Task<InvitationAcceptance> RegisterAcceptanceAsync(AcceptEmployeeInvitationCommand command, User candidate,
+        Guid? knownUser, CancellationToken token) => candidate.GoogleEmailVerified
+        ? AcceptAsync(command, knownUser ?? candidate.Id, candidate, token)
+        : throw new ApplicationErrorException(InvitationErrors.Unavailable);
+
+    private async Task<InvitationAcceptance> AcceptAsync(AcceptEmployeeInvitationCommand command, Guid actor, User? candidate, CancellationToken token)
     {
         ArgumentNullException.ThrowIfNull(command);
-        var actor = Actor();
         if (command.TenantId == Guid.Empty || command.InvitationId == Guid.Empty || command.SecretHash is not { Length: 32 }) throw new ApplicationErrorException(InvitationErrors.Unavailable);
         await using var scope = await store.BeginAcceptanceAsync(command.TenantId, command.InvitationId, command.SecretHash, actor, token).ConfigureAwait(false);
         var row = await store.LockAsync(command.TenantId, command.InvitationId, token).ConfigureAwait(false) ?? throw new ApplicationErrorException(InvitationErrors.Unavailable);
-        if (!CryptographicOperations.FixedTimeEquals(command.SecretHash, row.Invitation.SecretHash) || !await identities.UserExistsAsync(actor, token).ConfigureAwait(false))
+        if (!CryptographicOperations.FixedTimeEquals(command.SecretHash, row.Invitation.SecretHash))
             throw new ApplicationErrorException(InvitationErrors.Unavailable);
+        var validIdentity = candidate is null ? await identities.UserExistsAsync(actor, token).ConfigureAwait(false) :
+            (await identities.UpsertGoogleUserAsync(candidate, token).ConfigureAwait(false)).Id == actor;
+        if (!validIdentity) throw new ApplicationErrorException(InvitationErrors.Unavailable);
         bool changed;
         try { changed = row.Invitation.Accept(actor, clock.GetUtcNow()); }
         catch (InvalidOperationException) { throw new ApplicationErrorException(InvitationErrors.Unavailable); }

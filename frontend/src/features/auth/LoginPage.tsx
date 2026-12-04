@@ -1,4 +1,4 @@
-import { Navigate } from 'react-router'
+import { Navigate, useSearchParams } from 'react-router'
 import { Brand } from '../../shared/ui/Brand'
 import { Button } from '../../shared/ui/Button'
 import { Notice } from '../../shared/ui/Notice'
@@ -9,6 +9,9 @@ import './auth.css'
 
 export function LoginPage() {
   const { preview, expired, session, login } = useLogin()
+  const [params] = useSearchParams()
+  const admissionDenied = params.get('acceso') === 'denegado'
+  const invitation = params.get('invitacion')
   if (session.data && !expired) return <Navigate to="/entrada" replace />
   const checking = !expired && session.isPending
   const busy = checking || login.isPending || login.isSuccess
@@ -20,7 +23,10 @@ export function LoginPage() {
         <h1 id="login-title">Ingresa a MediPOS</h1>
         <p>Ingresa con tu cuenta de Google.</p>
       </div>
-      {expired && <Notice tone="warning">Tu sesión terminó. Ingresa de nuevo para continuar.</Notice>}
+      {admissionDenied ? <Notice tone="warning">Tu cuenta no tiene acceso a MediPOS. Solicita autorización al administrador de tu botica.</Notice>
+        : expired && <Notice tone="warning">Tu sesión terminó. Ingresa de nuevo para continuar.</Notice>}
+      {invitation === 'aceptada' && <Notice>El vínculo con Google quedó registrado. Ingresa cuando el propietario confirme tu acceso.</Notice>}
+      {invitation === 'no-disponible' && <Notice tone="warning">La invitación no está disponible. Pide al propietario que verifique su vigencia.</Notice>}
       {(session.isError || login.isError) && <Notice tone="error">{errorMessage(login.error ?? session.error)}</Notice>}
       <Button className="google-button" variant="secondary" disabled={busy || preview} pending={busy} onClick={() => login.mutate()}>
         <GoogleMark />{checking ? 'Verificando sesión…' : busy ? 'Abriendo Google…' : 'Continuar con Google'}

@@ -6,7 +6,6 @@ import { ApiErrorState, useRuntime, useWorkspace } from '../access'
 import { ApiError } from '../../shared/api/http'
 import { scopedKey } from '../../shared/api/contracts'
 import { decimalInput, decimalLabel, maximumMoney } from '../../shared/api/decimal'
-import { ConfirmDialog } from '../../shared/ui/ConfirmDialog'
 import { Button } from '../../shared/ui/Button'
 import { TextField } from '../../shared/ui/TextField'
 import { PageHeader } from '../../shared/ui/PageHeader'
@@ -40,7 +39,6 @@ function CashTransfersWorkspace() {
   const [destination, setDestination] = useState(''); const [amountText, setAmountText] = useState('')
   const [filter, setFilter] = useState(w.branchId); const [offset, setOffset] = useState(0)
   const [directory, setDirectory] = useState(false)
-  const [cancelDispatch, setCancelDispatch] = useState(false)
   const [dispatchOpen, setDispatchOpen] = useState(false)
   const read = useCallback((id: string, signal: AbortSignal) => { if (!api) throw new ApiError(0, 'client.https_required'); return api.read(w, id, signal) }, [api, w])
   const verified = useCallback((value: CashTransfer) => {
@@ -59,8 +57,7 @@ function CashTransfersWorkspace() {
   const newDispatch = dispatchOpen && !t
   const needsCash = editor && (newDispatch || receiveHere)
   const cash = useTransferCash(needsCash)
-  const dirty = newDispatch && !tracked.pending && Boolean(amountText || destination || cash.id)
-  useNavigationProtection({ dirty, busy: tracked.busy, pending: Boolean(tracked.pending) })
+  useNavigationProtection({ busy: tracked.busy, pending: Boolean(tracked.pending) })
   const branches = useQuery({ queryKey: scopedKey(w, 'transfer-branches', w.session.userId, w.access.membershipId), queryFn: ({ signal }) => service.branches(w.tenantId, signal), retry: false, staleTime: 0, refetchOnWindowFocus: false })
   const pending = useQuery({ queryKey: scopedKey(w, 'cash-transfers', w.session.userId, w.access.membershipId, filter, offset), queryFn: ({ signal }) => { if (!api) throw new ApiError(0, 'client.https_required'); return api.pending(w, w.access.role === 'owner' ? filter || undefined : w.branchId, offset, signal) }, enabled: Boolean(api && (!editor || tracked.unidentified)), retry: false, staleTime: 0, refetchOnWindowFocus: false })
   const complete = branches.isSuccess && !branches.isError && branches.data.length < 100
@@ -106,14 +103,9 @@ function CashTransfersWorkspace() {
       {canDispatch && amount && <p>Entrega S/ {decimalLabel(amount)} de {cashLabel ?? 'la caja seleccionada'} de {w.branch.name} a {label(destination)}. El efectivo quedará en tránsito hasta su recepción.</p>}<Button disabled={!canDispatch} onClick={() => { if (api && amount && cash.session && canDispatch) void tracked.run('create', (signal, requestId) => api.dispatch(w, cash.session!.cashSessionId, destination, amount, requestId, signal)) }}>Confirmar despacho de sencillo</Button>
       {!canDispatch && !tracked.locked && <p>Selecciona una caja abierta de esta sede, otra sucursal como destino e ingresa un importe positivo con hasta cuatro decimales.</p>}</fieldset>
       {!tracked.pending && <Button variant="quiet" disabled={tracked.busy} onClick={() => {
-        if (dirty) setCancelDispatch(true)
-        else { setDirectory(true); setDispatchOpen(false) }
-      }}>Descartar envío sin guardar</Button>}
+        setDispatchOpen(false); setAmountText(''); setDestination(''); cash.setId(''); setDirectory(true)
+      }}>Cancelar despacho</Button>}
     </div></Panel>
-    <ConfirmDialog open={cancelDispatch} title="Descartar envío sin guardar" confirmLabel="Descartar" disabled={tracked.busy || Boolean(tracked.pending)} onClose={() => setCancelDispatch(false)}
-      onConfirm={() => { setCancelDispatch(false); setDispatchOpen(false); setAmountText(''); setDestination(''); cash.setId(''); setDirectory(true) }}>
-      <p>Se perderán los datos locales de este envío.</p>
-    </ConfirmDialog>
     {t && <Button variant="secondary" disabled={tracked.locked} onClick={() => { tracked.startNew(); setDispatchOpen(true); setAmountText(''); setDestination(''); cash.setId('') }}>Preparar otro despacho de sencillo</Button>}
       </EditorLayout>
     </div>

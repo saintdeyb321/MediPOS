@@ -179,7 +179,7 @@ export class HttpClient {
     if (!data || typeof data !== 'object' || !('requestToken' in data) || typeof data.requestToken !== 'string' || !data.requestToken) throw new ApiError(0, 'client.unexpected_response')
     return data.requestToken
   }
-  async login(signal?: AbortSignal) {
+  async login(signal?: AbortSignal, invitationTicket?: string) {
     const token = await this.csrf(signal)
     signal?.throwIfAborted()
     // OIDC is a top-level navigation. Fetching the challenge would follow Google's redirect via CORS.
@@ -187,7 +187,13 @@ export class HttpClient {
     form.method = 'POST'; form.action = '/auth/login'; form.hidden = true
     const input = document.createElement('input')
     input.type = 'hidden'; input.name = '__RequestVerificationToken'; input.value = token
-    form.append(input); document.body.append(form)
+    form.append(input)
+    if (invitationTicket) {
+      const invitation = document.createElement('input')
+      invitation.type = 'hidden'; invitation.name = 'invitationTicket'; invitation.value = invitationTicket
+      form.append(invitation)
+    }
+    document.body.append(form)
     try { form.submit() } finally { form.remove() }
   }
 }

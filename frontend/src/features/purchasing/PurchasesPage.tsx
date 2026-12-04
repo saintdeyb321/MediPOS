@@ -18,7 +18,6 @@ import type { ReceiptLine } from './receipt'
 import { usePostedDocument } from '../../shared/api/usePostedDocument'
 import { useNavigationProtection } from '../../shared/ui/NavigationProtection'
 import { purchasingApi } from './api'
-import { ConfirmDialog } from '../../shared/ui/ConfirmDialog'
 import { SuppliersPanel } from './SuppliersPanel'
 import { ReceiptEditor } from './ReceiptEditor'
 import { PurchaseReview } from './PurchaseReview'
@@ -46,8 +45,6 @@ function PurchasesWorkspace() {
   const [edit, setEdit] = useState(false); const [reconciled, setReconciled] = useState(false)
   const [starting, setStarting] = useState(() => parameters.get('nueva') === '1')
   const [directory, setDirectory] = useState(false)
-  const [newRequested, setNewRequested] = useState(false)
-  const [directDirty, setDirectDirty] = useState(false)
   const [directEditorVersion, setDirectEditorVersion] = useState(0)
   const view = receipt.server?.purchase.id.toLowerCase() === receipt.id.toLowerCase() ? receipt.server : null
   const hasEditor = starting || Boolean(receipt.id)
@@ -62,11 +59,10 @@ function PurchasesWorkspace() {
     return () => document.removeEventListener('visibilitychange', onVisible)
   }, [])
   function startNew() {
-    receipt.startNew(); setStarting(true); setDirectory(false); setEdit(false); setReconciled(false); setReference(''); setSupplier(null); setNewRequested(false)
-    setDirectDirty(false); setDirectEditorVersion(version => version + 1)
+    receipt.startNew(); setStarting(true); setDirectory(false); setEdit(false); setReconciled(false); setReference(''); setSupplier(null)
+    setDirectEditorVersion(version => version + 1)
   }
   const canLeave = !receipt.busy && !supplierBusy && !directLocked
-  const unsaved = directDirty || edit || Boolean(view && view.purchase.status === 'draft' && !view.lines.length) || (starting && !receipt.id && Boolean(reference || supplier))
   const directEditor = import.meta.env.VITE_MB02_DIRECT_POSTING === 'true' && starting && !receipt.id && !receipt.pending
   function receive(lines: ReceiptLine[]) {
     if (!directEditor || directLocked || directDenied || supplierBusy || supplierPending || !http || receipt.locked || !lines.length) return
@@ -75,7 +71,6 @@ function PurchasesWorkspace() {
     void direct.submit((id, signal) => purchasingApi(http).receive(w, supplier?.id ?? null, reference.trim() || null, reviewed, id, signal))
   }
   function showReceipt(id: string) {
-    setDirectDirty(false)
     setStarting(false)
     setEdit(false)
     setDirectory(false)
@@ -86,10 +81,9 @@ function PurchasesWorkspace() {
     {editor && !receipt.pending && !supplierPending && <Button variant="quiet" disabled={!canLeave} onClick={() => setDirectory(true)}><ArrowLeft size={16} aria-hidden="true" />Volver a compras</Button>}
     <PageHeader icon={ClipboardList} eyebrow="" focusOnChange title={editor ? receipt.id ? 'Recepción' : 'Nueva recepción' : 'Compras'}
       action={!editor && <>
-        {parameters.get('origen') === 'inventario' && canLeave && !unsaved && <Link className="button secondary" to={w.base + '/inventario'}>Volver a inventario</Link>}
-        <Button disabled={receipt.locked || supplierBusy || supplierPending || directLocked || directDenied} onClick={() => { if (unsaved || (receipt.id && !view)) setNewRequested(true); else startNew() }}>Nueva recepción</Button>
+        {parameters.get('origen') === 'inventario' && canLeave && <Link className="button secondary" to={w.base + '/inventario'}>Volver a inventario</Link>}
+        <Button disabled={receipt.locked || supplierBusy || supplierPending || directLocked || directDenied} onClick={startNew}>Nueva recepción</Button>
       </>} />
-    <ConfirmDialog open={newRequested} title="Preparar otra recepción" confirmLabel="Continuar con otra recepción" disabled={receipt.locked || supplierBusy || directLocked} onClose={() => setNewRequested(false)} onConfirm={startNew}><p>Las líneas que aún no guardaste se descartarán. La recepción ya persistida conserva su estado y no se elimina ni se confirma.</p></ConfirmDialog>
     {receipt.error != null && <ApiErrorState error={receipt.error} title="No pudimos completar la operación de compra" retry={receipt.id && !receipt.pending && !edit ? () => void receipt.consult() : undefined} />}
     {direct.error != null && <ApiErrorState error={direct.error} title="No pudimos verificar la recepción directa" />}
     {direct.pending && <Panel><h2>{direct.verified ? 'Recepción confirmada' : 'Recepción por conciliar'}</h2>
@@ -108,7 +102,7 @@ function PurchasesWorkspace() {
     </div></Panel>}
     <div hidden={editor && !legacySearch}>
       <DataSection toolbar={directory && hasEditor && <div className="operation-actions"><Button variant="secondary" onClick={() => setDirectory(false)}>Retomar recepción</Button></div>}>
-        <PurchaseLookup busy={receipt.busy || directLocked || unsaved} fixedId={receipt.pending ? receipt.id : ''} consult={id => {
+        <PurchaseLookup busy={receipt.busy || directLocked} fixedId={receipt.pending ? receipt.id : ''} consult={id => {
           setDirectory(false); setEdit(false); setReconciled(false); void receipt.consult(id)
         }} />
       </DataSection>
@@ -121,7 +115,7 @@ function PurchasesWorkspace() {
     {(starting || receipt.id || supplierPending) && <SuppliersPanel selected={supplier} select={setSupplier} disabled={receipt.locked || directLocked || Boolean(receipt.id)} onBusyChange={setSupplierBusy} receiptSupplierId={view?.purchase.supplierId} />}
     {directEditor && <Panel><div className="operation-body">
       <TextField label="Referencia del comprobante (opcional)" value={reference} maxLength={256} disabled={directLocked} onChange={event => setReference(event.target.value)} />
-      <ReceiptEditor key={directEditorVersion} disabled={receipt.locked || directLocked || directDenied || supplierBusy || supplierPending} replacing={false} direct={receive} onDirtyChange={setDirectDirty} />
+      <ReceiptEditor key={directEditorVersion} disabled={receipt.locked || directLocked || directDenied || supplierBusy || supplierPending} replacing={false} direct={receive} />
     </div></Panel>}
     {!directEditor && !directLocked && starting && !receipt.id && !receipt.pending && <Panel><form className="operation-body" aria-label="Nueva recepción" onSubmit={event => { event.preventDefault(); if (supplierPending || supplierBusy) return; setEdit(false); void receipt.create(supplier?.id ?? null, reference.trim() || null) }}><h2>Referencia y borrador</h2>
       <TextField label="Referencia del comprobante (opcional)" value={reference} maxLength={256} onChange={event => setReference(event.target.value)} hint="Te ayudará a encontrar esta recepción." />

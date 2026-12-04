@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
 import { Button } from '../../shared/ui/Button'
@@ -45,11 +45,10 @@ function displayUnitPrice(kind: 'retail' | 'wholesale', unit: ProductUnit, legac
   return price ? 'S/ ' + decimalLabel(price.review ? price.amount : multiply(price.amount, unit.conversionToBase), 2) : 'No disponible'
 }
 
-export function EditPrices({ detail, write, onDirty }: { detail: ProductDetail; write: CatalogWrite; onDirty?: (dirty: boolean) => void }) {
+export function EditPrices({ detail, write }: { detail: ProductDetail; write: CatalogWrite }) {
   const w = useWorkspace(); const { http } = useRuntime(); const p = detail.product
   const [value, setValue] = useState({ retail: decimalLabel(p.retailPrice), wholesale: p.wholesalePrice ? decimalLabel(p.wholesalePrice) : '' })
   const input = prices(value)
-  useEffect(() => { onDirty?.(value.retail !== decimalLabel(p.retailPrice) || value.wholesale !== (p.wholesalePrice ? decimalLabel(p.wholesalePrice) : '')) }, [value, p, onDirty])
   return <form aria-label="Actualizar precios" onSubmit={event => { event.preventDefault(); if (http && input && !write.locked) void write.run('prices', p.id, async signal => (await catalogApi(http).prices(w, p.id, input, signal)).id) }}>
     <h3>Precios base del negocio</h3>
     <PriceInputs value={value} change={setValue} disabled={write.locked} />
@@ -65,27 +64,24 @@ export function EditStatus({ detail, write }: { detail: ProductDetail; write: Ca
     <FormFooter><Button type="submit" variant={p.isActive ? 'danger' : 'primary'} disabled={write.locked}>{p.isActive ? 'Desactivar producto' : 'Activar producto'}</Button></FormFooter>
   </form>
 }
-export function UnitEditor({ detail, write, onDirty }: { detail: ProductDetail; write: CatalogWrite; onDirty?: (dirty: boolean) => void }) {
+export function UnitEditor({ detail, write }: { detail: ProductDetail; write: CatalogWrite }) {
   const w = useWorkspace(); const { http } = useRuntime()
-  const [baseline, setBaseline] = useState<UnitConfiguration | null>(null); const [dirty, setDirty] = useState(false)
-  const reportDirty = useCallback((value: boolean) => { setDirty(value); onDirty?.(value) }, [onDirty])
+  const [revisionInUse, setRevisionInUse] = useState<UnitConfiguration | null>(null)
   const configuration = useQuery({ queryKey: scopedKey(w, 'unit-configuration', w.session.userId, w.access.membershipId, detail.product.id),
     queryFn: ({ signal }) => { if (!http) throw new ApiError(0, 'client.https_required'); return catalogApi(http).unitConfiguration(w, detail.product.id, signal) },
-    enabled: Boolean(http), retry: false, staleTime: 0, refetchOnWindowFocus: false })
+    enabled: Boolean(http), retry: false, staleTime: 15_000, refetchOnWindowFocus: true })
   // A recovery GET must not replace the user's original intent or its optimistic version.
   // The parent remounts this editor only after confirmed save/reconciliation.
-  if (!baseline && configuration.data) setBaseline(configuration.data)
+  const baseline = revisionInUse ?? configuration.data
   return <section aria-label="Configuración versionada de presentaciones"><h3>Editar presentaciones</h3>
     <p>Las unidades existentes conservan su identidad y factor. Para otro factor agrega una presentación; para retirarla de nuevas operaciones desactívala.</p>
     {configuration.isPending && <p role="status">Consultando configuración vigente…</p>}
-    {configuration.isError && <ApiErrorState error={configuration.error} title="No pudimos consultar la configuración de presentaciones" />}
-    {baseline && <UnitConfigurationForm key={baseline.version} productId={detail.product.id} configuration={baseline} write={write} onDirty={reportDirty} />}
-    <Button variant="quiet" disabled={configuration.isFetching || write.busy || write.pending || dirty} onClick={() => { void configuration.refetch().then(result => { if (result.data && !result.isError) setBaseline(result.data) }) }}>Recargar presentaciones del servidor</Button>
-    {dirty && <p className="data-caption">Para descartar esta edición y revisar otra versión, cierra el formulario y vuelve a abrirlo.</p>}
+    {configuration.isError && <ApiErrorState error={configuration.error} title="No pudimos consultar la configuración de presentaciones" retry={() => void configuration.refetch()} />}
+    {baseline && <UnitConfigurationForm key={baseline.version} productId={detail.product.id} configuration={baseline} write={write} onEdit={() => setRevisionInUse(baseline)} />}
   </section>
 }
 interface PriceFields { retail: string; mode: WholesalePriceMode; wholesale: string }
-function UnitConfigurationForm({ productId, configuration, write, onDirty }: { productId: string; configuration: UnitConfiguration; write: CatalogWrite; onDirty?: (dirty: boolean) => void }) {
+function UnitConfigurationForm({ productId, configuration, write, onEdit }: { productId: string; configuration: UnitConfiguration; write: CatalogWrite; onEdit: () => void }) {
   const w = useWorkspace(); const { http } = useRuntime()
   const [rows, setRows] = useState<UnitFields[]>(() => configuration.units.length ? configuration.units.map(unit => ({ id: unit.id, name: unit.name, conversion: decimalLabel(unit.conversionToBase), base: unit.isBaseUnit, active: unit.isActive })) : [{ name: '', conversion: '1', base: true, active: true }])
   const [originalPrices] = useState(() => Object.fromEntries(configuration.units.map(unit => [unit.id, {
@@ -94,8 +90,6 @@ function UnitConfigurationForm({ productId, configuration, write, onDirty }: { p
     wholesale: unit.presentationPrice?.wholesale ? decimalLabel(unit.presentationPrice.wholesale) : '',
   } satisfies PriceFields])))
   const [unitPrices, setUnitPrices] = useState(originalPrices)
-  const [baseline] = useState(() => JSON.stringify([rows, originalPrices]))
-  useEffect(() => { onDirty?.(JSON.stringify([rows, unitPrices]) !== baseline) }, [rows, unitPrices, baseline, onDirty])
   const input = unitInputs(rows)
   const presentationPrices: UnitPriceChange[] = []
   let pricesValid = true
@@ -109,11 +103,15 @@ function UnitConfigurationForm({ productId, configuration, write, onDirty }: { p
     presentationPrices.push({ unitId: row.id, prices: { retail, wholesaleMode: value.mode, wholesale } })
   }
   function changePrice(id: string, patch: Partial<PriceFields>) {
+    onEdit()
     setUnitPrices(current => ({ ...current, [id]: { ...current[id]!, ...patch } }))
   }
-  function change(index: number, patch: Partial<UnitFields>) { setRows(rows.map((row, position) => position === index ? { ...row, ...patch } : patch.base ? { ...row, base: false } : row)) }
+  function change(index: number, patch: Partial<UnitFields>) {
+    onEdit()
+    setRows(rows.map((row, position) => position === index ? { ...row, ...patch } : patch.base ? { ...row, base: false } : row))
+  }
   return <form aria-label="Guardar configuración de presentaciones" onSubmit={event => { event.preventDefault(); if (http && input && pricesValid && !write.locked) void write.run('units', productId, async signal => { await catalogApi(http).configureUnits(w, productId, configuration.version, input.map((unit, index) => ({ ...unit, id: rows[index]?.id ?? null })), signal, presentationPrices); return productId }) }}>
-    <Notice tone="info">Se guarda el conjunto completo revisado en la versión {configuration.version}. Un conflicto requiere recargar y revisar; nunca se reenvía automáticamente.</Notice>
+    <Notice tone="info">Se guarda el conjunto revisado en la versión {configuration.version}. Si cambia, revisa la versión vigente antes de volver a guardar.</Notice>
     <fieldset disabled={write.locked}>{rows.map((row, index) => <div key={index}>
       <TextField label={`Nombre de presentación ${index + 1}`} value={row.name} required maxLength={128} onChange={event => change(index, { name: event.target.value })} />
       <TextField label={`Conversión a base ${index + 1}`} value={row.conversion} inputMode="decimal" required maxLength={40} disabled={Boolean(row.id) || row.base} onChange={event => change(index, { conversion: event.target.value })} />
@@ -132,8 +130,8 @@ function UnitConfigurationForm({ productId, configuration, write, onDirty }: { p
         {unitPrices[row.id]!.mode === 'override' && <TextField label={`Precio mayorista por presentación ${index + 1}`} inputMode="decimal"
           value={unitPrices[row.id]!.wholesale} onChange={event => changePrice(row.id!, { wholesale: event.target.value })} />}
       </fieldset>}
-      <Button variant="quiet" disabled={Boolean(row.id) || row.base} onClick={() => { setRows(rows.filter((_, position) => position !== index)) }}>Quitar presentación nueva {index + 1}</Button>
-    </div>)}<Button variant="secondary" disabled={rows.length >= 100} onClick={() => { setRows([...rows, { name: '', conversion: '', base: false, active: true }]) }}>Agregar presentación</Button></fieldset>
+      <Button variant="quiet" disabled={Boolean(row.id) || row.base} onClick={() => { onEdit(); setRows(rows.filter((_, position) => position !== index)) }}>Quitar presentación nueva {index + 1}</Button>
+    </div>)}<Button variant="secondary" disabled={rows.length >= 100} onClick={() => { onEdit(); setRows([...rows, { name: '', conversion: '', base: false, active: true }]) }}>Agregar presentación</Button></fieldset>
     {!input && <p role="status">Revisa nombres únicos, exactamente una base con factor uno y conversiones positivas de hasta doce decimales.</p>}
     {!pricesValid && <p role="status">Revisa los precios exactos de hasta cuatro decimales. Guarda los precios antes de desactivar una presentación.</p>}
     <FormFooter><Button type="submit" disabled={write.locked || !input || !pricesValid}>Guardar presentaciones</Button></FormFooter>

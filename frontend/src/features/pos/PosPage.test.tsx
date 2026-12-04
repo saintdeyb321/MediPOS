@@ -20,7 +20,7 @@ import type { SaleLineInput, SaleState, SalePaymentInput } from './sales.api'
 import type { InternalTicket } from './tickets.api'
 import { PosPage } from './PosPage'
 import { emptyCart, VolatileCartContext } from './volatileCart'
-import { NavigationRegistry } from '../../shared/ui/NavigationProtection'
+import { NavigationRegistry, type Protection } from '../../shared/ui/NavigationProtection'
 
 // Synthetic component/transport tests only; real PostgreSQL/Google acceptance is separate.
 const id = (last: string) => `019a0162-0000-7000-8000-${last.padStart(12, '0')}`
@@ -373,17 +373,17 @@ it('preserves direct payment focus and amount while cash revalidates without all
   expect(amount).toHaveValue('0.20')
 })
 
-it('protects removal of the last persisted draft line and leaves the stored draft untouched', async () => {
+it('removes a local draft line without blocking navigation or writing to the stored draft', async () => {
   const fake = server(); fake.state.sale = withLines()
-  const registry = { entries: new Map(), notify: vi.fn() }
+  const registry = { entries: new Map<string, Protection>(), notify: vi.fn() }
   const runtime = { service: createPreviewService('owner'), http: new HttpClient(fake.fetcher), preview: false }
   render(<RuntimeProvider runtime={runtime}><MemoryRouter initialEntries={['/ventas?sale=' + saleId]}>
     <WorkspaceContext.Provider value={context()}><NavigationRegistry.Provider value={registry}><PosPage /></NavigationRegistry.Provider></WorkspaceContext.Provider>
   </MemoryRouter></RuntimeProvider>)
   const remove = await screen.findByRole('button', { name: /Quitar.*Tableta/ })
-  expect([...registry.entries.values()].some(state => state.dirty)).toBe(false)
   fireEvent.click(remove)
-  expect([...registry.entries.values()].some(state => state.dirty)).toBe(true)
+  expect(screen.queryByRole('button', { name: /Quitar.*Tableta/ })).not.toBeInTheDocument()
+  expect([...registry.entries.values()].some(state => state.busy || state.pending)).toBe(false)
   expect(fake.state.sale?.lines).toHaveLength(1)
   expect(fake.writes()).toHaveLength(0)
 })

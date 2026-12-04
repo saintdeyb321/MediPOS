@@ -49,7 +49,7 @@ function CatalogWorkspace() {
   const [createOpen, setCreateOpen] = useState(false); const [detailOpen, setDetailOpen] = useState(false)
   const [task, setTask] = useState<ProductTask | null>(null)
   const [taskOpen, setTaskOpen] = useState(false)
-  const [dirty, setDirty] = useState(false); const [formEpoch, setFormEpoch] = useState(0)
+  const [formEpoch, setFormEpoch] = useState(0)
   const [editSnapshot, setEditSnapshot] = useState<ProductDetail | null>(null); const [editEpoch, setEditEpoch] = useState(0)
   const [params, setParams] = useSearchParams()
   const mode = params.get('catalogo') === 'global' ? 'global' : 'products'
@@ -98,7 +98,7 @@ function CatalogWorkspace() {
   const [selected, setSelected] = useState(''); const [global, setGlobal] = useState<GlobalProduct | null>(null)
   const [reviewed, setReviewed] = useState(false)
   const [recoveryCode, setRecoveryCode] = useState('')
-  const write = useCatalogWrite(id => { setSelected(id) }, verified => { setEditSnapshot(verified); setDirty(false); setEditEpoch(value => value + 1) })
+  const write = useCatalogWrite(id => { setSelected(id) }, verified => { setEditSnapshot(verified); setEditEpoch(value => value + 1) })
   const key = (resource: string, ...values: unknown[]) => scopedKey(w, resource, w.session.userId, w.access.membershipId, ...values)
   const api = () => { if (!http) throw new ApiError(0, 'client.https_required'); return catalogApi(http) }
   const products = useQuery({ queryKey: key('catalog-products', offset, filters), queryFn: ({ signal }) => api().list(w, offset, pageSize, signal, filters), enabled: Boolean(http && mode === 'products'), retry: false, staleTime: 0 })
@@ -117,9 +117,9 @@ function CatalogWorkspace() {
   }, Boolean(http) && mode === 'global' && !write.pending)
   function clearFilters() { applyFilters({ text: '', categoryId: '', status: 'all' }) }
   function openDetail(id: string) { setReviewed(false); setSelected(id); setDetailOpen(true) }
-  function closeCreate() { setCreateOpen(false); setDirty(false); setGlobal(null); setFormEpoch(value => value + 1) }
-  function openCreate(reference: GlobalProduct | null) { setTask(null); setTaskOpen(false); setGlobal(reference); setDirty(false); setFormEpoch(value => value + 1); setCreateOpen(true) }
-  function edit(value: ProductTask) { setDetailOpen(false); setDirty(false); setEditSnapshot(detail.data ?? null); setEditEpoch(epoch => epoch + 1); setTask(value); setTaskOpen(true) }
+  function closeCreate() { setCreateOpen(false); setGlobal(null); setFormEpoch(value => value + 1) }
+  function openCreate(reference: GlobalProduct | null) { setTask(null); setTaskOpen(false); setGlobal(reference); setFormEpoch(value => value + 1); setCreateOpen(true) }
+  function edit(value: ProductTask) { setDetailOpen(false); setEditSnapshot(detail.data ?? null); setEditEpoch(epoch => epoch + 1); setTask(value); setTaskOpen(true) }
   const taskDetail = editSnapshot ?? detail.data
   const recoverySurface = createOpen ? 'create' : taskOpen && task !== null ? 'task' : 'page'
   const recovery = write.pending && <Panel><div className="catalog-body"><h2>Operación pendiente de conciliación</h2><p>No reenvíes la solicitud. Conserva el código original; una consulta sin cambios no demuestra que la escritura falló.</p>
@@ -142,9 +142,9 @@ function CatalogWorkspace() {
     {recoverySurface === 'page' && recovery}
     {write.pending && recoverySurface === 'page' && <Button data-recovery-focus variant="secondary" disabled={write.busy} onClick={() => { if (task) setTaskOpen(true); else setCreateOpen(true) }}>Revisar solicitud pendiente sin reenviar</Button>}
     {categories.isError && <ApiErrorState error={categories.error} title="No pudimos consultar las categorías" retry={() => void categories.refetch()} />}
-    <Modal open={createOpen} wide title={global ? 'Añadir referencia a mi botica' : 'Nuevo producto'} description="Registra sus datos, revisa los precios y configura las presentaciones después de guardar." onClose={closeCreate} onRecoveryClose={() => setCreateOpen(false)} dirty={dirty} busy={write.busy} recovery={write.pending}>
+    <Modal open={createOpen} wide title={global ? 'Añadir referencia a mi botica' : 'Nuevo producto'} description="Registra sus datos, revisa los precios y configura las presentaciones después de guardar." onClose={closeCreate} onRecoveryClose={() => setCreateOpen(false)} busy={write.busy} recovery={write.pending}>
       <div className="catalog-body">{write.error != null && <ApiErrorState error={write.error} />}{recoverySurface === 'create' && recovery}
-        {categories.isPending ? <p>Consultando categorías…</p> : categories.data && !categories.isError && <CreateProductForm key={`${global?.id ?? 'local'}/${formEpoch}`} categories={categories.data} global={global} write={write} onDirty={setDirty} />}
+        {categories.isPending ? <p>Consultando categorías…</p> : categories.data && !categories.isError && <CreateProductForm key={`${global?.id ?? 'local'}/${formEpoch}`} categories={categories.data} global={global} write={write} />}
         {categories.isError && <ApiErrorState error={categories.error} retry={() => void categories.refetch()} />}
         {write.notice && selected && <Button disabled={write.locked} onClick={() => { closeCreate(); edit('units') }}>Configurar presentaciones del producto guardado</Button>}
       </div>
@@ -214,14 +214,14 @@ function CatalogWorkspace() {
       {detail.isError && <ApiErrorState error={detail.error} title="No pudimos consultar este producto" retry={() => void detail.refetch()} />}
       {detail.data && !detail.isError && <ProductDetailPanel key={detail.data.product.id} detail={detail.data} category={categoryName(detail.data.product.categoryId)} write={write} onEdit={edit} />}
     </Drawer>
-    <Modal open={taskOpen && task !== null} wide={task === 'units'} title={task === 'metadata' ? 'Corregir datos locales' : task === 'prices' ? 'Editar precios' : task === 'units' ? 'Configurar presentaciones' : 'Cambiar estado del producto'} onClose={() => { setTaskOpen(false); setTask(null); setDirty(false) }} onRecoveryClose={() => setTaskOpen(false)} dirty={dirty} busy={write.busy} recovery={write.pending}>
+    <Modal open={taskOpen && task !== null} wide={task === 'units'} title={task === 'metadata' ? 'Corregir datos locales' : task === 'prices' ? 'Editar precios' : task === 'units' ? 'Configurar presentaciones' : 'Cambiar estado del producto'} onClose={() => { setTaskOpen(false); setTask(null) }} onRecoveryClose={() => setTaskOpen(false)} busy={write.busy} recovery={write.pending}>
       <div className="catalog-body">
         {write.error != null && <ApiErrorState error={write.error} />}{recoverySurface === 'task' && recovery}{write.notice && <p role="status">{write.notice}</p>}
         {taskDetail && <>
-          {task === 'metadata' && <EditLocalProduct key={editEpoch} detail={taskDetail} categories={categories.data ?? []} write={write} onDirty={setDirty} />}
-          {task === 'prices' && <EditPrices key={editEpoch} detail={taskDetail} write={write} onDirty={setDirty} />}
+          {task === 'metadata' && <EditLocalProduct key={editEpoch} detail={taskDetail} categories={categories.data ?? []} write={write} />}
+          {task === 'prices' && <EditPrices key={editEpoch} detail={taskDetail} write={write} />}
           {task === 'status' && <EditStatus key={editEpoch} detail={taskDetail} write={write} />}
-          {task === 'units' && <UnitEditor key={editEpoch} detail={taskDetail} write={write} onDirty={setDirty} />}
+          {task === 'units' && <UnitEditor key={editEpoch} detail={taskDetail} write={write} />}
         </>}
       </div>
     </Modal>

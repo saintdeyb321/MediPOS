@@ -402,8 +402,7 @@ it('updates prices and status through their official endpoints, refetching actua
   const prices = screen.getByRole('dialog', { name: 'Editar precios' })
   await waitFor(() => expect(within(prices).getByRole('textbox', { name: 'Precio minorista por unidad base (S/)' })).toHaveValue('2.1234'))
   fireEvent.click(await within(prices).findByRole('button', { name: 'Cerrar Editar precios' }))
-  const discard = within(prices).queryByRole('button', { name: 'Descartar cambios' })
-  if (discard) fireEvent.click(discard)
+  expect(screen.queryByRole('dialog', { name: 'Editar precios' })).not.toBeInTheDocument()
   await openTask('status')
   const status = within(screen.getByRole('dialog', { name: 'Cambiar estado del producto' }))
   fireEvent.click(status.getByRole('button', { name: 'Desactivar producto' }))
@@ -488,7 +487,6 @@ it('preserves the reviewed unit revision when a concurrent change rejects the wr
   fireEvent.change(name, { target: { value: 'Mi edición' } })
   fake.state.unitVersion = 18
   fake.state.units[1] = { ...box, name: 'Cambio concurrente' }
-  expect(screen.getByRole('button', { name: 'Recargar presentaciones del servidor' })).toBeDisabled()
   fireEvent.click(form.getByRole('button', { name: 'Guardar presentaciones' }))
   await screen.findAllByRole('alert')
   expect(name).toHaveValue('Mi edición')

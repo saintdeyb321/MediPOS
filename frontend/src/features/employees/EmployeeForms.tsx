@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react'
+import { useId, useState } from 'react'
 import type { Branch } from '../access'
 import { Button } from '../../shared/ui/Button'
 import { TextField } from '../../shared/ui/TextField'
@@ -9,11 +9,10 @@ import { dayLabels, days, timeInput, validSchedule, weekday, windowLabel } from 
 import type { Weekday, WorkWindow } from './schedule'
 import type { EmployeeWrite } from './useEmployeeWrite'
 
-export function EmployeeBranchesForm({ employee, branches, complete, write, onDirty, onSaved }: { employee: Employee; branches: readonly Branch[]; complete: boolean; write: EmployeeWrite; onDirty?: (dirty: boolean) => void; onSaved?: () => void }) {
+export function EmployeeBranchesForm({ employee, branches, complete, write, onSaved }: { employee: Employee; branches: readonly Branch[]; complete: boolean; write: EmployeeWrite; onSaved?: () => void }) {
   const [ids, setIds] = useState([...employee.branchIds])
   const unresolved = employee.branchIds.some(id => !branches.some(branch => sameId(branch.id, id)))
   const changed = ids.length !== employee.branchIds.length || ids.some(id => !employee.branchIds.some(previous => sameId(id, previous)))
-  useEffect(() => { onDirty?.(changed) }, [changed, onDirty])
   return <form aria-label="Asignar sucursales" onSubmit={event => { event.preventDefault(); if (complete && !unresolved && changed && !write.locked) void write.branches(employee, ids, branches.map(row => row.id)).then(saved => { if (saved) onSaved?.() }) }}>
     <h3>Sucursales asignadas</h3><p>Guardar reemplaza el conjunto completo. Una asignación vacía no habilita todas las sucursales. Owner conserva el alcance definido por su rol; no depende de estas asignaciones para administrar.</p>
     {(!complete || unresolved) && <p role="alert">Falta consultar todas las sucursales o resolver una asignación existente. No se enviará una lista incompleta ni se eliminarán asignaciones ocultas.</p>}
@@ -25,7 +24,7 @@ export function EmployeeBranchesForm({ employee, branches, complete, write, onDi
     </fieldset>
   </form>
 }
-export function EmployeeScheduleForm({ employee, write, onDirty, onSaved }: { employee: Employee; write: EmployeeWrite; onDirty?: (dirty: boolean) => void; onSaved?: () => void }) {
+export function EmployeeScheduleForm({ employee, write, onSaved }: { employee: Employee; write: EmployeeWrite; onSaved?: () => void }) {
   const [windows, setWindows] = useState<WorkWindow[]>(employee.schedule.map(row => ({ ...row })))
   const [day, setDay] = useState<Weekday>('monday'); const [start, setStart] = useState(''); const [end, setEnd] = useState('')
   const [endsNextDay, setEndsNextDay] = useState(false)
@@ -36,7 +35,6 @@ export function EmployeeScheduleForm({ employee, write, onDirty, onSaved }: { em
   const editing = Boolean(start.trim() || end.trim() || endsNextDay)
   const changed = key(windows) !== key(employee.schedule)
   const canSave = changed && !editing && validSchedule(windows) && !write.locked
-  useEffect(() => { onDirty?.(editing || changed) }, [editing, changed, onDirty])
   return <form aria-label="Configurar horario" onSubmit={event => { event.preventDefault(); if (canSave) void write.schedule(employee, windows).then(saved => { if (saved) onSaved?.() }) }}>
     <h3>Horario operacional · Lima</h3><p>Guardar reemplaza todas las ventanas. Para Pharmacist/Cashier, el horario vacío deniega la operación; el inicio se incluye y el fin se excluye. Owner tiene la excepción de horario definida por el backend.</p>
     <fieldset disabled={write.locked || !employee.isActive}><legend>Ventanas de trabajo</legend>

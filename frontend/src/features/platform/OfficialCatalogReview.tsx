@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Button } from '../../shared/ui/Button'
-import { TextField } from '../../shared/ui/TextField'
+import { SelectField, TextField } from '../../shared/ui/TextField'
 import type { OfficialCandidate, OfficialReview } from './officialCatalogApi'
 
 type Props = { candidate: OfficialCandidate; categories: readonly { id: string; name: string; isActive: boolean }[]
@@ -30,12 +30,12 @@ export function OfficialCatalogReview({ candidate, categories, busy, review }: P
     review(report)
   }}>
     <fieldset disabled={busy}><legend>Revisión de la versión {candidate.version}</legend>
-      <label>Decisión<select value={action} onChange={event => setAction(event.target.value as OfficialReview['action'])}>
+      <SelectField label="Decisión" value={action} onChange={event => setAction(event.target.value as OfficialReview['action'])}>
         <option value="save_correction">Guardar corrección</option>
         <option value="request_correction">Pedir corrección</option>
         <option value="reject">Rechazar</option>
         <option value="approve" disabled={candidate.errors.length > 0 || candidate.status === 'approved'}>Aprobar versión revisada</option>
-      </select></label>
+      </SelectField>
       {corrected && <>
         <div className="form-section-fields">
           <TextField label="Nombre documentado" value={proposal.name} onChange={e => setProposal({ ...proposal, name: e.target.value })} required maxLength={256} />
@@ -49,17 +49,17 @@ export function OfficialCatalogReview({ candidate, categories, busy, review }: P
             <label>Principios activos y concentraciones documentados<textarea required aria-describedby="official-components-help" value={components} onChange={e => setComponents(e.target.value)} maxLength={11000} /></label>
             <p id="official-components-help">Un ingrediente por línea, seguido de «|» y su concentración.</p>
           </>}
-          <label>Categoría<select value={proposal.categoryId ?? ''} required onChange={e => setProposal({ ...proposal, categoryId: e.target.value || null })}>
+          <SelectField label="Categoría" value={proposal.categoryId ?? ''} required onChange={e => setProposal({ ...proposal, categoryId: e.target.value || null })}>
             <option value="">Seleccionar</option>{categories.filter(item => item.isActive).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-          </select></label>
+          </SelectField>
         </div>
         <label><input type="checkbox" checked={proposal.identityVerified} onChange={e => setProposal({ ...proposal, identityVerified: e.target.checked })} /> Verifiqué la identidad en la fuente aprobada.</label>
         {proposal.productType === 'medicine' && <label><input type="checkbox" checked={proposal.clinicalDataVerified} onChange={e => setProposal({ ...proposal, clinicalDataVerified: e.target.checked })} /> Verifiqué los datos farmacéuticos en la documentación.</label>}
       </>}
-      {action === 'approve' && candidate.duplicateEvidence.length > 0 && <label>Resolución de coincidencias<select value={resolution} onChange={event => setResolution(event.target.value)}>
+      {action === 'approve' && candidate.duplicateEvidence.length > 0 && <SelectField label="Resolución de coincidencias" value={resolution} onChange={event => setResolution(event.target.value)}>
         <option value="unresolved">Dejar pendiente</option><option value="distinct">Registro distinto</option>
         {exactMatches.map(item => <option key={item.globalProductId} value={item.globalProductId}>Vincular a {item.name}</option>)}
-      </select></label>}
+      </SelectField>}
       <TextField label="Motivo de la decisión" value={reason} onChange={e => setReason(e.target.value)} required maxLength={2048} />
       <Button type="submit" pending={busy} disabled={!reason.trim() || corrected && !validComponents ||
         action === 'approve' && candidate.duplicateEvidence.length > 0 && resolution === 'unresolved'}>Registrar decisión</Button>

@@ -133,6 +133,10 @@
 .task-dialog-body { padding: var(--space-6); overflow: auto; overscroll-behavior: contain; min-height: 0; }
 .task-dialog-body > * + *, .task-dialog-content > * + * { margin-top: var(--space-4); }
 .task-dialog-body .operation-body { padding: 0; }
+.task-dialog-content fieldset { margin: 0; min-inline-size: 0; }
+.input-shell input[type="file"] { min-width: 0; padding-block: var(--space-2); overflow: hidden; text-overflow: ellipsis; }
+.input-shell input[type="file"]::file-selector-button { margin-inline-end: var(--space-3); padding: var(--space-2) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--section-fill); color: inherit; font: inherit; cursor: pointer; }
+.input-shell input[type="file"]:disabled::file-selector-button { cursor: not-allowed; }
 .task-dialog-body .panel { border: 0; box-shadow: none; }
 .task-dialog-body .catalog-body { padding: 0; }
 .page-heading > div > p { max-width: 70ch; }
@@ -140,8 +144,6 @@
 .task-dialog-footer { flex-shrink: 0; border-top: 1px solid var(--border); padding: var(--space-4) var(--space-6); display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: var(--space-3); background: var(--section-fill); }
 .task-dialog-lock { width: 100%; font-size: var(--text-sm); color: var(--warning); }
 .task-drawer { inset: 0 0 0 auto; margin: 0; height: 100dvh; max-height: 100dvh; width: min(var(--drawer-width), 100vw); border-radius: var(--radius-lg) 0 0 var(--radius-lg); border-block: 0; border-right: 0; }
-.discard-confirmation { padding: var(--space-4); border: 1px solid var(--warning); background: var(--warning-soft); color: var(--warning); border-radius: var(--radius-md); }
-.discard-confirmation p { margin-block: var(--space-2) var(--space-3); }
 .form-section + .form-section { margin-top: var(--space-6); padding-top: var(--space-6); border-top: 1px solid var(--border); }
 .form-section-heading { margin-bottom: var(--space-4); }
 .form-section-heading p { color: var(--text-muted); font-size: var(--text-sm); margin-top: var(--space-1); }

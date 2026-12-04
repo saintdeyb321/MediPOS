@@ -1,6 +1,5 @@
-import { useNavigationProtection } from '../../shared/ui/NavigationProtection'
 import { DataTable } from '../../shared/ui/DataTable'
-import { useEffect, useId, useState } from 'react'
+import { useId, useState } from 'react'
 import { ProductLookup } from '../catalog'
 import type { ProductDetail } from '../catalog'
 import { Button } from '../../shared/ui/Button'
@@ -11,14 +10,11 @@ import { prepareLine, receiptTotal } from './receipt'
 import type { ReceiptLine } from './receipt'
 import type { PurchaseLineInput } from './api'
 
-export function ReceiptEditor({ disabled, replacing, save, direct, onDirtyChange }: { disabled: boolean; replacing: boolean; save?: (lines: PurchaseLineInput[]) => void; direct?: (lines: ReceiptLine[]) => void; onDirtyChange?: (dirty: boolean) => void }) {
+export function ReceiptEditor({ disabled, replacing, save, direct }: { disabled: boolean; replacing: boolean; save?: (lines: PurchaseLineInput[]) => void; direct?: (lines: ReceiptLine[]) => void }) {
   const [detail, setDetail] = useState<ProductDetail | null>(null); const [unitId, setUnitId] = useState(''); const selectId = useId()
   const [quantity, setQuantity] = useState(''); const [cost, setCost] = useState(''); const [batch, setBatch] = useState(''); const [expiration, setExpiration] = useState('')
   const [lines, setLines] = useState<ReceiptLine[]>([])
   const unfinished = Boolean(quantity.trim() || cost.trim() || batch.trim() || expiration)
-  const dirty = lines.length > 0 || unfinished
-  useNavigationProtection({ dirty })
-  useEffect(() => onDirtyChange?.(dirty), [dirty, onDirtyChange])
   const units = detail?.units.filter(row => row.isActive) ?? []; const unit = units.find(row => row.id === unitId)
   const unversioned = Boolean(direct && detail && (!/^[1-9]\d{0,9}$/.test(detail.revision) || Number(detail.revision) > 4294967295))
   const candidate = detail && !unversioned ? prepareLine(detail, unit, quantity, cost, batch, expiration) : null

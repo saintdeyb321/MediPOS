@@ -95,7 +95,7 @@ export function EmployeeInvitationsPanel({ active, createOpen, onCreateOpen, onC
     {!opening && notice && <p role="status">{notice}</p>}
     {!opening && pending && <Notice tone="warning">Hay una operación pendiente. No crees otra intención ni repitas la aprobación sin consultar la original. <Button variant="secondary" disabled={busy} onClick={() => void reconcile()}>Consultar invitación original</Button></Notice>}
     {requestId && !opening && <Button data-recovery-focus variant="secondary" disabled={busy} onClick={onCreateOpen}>Revisar invitación pendiente sin reenviar</Button>}
-    <Modal open={opening} title="Nuevo integrante por invitación" description="Crear enlace → aceptación con Google → revisión y aprobación. Compartir el enlace no concede permisos." dirty={role !== 'cashier'} busy={busy} recovery={pending} onClose={closeCreate} onRecoveryClose={hideCreate}>
+    <Modal open={opening} title="Nuevo integrante por invitación" description="Crear enlace → aceptación con Google → revisión y aprobación. Compartir el enlace no concede permisos." busy={busy} recovery={pending} onClose={closeCreate} onRecoveryClose={hideCreate}>
       <Steps labels={['Elegir rol', 'Compartir enlace', 'Revisar aceptación']} current={link ? 1 : 0} label="Incorporación por enlace" focusOnChange />
       {error != null && <ApiErrorState error={error} title="No pudimos completar la invitación" />}
       {notice && <p role="status">{notice}</p>}
@@ -125,7 +125,7 @@ function InvitationCard({ value, disabled, transition, busy, pending, error, not
   const [reviewed, setReviewed] = useState(false); const [reason, setReason] = useState('')
   const [opened, setOpened] = useState(false)
   return <section className="invitation-summary" aria-label={`Invitación ${roleLabels[value.role]} ${statusLabels[value.status]}`}><div className="operation-actions"><h3>{roleLabels[value.role]}</h3><Badge tone={value.status === 'approved' ? 'success' : 'neutral'}>{statusLabels[value.status]}</Badge><Button variant="quiet" onClick={() => setOpened(true)}>Revisar invitación</Button></div><p>Vence: <DateText value={value.expiresAt} /></p>
-    <Drawer open={opened} title={`Invitación · ${roleLabels[value.role]}`} onClose={() => { setOpened(false); setReviewed(false); setReason('') }} onRecoveryClose={() => setOpened(false)} dirty={Boolean(reviewed || reason)} busy={busy} recovery={pending}>
+    <Drawer open={opened} title={`Invitación · ${roleLabels[value.role]}`} onClose={() => { setOpened(false); setReviewed(false); setReason('') }} onRecoveryClose={() => setOpened(false)} busy={busy} recovery={pending}>
     <div className="operation-body"><p>{statusLabels[value.status]} · Vence <DateText value={value.expiresAt} />. El vencimiento de una invitación ya aprobada no desactiva su membresía.</p>
     {error != null && <ApiErrorState error={error} />}{notice && <p role="status">{notice}</p>}
     {pending && <Notice tone="warning">Operación pendiente de verificar.<Button disabled={busy} onClick={reconcile}>Consultar invitación original</Button></Notice>}

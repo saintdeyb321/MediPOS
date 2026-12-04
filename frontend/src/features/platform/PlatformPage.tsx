@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Link, Navigate, useSearchParams } from 'react-router'
 import { Building2, KeyRound, Layers3, ShieldCheck, UserRoundCheck } from 'lucide-react'
 import { Button } from '../../shared/ui/Button'
-import { TextField } from '../../shared/ui/TextField'
+import { SelectField, TextField } from '../../shared/ui/TextField'
 import { Notice } from '../../shared/ui/Notice'
 import { PageHeader } from '../../shared/ui/PageHeader'
 import { Modal } from '../../shared/ui/Modal'
@@ -57,7 +57,6 @@ function PlatformConsole({ http, userId, expiresAt, serverTime, admitted }: { ht
   const open = task !== null && taskInScope && !taskHidden
   const detailOpen = !(task && taskInScope) && inDirectory && Boolean(selected) && params.get('ficha') !== 'oculta'
   const p = { ...usePlatformConsole(http, userId, expiresAt, area, admitted, detailOpen || open && (task === 'owner' || task === 'license'), detailOpen || open && task === 'owner'), serverTime }
-  const [createDirty, setCreateDirty] = useState(false)
   const [createEpoch, setCreateEpoch] = useState(0)
   const [ownerEmail, setOwnerEmail] = useState('')
   const [revoking, setRevoking] = useState(false)
@@ -71,7 +70,7 @@ function PlatformConsole({ http, userId, expiresAt, serverTime, admitted }: { ht
     setTask(next)
     setTaskHidden(false)
   }
-  function dismissCreate() { setTask(null); setTaskHidden(false); setCreateDirty(false); setCreateEpoch(value => value + 1) }
+  function dismissCreate() { setTask(null); setTaskHidden(false); setCreateEpoch(value => value + 1) }
   function created() { dismissCreate() }
   function operationRecovered() { setTask(null); setTaskHidden(false); setOwnerEmail(''); setTermMonths(''); setRevoking(false) }
   function categoryRecovered() { setTask(null); setTaskHidden(false); setCategoryName('') }
@@ -123,11 +122,11 @@ function PlatformConsole({ http, userId, expiresAt, serverTime, admitted }: { ht
     {!current && <Notice>Selecciona un área desde el menú de plataforma.</Notice>}
     <PlatformTenantDetails p={p} open={detailOpen} close={p.closeDetails} manage={manage} />
 
-    <Modal open={open && task === 'create'} wide title="Nueva botica" onClose={dismissCreate} onRecoveryClose={() => setTaskHidden(true)} dirty={createDirty} busy={p.busy} recovery={Boolean(p.creationKey)}>
+    <Modal open={open && task === 'create'} title="Nueva botica" cancelLabel="Cancelar" onClose={dismissCreate} onRecoveryClose={() => setTaskHidden(true)} busy={p.busy} recovery={Boolean(p.creationKey)}>
       {relevantError}<PlatformRecovery p={p} kind="creation" recovered={created} />
-      <NewTenantForm key={createEpoch} locked={p.locked} create={async input => { const saved = await p.create(input); if (saved) created(); return saved }} dirty={setCreateDirty} />
+      <NewTenantForm key={createEpoch} locked={p.locked} create={async input => { const saved = await p.create(input); if (saved) created(); return saved }} />
     </Modal>
-    <Modal open={open && task === 'category'} title="Crear categoría global" onClose={categoryRecovered} onRecoveryClose={() => setTaskHidden(true)} dirty={Boolean(categoryName)} busy={p.busy} recovery={Boolean(p.categoryPending)}>
+    <Modal open={open && task === 'category'} title="Crear categoría global" cancelLabel="Cancelar" onClose={categoryRecovered} onRecoveryClose={() => setTaskHidden(true)} busy={p.busy} recovery={Boolean(p.categoryPending)}>
       {relevantError}<PlatformRecovery p={p} kind="category" recovered={categoryRecovered} />
       <form className="operation-body" onSubmit={event => { event.preventDefault(); if (canCreateCategory) { void p.createCategory(categoryName.trim()).then(saved => { if (saved) categoryRecovered() }) } }}>
         <TextField label="Nombre de la categoría global" value={categoryName} maxLength={128} disabled={p.locked} onChange={event => setCategoryName(event.target.value)} />
@@ -135,7 +134,7 @@ function PlatformConsole({ http, userId, expiresAt, serverTime, admitted }: { ht
         <Button type="submit" disabled={!canCreateCategory}>Crear categoría</Button>
       </form>
     </Modal>
-    <Modal open={open && task === 'owner'} title={pendingOwner ? 'Propietario pendiente' : 'Designar primer propietario'} onClose={operationRecovered} onRecoveryClose={() => setTaskHidden(true)} dirty={changedAddress} busy={p.busy} recovery={Boolean(p.pending)}>
+    <Modal open={open && task === 'owner'} title={pendingOwner ? 'Propietario pendiente' : 'Designar primer propietario'} cancelLabel="Cancelar" onClose={operationRecovered} onRecoveryClose={() => setTaskHidden(true)} busy={p.busy} recovery={Boolean(p.pending)}>
       {relevantError}<PlatformRecovery p={p} kind="operation" recovered={operationRecovered} />
       <PlatformReadError error={p.detail.error} failedAt={p.detail.errorUpdatedAt} fetching={p.detail.isFetching} retry={admitted ? () => void p.detail.refetch() : undefined} />
       <PlatformReadError error={p.initialOwner.error} failedAt={p.initialOwner.errorUpdatedAt} fetching={p.initialOwner.isFetching} retry={admitted && p.detail.isSuccess ? () => void p.initialOwner.refetch() : undefined} />
@@ -147,7 +146,7 @@ function PlatformConsole({ http, userId, expiresAt, serverTime, admitted }: { ht
             <div className="form-footer"><Button type="submit" disabled={!canEditOwner || !changedAddress}>{pendingOwner ? 'Guardar Gmail pendiente' : 'Registrar designación'}</Button>{pendingOwner && <Button variant="secondary" disabled={!canEditOwner} onClick={() => setRevoking(true)}>Revocar asignación pendiente</Button>}</div></>}
       </form>}
     </Modal>
-    <Modal open={open && task === 'license'} title="Gestionar licencia" onClose={operationRecovered} onRecoveryClose={() => setTaskHidden(true)} dirty={Boolean(termMonths)} busy={p.busy} recovery={Boolean(p.pending)}>
+    <Modal open={open && task === 'license'} title="Gestionar licencia" cancelLabel="Cancelar" onClose={operationRecovered} onRecoveryClose={() => setTaskHidden(true)} busy={p.busy} recovery={Boolean(p.pending)}>
       {relevantError}<PlatformRecovery p={p} kind="operation" recovered={operationRecovered} />
       <PlatformReadError error={p.detail.error} failedAt={p.detail.errorUpdatedAt} fetching={p.detail.isFetching} retry={admitted ? () => void p.detail.refetch() : undefined} />
       {p.data && actions && <form className="operation-body" onSubmit={event => {
@@ -157,20 +156,19 @@ function PlatformConsole({ http, userId, expiresAt, serverTime, admitted }: { ht
         void p.change(action, input).then(saved => { if (saved) operationRecovered() })
       }}>
         <div><h3>{p.data.tenant.tradingName}</h3><p>Licencia {platformLicenseLabel(p.data.license.status, p.data.license.validity, p.data.license.expiresAt, serverTime)} · vence <DateText value={p.data.license.expiresAt} /></p></div>
-        <label>Operación<select aria-label="Operación de licencia" value={action} disabled={p.locked} onChange={event => setAction(event.target.value as LicenseAction)}>
+        <SelectField label="Operación de licencia" value={action} disabled={p.locked} onChange={event => setAction(event.target.value as LicenseAction)}>
           <option value="renew" disabled={!actions.renew}>Renovar</option><option value="suspend" disabled={!actions.suspend}>Suspender</option><option value="reactivate" disabled={!actions.reactivate}>Reactivar</option>
-        </select></label>
-        {action === 'renew' && <><label>Periodo de renovación<select value={termMonths} required disabled={p.locked} onChange={event => {
+        </SelectField>
+        {action === 'renew' && <SelectField label="Periodo de renovación" hint="El periodo se suma desde el vencimiento o desde hoy si ya venció. Se conserva el estado de la licencia." value={termMonths} required disabled={p.locked} onChange={event => {
           const value = event.target.value
           setTermMonths(value === '' ? '' : Number(value) as PlanMonths)
         }}>
           <option value="">Selecciona un periodo</option>
           {licensePlanMonths.map(months => <option key={months} value={months}>{months} {months === 1 ? 'mes' : 'meses'}</option>)}
-        </select></label>
-          <p>El periodo se suma desde el vencimiento o desde hoy si ya venció. Renovar conserva el estado de la licencia.</p></>}
-        {action === 'reactivate' && <label>Estado al reactivar<select aria-label="Estado al reactivar" value={status} disabled={p.locked} onChange={event => setStatus(event.target.value as typeof status)}><option value="trial">Prueba gratuita</option><option value="active">Activa</option><option value="grace">Periodo de gracia</option></select></label>}
+        </SelectField>}
+        {action === 'reactivate' && <SelectField label="Estado al reactivar" value={status} disabled={p.locked} onChange={event => setStatus(event.target.value as typeof status)}><option value="trial">Prueba gratuita</option><option value="active">Activa</option><option value="grace">Periodo de gracia</option></SelectField>}
         {action === 'suspend' && <Notice tone="warning">Suspender {p.data.tenant.tradingName} restringe sus operaciones comerciales.</Notice>}
-        <Button type="submit" variant={action === 'suspend' ? 'danger' : 'primary'} disabled={!canChange}>{action === 'suspend' ? 'Suspender licencia' : action === 'renew' ? 'Renovar licencia' : 'Reactivar licencia'}</Button>
+        <Button type="submit" disabled={!canChange}>{action === 'suspend' ? 'Suspender licencia' : action === 'renew' ? 'Renovar licencia' : 'Reactivar licencia'}</Button>
       </form>}
     </Modal>
   </div>

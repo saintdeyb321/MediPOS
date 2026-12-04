@@ -4,6 +4,7 @@ import { createMemoryRouter, Link, RouterProvider, useLocation, useNavigate } fr
 import { beforeEach, expect, it } from 'vitest'
 import { NavigationSafety } from './NavigationSafety'
 import { useNavigationProtection } from './NavigationProtection'
+import { Drawer, Modal } from './Modal'
 
 const base = '/boticas/019a0162-0000-7000-8000-000000000002/sucursales/019a0162-0000-7000-8000-000000000005'
 const purchase = base + '/compras'; const inventory = base + '/inventario'
@@ -11,10 +12,10 @@ beforeEach(() => sessionStorage.clear())
 function mount(search = '', busyInitially = false) {
   let finish = () => {}
   function Editor() {
-    const [dirty, setDirty] = React.useState(false); const [busy, setBusy] = React.useState(busyInitially)
-    finish = () => setBusy(false); useNavigationProtection({ dirty, busy })
+    const [busy, setBusy] = React.useState(busyInitially)
+    finish = () => setBusy(false); useNavigationProtection({ busy })
     const navigate = useNavigate()
-    return <><button onClick={() => setDirty(true)}>Editar línea local</button><button onClick={() => navigate(purchase, { replace: true })}>Conciliar sin escritura</button></>
+    return <><input aria-label="Línea local" /><button onClick={() => navigate(purchase, { replace: true })}>Conciliar sin escritura</button></>
   }
   function Content() {
     const location = useLocation()
@@ -25,19 +26,32 @@ function mount(search = '', busyInitially = false) {
   return { router, ...view, finish: () => finish() }
 }
 import * as React from 'react'
-it('protects unsaved lines until explicit discard without executing any business request', async () => {
-  mount(); fireEvent.click(screen.getByText('Editar línea local')); fireEvent.click(screen.getByText('Ir a inventario'))
-  expect(await screen.findByRole('heading', { name: 'Antes de salir' })).toBeInTheDocument()
-  expect(screen.getByTestId('path')).toHaveTextContent(purchase)
-  fireEvent.click(screen.getByRole('button', { name: 'Permanecer aquí' })); expect(screen.getByTestId('path')).toHaveTextContent(purchase)
-  fireEvent.click(screen.getByText('Ir a inventario')); fireEvent.click(screen.getByRole('button', { name: 'Descartar cambios y salir' }))
+it.each([['Cancelar', Modal], ['Cerrar Prueba', Drawer], ['Escape', Modal]] as const)('closes an edited surface through %s without posting', (action, Surface) => {
+  function Editor() {
+    const [open, setOpen] = React.useState(true)
+    return <Surface open={open} title="Prueba" cancelLabel="Cancelar" onClose={() => setOpen(false)}><input aria-label="Dato local" /></Surface>
+  }
+  render(<Editor />)
+  fireEvent.change(screen.getByRole('textbox', { name: 'Dato local' }), { target: { value: 'Texto local' } })
+  if (action === 'Escape') fireEvent(screen.getByRole('dialog'), new Event('cancel', { cancelable: true }))
+  else fireEvent.click(screen.getByRole('button', { name: action }))
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+})
+it('leaves an ordinary edited form and allows unload without an operation', async () => {
+  mount()
+  fireEvent.change(screen.getByRole('textbox', { name: 'Línea local' }), { target: { value: 'Texto local' } })
+  const unload = new Event('beforeunload', { cancelable: true })
+  window.dispatchEvent(unload)
+  expect(unload.defaultPrevented).toBe(false)
+  fireEvent.click(screen.getByText('Ir a inventario'))
   await waitFor(() => expect(screen.getByTestId('path')).toHaveTextContent(inventory))
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
 })
 it('does not permit navigation while a request is active and unblocks when it finishes', async () => {
   const view = mount('', true); fireEvent.click(screen.getByText('Ir a inventario'))
-  expect(await screen.findByRole('button', { name: 'Descartar cambios y salir' })).toBeDisabled()
-  act(() => view.finish()); await waitFor(() => expect(screen.getByRole('button', { name: 'Descartar cambios y salir' })).toBeEnabled())
-  fireEvent.click(screen.getByRole('button', { name: 'Descartar cambios y salir' })); await waitFor(() => expect(screen.getByTestId('path')).toHaveTextContent(inventory))
+  expect(await screen.findByRole('button', { name: 'Continuar' })).toBeDisabled()
+  act(() => view.finish()); await waitFor(() => expect(screen.getByRole('button', { name: 'Continuar' })).toBeEnabled())
+  fireEvent.click(screen.getByRole('button', { name: 'Continuar' })); await waitFor(() => expect(screen.getByTestId('path')).toHaveTextContent(inventory))
 })
 it('preserves the original pending address through navigation and a reload on the same module', async () => {
   const search = '?receiptPending=lines&purchase=019a0162-0000-7000-8000-000000000020'

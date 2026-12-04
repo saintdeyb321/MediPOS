@@ -17,7 +17,6 @@ import { DateText } from '../../shared/ui/DateText'
 import { FormFooter } from '../../shared/ui/FormLayout'
 import { licenseExpired, licenseLabel } from '../../shared/ui/licenseLabel'
 import { LoadingState } from '../../shared/ui/States'
-import { useNavigationProtection } from '../../shared/ui/NavigationProtection'
 import { settingsApi } from './api'
 import type { BranchDetails, LegalEntity } from './api'
 import { useSettingsCreation } from './useSettingsCreation'
@@ -73,7 +72,6 @@ export function TenantStructure({ access, session, tenantName, workspaceBase }: 
     refetchOnWindowFocus: false,
   })
   const entered = entry && verifiedAccess(entering.data, session, tenantId, entry.id)
-  useNavigationProtection({ dirty: first && !write.busy && !write.pending && Boolean(legalName || ruc || name) })
 
   const showManagement = !first && Boolean(workspaceBase || branches.isSuccess)
   useEffect(() => {
@@ -246,7 +244,6 @@ export function TenantStructure({ access, session, tenantName, workspaceBase }: 
     </div>}
     {!first ? licensePanel : license.isError && <ApiErrorState error={license.error} retry={() => void license.refetch()} />}
     {task && <Modal open title={task === 'legal' ? 'Registrar datos del negocio' : 'Crear sucursal'} busy={write.busy}
-      dirty={Boolean(legalName || ruc || name)}
       recovery={Boolean(write.pending)} onRecoveryClose={() => setTask(null)} onClose={clearForm}>
       <form onSubmit={e => { e.preventDefault(); submit(false, task === 'branch' && needsFiscal ? 'legal' : task) }} className="operation-body">
         {feedback}{recovery}

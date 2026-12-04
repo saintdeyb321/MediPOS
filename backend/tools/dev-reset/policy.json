@@ -8,5 +8,15 @@
   ],
   "keepTables": [
     "__EFMigrationsHistory", "categories", "global_products", "medicine_profiles", "official_catalog_curations", "official_catalog_import_batches", "official_catalog_platform_audits", "official_catalog_publications", "official_catalog_refreshes", "official_catalog_revisions", "official_catalog_staging_rows", "official_catalog_version_history", "users"
-  ]
+  ],
+  "isolatedReset": {
+    "database": "medipos_dev",
+    "port": 5434,
+    "migrationCount": 49,
+    "lastMigration": "20261201010000_AddTenantExportParts",
+    "applicationTableCount": 66,
+    "forceRlsCount": 61,
+    "truncateGuardCount": 23,
+    "additionalTables": ["gmail_employee_designations", "inventory_opening_lines", "inventory_openings", "tenant_export_artifacts", "tenant_export_parts"]
+  }
 }

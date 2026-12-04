@@ -33,7 +33,7 @@ export function CashSessionPanel({ cash, compact = false, blocked = false, actio
       {cash.query.isError && <Button variant="quiet" onClick={() => void cash.refresh()} disabled={cash.pending || cash.query.isFetching || !cash.connected}>Reintentar lectura de caja</Button>}
       {cash.uncertain && !opening && <Button data-recovery-focus variant="secondary" disabled={cash.pending} onClick={() => setOpening(true)}>Revisar apertura pendiente sin reenviar</Button>}
     </div>
-    <Modal open={opening && (!cash.session || cash.uncertain)} title="Abrir caja en esta sucursal" onClose={() => { setOpening(false); setAmount('') }} onRecoveryClose={() => setOpening(false)} dirty={Boolean(amount)} busy={cash.pending} recovery={cash.uncertain}>
+    <Modal open={opening && (!cash.session || cash.uncertain)} title="Abrir caja en esta sucursal" onClose={() => { setOpening(false); setAmount('') }} onRecoveryClose={() => setOpening(false)} busy={cash.pending} recovery={cash.uncertain}>
       <div className="pos-section-body">
         {cash.error != null && <ApiErrorState error={cash.error} />}
         {cash.uncertain && <><Notice tone="warning">Apertura pendiente de verificar. No la repitas aunque no aparezca todavía una caja abierta.</Notice><Button disabled={cash.pending || cash.query.isFetching} onClick={() => void cash.refresh()}>Consultar resultado de apertura</Button></>}

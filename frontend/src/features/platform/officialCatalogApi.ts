@@ -120,6 +120,10 @@ export function officialCatalogApi(http: HttpClient) {
     prepare: (id: string, signal: AbortSignal) => write('/rows/' + uuid(id) + '/prepare', {}, candidate, signal),
     review: (id: string, review: OfficialReview, signal: AbortSignal) => write('/candidates/' + uuid(id) + '/review', review, candidate, signal),
     publish: (id: string, version: number, signal: AbortSignal) => write('/candidates/' + uuid(id) + '/publish',
-      { approvedVersion: version }, object({ candidateId: uuid, globalProductId: uuid, approvedVersion: uint }), signal),
+      { approvedVersion: version }, value => {
+        const result = object({ candidateId: uuid, globalProductId: uuid, approvedVersion: uint })(value)
+        if (result.candidateId !== id || result.approvedVersion !== version) throw new Error('Different publication receipt')
+        return result
+      }, signal),
   }
 }

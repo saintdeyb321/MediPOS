@@ -103,7 +103,7 @@ it('does not let a 503 list hide a concurrent 403 authority revocation', async (
   await screen.findByText(/La autoridad de plataforma ya no está disponible/)
   expect(screen.queryByRole('button', { name: 'Nueva botica' })).not.toBeInTheDocument(); expect(fake.writes()).toHaveLength(0)
 })
-it('creates with Gmail/CSRF/idempotency, closes the confirmed wizard and clears dirty', async () => {
+it('creates with Gmail/CSRF/idempotency, closes the confirmed wizard and resets fields', async () => {
   const fake = fixture(); mount(fake); await create()
   expect(fake.state.receipt).toBe(true)
   expect(fake.fetcher.mock.calls.filter(([path, init]) => init?.method === 'GET' && String(path).startsWith('/platform/tenant-requests/'))).toHaveLength(1)
@@ -120,7 +120,7 @@ it('creates with Gmail/CSRF/idempotency, closes the confirmed wizard and clears 
   fireEvent.click(screen.getByRole('button', { name: 'Nueva botica' }))
   expect(screen.getByLabelText('Nombre comercial')).toHaveValue('')
   fireEvent.click(screen.getByRole('button', { name: 'Cerrar Nueva botica' }))
-  expect(screen.queryByText('¿Salir del formulario?')).not.toBeInTheDocument()
+  expect(screen.queryByRole('dialog', { name: 'Nueva botica' })).not.toBeInTheDocument()
   expect(fake.fetcher.mock.calls.some(([path]) => String(path).includes('bootstrap-owner') || String(path).includes('/identities/'))).toBe(false)
 })
 it('retains the original creation and form after a lost response/404, then reconciles with GET only', async () => {
@@ -133,7 +133,7 @@ it('retains the original creation and form after a lost response/404, then recon
   await waitFor(() => expect(recovery).toBeEnabled())
   expect(screen.getByTestId('location').textContent).toBe(address); expect(fake.writes()).toHaveLength(1)
   fireEvent.click(within(dialog).getByRole('button', { name: 'Volver a la página' }))
-  expect(screen.queryByText('¿Salir del formulario?')).not.toBeInTheDocument()
+  expect(screen.queryByRole('dialog', { name: 'Nueva botica' })).not.toBeInTheDocument()
   fake.state.invisible = false
   fireEvent.click(screen.getByRole('button', { name: 'Consultar constancia original sin repetir POST' }))
   await screen.findByRole('dialog', { name: 'Ficha de botica' }); expect(fake.writes()).toHaveLength(1)
@@ -259,7 +259,6 @@ it.each(['renew', 'reactivate'] as const)('closes a confirmed %s and keeps the s
   expect(fake.writes()).toHaveLength(1)
   expect(fake.writes()[0]![0]).toBe(`/platform/tenants/${id(2)}/licenses/${id(3)}/${action}`)
   expect(JSON.parse(String(fake.writes()[0]![1]!.body))).toEqual(action === 'renew' ? { termMonths: 1, expectedExpiresAt: '2026-11-16T12:00:00Z' } : { status: 'active' })
-  expect(screen.queryByText('¿Salir del formulario?')).not.toBeInTheDocument()
 })
 it('uses the observed expiry once and refreshes instead of resending on a renewal conflict', async () => {
   const fake = fixture()
@@ -607,7 +606,7 @@ it.each([false, true])('opens an authorized DIGEMID dialog with real publication
   fake.state.officialStatus = 200
   if (published) fake.state.publications = [{ sourceCode: 'fixture', sourceVersion: 'v1', publishedAtUtc: time }]
   mount(fake, '?area=catalog')
-  const action = published ? 'Actualizar catálogo' : 'Importar catálogo'
+  const action = 'Importar catálogo'
   expect(screen.queryByRole('searchbox', { name: 'Buscar categoría' })).not.toBeInTheDocument()
   fireEvent.click(await screen.findByRole('button', { name: action }))
   const dialog = await screen.findByRole('dialog', { name: action })
@@ -625,6 +624,67 @@ it('does not present import for a disabled official-catalog capability', async (
   await screen.findByText('La importación oficial está desactivada en el servidor.')
   expect(screen.queryByRole('button', { name: /^(Importar|Actualizar) catálogo$/ })).not.toBeInTheDocument()
   expect(fake.reads('/platform/official-catalog/publications')).toHaveLength(0)
+})
+
+it('does not offer the synthetic CSV on the ordinary DIGEMID screen', async () => {
+  const fake = fixture()
+  const fallback = fake.fetcher.getMockImplementation()!
+  fake.fetcher.mockImplementation((url, init) => String(url) === '/platform/official-catalog/sources'
+    ? Promise.resolve(json({ canImport: true, canReview: true, canPublish: true, inputs: [{
+      source: { code: 'dev_simulation_run73', institution: 'Simulación', officialReference: 'Fixture', reuseAuthorization: 'Fixture', coverage: 'Fixture', recordIdentifierDescription: 'Código' },
+      version: 'fixture', sha256: '0'.repeat(64),
+    }] })) : fallback(url, init))
+  mount(fake, '?area=catalog')
+  await screen.findByText(/Falta una versión XLSX autorizada/)
+  expect(screen.queryByRole('button', { name: 'Importar catálogo' })).not.toBeInTheDocument()
+  expect(fake.writes()).toHaveLength(0)
+})
+
+it('reads the newly published reference in the same directory without closing the XLSX workspace', async () => {
+  const fake = fixture()
+  const root = '/platform/official-catalog'
+  const batch = { id: id(61), sourceCode: 'digemid_opm', sourceVersion: 'v2', sourceChecksumSha256: 'a'.repeat(64),
+    status: 'staged', totalRows: 1, validRows: 1, invalidRows: 0, duplicateRows: 0 }
+  const batchInput = { source: { code: batch.sourceCode, institution: 'Fuente de prueba', officialReference: 'Fixture', reuseAuthorization: 'Fixture', coverage: 'Fixture', recordIdentifierDescription: 'Código' },
+    version: batch.sourceVersion, sha256: batch.sourceChecksumSha256, originalWorkbookSha256: 'b'.repeat(64) }
+  const product = { id: id(63), productType: 'medicine', name: 'Referencia publicada de prueba', categoryId: id(8), brandOrLaboratory: 'Fabricante de prueba', barcode: null,
+    medicine: { components: [{ ingredient: 'Ingrediente de prueba', strengthNormalized: '100 mg' }], activeIngredients: ['Ingrediente de prueba'], normalizedStrength: '100 mg', dosageForm: 'Tableta', route: null, sanitaryRegistration: 'PRUEBA-01' } }
+  const candidate = { id: id(62), importBatchId: batch.id, status: 'approved', version: 2, approvedVersion: 2, errors: [], duplicateEvidence: [], publishedGlobalProductId: null,
+    proposal: { name: product.name, laboratory: product.brandOrLaboratory, registration: product.medicine.sanitaryRegistration,
+      presentation: 'Tableta', components: [], dosageForm: 'Tableta', route: null, categoryId: product.categoryId, officialIdentity: '1', identityVerified: true, clinicalDataVerified: true, productType: 'medicine' } }
+  let published = false
+  const fallback = fake.fetcher.getMockImplementation()!
+  fake.fetcher.mockImplementation(async (url, init) => {
+    const path = String(url).split('?')[0]
+    if (path === root + '/sources') return json({ canImport: true, canReview: false, canPublish: true, inputs: [batchInput] })
+    if (path === root + '/publications') return json(published ? [{ sourceCode: batch.sourceCode, sourceVersion: batch.sourceVersion, publishedAtUtc: time }] : [])
+    if (path === root + '/imports') { expect(init?.method).toBe('POST'); expect(new Headers(init?.headers).get('content-type')).toContain('spreadsheetml'); return json(batch, 201) }
+    if (path === root + '/imports/' + batch.id) return json({ batch, rows: [], hasMore: false })
+    if (path === root + '/imports/comparison') return json({ added: 1, changed: 0, unchanged: 0, exceptions: 0 })
+    if (path === root + '/candidates') return json({ candidates: published ? [] : [candidate], hasMore: false })
+    if (path === root + '/candidates/bulk-publish') {
+      expect(JSON.parse(String(init?.body))).toEqual({ items: [{ candidateId: candidate.id, version: candidate.approvedVersion }] })
+      published = true
+      return json([{ candidateId: candidate.id, confirmed: true, code: null }])
+    }
+    if (path === '/platform/catalog/products') return json(published ? [product] : [])
+    return fallback(url, init)
+  })
+  mount(fake, '?area=catalog')
+  await screen.findByText('Sin referencias en esta página')
+  fireEvent.click(await screen.findByRole('button', { name: 'Importar catálogo' }))
+  const dialog = within(await screen.findByRole('dialog', { name: 'Importar catálogo' }))
+  expect(dialog.queryByRole('heading', { name: 'Publicar revisiones aprobadas' })).not.toBeInTheDocument()
+  fireEvent.change(dialog.getByLabelText('Archivo XLSX original aprobado'), { target: { files: [new File(['fixture'], 'catalogo.xlsx')] } })
+  fireEvent.submit(dialog.getByRole('button', { name: 'Validar archivo' }).closest('form')!)
+  fireEvent.click(await dialog.findByRole('button', { name: 'Publicar 1 revisiones aprobadas' }))
+  expect(screen.queryByRole('rowheader', { name: product.name })).not.toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Publicar selección' }))
+  expect(await screen.findByText(product.medicine.sanitaryRegistration)).toBeInTheDocument()
+  expect(dialog.getByRole('region', { name: 'Referencias confirmadas' })).toHaveTextContent(product.name)
+  expect(screen.getByRole('dialog', { name: 'Importar catálogo' })).toBeInTheDocument()
+  expect(fake.reads('/platform/catalog/products')).toHaveLength(2)
+  expect(fake.writes()).toHaveLength(2)
 })
 
 
@@ -652,7 +712,7 @@ it('reconciles a lost official refresh preparation using the same candidate and 
     const path = new URL(String(url), 'https://medipos.example.test').pathname
     if (path === root + '/sources') return json({ canReview: true, canImport: true, canPublish: false, inputs: [
       { source: { code: 'fixture', institution: 'Fuente sintética', officialReference: 'Referencia', reuseAuthorization: 'Prueba',
-        coverage: 'Prueba', recordIdentifierDescription: 'Código' }, version: 'v2', sha256: batch.sourceChecksumSha256,
+        coverage: 'Prueba', recordIdentifierDescription: 'Código' }, version: 'v2', sha256: batch.sourceChecksumSha256, originalWorkbookSha256: 'a'.repeat(64),
         sourcePublishedAtUtc: time },
     ] })
     if (path === root + '/publications') return json([{ sourceCode: 'fixture', sourceVersion: 'v1', publishedAtUtc: time }])
@@ -672,9 +732,9 @@ it('reconciles a lost official refresh preparation using the same candidate and 
     return fallback(url, init)
   })
   mount(fake, '?area=catalog')
-  fireEvent.click(await screen.findByRole('button', { name: 'Actualizar catálogo' }))
-  const dialog = within(await screen.findByRole('dialog', { name: 'Actualizar catálogo' }))
-  fireEvent.click(dialog.getByRole('button', { name: 'Consultar estado de esta versión' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Importar catálogo' }))
+  const dialog = within(await screen.findByRole('dialog', { name: 'Importar catálogo' }))
+  fireEvent.click(dialog.getByRole('button', { name: 'Recuperar carga de esta versión' }))
   fireEvent.change(await dialog.findByRole('combobox', { name: 'Cola de revisión' }), { target: { value: '' } })
   fireEvent.click(await dialog.findByRole('button', { name: /Referencia corregida/ }))
   fireEvent.click(await dialog.findByRole('button', { name: 'Preparar actualización' }))

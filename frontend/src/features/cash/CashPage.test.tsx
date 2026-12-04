@@ -166,7 +166,7 @@ it('shows a directory error without presenting it as an empty or authorized page
   expect(screen.queryByText('No hay cierres para este intervalo y página.')).not.toBeInTheDocument()
   expect(fake.posts()).toHaveLength(0)
 })
-it('keeps the opening dialog intact, asks once about edits and closes after confirmed opening', async () => {
+it('closes the edited opening directly and submits only after an explicit confirmation', async () => {
   const fake = server()
   fake.state.closed = true
   const established = fake.fetcher.getMockImplementation()!
@@ -185,15 +185,17 @@ it('keeps the opening dialog intact, asks once about edits and closes after conf
   fireEvent.click(open)
   fireEvent.change(field(), { target: { value: '0.0000' } })
   fireEvent.click(screen.getByRole('button', { name: 'Cerrar ' + title }))
-  expect(screen.getAllByText('¿Salir del formulario?')).toHaveLength(1)
-  fireEvent.click(screen.getByRole('button', { name: 'Seguir editando' }))
-  expect(field()).toHaveValue('0.0000')
+  expect(screen.queryByRole('dialog', { name: title })).not.toBeInTheDocument()
+  expect(fake.posts()).toHaveLength(0)
+  fireEvent.click(open)
+  expect(field()).toHaveValue('')
+  fireEvent.change(field(), { target: { value: '0.0000' } })
   fireEvent.submit(screen.getByRole('button', { name: 'Confirmar apertura' }).closest('form')!)
   await screen.findByText('Caja abierta')
   await waitFor(() => expect(screen.queryByRole('dialog', { name: title })).not.toBeInTheDocument())
   expect(fake.posts()).toHaveLength(1)
 })
-it('dismisses an untouched closing form and asks once before discarding a counted amount', async () => {
+it('closes the untouched and the edited counting form directly without posting', async () => {
   const fake = server()
   mount(fake)
   const start = await screen.findByRole('button', { name: 'Preparar cierre de mi caja' })
@@ -201,13 +203,11 @@ it('dismisses an untouched closing form and asks once before discarding a counte
   fireEvent.click(start)
   await screen.findByRole('form', { name: 'Cierre de caja' })
   dismiss()
-  expect(screen.queryByText('¿Salir del formulario?')).not.toBeInTheDocument()
+  expect(screen.queryByRole('form', { name: 'Cierre de caja' })).not.toBeInTheDocument()
   fireEvent.click(start)
   const amount = await screen.findByLabelText('Efectivo físico contado (S/)')
   fireEvent.change(amount, { target: { value: '10' } })
   dismiss()
-  expect(screen.getAllByText('¿Salir del formulario?')).toHaveLength(1)
-  fireEvent.click(screen.getByRole('button', { name: 'Descartar cambios' }))
   expect(screen.queryByRole('form', { name: 'Cierre de caja' })).not.toBeInTheDocument()
   expect(fake.posts()).toHaveLength(0)
 })

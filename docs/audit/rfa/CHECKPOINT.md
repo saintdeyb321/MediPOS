@@ -1,3 +1,18 @@
+## Ejecución activa · RUN-75
+
+- Corrección posterior. `Modal`, `Drawer` y navegación directa cierran ediciones ordinarias. Conservan petición activa, recuperación persistente y confirmaciones destructivas. Nexus informó índice 79 commits detrás y 16 consumidores directos históricos. La revisión de `rg` se aplicó al árbol actual.
+- DIGEMID usa una sola acción XLSX. La UI excluye el origen sintético, muestra referencias confirmadas e invalida directorio, historial y catálogo de boticas mediante una señal sin datos entre pestañas. El lector DEV admite búsqueda por código exacto. El DTO público carece de columna de código.
+- DEV sirve `index-CQiKHxyq.js`, PID `23792` conservado, readiness/SPA 200, rutas de plataforma sin sesión 401 y 31 assets cotejados. `psql` verificó 49 migraciones y cero lotes, filas, excepciones, publicaciones, productos y perfiles en 5434. [Evidencia](VALIDATION.md#run-75--cierre-directo-y-frescura-del-catálogo).
+- Para ejecutar la carga falta una procedencia atribuible a este XLSX exacto y una base documentada para su incorporación interna a DEV. Ambos hashes y el análisis aislado RUN-69 se conservan. La aceptación autenticada de la publicación y la persistencia visual permanecen pendientes. RESET fuera de esta corrección. Producción NO-GO.
+
+- Base `2b83de740f65d7be7a4c1bba4c6cc5776169a41d`, árbol limpio al iniciar. Nexus `ecfb687` desactualizado; trazado Git/rg.
+- A local. OIDC decide antes de emitir cookie, sondeo RLS sin commit, primer Owner/Gmail registrado en la transacción de reclamo; enlace legacy acepta con Google previo a la aprobación y sin abrir sesión. Cookie revalida autoridad vigente.
+- C/D local. Modal/SelectField/TextField compartidos, revisión separada de carga y publicación, ficha de atributos disponibles. Se conserva versión y recuperación.
+- L1 PASS: 81/81 .NET, 131/131 Vitest, build API/frontend, ESLint. L2 de solo lectura: DEV 5434/PG 18.4, 49 migraciones, 66 tablas de aplicación, 61 FORCE RLS, 23 guardas TRUNCATE. Usuarios 2, autoridad Google verificada 1, boticas 0, categorías 1, medicamentos publicados 0, lotes de simulación 0.
+- Candidato instalado en HTTPS 7243. Readiness y SPA 200, plataforma y listado de boticas anónimos 401. 32 assets cotejados. Chromium mostró `index-DZcWH599.js` tras nueva navegación y el ingreso sin desborde horizontal a 390 y 1280 px. [Evidencia](VALIDATION.md#run-75--admisión-privada-y-blue-studio).
+- Plantilla de reset aislado preparada, sin ejecutar. Faltan el ejecutor operativo del reset, la limpieza PWA y el retiro del origen sintético tras simulaciones. XLSX con SHA cotejado, sin base acreditada para su incorporación a DEV.
+- Siguiente: operador prueba Google con cuenta sin autorización y devuelve la pestaña con sesión Superadmin. Verificar negativa y ausencia de nueva fila, ejecutar simulaciones previas con identidades autorizadas, después completar y ejecutar reset y revalidar. Producción NO-GO.
+
 ## RUN-74 · Recuperación funcional de Superadmin
 
 - Base `fa015dd460f300826b170292de29a5bdca39c126`, árbol inicial limpio. El índice GitNexus apunta a `ecfb687`; se usaron referencias, blame y diffs dirigidos. Licencias ya tenía `ScopeAvailable` operativo en Chrome y carecía de acción en vacío.

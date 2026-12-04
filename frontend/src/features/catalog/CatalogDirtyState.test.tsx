@@ -33,32 +33,28 @@ function mount(lost = false) {
     return json({ ...detail, revision: String(version), units })
   })
   function Editor() {
-    const [open, setOpen] = useState(true); const [dirty, setDirty] = useState(false); const [epoch, setEpoch] = useState(0)
-    const write = useCatalogWrite(() => {}, () => { setDirty(false); setEpoch(value => value + 1) })
-    return <><output data-testid="dirty">{String(dirty)}</output><output data-testid="pending">{String(write.pending)}</output>
+    const [open, setOpen] = useState(true); const [epoch, setEpoch] = useState(0)
+    const write = useCatalogWrite(() => {}, () => { setEpoch(value => value + 1) })
+    return <><output data-testid="pending">{String(write.pending)}</output>
       <output data-testid="can-reconcile">{String(write.canAcknowledge)}</output>
       <button type="button" disabled={write.busy} onClick={() => void write.consult(detail.product.id)}>Reconsultar para conciliar</button>
-      <Modal open={open} title="Editar presentaciones" dirty={dirty} busy={write.busy} recovery={write.pending} onClose={() => setOpen(false)} onRecoveryClose={() => setOpen(false)}>
-        <UnitEditor key={epoch} detail={detail} write={write} onDirty={setDirty} />
+      <Modal open={open} title="Editar presentaciones" busy={write.busy} recovery={write.pending} onClose={() => setOpen(false)} onRecoveryClose={() => setOpen(false)}>
+        <UnitEditor key={epoch} detail={detail} write={write} />
       </Modal></>
   }
   const http = new HttpClient(fetcher)
   render(<RuntimeProvider runtime={{ http, service: createMediPosService(http), preview: false }}><MemoryRouter><WorkspaceContext.Provider value={workspace}><Editor /></WorkspaceContext.Provider></MemoryRouter></RuntimeProvider>)
   return { fetcher, failConfiguration: () => { failConfiguration = true } }
 }
-it('opening and reverting presentation edits are clean; confirmed save closes without false discard', async () => {
+it('allows direct close after a confirmed presentation change', async () => {
   const { fetcher } = mount()
   const input = await screen.findByLabelText('Nombre de presentación 1')
-  expect(screen.getByTestId('dirty')).toHaveTextContent('false')
-  fireEvent.change(input, { target: { value: 'Edición sintética' } }); expect(screen.getByTestId('dirty')).toHaveTextContent('true')
-  fireEvent.change(input, { target: { value: unit.name } }); expect(screen.getByTestId('dirty')).toHaveTextContent('false')
   fireEvent.change(input, { target: { value: 'Edición confirmada' } })
   fireEvent.click(screen.getByRole('button', { name: 'Guardar presentaciones' }))
   await waitFor(() => expect(screen.getByTestId('pending')).toHaveTextContent('false'))
-  await waitFor(() => expect(screen.getByTestId('dirty')).toHaveTextContent('false'))
   expect(await screen.findByDisplayValue('Edición confirmada')).toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: 'Cerrar Editar presentaciones' }))
-  expect(screen.queryByText('¿Salir del formulario?')).not.toBeInTheDocument()
+  expect(screen.queryByRole('dialog', { name: 'Editar presentaciones' })).not.toBeInTheDocument()
   expect(fetcher.mock.calls.filter(([, init]) => init?.method === 'PUT')).toHaveLength(1)
 })
 it('a recovery read preserves original edits and blocks resubmission while allowing a safe exit', async () => {

@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/reac
 import type { Session } from '../../features/access'
 import { AuthContext, RuntimeContext } from '../../features/access'
 import type { Runtime } from '../../features/access'
+import { subscribeToGlobalCatalog } from '../../shared/api/globalCatalogFreshness'
 function SessionBoundary({ runtime, children }: { runtime: Runtime; children: ReactNode }) {
   const queryClient = useQueryClient()
   const [expired, setExpired] = useState(runtime.initiallyExpired ?? false)
@@ -63,6 +64,7 @@ export function RuntimeProvider({ runtime, children }: { runtime: Runtime; child
     queries: { retry: false, gcTime: 60_000, refetchOnWindowFocus: 'always' }, mutations: { retry: false },
   } }), [])
   useEffect(() => () => { void client.cancelQueries(); client.clear() }, [client])
+  useEffect(() => subscribeToGlobalCatalog(client), [client])
   return <RuntimeContext.Provider value={runtime}><QueryClientProvider client={client}>
     <SessionBoundary runtime={runtime}>{children}</SessionBoundary>
   </QueryClientProvider></RuntimeContext.Provider>

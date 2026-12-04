@@ -40,6 +40,54 @@ namespace MediPOS.UnitTests.Api;
 public sealed class GoogleAuthenticationHttpTests
 {
     private static readonly string[] AuthRoutes = ["/auth/csrf", "/auth/google/callback", "/auth/login", "/auth/logout", "/auth/me", "/health", "/health/ready"];
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task UnknownOrFormerIdentityCannotGetASessionOrADurableProfileWrite(bool formerUser)
+    {
+        var admission = new PrivateAdmissionProbe(formerUser ? User.Create("subject-one", "previous@example.test", "Synthetic", DateTimeOffset.UtcNow, true) : null);
+        await using var host = await Host.CreateAsync(configureServices: services => services.AddSingleton<IGoogleAdmissionStore>(admission), privateAdmission: true);
+        host.Provider.EmailVerified = true;
+        using var result = await host.Callback(await host.StartLogin());
+        Assert.Equal("/?acceso=denegado", result.Headers.Location?.OriginalString);
+        Assert.Equal(0, host.Users.Calls);
+        using var me = await host.Client.GetAsync("/auth/me", Token);
+        Assert.Equal(HttpStatusCode.Unauthorized, me.StatusCode);
+        Assert.Equal(1, admission.Discoveries);
+    }
+
+    [Fact]
+    public async Task ExistingSessionLosesAdmissionWhenLastMembershipIsRevoked()
+    {
+        var user = User.Create("subject-one", "member@example.test", "Synthetic", DateTimeOffset.UtcNow, true);
+        var admission = new PrivateAdmissionProbe(user) { Active = true };
+        await using var host = await Host.CreateAsync(seedUsers: users => users.BySubject[user.GoogleSubject] = user,
+            configureServices: services => services.AddSingleton<IGoogleAdmissionStore>(admission), privateAdmission: true);
+        host.Provider.EmailVerified = true;
+        using var result = await host.Callback(await host.StartLogin());
+        Assert.Equal("/", result.Headers.Location?.OriginalString);
+        using var admitted = await host.Client.GetAsync("/auth/me", Token);
+        Assert.Equal(HttpStatusCode.OK, admitted.StatusCode);
+        admission.Active = false;
+        using var revoked = await host.Client.GetAsync("/auth/me", Token);
+        Assert.Equal(HttpStatusCode.Unauthorized, revoked.StatusCode);
+    }
+
+    private sealed class PrivateAdmissionProbe(User? known) : IGoogleAdmissionStore
+    {
+        public bool Active { get; set; }
+        public int Discoveries { get; private set; }
+        public Action<User>? OnEmployeeDiscovery { get; init; }
+        public Task<User?> FindSubjectAsync(string subject, CancellationToken token) => Task.FromResult(known?.GoogleSubject == subject ? known : null);
+        public Task<bool> HasActiveAccessAsync(Guid userId, CancellationToken token) => Task.FromResult(Active && known?.Id == userId);
+        public Task<GoogleClaimTargets> DiscoverAsync(User candidate, bool employeeDesignations, DateTimeOffset now, CancellationToken token)
+        {
+            Discoveries++;
+            if (employeeDesignations) OnEmployeeDiscovery?.Invoke(candidate);
+            return Task.FromResult(new GoogleClaimTargets([], []));
+        }
+    }
     private static readonly string[] SessionFields = ["expiresAtUtc", "serverTimeUtc", "userId"];
     private static readonly Action<ILogger, string, string, string, Exception?> SensitiveLogProbe = LoggerMessage.Define<string, string, string>(
         LogLevel.Warning, new EventId(999901), "Token {Token}; cookie {Cookie}; secret {Secret}");
@@ -129,44 +177,25 @@ public sealed class GoogleAuthenticationHttpTests
     public async Task GmailDesignationDiscoveryRequiresOptInAndVerifiedGoogleIdentity(bool enabled, bool verified, bool discover)
     {
         const string email = "synthetic-mb02@gmail.com";
-        var discovered = new List<(Guid Actor, string Subject, string Email)>();
-        var store = DispatchProxy.Create<IGmailDesignationStore, InvitationLookupProxy>();
-        ((InvitationLookupProxy)store).OnDiscover = (actor, subject, address) => discovered.Add((actor, subject, address));
-        var initialOwners = DispatchProxy.Create<IInitialOwnerInvitationStore, InvitationLookupProxy>();
+        var discovered = new List<(string Subject, string Email, bool Verified)>();
+        var known = User.Create("subject-one", email, "Synthetic", DateTimeOffset.UtcNow, true);
+        var store = new PrivateAdmissionProbe(known)
+        { Active = true, OnEmployeeDiscovery = candidate => discovered.Add((candidate.GoogleSubject, candidate.Email, candidate.GoogleEmailVerified)) };
         await using var host = await Host.CreateAsync(
             configure: config => config["Authentication:Google:PreauthorizedEmployeeInvitations"] = enabled ? "true" : "false",
-            configureServices: services =>
-            {
-                services.AddSingleton(store);
-                services.AddSingleton(initialOwners);
-            });
+            seedUsers: users => users.BySubject[known.GoogleSubject] = known,
+            configureServices: services => services.AddSingleton<IGoogleAdmissionStore>(store), privateAdmission: true);
         host.Provider.Email = email;
         host.Provider.EmailVerified = verified;
         using var callback = await host.Callback(await host.StartLogin());
         Assert.Equal(HttpStatusCode.Redirect, callback.StatusCode);
-        var profile = host.Users.BySubject[host.Provider.Subject];
-        Assert.Equal(verified, profile.GoogleEmailVerified);
+        Assert.Equal(verified ? 1 : 0, host.Users.Calls);
         using var session = await host.Client.GetAsync("/auth/me", Token);
-        Assert.Equal(HttpStatusCode.OK, session.StatusCode);
+        Assert.Equal(verified ? HttpStatusCode.OK : HttpStatusCode.Unauthorized, session.StatusCode);
         if (discover)
-            Assert.Equal((profile.Id, host.Provider.Subject, email), Assert.Single(discovered));
+            Assert.Equal((host.Provider.Subject, email, true), Assert.Single(discovered));
         else
             Assert.Empty(discovered);
-    }
-
-    public class InvitationLookupProxy : DispatchProxy
-    {
-        internal Action<Guid, string, string>? OnDiscover { get; set; }
-
-        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
-        {
-            if (targetMethod?.Name == nameof(IInitialOwnerInvitationStore.PendingTenantsAsync))
-                return Task.FromResult<IReadOnlyList<Guid>>([]);
-            if (targetMethod?.Name != nameof(IGmailDesignationStore.DiscoverAsync) || args is not [Guid actor, string subject, string email, _, _])
-                throw new InvalidOperationException("Only invitation discovery is expected in this HTTP test.");
-            OnDiscover!(actor, subject, email);
-            return Task.FromResult(Array.Empty<Guid>());
-        }
     }
 
     [Theory]
@@ -452,7 +481,7 @@ public sealed class GoogleAuthenticationHttpTests
         internal Users Users => users;
         internal Provider Provider => provider;
         internal static async Task<Host> CreateAsync(Action<WebApplication>? testRoutes = null, Action<Dictionary<string, string>>? configure = null,
-            Action<Users>? seedUsers = null, Action<IServiceCollection>? configureServices = null)
+            Action<Users>? seedUsers = null, Action<IServiceCollection>? configureServices = null, bool privateAdmission = false)
         {
             var directory = Path.Combine(Path.GetTempPath(), "medipos-auth-test-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(directory);
             using var key = RSA.Create(2048);
@@ -470,6 +499,7 @@ public sealed class GoogleAuthenticationHttpTests
             var app = global::Program.CreateApplication(config.Select(pair => "--" + pair.Key + "=" + pair.Value).ToArray(), services =>
             {
                 services.AddScoped<IIdentityAccessStore>(_ => DispatchProxy.Create<IIdentityAccessStore, UsersProxy>().WithUsers(users));
+                if (!privateAdmission) services.AddScoped<IGoogleSessionAdmission, SyntheticGoogleSessionAdmission>();
                 services.Configure<KestrelServerOptions>(options => options.Listen(IPAddress.Loopback, 0, listen => listen.UseHttps(certificate)));
                 services.Configure<OpenIdConnectOptions>(GoogleAuthenticationRegistration.GoogleScheme, options =>
                 {

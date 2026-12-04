@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router'
 import { ApiErrorState, isUuid, useRuntime, useWorkspace } from '../access'
 import { scopedKey } from '../../shared/api/contracts'
@@ -15,24 +15,31 @@ import type { Supplier } from './api'
 
 export function SuppliersPanel({ selected, select, disabled, onBusyChange, receiptSupplierId }: { selected: Supplier | null; select: (supplier: Supplier | null) => void; disabled: boolean; onBusyChange: (busy: boolean) => void; receiptSupplierId?: string | null }) {
   const w = useWorkspace(); const { http } = useRuntime(); const [offset, setOffset] = useState(0)
+  const client = useQueryClient()
+  const suppliersKey = scopedKey(w, 'suppliers', w.session.userId, w.access.membershipId)
   const [params, setParams] = useSearchParams(); const pending = params.has('supplierPending')
   const [name, setName] = useState(''); const [ruc, setRuc] = useState(''); const [contact, setContact] = useState('')
   const [busy, setBusy] = useState(false); const running = useRef(false); const [error, setError] = useState<unknown>(null)
   const mounted = useRef(true); const controller = useRef<AbortController | null>(null)
   const [created, setCreated] = useState<Supplier | null>(null); const [denied, setDenied] = useState(false)
-  const [createOpen, setCreateOpen] = useState(false); const [directoryOpen, setDirectoryOpen] = useState(false); const [dirty, setDirty] = useState(false)
+  const [createOpen, setCreateOpen] = useState(false); const [directoryOpen, setDirectoryOpen] = useState(false)
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; controller.current?.abort() } }, [])
-  const rows = useQuery({ queryKey: scopedKey(w, 'suppliers', w.session.userId, w.access.membershipId, offset),
+  const rows = useQuery({ queryKey: [...suppliersKey, offset],
     queryFn: ({ signal }) => { if (!http) throw new ApiError(0, 'client.https_required'); return purchasingApi(http).suppliers(w, offset, 20, signal) },
     enabled: Boolean(http && (directoryOpen || pending)), retry: false, staleTime: 0, refetchOnWindowFocus: true })
   function mark(value: boolean, requestId = '') { setParams(current => { const next = new URLSearchParams(current); if (value) next.set('supplierPending', requestId); else next.delete('supplierPending'); return next }, { replace: true }) }
+  function acceptSupplier(supplier: Supplier) {
+    setCreated(supplier); select(supplier); mark(false); setCreateOpen(false)
+    setName(''); setRuc(''); setContact('')
+    void client.invalidateQueries({ queryKey: suppliersKey })
+  }
   async function create() {
     if (!http || running.current || pending || disabled || denied || w.access.role !== 'owner' || !name.trim() || name.trim().length > 256) return
     running.current = true; setBusy(true); onBusyChange(true); setError(null); setCreated(null); const requestId = crypto.randomUUID(); mark(true, requestId); controller.current = new AbortController()
     try {
       const result = await purchasingApi(http).createSupplier(w, { name: name.trim(), ruc: ruc.trim() || null, contact: contact.trim() || null }, controller.current.signal, { id: requestId, branchId: w.branchId })
       if (!mounted.current) return
-      setCreated(result); select(result); mark(false); setName(''); setRuc(''); setContact(''); if (directoryOpen) void rows.refetch(); setDirty(false); setCreateOpen(false)
+      acceptSupplier(result)
     } catch (failure) {
       if (!mounted.current) return
       setError(failure)
@@ -43,7 +50,7 @@ export function SuppliersPanel({ selected, select, disabled, onBusyChange, recei
     const requestId = params.get('supplierPending')
     if (!http || busy || !requestId) return
     setBusy(true); setError(null); const abort = new AbortController(); controller.current = abort
-    try { const original = await purchasingApi(http).recoverSupplier(w, requestId, abort.signal); if (mounted.current) { setCreated(original); select(original); mark(false); setDirty(false); setCreateOpen(false); if (directoryOpen) void rows.refetch() } }
+    try { const original = await purchasingApi(http).recoverSupplier(w, requestId, abort.signal); if (mounted.current) acceptSupplier(original) }
     catch (failure) { if (mounted.current) setError(failure) }
     finally { if (mounted.current) setBusy(false) }
   }
@@ -63,10 +70,10 @@ export function SuppliersPanel({ selected, select, disabled, onBusyChange, recei
       {name ? <p>Solicitud original: {name} · RUC {ruc || 'No informado'} · Contacto {contact || 'No informado'}.</p> : <p>El marcador se conserva al recargar; recupera los datos originales antes de conciliar. Esta API no ofrece una constancia de creación consultable.</p>}
       <Button data-recovery-focus variant="secondary" disabled={busy} onClick={() => { setDirectoryOpen(true); setCreateOpen(true) }}>Revisar alta pendiente sin reenviar</Button>
     </section>}
-    <Modal open={createOpen} title="Nuevo proveedor" description="RUC y contacto son opcionales. No uses datos fiscales inventados." dirty={dirty} busy={busy} recovery={pending} onRecoveryClose={() => setCreateOpen(false)} onClose={() => { setCreateOpen(false); setDirty(false); setName(''); setRuc(''); setContact('') }}>
+    <Modal open={createOpen} title="Nuevo proveedor" description="RUC y contacto son opcionales. No uses datos fiscales inventados." busy={busy} recovery={pending} onRecoveryClose={() => setCreateOpen(false)} onClose={() => { setCreateOpen(false); setName(''); setRuc(''); setContact('') }}>
       {error != null && <ApiErrorState error={error} title="No pudimos crear el proveedor" />}
       {pending && <><p role="alert">El alta sigue pendiente. No repitas el envío; compara los datos con el directorio antes de conciliar con soporte.</p>{directory}</>}
-    {w.access.role === 'owner' && <form className="operation-body" aria-label="Crear proveedor" onChange={() => setDirty(true)} onSubmit={event => { event.preventDefault(); void create() }}><fieldset disabled={disabled || busy || pending || denied || !http}><legend>Datos del proveedor</legend>
+    {w.access.role === 'owner' && <form className="operation-body" aria-label="Crear proveedor" onSubmit={event => { event.preventDefault(); void create() }}><fieldset disabled={disabled || busy || pending || denied || !http}><legend>Datos del proveedor</legend>
       <TextField label="Nombre del proveedor" required value={name} maxLength={256} onChange={event => setName(event.target.value)} />
       <TextField label="RUC del proveedor (opcional)" value={ruc} maxLength={32} onChange={event => setRuc(event.target.value)} />
       <TextField label="Contacto (opcional)" value={contact} maxLength={512} onChange={event => setContact(event.target.value)} />

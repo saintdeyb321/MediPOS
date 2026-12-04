@@ -57,13 +57,19 @@ internal sealed class InitialOwnerInvitationStore(MediPosDbContext context) : II
     {
         await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, token).ConfigureAwait(false);
         await context.Database.ExecuteSqlRawAsync("SET TRANSACTION READ ONLY", token).ConfigureAwait(false);
-        await SetClaimantAsync(userId, token).ConfigureAwait(false);
-        // This cross-tenant discovery is exclusively RLS-filtered by the verified Google user's own pending email.
-        var result = await Rows.IgnoreQueryFilters().AsNoTracking().Where(row => row.Status == "pending" && row.NormalizedEmail == normalizedEmail &&
-            context.Users.Any(user => user.Id == userId && user.GoogleSubject == googleSubject && user.GoogleEmailVerified && user.Email.ToLower() == normalizedEmail))
-            .Select(row => row.TenantId).ToListAsync(token).ConfigureAwait(false);
+        var result = await PendingInRegistrationAsync(userId, googleSubject, normalizedEmail, token).ConfigureAwait(false);
         await transaction.CommitAsync(token).ConfigureAwait(false);
         return result;
+    }
+
+    internal async Task<IReadOnlyList<Guid>> PendingInRegistrationAsync(Guid userId, string googleSubject, string normalizedEmail, CancellationToken token)
+    {
+        if (context.SelectedTenantId.HasValue) throw new InvalidOperationException("Google discovery cannot have a tenant selected.");
+        await SetClaimantAsync(userId, token).ConfigureAwait(false);
+        // This cross-tenant discovery is exclusively RLS-filtered by the verified Google user's own pending email.
+        return await Rows.IgnoreQueryFilters().AsNoTracking().Where(row => row.Status == "pending" && row.NormalizedEmail == normalizedEmail &&
+            context.Users.Any(user => user.Id == userId && user.GoogleSubject == googleSubject && user.GoogleEmailVerified && user.Email.ToLower() == normalizedEmail))
+            .Select(row => row.TenantId).ToListAsync(token).ConfigureAwait(false);
     }
 #pragma warning restore CA1304, CA1311, CA1862
 }

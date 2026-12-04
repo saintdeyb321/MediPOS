@@ -5,6 +5,7 @@ import { ApiErrorState } from '../access'
 import { uuid, uint } from '../../shared/api/contracts'
 import { ApiError } from '../../shared/api/http'
 import type { HttpClient } from '../../shared/api/http'
+import { globalCatalogPublished } from '../../shared/api/globalCatalogFreshness'
 import { Button } from '../../shared/ui/Button'
 import { ConfirmDialog } from '../../shared/ui/ConfirmDialog'
 import { DateText } from '../../shared/ui/DateText'
@@ -30,15 +31,16 @@ export function OfficialCatalogPanel(props: Props) {
   const api = officialCatalogApi(props.http)
   const key = ['official-catalog', props.identity]
   const capability = useQuery({ queryKey: [...key, 'sources'], queryFn: ({ signal }) => api.scopes(signal),
-    enabled: props.admitted, retry: false, refetchOnWindowFocus: false })
+    enabled: props.admitted, retry: false, staleTime: 60_000, refetchOnWindowFocus: true })
   const access = props.admitted && capability.isSuccess ? capability.data : undefined
+  const inputs = access?.inputs.filter(input => Boolean(input.originalWorkbookSha256) && !input.source.code.startsWith('dev_simulation_')) ?? []
   const publications = useQuery({ queryKey: [...key, 'publications'], queryFn: ({ signal }) => api.publications(signal),
-    enabled: Boolean(access), retry: false, refetchOnWindowFocus: false })
+    enabled: Boolean(access), retry: false, staleTime: 60_000, refetchOnWindowFocus: true })
   const [open, setOpen] = useState(false)
   const [opened, setOpened] = useState(false)
   const [history, setHistory] = useState(false)
   const latest = publications.isSuccess ? publications.data[0] : undefined
-  const title = access?.canImport ? latest ? 'Actualizar catálogo' : 'Importar catálogo' : 'Revisión y publicación'
+  const title = access?.canImport ? 'Importar catálogo' : 'Revisión y publicación'
   if (!props.admitted) return null
   if (!access) {
     if (capability.error instanceof ApiError && capability.error.status === 404)
@@ -49,9 +51,11 @@ export function OfficialCatalogPanel(props: Props) {
   return <>
     {publications.isError && <ApiErrorState error={publications.error} title="No pudimos consultar las publicaciones" retry={() => void publications.refetch()} />}
     {latest && <Button variant="quiet" onClick={() => setHistory(true)}>Versiones publicadas</Button>}
-    {publications.isSuccess && access.inputs.length > 0 && (access.canImport || access.canReview || access.canPublish) &&
+    {publications.isSuccess && inputs.length === 0 && (access.canImport || access.canReview || access.canPublish) &&
+      <Notice>Falta una versión XLSX autorizada para el catálogo oficial.</Notice>}
+    {publications.isSuccess && inputs.length > 0 && (access.canImport || access.canReview || access.canPublish) &&
       <Button variant="secondary" disabled={props.disabled} onClick={() => { setOpened(true); setOpen(true) }}>{title}</Button>}
-    {opened && <OfficialCatalogWorkspace {...props} access={access} open={open} title={title} close={() => setOpen(false)} />}
+    {opened && <OfficialCatalogWorkspace {...props} access={{ ...access, inputs }} open={open} title={title} close={() => setOpen(false)} />}
     <Modal open={history} title="Versiones publicadas" onClose={() => setHistory(false)}>
       <ul>{publications.data?.map(version => <li key={version.sourceCode + '/' + version.sourceVersion}>
         {version.sourceCode} · {version.sourceVersion} · <DateText value={version.publishedAtUtc} />
@@ -104,6 +108,7 @@ function OfficialCatalogWorkspace({ http, identity, categories, disabled, access
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<unknown>(null)
   const [notice, setNotice] = useState('')
+  const [publishedNames, setPublishedNames] = useState<string[]>([])
   const controller = useRef<AbortController | null>(null)
   useEffect(() => () => controller.current?.abort(), [])
 
@@ -133,6 +138,11 @@ function OfficialCatalogWorkspace({ http, identity, categories, disabled, access
     setPending(null)
   }
 
+  function publishedReferences(names: string[]) {
+    setPublishedNames(names)
+    void globalCatalogPublished(client)
+  }
+
   async function run(action: (signal: AbortSignal) => Promise<string | void>, original?: PendingDecision, kind?: 'stage' | 'bulk') {
     if (locked || controller.current) return
     if (original) {
@@ -149,10 +159,6 @@ function OfficialCatalogWorkspace({ http, identity, categories, disabled, access
       if (abort.signal.aborted) return
       if (original) clearDecision()
       await client.invalidateQueries({ queryKey: [...key, 'candidates'] })
-      if (kind === 'bulk' || original) {
-        void client.invalidateQueries({ queryKey: [...key, 'publications'] })
-        void client.invalidateQueries({ queryKey: ['platform', identity, 'global-products'] })
-      }
       if (original) await client.invalidateQueries({ queryKey: [...key, original.surface ?? 'candidate', original.id] })
       setNotice(message ?? 'El servidor confirmó la operación.')
     } catch (failure) {
@@ -180,14 +186,15 @@ function OfficialCatalogWorkspace({ http, identity, categories, disabled, access
   async function consultDecision() {
     if (!pending || busy || detail.isFetching || refresh.isFetching) return
     const original = pending
-    const currentVersion = original.surface === 'refresh'
-      ? await refresh.refetch().then(result => result.isSuccess ? result.data.target?.refresh?.version : undefined)
-      : await detail.refetch().then(result => result.isSuccess && result.data.curation.id === original.id ? result.data.curation.version : undefined)
-    if (currentVersion === undefined || currentVersion <= original.version) {
+    const observation = original.surface === 'refresh'
+      ? await refresh.refetch().then(result => result.isSuccess ? result.data.target?.refresh : undefined)
+      : await detail.refetch().then(result => result.isSuccess && result.data.curation.id === original.id ? result.data.curation : undefined)
+    if (!observation || observation.version <= original.version) {
       setNotice('Todavía no hay una revisión posterior verificable. La decisión sigue pendiente.')
       return
     }
     clearDecision()
+    if (observation.status === 'published' || observation.status === 'applied') publishedReferences(selected ? [selected.proposal.name] : [])
     setError(null)
     setNotice('Se verificó una revisión posterior. Consulta su estado antes de continuar.')
   }
@@ -199,7 +206,11 @@ function OfficialCatalogWorkspace({ http, identity, categories, disabled, access
     if (decision === 'prepare' && !current && access.canReview) {
       void run(async signal => { await api.prepareRefresh(selected.id, target, signal) }, marker)
     } else if (decision === 'apply' && current?.approvedVersion != null && access.canPublish) {
-      void run(async signal => { await api.applyRefresh(current.id, current.approvedVersion!, signal) }, marker)
+      void run(async signal => {
+        await api.applyRefresh(current.id, current.approvedVersion!, signal)
+        signal.throwIfAborted()
+        publishedReferences([selected.proposal.name])
+      }, marker)
     } else if (typeof decision === 'object' && current && access.canReview) {
       void run(async signal => { await api.reviewRefresh(current.id, current.version, decision, signal) }, marker)
     }
@@ -239,8 +250,13 @@ function OfficialCatalogWorkspace({ http, identity, categories, disabled, access
     : []
   const readyToPublish = visible.filter(item => item.status === 'approved' && item.approvedVersion !== null)
   const staged = observedBatch?.batch.status === 'staged'
-  const stage = selected?.status === 'approved' || selected?.status === 'published' || readyToPublish.length > 0 || staged && queueMode === 'approved'
-    ? 2 : staged || selected || bulkIntent ? 1 : 0
+  const stage = selected?.status === 'approved' || selected?.status === 'published' || staged && queueMode === 'approved' || bulkIntent?.mode === 'publish'
+    ? 2 : staged || selected || pending || bulkIntent ? 1 : 0
+
+  function resetFileSelection() {
+    setFile(null); setBatchId(''); setBaseline(''); setSelectedId(''); setQueueOffset(0); setRowOffset(0)
+    setPane('review'); setQueueMode(access.canReview ? 'ready' : 'approved'); setConfirming(false); setNotice(''); setError(null); setPublishedNames([])
+  }
 
   function showBatch(mode: OfficialBatchIntent['mode']) {
     const candidates = mode === 'approve' ? readyToApprove : readyToPublish
@@ -264,11 +280,14 @@ function OfficialCatalogWorkspace({ http, identity, categories, disabled, access
     await run(async signal => {
       const results = await api.decideBatch(intent, bulkReason.trim(), signal)
       signal.throwIfAborted()
-      if (results.length !== intent.items.length || results.some((row, index) => row.candidateId !== intent.items[index]?.candidateId ||
-        row.code === 'official_catalog.curation_persistence_failed' || row.code === 'official_catalog.curation_failure_audit_unavailable'))
+      if (results.length !== intent.items.length || results.some((row, index) => row.candidateId !== intent.items[index]?.candidateId))
+        return 'Parte de la selección requiere conciliación. Consulta las mismas revisiones.'
+      const confirmed = results.filter(row => row.confirmed).length
+      if (intent.mode === 'publish' && confirmed > 0) publishedReferences(readyToPublish
+        .filter(candidate => results.some(row => row.candidateId === candidate.id && row.confirmed)).map(candidate => candidate.proposal.name))
+      if (results.some(row => row.code === 'official_catalog.curation_persistence_failed' || row.code === 'official_catalog.curation_failure_audit_unavailable'))
         return 'Parte de la selección requiere conciliación. Consulta las mismas revisiones.'
       clearBulk()
-      const confirmed = results.filter(row => row.confirmed).length
       return `Revisiones confirmadas: ${confirmed} de ${intent.items.length}. Las restantes requieren revisión individual.`
     }, undefined, 'bulk')
   }
@@ -289,6 +308,7 @@ function OfficialCatalogWorkspace({ http, identity, categories, disabled, access
       if (reconciled === bulkIntent.items.length) clearBulk()
       else if (observed.length === bulkIntent.items.length && bulkIntent.items.every(item => observed.filter(row => row.candidateId === item.candidateId).length === 1))
         setVerifiedBulk({ confirmed: reconciled, unchanged })
+      if (bulkIntent.mode === 'publish' && reconciled > 0) void globalCatalogPublished(client)
       await client.invalidateQueries({ queryKey: [...key, 'candidates'] })
       setNotice(`Revisiones verificadas: ${reconciled} de ${bulkIntent.items.length}.`)
     } catch (failure) {
@@ -304,31 +324,33 @@ function OfficialCatalogWorkspace({ http, identity, categories, disabled, access
     {denied && <Notice tone="warning">La consulta requiere autorización específica para el catálogo oficial.</Notice>}
     {error != null && !denied && <ApiErrorState error={error} />}
     {notice && <p role="status">{notice}</p>}
+    {publishedNames.length > 0 && <section aria-label="Referencias confirmadas" className="operation-body">
+      <h3>Referencias confirmadas</h3><ul>{publishedNames.map((name, index) => <li key={index}>{name}</li>)}</ul>
+    </section>}
     {access && !denied && <>
-      <Steps labels={importSteps} current={stage} label="Progreso del catálogo" />
+      <Steps labels={importSteps} current={stage} label="Progreso del catálogo" focusOnChange />
       {!access.inputs.length && <Notice tone="warning">Aún no hay una fuente y versión aprobadas para cargar.</Notice>}
-      {access.inputs.length > 0 && <form className="operation-body" onSubmit={event => {
+      {stage === 0 && access.inputs.length > 0 && <form className="operation-body" onSubmit={event => {
         event.preventDefault()
         if (!selectedInput || !file || stagePending) return
         void run(async signal => { const result = await api.stage(selectedInput, file, signal); signal.throwIfAborted(); setBatchId(result.id); setRowOffset(0); setQueueOffset(0); setStagePending(result.status === 'processing') }, undefined, 'stage')
       }}>
-        <label>Fuente y versión aprobadas<select value={choice} disabled={locked || stagePending} onChange={event => { setChoice(Number(event.target.value)); setFile(null); setBatchId(''); setBaseline('') }}>
+        {access.inputs.length > 1 ? <SelectField label="Fuente y versión aprobadas" value={choice} disabled={locked || stagePending} onChange={event => { setChoice(Number(event.target.value)); resetFileSelection() }}>
           {access.inputs.map((input, index) => <option key={input.source.code + '/' + input.version} value={index}>{input.source.institution} · {input.version}</option>)}
-        </select></label>
+        </SelectField> : selectedInput && <p><strong>{selectedInput.source.institution}</strong> · {selectedInput.version}</p>}
         {selectedInput && <details><summary>Fuente, permiso y cobertura</summary>
           {selectedInput.sourcePublishedAtUtc && <p>Publicación oficial <DateText value={selectedInput.sourcePublishedAtUtc} /></p>}
           <dl className="data-summary"><div><dt>Referencia</dt><dd>{selectedInput.source.officialReference}</dd></div>
           <div><dt>Permiso de reutilización</dt><dd>{selectedInput.source.reuseAuthorization}</dd></div>
           <div><dt>Cobertura</dt><dd>{selectedInput.source.coverage}</dd></div></dl></details>}
-        {access.canImport && selectedInput && <label>{selectedInput.originalWorkbookSha256 ? 'Archivo XLSX original aprobado' : 'Archivo CSV aprobado'}
-          <input key={selectedInput.version + selectedInput.source.code} type="file" accept={selectedInput.originalWorkbookSha256 ? '.xlsx' : '.csv,text/csv'}
-            disabled={locked} onChange={e => setFile(e.target.files?.[0] ?? null)} required />
-        </label>}
+        {access.canImport && selectedInput && <TextField key={selectedInput.version + selectedInput.source.code}
+          label="Archivo XLSX original aprobado" type="file" accept=".xlsx"
+          disabled={locked || stagePending} onChange={e => setFile(e.target.files?.[0] ?? null)} required />}
         {access.canImport && <Button type="submit" pending={busy} disabled={locked || stagePending || !file || !selectedInput}>Validar archivo</Button>}
-        <Button variant="quiet" disabled={locked || !selectedInput} onClick={() => void consultStage()}>Consultar estado de esta versión</Button>
+        <Button variant="quiet" disabled={locked || !selectedInput} onClick={() => void consultStage()}>Recuperar carga de esta versión</Button>
       </form>}
       {rows.isError && <ApiErrorState error={rows.error} retry={() => void rows.refetch()} />}
-      {observedBatch && <section className="operation-body" aria-label="Resultado de validación">
+      {stage === 1 && observedBatch && <section className="operation-body" aria-label="Resultado de validación">
         <h3>{observedBatch.batch.sourceCode} · {observedBatch.batch.sourceVersion}</h3>
         <p>{states[observedBatch.batch.status] ?? observedBatch.batch.status} · {observedBatch.batch.validRows} válidos · {observedBatch.batch.invalidRows} inválidos · {observedBatch.batch.duplicateRows} con coincidencias</p>
         {canCompare && <>
@@ -365,15 +387,16 @@ function OfficialCatalogWorkspace({ http, identity, categories, disabled, access
         {pane !== 'review' && <><DataTable label={pane === 'exceptions' ? 'Excepciones de validación' : 'Filas oficiales'}><thead><tr>
           <th scope="col">Fila original</th><th scope="col">Validación</th><th scope="col">Curación</th>
         </tr></thead><tbody>{observedBatch.rows.map(row => <tr key={row.id}>
-          <td>{row.rawFields ?? row.rowNumber} · {row.originalName} {row.originalRegistration}</td>
+          <td>{row.rowNumber} · {row.originalName} {row.originalRegistration}
+            {row.rawFields && <details><summary>Fila original</summary><p>{row.rawFields}</p></details>}</td>
           <td>{[row.validationStatus, ...row.validationErrorCodes, ...row.duplicateSignals].join(' · ')}</td>
           <td>{access.canReview && observedBatch.batch.status === 'staged' && <Button variant="secondary" disabled={locked}
             onClick={() => void run(async signal => { const saved = await api.prepare(row.id, signal); signal.throwIfAborted(); setQueueOffset(0); setSelectedId(saved.id) })}>Preparar revisión</Button>}</td>
         </tr>)}</tbody></DataTable>
         <PageControls size={25} offset={rowOffset} count={observedBatch.hasMore ? 25 : 0} busy={locked || rows.isFetching} change={setRowOffset} /></>}
       </section>}
-      {(access.canReview || access.canPublish) && <section className="operation-body" aria-label="Candidatos oficiales">
-        <h3>Candidatos oficiales</h3>
+      {stage > 0 && (access.canReview || access.canPublish) && <section className="operation-body" aria-label={stage === 2 ? 'Publicación' : 'Candidatos oficiales'}>
+        <h3>{stage === 2 ? 'Publicar revisiones aprobadas' : 'Candidatos oficiales'}</h3>
         {observedBatch?.batch.status === 'staged' && <SelectField label="Cola de revisión" value={queueMode} disabled={locked}
           onChange={event => { setQueueMode(event.target.value as typeof queueMode); setQueueOffset(0); setSelectedId(''); setConfirming(false) }}>
           {access.canReview && <option value="ready">Listos para aprobar</option>}
@@ -388,8 +411,8 @@ function OfficialCatalogWorkspace({ http, identity, categories, disabled, access
           </>}
         </Notice>}
         <div className="operation-actions">
-          {access.canReview && readyToApprove.length > 0 && <Button variant="secondary" disabled={locked} onClick={() => showBatch('approve')}>Aprobar {readyToApprove.length} revisiones verificadas</Button>}
-          {access.canPublish && readyToPublish.length > 0 && <Button variant="secondary" disabled={locked} onClick={() => showBatch('publish')}>Publicar {readyToPublish.length} revisiones aprobadas</Button>}
+          {stage === 1 && access.canReview && readyToApprove.length > 0 && <Button variant="secondary" disabled={locked} onClick={() => showBatch('approve')}>Aprobar {readyToApprove.length} revisiones verificadas</Button>}
+          {stage === 2 && access.canPublish && readyToPublish.length > 0 && <Button disabled={locked} onClick={() => showBatch('publish')}>Publicar {readyToPublish.length} revisiones aprobadas</Button>}
         </div>
         <ConfirmDialog open={bulkDialog !== null} title={bulkDialog?.mode === 'approve' ? 'Aprobar revisiones verificadas' : 'Publicar revisiones aprobadas'}
           confirmLabel={bulkDialog?.mode === 'approve' ? 'Aprobar selección' : 'Publicar selección'} disabled={locked || bulkDialog?.mode === 'approve' && !bulkReason.trim()}
@@ -427,7 +450,7 @@ function OfficialCatalogWorkspace({ http, identity, categories, disabled, access
           {target && <OfficialRefreshControls key={selected.id + '/' + (target.refresh?.version ?? 0)}
             target={target} candidate={selected} categories={categories} canReview={access.canReview} canPublish={access.canPublish}
             busy={locked || detail.isFetching || refresh.isFetching} decide={refreshDecision} />}
-          {access.canReview && selected.status !== 'published' && selected.status !== 'rejected' &&
+          {stage === 1 && access.canReview && selected.status !== 'published' && selected.status !== 'rejected' &&
             <OfficialCatalogReview key={selected.id + '/' + selected.version} candidate={selected} categories={categories} busy={locked || detail.isFetching}
               review={review => void run(async signal => { await api.review(selected.id, review, signal) }, selected)} />}
           {access.canPublish && selected.status === 'approved' && selected.approvedVersion !== null && <>
@@ -435,11 +458,16 @@ function OfficialCatalogWorkspace({ http, identity, categories, disabled, access
             <ConfirmDialog open={confirming} title="Publicar registro oficial" confirmLabel="Publicar versión aprobada"
               disabled={locked || detail.isFetching} onClose={() => setConfirming(false)} onConfirm={() => {
                 setConfirming(false)
-                if (selected.approvedVersion !== null) void run(async signal => { await api.publish(selected.id, selected.approvedVersion!, signal) }, selected)
+                if (selected.approvedVersion !== null) void run(async signal => {
+                  await api.publish(selected.id, selected.approvedVersion!, signal)
+                  signal.throwIfAborted()
+                  publishedReferences([selected.proposal.name])
+                }, selected)
               }}><p>{selected.proposal.name} · revisión {selected.approvedVersion}</p></ConfirmDialog>
           </>}
         </div>}
       </section>}
+      {stage === 1 && staged && <Button variant="quiet" disabled={locked || stagePending} onClick={resetFileSelection}>Cambiar archivo</Button>}
     </>}
   </Modal>
 }

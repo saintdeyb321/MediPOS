@@ -93,7 +93,7 @@ public sealed class InitialOwnerOnboardingTests
             var source = new VerifiedGoogleIdentitySource();
             var clock = new Clock();
             var settings = new GoogleAuthenticationSettings("", "", new Uri("https://unit.test"), 30, "", "", "", false, []);
-            return (new(source, new(source, state, clock, state.Service()), settings, clock),
+            return (new(source, new Api.SyntheticGoogleSessionAdmission(new(source, state, clock, state.Service())), settings, clock),
                 new(new DefaultHttpContext { RequestAborted = Token }, new AuthenticationScheme(scheme, null, typeof(OpenIdConnectHandler)),
                     new OpenIdConnectOptions(), new AuthenticationTicket(google, new AuthenticationProperties(), scheme)));
         }

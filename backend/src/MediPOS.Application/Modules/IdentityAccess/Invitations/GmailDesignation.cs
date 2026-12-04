@@ -121,19 +121,30 @@ public sealed class GmailDesignation(IGmailDesignationStore store, IIdentityAcce
     // Each tenant uses a fresh scope. The license lock serializes issue/revoke/redeem and membership changes.
     public async Task ClaimAsync(Guid tenant, Guid userId, VerifiedGoogleIdentity identity, CancellationToken token)
     {
-        if (userId == Guid.Empty || ClaimEmail(identity) is not { } email) return;
+        if (userId != Guid.Empty && ClaimEmail(identity) is { } email)
+            await ClaimAsync(tenant, identity.Subject, email, _ => Task.FromResult(userId), token).ConfigureAwait(false);
+    }
+
+    public Task<Guid?> RegisterAndClaimAsync(Guid tenant, User candidate, CancellationToken token) =>
+        candidate.GoogleEmailVerified && Normalize(candidate.Email) is { } email
+            ? ClaimAsync(tenant, candidate.GoogleSubject, email, async ct => (await identities.UpsertGoogleUserAsync(candidate, ct).ConfigureAwait(false)).Id, token)
+            : Task.FromResult<Guid?>(null);
+
+    private async Task<Guid?> ClaimAsync(Guid tenant, string subject, string email, Func<CancellationToken, Task<Guid>> bindIdentity, CancellationToken token)
+    {
         await using var scope = await provisioning.BeginAsync(tenant, token).ConfigureAwait(false);
-        if (scope is null || scope.TenantId != tenant || !scope.AllowsOperation(clock.GetUtcNow())) return;
-        await store.SetIdentityAsync(userId, identity.Subject, token).ConfigureAwait(false);
+        if (scope is null || scope.TenantId != tenant || !scope.AllowsOperation(clock.GetUtcNow())) return null;
+        var userId = await bindIdentity(token).ConfigureAwait(false);
+        await store.SetIdentityAsync(userId, subject, token).ConfigureAwait(false);
         var row = await store.FindPendingAsync(tenant, email, token).ConfigureAwait(false);
-        if (row is null || row.ExpiresAt <= clock.GetUtcNow()) return;
+        if (row is null || row.ExpiresAt <= clock.GetUtcNow()) return null;
         var issuer = await identities.FindMembershipAsync(tenant, row.IssuerId, token).ConfigureAwait(false);
         if (issuer is not { IsActive: true, Role: TenantRole.Owner } ||
-            await identities.HasActiveMembershipAsync(tenant, userId, token).ConfigureAwait(false)) return;
+            await identities.HasActiveMembershipAsync(tenant, userId, token).ConfigureAwait(false)) return null;
         foreach (var id in row.Branches)
         {
             var branch = await branches.FindBranchAsync(tenant, id, token).ConfigureAwait(false);
-            if (branch is null || branch.TenantId != tenant) return;
+            if (branch is null || branch.TenantId != tenant) return null;
         }
 
         var now = clock.GetUtcNow();
@@ -145,12 +156,13 @@ public sealed class GmailDesignation(IGmailDesignationStore store, IIdentityAcce
         await identities.ReplaceScheduleAsync(tenant, membership.Id, schedule,
             AuditTrail.Record(tenant, userId, AuditAction.MembershipScheduleReplaced, membership.Id, now, null, AuditTrail.WorkSchedule(schedule)), token).ConfigureAwait(false);
         var completed = clock.GetUtcNow();
-        if (completed >= row.ExpiresAt || !scope.AllowsOperation(completed)) return;
+        if (completed >= row.ExpiresAt || !scope.AllowsOperation(completed)) return null;
         row = row with { Status = "claimed", MembershipId = membership.Id };
         await store.FinishAsync(row, membership.Id, completed, Audit(row, userId, AuditAction.EmployeeInvitationApproved, completed), token).ConfigureAwait(false);
         var atCommit = clock.GetUtcNow();
-        if (atCommit >= row.ExpiresAt || !scope.AllowsOperation(atCommit)) return;
+        if (atCommit >= row.ExpiresAt || !scope.AllowsOperation(atCommit)) return null;
         await scope.CompleteAsync(token).ConfigureAwait(false);
+        return userId;
     }
 
     private async Task<ITenantLicenseProvisioningScope> BeginAsync(Guid tenant, CancellationToken token)

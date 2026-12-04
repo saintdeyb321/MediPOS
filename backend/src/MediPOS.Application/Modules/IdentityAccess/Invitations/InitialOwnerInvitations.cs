@@ -88,18 +88,29 @@ public sealed class InitialOwnerInvitations(IInitialOwnerInvitationStore store, 
         if (userId == Guid.Empty || !identity.EmailVerified || GoogleEmailAddress.Normalize(identity.Email) is not { } email) return;
         var tenants = await store.PendingTenantsAsync(userId, identity.Subject, email, token).ConfigureAwait(false);
         foreach (var tenant in tenants.Order())
-        {
-            await using var scope = await provisioning.BeginAsync(tenant, token).ConfigureAwait(false) ?? throw new ApplicationErrorException(ApplicationErrors.LicenseNotFound);
-            if (scope.TenantId != tenant) throw new ApplicationErrorException(ApplicationErrors.TenantScopeConflict);
-            await store.SetClaimantAsync(userId, token).ConfigureAwait(false);
-            var row = await store.CurrentAsync(tenant, token).ConfigureAwait(false);
-            if (row is null || row.TenantId != tenant || row.Status != "pending" || row.NormalizedEmail != email || !scope.AllowsOperation(clock.GetUtcNow()) ||
-                await identities.HasOwnerHistoryAsync(tenant, token).ConfigureAwait(false)) continue;
-            var membership = await MembershipProvisioning.CreateAsync(identities, new(tenant, userId, TenantRole.Owner, userId), clock.GetUtcNow(), token).ConfigureAwait(false);
-            var before = State(row); row.Claim(userId, membership.Id, clock.GetUtcNow());
-            await store.SaveAsync(row, Audit(row, userId, AuditAction.InitialOwnerClaimed, clock.GetUtcNow(), before), token).ConfigureAwait(false);
-            if (!scope.AllowsOperation(clock.GetUtcNow())) throw new ApplicationErrorException(ApplicationErrors.LicenseDenied);
-            await scope.CompleteAsync(token).ConfigureAwait(false);
-        }
+            await ClaimTenantAsync(tenant, email, _ => Task.FromResult(userId), token).ConfigureAwait(false);
+    }
+
+    public Task<Guid?> RegisterAndClaimAsync(Guid tenant, User candidate, CancellationToken token) =>
+        candidate.GoogleEmailVerified && GoogleEmailAddress.Normalize(candidate.Email) is { } email
+            ? ClaimTenantAsync(tenant, email, async ct => (await identities.UpsertGoogleUserAsync(candidate, ct).ConfigureAwait(false)).Id, token)
+            : Task.FromResult<Guid?>(null);
+
+    private async Task<Guid?> ClaimTenantAsync(Guid tenant, string email, Func<CancellationToken, Task<Guid>> bindIdentity, CancellationToken token)
+    {
+        await using var scope = await provisioning.BeginAsync(tenant, token).ConfigureAwait(false);
+        if (scope is null || !scope.AllowsOperation(clock.GetUtcNow())) return null;
+        if (scope.TenantId != tenant) throw new ApplicationErrorException(ApplicationErrors.TenantScopeConflict);
+        var userId = await bindIdentity(token).ConfigureAwait(false);
+        await store.SetClaimantAsync(userId, token).ConfigureAwait(false);
+        var row = await store.CurrentAsync(tenant, token).ConfigureAwait(false);
+        if (row is null || row.TenantId != tenant || row.Status != "pending" || row.NormalizedEmail != email ||
+            await identities.HasOwnerHistoryAsync(tenant, token).ConfigureAwait(false)) return null;
+        var membership = await MembershipProvisioning.CreateAsync(identities, new(tenant, userId, TenantRole.Owner, userId), clock.GetUtcNow(), token).ConfigureAwait(false);
+        var before = State(row); row.Claim(userId, membership.Id, clock.GetUtcNow());
+        await store.SaveAsync(row, Audit(row, userId, AuditAction.InitialOwnerClaimed, clock.GetUtcNow(), before), token).ConfigureAwait(false);
+        if (!scope.AllowsOperation(clock.GetUtcNow())) throw new ApplicationErrorException(ApplicationErrors.LicenseDenied);
+        await scope.CompleteAsync(token).ConfigureAwait(false);
+        return userId;
     }
 }

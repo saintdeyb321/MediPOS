@@ -16,7 +16,7 @@ export function SaleCheckoutPanel({ draft, canStartPayment = true }: { draft: Dr
   const checkout = useSaleCheckout(draft)
   const [opened, setOpened] = useState(false)
   const [paymentFormActive, setPaymentFormActive] = useState(false)
-  const [dirty, setDirty] = useState(false)
+
   const mounted = useRef(true)
   useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
   const terminal = draft.server && draft.server.status !== 'draft'
@@ -29,7 +29,7 @@ export function SaleCheckoutPanel({ draft, canStartPayment = true }: { draft: Dr
       {draft.checkoutPending && <Notice tone="warning">Operación pendiente de reconciliar. No envíes otro cobro ni prepares otra venta para reemplazarla. Consulta este mismo registro.</Notice>}
       {!terminal && <>
         {canStartPayment && <Button pending={draft.preparing} disabled={!draft.canPrepare || checkout.busy || checkout.denied}
-          onClick={async () => { const ready = await draft.prepare(); if (mounted.current) { setDirty(false); setPaymentFormActive(ready); setOpened(ready) } }}>Cobrar</Button>}
+          onClick={async () => { const ready = await draft.prepare(); if (mounted.current) { setPaymentFormActive(ready); setOpened(ready) } }}>Cobrar</Button>}
         {draft.server && !draft.cashMatches && <p>Consulta la caja original de esta venta antes de cobrar.</p>}
         {!draft.seller && <Notice tone="warning">Esta venta pertenece a otra membresía. No puedes editarla ni cobrarla.</Notice>}
         {draft.notice && draft.phase === 'idle' && <p role="status">{draft.notice}</p>}
@@ -48,8 +48,8 @@ export function SaleCheckoutPanel({ draft, canStartPayment = true }: { draft: Dr
         {draft.server?.status === 'confirmed' && !ticketChanged && <VoidSaleForm draft={draft} checkout={checkout} />}
       </>}
     </div>
-    <Modal open={opened && !terminal} title="Revisar y cobrar venta" description="Confirma únicamente los importes que realmente recibiste." onClose={() => { setOpened(false); setPaymentFormActive(false); setDirty(false) }} onRecoveryClose={() => setOpened(false)} dirty={dirty} busy={checkout.busy} recovery={draft.checkoutPending}>
-      <div className="pos-section-body" onChangeCapture={() => setDirty(true)}>
+    <Modal open={opened && !terminal} title="Revisar y cobrar venta" description="Confirma únicamente los importes que realmente recibiste." onClose={() => { setOpened(false); setPaymentFormActive(false) }} onRecoveryClose={() => setOpened(false)} busy={checkout.busy} recovery={draft.checkoutPending}>
+      <div className="pos-section-body">
         {checkout.error != null && <ApiErrorState error={checkout.error} title="Revisa el resultado antes de repetir" />}
         {checkout.notice && <p role="status">{checkout.notice}</p>}
         {draft.checkoutPending && <Notice tone="warning">El cobro sigue pendiente de verificar. Conservamos esta venta; no se enviará un segundo cobro.</Notice>}
@@ -66,7 +66,7 @@ function VoidSaleForm({ draft, checkout }: { draft: DraftController; checkout: R
   if (access.role !== 'owner' && !draft.seller) return null
   return <div className="no-print"><Button variant="quiet" disabled={checkout.busy || draft.checkoutPending || checkout.denied} onClick={() => setOpened(true)}>Anular esta venta</Button>
     {draft.checkoutPending && !opened && <Button data-recovery-focus variant="secondary" disabled={checkout.busy} onClick={() => setOpened(true)}>Revisar anulación pendiente sin reenviar</Button>}
-    <Modal open={opened} title="Anular venta confirmada" dirty={Boolean(reason)} busy={checkout.busy} recovery={draft.checkoutPending} onClose={() => { setOpened(false); setReason('') }} onRecoveryClose={() => setOpened(false)}>
+    <Modal open={opened} title="Anular venta confirmada" busy={checkout.busy} recovery={draft.checkoutPending} onClose={() => { setOpened(false); setReason('') }} onRecoveryClose={() => setOpened(false)}>
     {checkout.error != null && <ApiErrorState error={checkout.error} />}
     {draft.checkoutPending && <><Notice tone="warning">Anulación pendiente. Consulta la misma venta antes de otra operación.</Notice><Button disabled={checkout.busy} onClick={() => void checkout.consult()}>Consultar resultado de la venta</Button></>}
     <form className="operation-body" aria-label="Anulación de venta" onSubmit={event => event.preventDefault()}>

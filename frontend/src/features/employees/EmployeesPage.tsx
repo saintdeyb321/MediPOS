@@ -49,7 +49,7 @@ function EmployeesWorkspace() {
   }
   function setDrawerOpen(open: boolean) { setDetailSurface({ selectionKey, open }) }
   const drawerOpen = detailSurface.open && detailSurface.selectionKey === selectionKey
-  const [task, setTask] = useState<'branches' | 'schedule' | 'status' | null>(null); const [dirty, setDirty] = useState(false)
+  const [task, setTask] = useState<'branches' | 'schedule' | 'status' | null>(null)
   const [taskOpen, setTaskOpen] = useState(false)
   const [editSnapshot, setEditSnapshot] = useState<Employee | null>(null)
   const [filter, setFilter] = useState('')
@@ -74,8 +74,8 @@ function EmployeesWorkspace() {
     }, { replace: true })
   }
   function page(value: number) { setReviewed(false); setParams(current => { const next = new URLSearchParams(current); next.set('employeePage', String(value)); if (!write.pending) next.delete('employee'); return next }, { replace: true }) }
-  function edit(value: 'branches' | 'schedule' | 'status') { setDrawerOpen(false); setDirty(false); setEditSnapshot(employee ?? null); setTask(value); setTaskOpen(true) }
-  function closeTask() { setTaskOpen(false); setTask(null); setDirty(false); setEditSnapshot(null) }
+  function edit(value: 'branches' | 'schedule' | 'status') { setDrawerOpen(false); setEditSnapshot(employee ?? null); setTask(value); setTaskOpen(true) }
+  function closeTask() { setTaskOpen(false); setTask(null); setEditSnapshot(null) }
   const taskEmployee = editSnapshot ?? employee
   const deactivationVerified = task === 'status' && editSnapshot?.isActive && write.observed?.isActive === false && sameId(write.observed.membershipId, editSnapshot.membershipId) && !write.pending && !write.busy
   const search = filter.trim().toLocaleLowerCase('es-PE')
@@ -139,7 +139,7 @@ function EmployeesWorkspace() {
       {tab === 'status' && <><p>La desactivación conserva el historial y afecta las nuevas operaciones autorizadas.</p><Button variant="secondary" disabled={write.locked} onClick={() => edit('status')}>Revisar estado y desactivación</Button></>}
     </div>}
     </Drawer>
-    <Modal open={taskOpen && task !== null && !deactivationVerified} title={task === 'branches' ? 'Asignar sucursales' : task === 'schedule' ? 'Configurar horario' : 'Estado del integrante'} onClose={closeTask} onRecoveryClose={() => setTaskOpen(false)} dirty={dirty} busy={write.busy} recovery={Boolean(write.pending)} wide={task === 'schedule'}>
+    <Modal open={taskOpen && task !== null && !deactivationVerified} title={task === 'branches' ? 'Asignar sucursales' : task === 'schedule' ? 'Configurar horario' : 'Estado del integrante'} onClose={closeTask} onRecoveryClose={() => setTaskOpen(false)} busy={write.busy} recovery={Boolean(write.pending)} wide={task === 'schedule'}>
       <div className="operation-body">
         {write.error != null && <ApiErrorState error={write.error} />}{write.notice && <p role="status">{write.notice}</p>}
         {!employee && <Notice tone="warning">El integrante no está disponible en esta consulta. Conserva la operación original y vuelve a consultarlo antes de editar.</Notice>}
@@ -152,8 +152,8 @@ function EmployeesWorkspace() {
         </Notice>}
         {taskEmployee && <div key={JSON.stringify(taskEmployee)}>
           {sameId(taskEmployee.userId, w.session.userId) && <Notice>Modificar tu propia membresía obliga a volver a verificar el acceso.</Notice>}
-          {task === 'branches' && <EmployeeBranchesForm employee={taskEmployee} branches={branches.data ?? []} complete={complete} write={write} onDirty={setDirty} onSaved={closeTask} />}
-          {task === 'schedule' && <EmployeeScheduleForm employee={taskEmployee} write={write} onDirty={setDirty} onSaved={closeTask} />}
+          {task === 'branches' && <EmployeeBranchesForm employee={taskEmployee} branches={branches.data ?? []} complete={complete} write={write} onSaved={closeTask} />}
+          {task === 'schedule' && <EmployeeScheduleForm employee={taskEmployee} write={write} onSaved={closeTask} />}
           {task === 'status' && <EmployeeDeactivation employee={taskEmployee} write={write} onSaved={closeTask} />}
         </div>}
       </div>

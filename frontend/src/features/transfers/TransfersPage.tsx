@@ -5,7 +5,6 @@ import { ArrowLeft, Truck } from 'lucide-react'
 import { ApiErrorState, useRuntime, useWorkspace } from '../access'
 import { ApiError } from '../../shared/api/http'
 import { scopedKey } from '../../shared/api/contracts'
-import { ConfirmDialog } from '../../shared/ui/ConfirmDialog'
 import { Button } from '../../shared/ui/Button'
 import { Notice } from '../../shared/ui/Notice'
 import { PageControls } from '../../shared/ui/PageControls'
@@ -36,7 +35,6 @@ function TransfersWorkspace() {
   const api = useMemo(() => http ? transfersApi(http) : null, [http])
   const [branch, setBranch] = useState(w.branchId); const [status, setStatus] = useState<TransferState | ''>(''); const [offset, setOffset] = useState(0)
   const [directory, setDirectory] = useState(false)
-  const [cancelRequest, setCancelRequest] = useState(false)
   const [requesting, setRequesting] = useState(false); const [requestEpoch, setRequestEpoch] = useState(0)
   const read = useCallback((id: string, signal: AbortSignal) => { if (!api) throw new ApiError(0, 'client.https_required'); return api.read(w, id, signal) }, [api, w])
   const verified = useCallback((value: Transfer) => {
@@ -88,15 +86,8 @@ function TransfersWorkspace() {
     <div hidden={(editor || resume) && !tracked.pending && !tracked.error}><details className="transfer-support" open={Boolean(tracked.pending)} onToggle={event => { if (tracked.pending && !event.currentTarget.open) event.currentTarget.open = true }}><summary>Consultar por código de soporte</summary><TransferRecovery {...tracked} observed={Boolean(tracked.record)} consult={id => { setDirectory(false); return tracked.consult(id) }} /></details></div>
     {tracked.record && <Panel hidden={!editor}><div className="operation-body"><GoodsDetail key={JSON.stringify(tracked.record)} transfer={tracked.record} locked={tracked.locked} transition={transition} /></div></Panel>}
     {requesting && !tracked.record && complete && !branches.data.some(row => !equalId(row.id, w.branchId)) && editor && <Notice tone="info">No hay otra sucursal disponible para solicitar mercadería.</Notice>}
-    {requesting && <Panel hidden={!editor || Boolean(tracked.record)}><div className="operation-body"><RequestGoods key={requestEpoch} protectDraft={!tracked.record && !tracked.pending} branches={complete ? branches.data : []} destinationId={w.branchId} destinationName={w.branch.name} disabled={!api || !complete || tracked.locked} create={(source, lines) => { if (api && complete) void tracked.run('create', (signal, requestId) => api.create(w, source, w.branchId, lines, requestId, signal)) }}
-      discard={!tracked.busy && !tracked.pending ? dirty => {
-        if (dirty) setCancelRequest(true)
-        else { setRequesting(false); setDirectory(true) }
-      } : undefined} />
+    {requesting && <Panel hidden={!editor || Boolean(tracked.record)}><div className="operation-body"><RequestGoods key={requestEpoch} branches={complete ? branches.data : []} destinationId={w.branchId} destinationName={w.branch.name} disabled={!api || !complete || tracked.locked} create={(source, lines) => { if (api && complete) void tracked.run('create', (signal, requestId) => api.create(w, source, w.branchId, lines, requestId, signal)) }}
+      cancel={!tracked.busy && !tracked.pending ? () => { setRequesting(false); setDirectory(true) } : undefined} />
     </div></Panel>}
-    <ConfirmDialog open={cancelRequest} title="Descartar solicitud sin guardar" confirmLabel="Descartar" disabled={tracked.busy || Boolean(tracked.pending)} onClose={() => setCancelRequest(false)}
-      onConfirm={() => { setCancelRequest(false); setRequesting(false); setDirectory(true) }}>
-      <p>Se perderán los datos locales de esta solicitud.</p>
-    </ConfirmDialog>
   </div>
 }

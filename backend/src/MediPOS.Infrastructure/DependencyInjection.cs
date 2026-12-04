@@ -181,7 +181,9 @@ public static class DependencyInjection
         services.AddScoped<CreateBranchHandler>();
         services.AddScoped<SetMainHubBranchHandler>();
         services.AddScoped<IIdentityAccessStore, IdentityAccessStore>();
-        services.AddScoped<MediPOS.Application.Modules.IdentityAccess.Invitations.IInitialOwnerInvitationStore, MediPOS.Infrastructure.Modules.IdentityAccess.Persistence.InitialOwnerInvitationStore>();
+        services.AddScoped<InitialOwnerInvitationStore>();
+        services.AddScoped<MediPOS.Application.Modules.IdentityAccess.Invitations.IInitialOwnerInvitationStore>(provider => provider.GetRequiredService<InitialOwnerInvitationStore>());
+        services.AddScoped<MediPOS.Application.Modules.IdentityAccess.Authentication.IGoogleAdmissionStore, GoogleAdmissionStore>();
         services.AddScoped<MediPOS.Application.Modules.IdentityAccess.Invitations.InitialOwnerInvitations>();
         services.AddScoped<MediPOS.Application.Modules.IdentityAccess.Directory.IMyTenantDirectoryReader, MyTenantDirectoryReader>();
         services.AddScoped<MediPOS.Application.Modules.IdentityAccess.Directory.IActiveOwnerDirectory, MyTenantDirectoryReader>();
@@ -221,7 +223,8 @@ public static class DependencyInjection
         services.AddScoped<ITransferTransaction, TransferTransaction>();
         services.AddScoped<CreateMembershipHandler>();
         services.AddScoped<IEmployeeInvitationStore, EmployeeInvitationStore>();
-        services.AddScoped<IGmailDesignationStore, GmailDesignationStore>();
+        services.AddScoped<GmailDesignationStore>();
+        services.AddScoped<IGmailDesignationStore>(provider => provider.GetRequiredService<GmailDesignationStore>());
         services.AddScoped<SetMembershipBranchesHandler>();
         services.AddScoped<ReplaceWorkScheduleHandler>();
         services.AddScoped<DeactivateMembershipHandler>();

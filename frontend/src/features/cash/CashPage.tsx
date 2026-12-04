@@ -67,7 +67,7 @@ export function CashManagement({ cash, embedded = false, blocked = false }: { ca
       {close.id && <Button data-recovery-focus variant="quiet" disabled={close.busy} onClick={() => { setClosing(true); void close.consult() }}>Consultar cierre guardado</Button>}
       {close.busy && <p role="status">Consultando caja…</p>}
     </div></Panel>}
-      <Modal open={closing} title={viewingHistory ? 'Consultar arqueo' : 'Cerrar y cuadrar caja'} onClose={() => { setClosing(false); setAmount('') }} onRecoveryClose={() => setClosing(false)} dirty={Boolean(canClose && amount)} busy={close.busy} recovery={close.pending}>
+      <Modal open={closing} title={viewingHistory ? 'Consultar arqueo' : 'Cerrar y cuadrar caja'} onClose={() => { setClosing(false); setAmount('') }} onRecoveryClose={() => setClosing(false)} busy={close.busy} recovery={close.pending}>
         <div className="pos-section-body">
         {close.error != null && <ApiErrorState error={close.error} title="Revisa el resultado del cierre" />}
         {close.pending && <><Notice tone="warning">Cierre pendiente de verificar. No se enviará otra solicitud.</Notice><Button disabled={close.busy} onClick={() => void close.consult()}>Consultar esta misma caja</Button></>}

@@ -52,7 +52,7 @@ it('receives reviewed lots with one POST and recovers a lost acknowledgement on 
   expect(fake.writes()).toHaveLength(1)
 })
 
-it('asks before discarding unsubmitted direct lines and starts a truly empty receipt', async () => {
+it('starts a truly empty receipt directly without posting prior lines', async () => {
   vi.stubEnv('VITE_MB02_DIRECT_POSTING', 'true')
   const fake = operationServer()
   fake.state.detail = { ...fake.state.detail, revision: '17' }
@@ -69,8 +69,7 @@ it('asks before discarding unsubmitted direct lines and starts a truly empty rec
   expect(screen.getByText(/BATCH-ORIGINAL/)).toBeVisible()
   fireEvent.click(screen.getByRole('button', { name: 'Volver a compras' }))
   fireEvent.click(screen.getByRole('button', { name: 'Nueva recepción' }))
-  const discard = screen.getByRole('dialog', { name: 'Preparar otra recepción' })
-  fireEvent.click(within(discard).getByRole('button', { name: 'Continuar con otra recepción' }))
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   expect(screen.queryByText(/BATCH-ORIGINAL/)).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Confirmar recepción e ingresar stock' })).not.toBeInTheDocument()
   expect(fake.writes()).toHaveLength(0)
@@ -379,7 +378,7 @@ it('cancels the initial receipt read when starting a new one so its late respons
   })
   mountOperation(fake, <PurchasesPage />, '?purchase=' + id(20)); await waitFor(() => expect(finish).toBeTypeOf('function'))
   fireEvent.click(screen.getByRole('button', { name: 'Volver a compras' }))
-  fireEvent.click(screen.getByRole('button', { name: 'Nueva recepción' })); fireEvent.click(screen.getByRole('button', { name: 'Continuar con otra recepción' })); expect(signal!.aborted).toBe(true)
+  fireEvent.click(screen.getByRole('button', { name: 'Nueva recepción' })); expect(signal!.aborted).toBe(true)
   await act(async () => { finish() })
   expect(screen.queryByRole('region', { name: 'Recepción persistida' })).not.toBeInTheDocument(); expect(screen.getByRole('form', { name: 'Nueva recepción' })).toBeInTheDocument(); expect(fake.writes()).toHaveLength(0)
 })
