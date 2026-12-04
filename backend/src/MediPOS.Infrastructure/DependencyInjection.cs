@@ -228,6 +228,8 @@ public static class DependencyInjection
         services.AddScoped<IGlobalCatalogStore, GlobalCatalogStore>();
         services.AddScoped<IBusinessProductStore, BusinessProductStore>();
         services.AddScoped<ICatalogDirectoryReader, CatalogDirectoryReader>();
+        services.AddSingleton(new DigemidCodeSearchOptions(
+            bool.TryParse(configuration["Catalog:DigemidCodeSearchEnabled"], out var digemidCodeSearch) && digemidCodeSearch));
         services.AddScoped<PlatformGlobalCatalogQueries>();
         services.AddScoped<CatalogDirectoryQueries>();
         services.AddScoped<PlatformCategoryQueries>();

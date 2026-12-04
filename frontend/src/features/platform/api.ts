@@ -42,14 +42,16 @@ export function platformApi(http: HttpClient) {
       if (!valid || result.userId !== null) throw new Error('owner invitation response mismatch')
       return result
     }, signal),
-    async tenants(after?: string, signal?: AbortSignal, search?: string) {
+    async tenants(after?: string, signal?: AbortSignal, search?: string, scope?: "owners" | "licenses") {
       const query = new URLSearchParams({ limit: '20' })
       if (after) query.set('afterTenantId', uuid(after))
       if (search) query.set('q', search)
-      if (!after && !search) query.set('overview', 'true')
+      if (scope) query.set('scope', scope)
+      if (!scope && !after && !search) query.set('overview', 'true')
       const parsePage = object({ items: array(summary), nextAfterTenantId: nullable(uuid), evaluatedAt: optionalDate,
         totalTenants: value => value === undefined ? null : uint(value),
         expandedSearch: value => value === undefined ? false : boolean(value),
+        scopeAvailable: value => value === undefined ? true : boolean(value),
         overview: value => value === undefined ? null : nullable(globalOverview)(value) })
       const result = parsePage(await http.request('/platform/tenants?' + query, { signal, exactNumbers: true }))
       if (result.items.length > 20) throw new ApiError(0, 'client.unexpected_response'); return result

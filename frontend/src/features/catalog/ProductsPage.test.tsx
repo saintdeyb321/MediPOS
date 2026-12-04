@@ -197,7 +197,7 @@ it('finds products beyond the original page, combines server filters and resets 
   expect(screen.queryByRole('navigation', { name: 'Paginación' })).not.toBeInTheDocument()
   fireEvent.change(screen.getByRole('combobox', { name: 'Estado' }), { target: { value: 'active' } })
   await screen.findByText('Sin coincidencias en mis productos')
-  fireEvent.click(screen.getByRole('button', { name: 'Limpiar filtros' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Restablecer filtros' }))
   await screen.findByRole('button', { name: 'Ver Fila unitaria 0' })
   expect(fake.writes()).toHaveLength(0)
 })

@@ -32,9 +32,6 @@
 .platform-account summary { display: flex; align-items: center; min-block-size: var(--control-height); gap: var(--related-gap); cursor: pointer; }
 .platform-account-actions { display: grid; justify-items: start; gap: var(--related-gap); margin-block-start: var(--control-gap); }
 .platform-account-actions a { color: inherit; }
-.platform-advanced-filters { flex-basis: 100%; }
-.platform-advanced-filters summary { cursor: pointer; inline-size: fit-content; }
-.platform-advanced-filters[open] > div { padding-block-start: var(--control-gap); }
 .license-days-urgent strong { color: var(--error); }
 @media (max-width: 1099px) {
   .platform-shell { display: block; }

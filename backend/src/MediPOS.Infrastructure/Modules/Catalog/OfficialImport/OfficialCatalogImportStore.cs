@@ -137,6 +137,12 @@ internal sealed class OfficialCatalogImportStore(MediPosDbContext context) : IOf
         await context.Database.ExecuteSqlRawAsync("SET TRANSACTION READ ONLY", token).ConfigureAwait(false);
         var batch = await FindAsync(query.BatchId, token).ConfigureAwait(false);
         var rows = context.OfficialCatalogStagingRows.AsNoTracking().Where(row => row.ImportBatchId == query.BatchId);
+        if (query.ExceptionsOnly)
+        {
+            var duplicateAnchors = rows.Where(row => row.DuplicateOfRowNumber != null).Select(row => row.DuplicateOfRowNumber);
+            rows = rows.Where(row => row.ValidationStatus == OfficialCatalogStates.Invalid || row.DuplicateSignals.Length != 0 ||
+                duplicateAnchors.Contains(row.RowNumber));
+        }
         if (query.Status is not null) rows = rows.Where(row => row.ValidationStatus == query.Status);
         if (query.ErrorCode is not null) rows = rows.Where(row => row.ValidationErrorCodes.Contains(query.ErrorCode));
         if (query.DuplicateSignal is not null) rows = rows.Where(row => row.DuplicateSignals.Contains(query.DuplicateSignal));

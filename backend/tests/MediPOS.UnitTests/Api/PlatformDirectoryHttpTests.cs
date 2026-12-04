@@ -50,6 +50,29 @@ public sealed class PlatformDirectoryHttpTests
         Assert.Equal(2, reader.Calls);
     }
 
+    [Fact]
+    public async Task ScopedDirectoryForwardsOnlyKnownScopesAndDoesNotPretendToHaveResults()
+    {
+        var reader = new Reader();
+        await using var host = await Host(reader);
+        await PlatformLicenseHttpTests.Login(host);
+        using (var response = await Get(host, "/platform/tenants?scope=owners&q=por%20vencer"))
+        {
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(Token));
+            Assert.False(json.RootElement.GetProperty("scopeAvailable").GetBoolean());
+            Assert.Empty(json.RootElement.GetProperty("items").EnumerateArray());
+            Assert.Equal("owners", reader.Scope);
+            Assert.Equal("por vencer", reader.Search);
+        }
+        foreach (var query in new[] { "scope=unknown", "scope=", "scope=owners&scope=licenses", "scope=licenses&overview=true" })
+        {
+            using var response = await Get(host, "/platform/tenants?" + query);
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        }
+        Assert.Equal(1, reader.Calls);
+    }
+
     private static readonly string[] SummaryFields = ["tenantId", "tradingName", "createdAt", "administration"];
 
     [Theory]
@@ -345,15 +368,17 @@ public sealed class PlatformDirectoryHttpTests
     {
         internal MediPOS.Domain.Modules.IdentityAccess.User Operator { get; } = PlatformLicenseHttpTests.Operator();
         internal Guid Tenant { get; } = Guid.NewGuid(); internal Guid User { get; } = Guid.NewGuid();
-        internal int Calls, Limit; internal Guid ReceiptActor; internal bool Missing, Overview; internal string? Search;
+        internal int Calls, Limit; internal Guid ReceiptActor; internal bool Missing, Overview; internal string? Search, Scope;
         private LicenseDetails License => new(Tenant, Guid.NewGuid(), LicenseStatus.Trial, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddDays(30), 2);
         internal Func<CancellationToken, Task>? BeforePage { get; init; }
-        public async Task<PlatformTenantPage> TenantsAsync(Guid? afterTenantId, int limit, CancellationToken token, string? search = null, bool overview = false)
+        public async Task<PlatformTenantPage> TenantsAsync(Guid? afterTenantId, int limit, CancellationToken token, string? search = null, bool overview = false, string? scope = null)
         {
             Interlocked.Increment(ref Calls);
             Limit = limit;
             Search = search;
             Overview = overview;
+            Scope = scope;
+            if (scope is not null) return new([], null, ScopeAvailable: false);
             if (BeforePage is not null) await BeforePage(token);
             return new([new(Tenant, "Synthetic QA tenant", DateTimeOffset.UtcNow)], null, DateTimeOffset.UtcNow, overview ? 37 : null);
         }

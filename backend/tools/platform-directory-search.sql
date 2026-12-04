@@ -30,7 +30,7 @@ CREATE POLICY platform_directory_invitation_read ON public.initial_owner_invitat
 
 -- Only the botica key and public administrative name leave this function.
 CREATE OR REPLACE FUNCTION public.platform_directory_search(p_pattern text, p_status text, p_at timestamptz,
-    p_operational text[], p_after uuid, p_limit integer)
+    p_operational text[], p_after uuid, p_limit integer, p_scope text)
 RETURNS TABLE (tenant_id uuid, trading_name text, created_at timestamptz)
 LANGUAGE sql STABLE SECURITY DEFINER
 SET search_path = pg_catalog, pg_temp
@@ -39,7 +39,8 @@ AS $search$
     WITH admitted AS MATERIALIZED (
       SELECT 1
       WHERE current_user = 'medipos_platform_directory' AND session_user = 'medipos_platform_overview_reader'
-        AND p_limit BETWEEN 1 AND 100 AND length(p_pattern) BETWEEN 3 AND 258
+        AND p_limit BETWEEN 1 AND 100 AND (p_pattern IS NULL OR length(p_pattern) BETWEEN 3 AND 258)
+        AND p_scope IN ('all', 'owners', 'licenses')
         AND nullif(current_setting('medipos.tenant_id', true), '') IS NULL
         AND NOT EXISTS (
           SELECT 1 FROM pg_catalog.pg_roles r WHERE r.rolname IN (current_user, session_user)
@@ -59,33 +60,38 @@ AS $search$
       ORDER BY m.created_at, m.id LIMIT 1
     ) owner ON l.tenant_id IS NOT NULL
     LEFT JOIN LATERAL (
-      SELECT i.normalized_email
+      SELECT i.normalized_email, i.status
       FROM public.initial_owner_invitations i
       WHERE i.tenant_id = t.tenant_id
       ORDER BY (i.status = 'revoked'), i.created_at DESC, i.id DESC LIMIT 1
     ) invitation ON l.tenant_id IS NOT NULL AND owner.id IS NULL
     WHERE (p_after IS NULL OR t.tenant_id > p_after)
-      AND (t.trading_name ILIKE p_pattern ESCAPE '!'
+      AND (p_scope = 'all'
+        OR (p_scope = 'owners' AND owner.id IS NULL AND invitation.status = 'pending')
+        OR (p_scope = 'licenses' AND l.tenant_id IS NOT NULL))
+      AND (p_pattern IS NULL OR t.trading_name ILIKE p_pattern ESCAPE '!'
         OR owner.display_name ILIKE p_pattern ESCAPE '!'
         OR coalesce(owner.email, invitation.normalized_email) ILIKE p_pattern ESCAPE '!'
         OR l.status = p_status
+        OR (p_status = 'restricted' AND NOT (l.status = ANY(p_operational)))
         OR (l.status = ANY(p_operational) AND (
              (p_status = 'current' AND l.starts_at <= p_at AND p_at < l.expires_at)
+          OR (p_status = 'scheduled' AND p_at < l.starts_at)
           OR (p_status = 'expired' AND p_at >= l.expires_at)
           OR (p_status = 'expiring' AND l.starts_at <= p_at AND p_at < l.expires_at AND l.expires_at <= p_at + interval '168 hours'))))
     ORDER BY t.tenant_id LIMIT (CASE WHEN p_limit BETWEEN 1 AND 100 THEN p_limit + 1 ELSE 0 END)
 $search$;
-ALTER FUNCTION public.platform_directory_search(text, text, timestamptz, text[], uuid, integer) OWNER TO medipos_platform_directory;
+ALTER FUNCTION public.platform_directory_search(text, text, timestamptz, text[], uuid, integer, text) OWNER TO medipos_platform_directory;
 REVOKE CREATE ON SCHEMA public FROM medipos_platform_directory;
-REVOKE ALL ON FUNCTION public.platform_directory_search(text, text, timestamptz, text[], uuid, integer) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION public.platform_directory_search(text, text, timestamptz, text[], uuid, integer) TO medipos_platform_overview_reader;
+REVOKE ALL ON FUNCTION public.platform_directory_search(text, text, timestamptz, text[], uuid, integer, text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.platform_directory_search(text, text, timestamptz, text[], uuid, integer, text) TO medipos_platform_overview_reader;
 
 DO $privileges$
 BEGIN
     IF EXISTS (
         SELECT 1 FROM pg_catalog.pg_proc p
         CROSS JOIN LATERAL pg_catalog.aclexplode(p.proacl) a
-        WHERE p.oid = 'public.platform_directory_search(text,text,timestamptz,text[],uuid,integer)'::regprocedure
+        WHERE p.oid = 'public.platform_directory_search(text,text,timestamptz,text[],uuid,integer,text)'::regprocedure
           AND a.privilege_type = 'EXECUTE'
           AND a.grantee NOT IN (p.proowner, 'medipos_platform_overview_reader'::regrole::oid)
     ) OR EXISTS (

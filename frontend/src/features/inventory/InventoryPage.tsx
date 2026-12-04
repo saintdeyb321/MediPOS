@@ -90,8 +90,7 @@ function InventoryWorkspace() {
       {current.data?.length === 0 && !current.isError && <EmptyState
         title={offset > 0 ? 'No hay registros en esta página' : mode === 'stock' ? product ? 'No encontramos existencias para este producto' : 'Aún no hay existencias'
           : mode === 'lots' ? 'No hay lotes en esta página' : 'No hay lotes próximos a vencer'}
-        action={offset > 0 ? undefined : product ? <Button variant="secondary" disabled={write.pending || write.busy} onClick={() => filterProduct(null)}>Limpiar filtro</Button>
-          : mode === 'stock' ? <Link className="button secondary" to={reception}>Ir a Compras</Link> : undefined}
+        action={offset > 0 || product ? undefined : mode === 'stock' ? <Link className="button secondary" to={reception}>Ir a Compras</Link> : undefined}
         description={offset > 0 ? 'Vuelve a la página anterior.' : product ? 'Quita el filtro para buscar en toda la sucursal.'
           : mode === 'stock' ? 'Registra una recepción de compra para incorporar los primeros productos.'
           : mode === 'lots' ? 'Los lotes aparecerán al registrar una recepción con existencias.' : 'Aquí aparecen lotes con saldo positivo que vencen en los próximos 30 días, según la hora de Lima.'} />}
@@ -104,7 +103,6 @@ function InventoryWorkspace() {
             <td className="table-action"><Button variant="quiet" disabled={write.locked} onClick={() => { setDirty(false); setLot(row); setAdjustmentOpen(true) }}>Ajustar lote {row.batchNumber ?? 'sin número'}</Button></td>
           </tr>)}</tbody></DataTable>}
       {mode === 'expiring' && Boolean(expiring.data?.length) && !expiring.isError && <>
-        <p className="data-caption">Lotes con saldo positivo. Consulta su número en la pestaña Lotes.</p>
         <DataTable label="Tabla de vencimientos"><caption>Lotes próximos a vencer · 30 días (Lima)</caption><thead><tr><th scope="col">Producto</th><th scope="col">Vencimiento</th><th scope="col" className="table-number">Disponible (base)</th>{w.access.role === 'owner' && <th scope="col" className="table-number">Valor de costo</th>}<th scope="col" className="table-number">Valor potencial de venta</th></tr></thead>
             <tbody>{expiring.data?.map(row => <tr key={row.inventoryLotId}><td>{row.productName}</td><td><DateText value={row.expirationDate} dateOnly /></td><td className="table-number">{decimalLabel(row.quantityAvailableBase)}</td>
               {w.access.role === 'owner' && <td className="table-number">{row.costValue === null ? 'No disponible' : `S/ ${decimalLabel(row.costValue, 2)}`}</td>}

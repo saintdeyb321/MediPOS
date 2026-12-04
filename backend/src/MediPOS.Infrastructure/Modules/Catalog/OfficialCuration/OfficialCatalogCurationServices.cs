@@ -31,7 +31,9 @@ public static class OfficialCatalogCurationServices
             if (reviewer.Username == identity || publisher.Username == identity) throw new InvalidOperationException("The staging credential cannot review or publish.");
         }
         services.TryAddSingleton(TimeProvider.System); services.AddScoped<IOfficialCatalogCurationAdministration, TAuthority>();
-        services.AddScoped<IOfficialCatalogCurationStore>(provider => Create(provider, reviewer.ConnectionString, false));
+        services.AddScoped(provider => Create(provider, reviewer.ConnectionString, false));
+        services.AddScoped<IOfficialCatalogCurationStore>(provider => provider.GetRequiredService<OfficialCatalogCurationStore>());
+        services.AddScoped<IOfficialCatalogPublicationHistory>(provider => provider.GetRequiredService<OfficialCatalogCurationStore>());
         services.AddScoped<IOfficialCatalogPublicationStore>(provider => Create(provider, publisher.ConnectionString, true));
         services.AddScoped<PrepareOfficialCatalogCandidateHandler>(); services.AddScoped<ReviewOfficialCatalogCandidateHandler>();
         services.AddScoped<PublishApprovedOfficialCatalogCandidateHandler>(); services.AddScoped<GetOfficialCatalogCurationQueueHandler>();

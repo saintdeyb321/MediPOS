@@ -57,9 +57,13 @@ export function officialCatalogApi(http: HttpClient) {
   }
   return {
     scopes: (signal: AbortSignal) => read('/sources', scopes, signal),
-    rows: (id: string, offset: number, signal: AbortSignal) => read('/imports/' + uuid(id) + '?offset=' + offset,
+    publications: (signal: AbortSignal) => read('/publications',
+      array(object({ sourceCode: text, sourceVersion: text, publishedAtUtc: utc })), signal),
+    rows: (id: string, offset: number, exceptions: boolean, signal: AbortSignal) => read('/imports/' + uuid(id) + '?offset=' + offset + (exceptions ? '&exceptions=true' : ''),
       object({ batch, rows: array(row), hasMore: boolean }), signal),
-    candidates: (offset: number, signal: AbortSignal) => read('/candidates?offset=' + offset, page, signal),
+    candidates: (id: string, offset: number, queue: string, signal: AbortSignal) => read('/candidates?' + new URLSearchParams({
+      offset: String(offset), batchId: uuid(id), ...(queue ? { queue } : {}),
+    }), page, signal),
     candidate: (id: string, signal: AbortSignal) => read('/candidates/' + uuid(id), value => {
       const result = detail(value)
       if (result.curation.id !== id || result.curation.importBatchId !== result.batch.id) throw new Error('Different official candidate')
@@ -76,6 +80,8 @@ export function officialCatalogApi(http: HttpClient) {
       if (baseline) query.set('baseline', baseline)
       return read('/imports/comparison?' + query, comparison, signal)
     },
+    prepareRows: (rowIds: string[], signal: AbortSignal) =>
+      write('/rows/bulk-prepare', { rowIds: rowIds.map(uuid) }, bulkResult, signal),
     decideBatch: (intent: OfficialBatchIntent, reason: string, signal: AbortSignal) =>
       write('/candidates/bulk-' + intent.mode, { items: intent.items, ...(intent.mode === 'approve' ? { reason } : {}) }, bulkResult, signal),
     observeBatch: (intent: OfficialBatchIntent, signal: AbortSignal) => read('/candidates/observed?' + new URLSearchParams({

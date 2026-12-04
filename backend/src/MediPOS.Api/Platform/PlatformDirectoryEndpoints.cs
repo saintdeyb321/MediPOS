@@ -32,7 +32,7 @@ public static partial class PlatformLicenseEndpoints
         })).WithName("medipos.platform.products.list");
         MapRead(group, "/session", (HttpContext c) => ReadDirectory(c, [], () => Task.FromResult<IResult>(Results.Json(new { allowed = true })), PlatformRequestKind.Admission))
             .WithName("medipos.platform.session");
-        MapRead(group, "/tenants", (HttpContext c) => ReadDirectory(c, ["afterTenantId", "limit", "q", "overview"], async () =>
+        MapRead(group, "/tenants", (HttpContext c) => ReadDirectory(c, ["afterTenantId", "limit", "q", "overview", "scope"], async () =>
         {
             var after = c.Request.Query.TryGetValue("afterTenantId", out var text) ? BootstrapIdentifier(text.ToString()) : (Guid?)null;
             var limit = 20;
@@ -43,7 +43,8 @@ public static partial class PlatformLicenseEndpoints
             var overview = c.Request.Query.TryGetValue("overview", out var includeOverview);
             if (overview && includeOverview.ToString() != "true") throw new HttpBoundaryException(400, "platform.invalid_query");
             return Results.Json(await c.RequestServices.GetRequiredService<PlatformDirectoryQueries>()
-                .TenantsAsync(after, limit, c.RequestAborted, search, overview));
+                .TenantsAsync(after, limit, c.RequestAborted, search, overview,
+                    c.Request.Query.TryGetValue("scope", out var scope) ? scope.ToString() : null));
         })).WithName("medipos.platform.tenants.list");
         MapRead(group, "/tenants/{tenantId:guid}/details", (HttpContext c) => ReadDirectory(c, [], async () =>
         {

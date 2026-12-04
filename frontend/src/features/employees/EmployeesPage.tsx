@@ -82,7 +82,6 @@ function EmployeesWorkspace() {
   const visibleEmployees = employees.data?.filter(row => row.displayName.toLocaleLowerCase('es-PE').includes(search))
   const emptyDirectory = employees.isSuccess && !visibleEmployees?.length && (
     <p role="status" className="loading-strip">{search && employees.data.length ? 'No hay coincidencias en esta página.' : 'No hay empleados en esta página.'}
-      {search && employees.data.length > 0 && <Button variant="quiet" onClick={() => setFilter('')}>Limpiar filtro</Button>}
     </p>
   )
   return <div className="operations"><PageHeader icon={UsersRound} eyebrow="" title="Personal" action={section === 'team' && <Button disabled={!http || write.locked} onClick={() => {

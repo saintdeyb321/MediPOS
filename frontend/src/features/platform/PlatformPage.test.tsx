@@ -15,7 +15,7 @@ const time = '2026-10-17T12:00:00Z'
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } })
 type Invitation = { invitationId: string; email: string; status: 'pending' | 'claimed' | 'revoked'; createdAt: string; userId: string | null }
 function fixture() {
-  const state = { admission: 200, serverTime: undefined as string | undefined, evaluatedAt: undefined as string | undefined, totalTenants: undefined as number | undefined, expandedSearch: undefined as boolean | undefined, overview: undefined as Record<string, number> | undefined, validity: undefined as string | undefined, categoryFailure: 0, mismatchedCategory: false, lost: false, invisible: false, reject: 0, listFailure: 0, afterReceiptListFailure: 0, detailFailure: 0, ownerReadFailure: 0, nextTenant: null as string | null, receipt: false, owner: null as string | null, invitation: null as Invitation | null, status: 'trial', expiresAt: '2026-11-16T12:00:00Z', categories: [] as { id: string; name: string; isActive: boolean; createdAt: string }[] }
+  const state = { admission: 200, officialStatus: 404, publications: [] as { sourceCode: string; sourceVersion: string; publishedAtUtc: string }[], scopeAvailable: true, serverTime: undefined as string | undefined, evaluatedAt: undefined as string | undefined, totalTenants: undefined as number | undefined, expandedSearch: undefined as boolean | undefined, overview: undefined as Record<string, number> | undefined, validity: undefined as string | undefined, categoryFailure: 0, mismatchedCategory: false, lost: false, invisible: false, reject: 0, listFailure: 0, afterReceiptListFailure: 0, detailFailure: 0, ownerReadFailure: 0, nextTenant: null as string | null, receipt: false, owner: null as string | null, invitation: null as Invitation | null, status: 'trial', expiresAt: '2026-11-16T12:00:00Z', categories: [] as { id: string; name: string; isActive: boolean; createdAt: string }[] }
   const license = () => ({ tenantId: id(2), licenseId: id(3), status: state.status, startsAt: time, expiresAt: state.expiresAt, maxBranches: 2 })
   const tenant = () => ({ tenantId: id(2), tradingName: 'Synthetic QA botica', createdAt: time, administration: { licenseStatus: state.status, validity: state.validity, expiresAt: license().expiresAt, maxBranches: 2, ownerStatus: state.invitation?.status ?? (state.owner ? 'active' : 'unassigned'), ownerEmail: state.invitation?.email ?? null, ownerName: null } })
   const fetcher = vi.fn<typeof fetch>().mockImplementation(async (path, init) => {
@@ -39,9 +39,15 @@ function fixture() {
       const row = { id: id(9), name, isActive: true, createdAt: time }; state.categories.push(row)
       if (state.lost) throw new TypeError('Synthetic lost response'); return json(state.mismatchedCategory ? { ...row, name: 'Otro nombre' } : row, 201)
     }
+    if (p === '/platform/official-catalog/sources') return state.officialStatus === 200
+      ? json({ canImport: true, canReview: false, canPublish: false, inputs: [{
+        source: { code: 'fixture', institution: 'Fuente sintética', officialReference: 'Referencia', reuseAuthorization: 'Prueba', coverage: 'Prueba', recordIdentifierDescription: 'Código' },
+        version: 'v2', sha256: '0'.repeat(64), originalWorkbookSha256: '1'.repeat(64),
+      }] }) : json({ code: 'official_catalog.platform_denied' }, state.officialStatus)
+    if (p === '/platform/official-catalog/publications') return json(state.publications)
     if (p === '/platform/catalog/products') return json([])
     if (p === '/platform/catalog/categories') return state.categoryFailure ? json({ code: 'platform.rate_limited' }, state.categoryFailure) : json(state.invisible ? [] : state.categories)
-    if (p === '/platform/tenants') return state.listFailure ? json({ code: state.listFailure === 409 ? 'tenant.scope_conflict' : 'unit.read_failed' }, state.listFailure) : json({ items: [tenant()], evaluatedAt: state.evaluatedAt, totalTenants: state.totalTenants, expandedSearch: state.expandedSearch, overview: state.overview, nextAfterTenantId: String(path).includes('afterTenantId=') ? null : state.nextTenant })
+    if (p === '/platform/tenants') return state.listFailure ? json({ code: state.listFailure === 409 ? 'tenant.scope_conflict' : 'unit.read_failed' }, state.listFailure) : json({ items: state.scopeAvailable ? [tenant()] : [], scopeAvailable: state.scopeAvailable, evaluatedAt: state.evaluatedAt, totalTenants: state.totalTenants, expandedSearch: state.expandedSearch, overview: state.overview, nextAfterTenantId: String(path).includes('afterTenantId=') ? null : state.nextTenant })
     if (p?.endsWith('/details')) return state.detailFailure ? json({ code: 'access.platform_denied' }, state.detailFailure) : json({ tenant: tenant(), license: license(), initialOwnerUserId: state.owner })
     if (p?.endsWith('/initial-owner')) return state.ownerReadFailure ? json({ code: 'unit.read_failed' }, state.ownerReadFailure) : json({ invitation: state.invitation })
     if (p?.endsWith('/initial-owner/change') || p?.endsWith('/initial-owner/revoke')) {
@@ -252,7 +258,7 @@ it('uses the observed expiry once and refreshes instead of resending on a renewa
 })
 
 it('requires a category read, prevents duplicate creation and closes on confirmed persistence', async () => {
-  const fake = fixture(); mount(fake, '?area=catalog')
+  const fake = fixture(); mount(fake, '?area=catalog&tab=categories')
   await screen.findByRole('heading', { name: 'Catálogo global' })
   await screen.findByText('No hay categorías activas.')
   expect(fake.reads('/platform/catalog/categories')).toHaveLength(1)
@@ -271,7 +277,7 @@ it('requires a category read, prevents duplicate creation and closes on confirme
   expect(fake.reads('/platform/tenants')).toHaveLength(1)
 })
 it('keeps a lost category intent after an empty read and blocks ambiguous duplicate names', async () => {
-  const fake = fixture(); mount(fake, '?area=catalog&categoryPending=Medicamentos')
+  const fake = fixture(); mount(fake, '?area=catalog&tab=categories&categoryPending=Medicamentos')
   const read = await screen.findByRole('button', { name: 'Reconsultar categorías' }); fireEvent.click(read)
   await screen.findByText('No hay categorías activas.')
   expect(screen.getByRole('button', { name: 'Continuar tras conciliar categoría' })).toBeDisabled()
@@ -283,8 +289,8 @@ it('keeps a lost category intent after an empty read and blocks ambiguous duplic
 it('shows an expired Trial against server time without replacing its stored status or sending writes', async () => {
   const fake = fixture(); fake.state.serverTime = '2026-11-16T12:00:00Z'; mount(fake, '?area=licenses')
   await screen.findByText('Prueba gratuita · vencimiento superado')
-  fireEvent.click(screen.getByText('Filtros de esta página'))
-  fireEvent.change(screen.getByRole('combobox', { name: 'Estado de licencia en esta página' }), { target: { value: 'trial' } })
+  expect(screen.queryByText('Filtros de esta página')).not.toBeInTheDocument()
+  expect(fake.reads('/platform/tenants')[0]?.[0]).toContain('scope=licenses')
   expect(screen.getByRole('rowheader', { name: 'Synthetic QA botica' })).toBeInTheDocument()
   expect(fake.state.status).toBe('trial')
   expect(fake.writes()).toHaveLength(0)
@@ -343,7 +349,9 @@ it('refreshes the global overview once when returning to Inicio after a confirme
   fireEvent.click(screen.getByRole('link', { name: 'Inicio de plataforma' }))
   const metrics = within(await screen.findByRole('region', { name: 'Indicadores de plataforma' }))
   await waitFor(() => expect(metrics.getByText('Licencias vigentes').nextElementSibling).toHaveTextContent('18'))
-  expect(fake.reads('/platform/tenants')).toHaveLength(2)
+  const reads = fake.reads('/platform/tenants').map(([path]) => new URL(String(path), 'https://example.invalid').searchParams)
+  expect(reads.filter(query => query.get('scope') === 'licenses')).toHaveLength(2)
+  expect(reads.filter(query => query.get('overview') === 'true')).toHaveLength(1)
   expect(fake.writes()).toHaveLength(1)
 })
 
@@ -362,7 +370,7 @@ it('uses browser history to close and reopen the selected botica', async () => {
   expect(fake.writes()).toHaveLength(0)
 })
 
-it('navigates all six areas using one shared directory read and a scoped category read', async () => {
+it('shares the home and businesses read and fetches owner and license scopes independently', async () => {
   const fake = fixture(); fake.state.invitation = pending()
   const fetch = fake.fetcher.getMockImplementation()!
   const ownerPath = '/platform/tenants/' + id(2) + '/initial-owner'
@@ -379,7 +387,7 @@ it('navigates all six areas using one shared directory read and a scoped categor
     fireEvent.click(navigation.getByRole('link', { name: area }))
     await screen.findByRole('rowheader', { name: 'Synthetic QA botica' })
   }
-  expect(fake.reads('/platform/tenants')).toHaveLength(1)
+  expect(fake.reads('/platform/tenants')).toHaveLength(3)
   expect(fake.reads('/platform/tenants/' + id(2) + '/details')).toHaveLength(0)
   expect(fake.reads('/platform/tenants/' + id(2) + '/initial-owner')).toHaveLength(0)
   fireEvent.click(screen.getByRole('button', { name: 'Gestionar Synthetic QA botica' }))
@@ -394,10 +402,11 @@ it('navigates all six areas using one shared directory read and a scoped categor
   expect(fake.reads('/platform/tenants/' + id(2) + '/initial-owner')).toHaveLength(1)
   fireEvent.click(screen.getByRole('button', { name: 'Cerrar Ficha de botica' }))
   fireEvent.click(navigation.getByRole('link', { name: 'Catálogo global' }))
+  fireEvent.click(await screen.findByRole('link', { name: 'Categorías' }))
   await screen.findByText('No hay categorías activas.')
   expect(navigation.queryByRole('link', { name: 'Mi cuenta' })).not.toBeInTheDocument()
   expect(fake.reads('/platform/session')).toHaveLength(1)
-  expect(fake.reads('/platform/tenants')).toHaveLength(1)
+  expect(fake.reads('/platform/tenants')).toHaveLength(3)
   expect(fake.reads('/platform/catalog/categories')).toHaveLength(1)
   expect(fake.reads('/platform/tenants/' + id(2) + '/details')).toHaveLength(1)
   expect(fake.reads('/platform/tenants/' + id(2) + '/initial-owner')).toHaveLength(1)
@@ -418,7 +427,7 @@ it('keeps the cursor scoped to its directory and leaves the selected botica behi
   expect(screen.getByRole('button', { name: 'Primera página' })).toBeDisabled()
   fireEvent.click(screen.getByRole('link', { name: 'Boticas' }))
   expect(await screen.findByRole('button', { name: 'Primera página' })).toBeEnabled()
-  expect(fake.reads('/platform/tenants')).toHaveLength(2)
+  expect(fake.reads('/platform/tenants')).toHaveLength(3)
   expect(fake.writes()).toHaveLength(0)
 }, 12000)
 
@@ -485,7 +494,7 @@ it('keeps cached data and navigation after a transient admission limit while blo
 }, 12000)
 
 it('keeps a mismatched post-create category response pending instead of reporting success', async () => {
-  const fake = fixture(); fake.state.mismatchedCategory = true; mount(fake, '?area=catalog')
+  const fake = fixture(); fake.state.mismatchedCategory = true; mount(fake, '?area=catalog&tab=categories')
   await screen.findByText('No hay categorías activas.')
   fireEvent.click(screen.getByRole('button', { name: 'Nueva categoría' })); fireEvent.change(screen.getByLabelText('Nombre de la categoría global'), { target: { value: 'Medicamentos' } })
   fireEvent.click(screen.getByRole('button', { name: 'Crear categoría' }))
@@ -544,4 +553,56 @@ it('searches published global references through the authorized server directory
   expect(reads).toHaveLength(2)
   expect(new URL(String(reads[1]?.[0]), 'https://example.invalid').searchParams.get('q')).toBe('EE-05129')
   expect(fake.writes()).toHaveLength(0)
+})
+
+it.each(['owners', 'licenses'])('uses one server-scoped search for %s and never exposes page filters', async area => {
+  const fake = fixture()
+  fake.state.expandedSearch = true
+  mount(fake, '?area=' + area)
+  const search = await screen.findByRole('searchbox', { name: 'Buscar en el directorio' })
+  expect(screen.getAllByRole('searchbox')).toHaveLength(1)
+  expect(screen.queryByText('Filtros de esta página')).not.toBeInTheDocument()
+  fireEvent.change(search, { target: { value: 'por vencer' } })
+  await waitFor(() => expect(fake.reads('/platform/tenants')).toHaveLength(2))
+  for (const [path] of fake.reads('/platform/tenants')) {
+    const query = new URL(String(path), 'https://example.invalid').searchParams
+    expect(query.get('scope')).toBe(area)
+    expect(query.has('overview')).toBe(false)
+  }
+  expect(String(fake.reads('/platform/tenants')[1]?.[0])).toContain('q=por+vencer')
+})
+
+it('reports unavailable scoped directory without displaying page-local controls', async () => {
+  const fake = fixture()
+  fake.state.scopeAvailable = false
+  mount(fake, '?area=owners')
+  await screen.findByText(/requiere el lector administrativo/)
+  expect(screen.queryByRole('searchbox')).not.toBeInTheDocument()
+  expect(screen.queryByText('Sin propietarios pendientes')).not.toBeInTheDocument()
+  expect(screen.queryByText('Filtros de esta página')).not.toBeInTheDocument()
+})
+
+it.each([false, true])('opens an authorized DIGEMID dialog with real publication mode (published: %s)', async published => {
+  const fake = fixture()
+  fake.state.officialStatus = 200
+  if (published) fake.state.publications = [{ sourceCode: 'fixture', sourceVersion: 'v1', publishedAtUtc: time }]
+  mount(fake, '?area=catalog')
+  const action = published ? 'Actualizar catálogo' : 'Importar catálogo'
+  expect(screen.queryByRole('searchbox', { name: 'Buscar categoría' })).not.toBeInTheDocument()
+  fireEvent.click(await screen.findByRole('button', { name: action }))
+  const dialog = await screen.findByRole('dialog', { name: action })
+  expect(within(dialog).getByLabelText('Archivo XLSX original aprobado')).toBeInTheDocument()
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Cerrar ' + action }))
+  fireEvent.click(screen.getByRole('link', { name: 'Categorías' }))
+  expect(await screen.findByRole('searchbox', { name: 'Buscar categoría' })).toBeInTheDocument()
+  expect(screen.queryByRole('searchbox', { name: 'Buscar referencias globales' })).not.toBeInTheDocument()
+  expect(fake.writes()).toHaveLength(0)
+})
+
+it('does not present import for a disabled official-catalog capability', async () => {
+  const fake = fixture()
+  mount(fake, '?area=catalog')
+  await screen.findByText('La importación oficial está desactivada en el servidor.')
+  expect(screen.queryByRole('button', { name: /^(Importar|Actualizar) catálogo$/ })).not.toBeInTheDocument()
+  expect(fake.reads('/platform/official-catalog/publications')).toHaveLength(0)
 })

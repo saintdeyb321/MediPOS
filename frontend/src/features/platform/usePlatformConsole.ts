@@ -48,7 +48,9 @@ export function usePlatformConsole(http: HttpClient, userId: string, sessionExpi
   const [authorityLost, setAuthorityLost] = useState(false)
   const canRead = admitted && !authorityLost
   const directory = ['home', 'businesses', 'owners', 'licenses'].includes(area)
-  const list = useQuery({ ...queryOptions, queryKey: [...listKey, after, search], queryFn: ({ signal }) => api.tenants(after, signal, search), enabled: canRead && directory })
+  const directoryScope = area === 'owners' || area === 'licenses' ? area : undefined
+  const list = useQuery({ ...queryOptions, queryKey: directoryScope ? [...listKey, after, search, directoryScope] : [...listKey, after, search],
+    queryFn: ({ signal }) => api.tenants(after, signal, search, directoryScope), enabled: canRead && directory })
   const expandedSearch = canRead && (list.data?.expandedSearch ?? client.getQueryData<Page>([...listKey, undefined, undefined])?.expandedSearch ?? false)
   const detail = useQuery({ ...queryOptions, queryKey: detailKey, queryFn: ({ signal }) => api.tenant(tenantId, signal), enabled: canRead && showDetail && isUuid(tenantId) })
   const initialOwner = useQuery({ ...queryOptions, queryKey: ownerKey, queryFn: ({ signal }) => api.initialOwner(tenantId, signal), enabled: canRead && showOwner && detail.isSuccess && isUuid(tenantId) })
@@ -196,11 +198,13 @@ export function usePlatformConsole(http: HttpClient, userId: string, sessionExpi
     await Promise.all([client.cancelQueries({ queryKey: resource }), client.cancelQueries({ queryKey: listKey })])
   }
   function patchDirectory(fields: Partial<Administration>) {
-    client.setQueriesData<Page>({ queryKey: listKey }, page => page && ({
+    client.setQueriesData<Page>({ queryKey: [...listKey, undefined, undefined], exact: true }, page => page && ({
       ...page, items: page.items.map(row => row.tenantId === tenantId && row.administration
         ? { ...row, administration: { ...row.administration, ...fields } } : row),
     }))
     void client.invalidateQueries({ queryKey: listKey, refetchType: 'none' })
+    if (search || directoryScope)
+      void client.refetchQueries({ queryKey: listKey, type: 'active' }, { cancelRefetch: false })
   }
   async function change(action: LicenseAction, input: LicenseChangeInput) {
     if (locked || abort.current || !data) return

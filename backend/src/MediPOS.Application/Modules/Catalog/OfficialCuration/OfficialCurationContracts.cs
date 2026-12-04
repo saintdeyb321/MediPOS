@@ -15,7 +15,7 @@ public sealed record ReviewOfficialCatalogCandidateCommand(Guid CandidateId, lon
     OfficialCatalogProposal? CorrectedProposal = null, string DuplicateResolution = "unresolved", Guid? ExistingGlobalProductId = null);
 public sealed record PublishApprovedOfficialCatalogCandidateCommand(Guid CandidateId, long ApprovedVersion);
 public sealed record GetOfficialCatalogCurationQueueCommand(Guid? BatchId = null, string? SourceCode = null,
-    string? Status = null, string? Error = null, bool? HasPotentialMatch = null, int Offset = 0, int Limit = 100);
+    string? Status = null, string? Error = null, bool? HasPotentialMatch = null, int Offset = 0, int Limit = 100, bool ReadyForApproval = false);
 public sealed record GetOfficialCatalogCandidateCommand(Guid CandidateId, int RevisionOffset = 0, int RevisionLimit = 100, int AuditOffset = 0, int AuditLimit = 100);
 public sealed record GetOfficialCatalogDuplicateCandidatesCommand(Guid CandidateId, int Offset = 0, int Limit = 100);
 public sealed record OfficialCatalogCandidateResult(OfficialCatalogCuration Curation, OfficialCatalogStagingRow Original,
@@ -32,6 +32,11 @@ public interface IOfficialCatalogCurationStore
     Task<OfficialCatalogCurationPage> QueueAsync(GetOfficialCatalogCurationQueueCommand command, CancellationToken token);
     Task<OfficialCatalogDuplicatePage> DuplicatesAsync(GetOfficialCatalogDuplicateCandidatesCommand command, CancellationToken token);
     Task RecordFailureAsync(Guid candidate, long? version, OfficialCatalogActor actor, string action, string code, DateTimeOffset now, CancellationToken token);
+}
+public sealed record OfficialCatalogPublishedVersion(string SourceCode, string SourceVersion, DateTimeOffset PublishedAtUtc);
+public interface IOfficialCatalogPublicationHistory
+{
+    Task<IReadOnlyList<OfficialCatalogPublishedVersion>> ReadAsync(string[] sources, CancellationToken token);
 }
 public interface IOfficialCatalogPublicationStore
 {

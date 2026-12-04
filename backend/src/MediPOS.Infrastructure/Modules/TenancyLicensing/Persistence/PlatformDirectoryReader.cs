@@ -14,18 +14,22 @@ namespace MediPOS.Infrastructure.Modules.TenancyLicensing.Persistence;
 
 internal sealed class PlatformDirectoryReader(MediPosDbContext context, IServiceScopeFactory scopes, IPlatformAdministration administration, TimeProvider clock, PlatformOverviewSettings settings) : IPlatformDirectoryReader
 {
-    public async Task<PlatformTenantPage> TenantsAsync(Guid? afterTenantId, int limit, CancellationToken token, string? search = null, bool overview = false)
+    public async Task<PlatformTenantPage> TenantsAsync(Guid? afterTenantId, int limit, CancellationToken token, string? search = null, bool overview = false, string? scope = null)
     {
         var actor = await PlatformAdministrationAccess.RequireAsync(administration, null, token).ConfigureAwait(false);
         // Resolve the page of platform roots before opening any selected-tenant scope.
         var now = clock.GetUtcNow();
+        if (scope is not null && !settings.DirectorySearch)
+        {
+            return new([], null, now, ScopeAvailable: false);
+        }
         var directory = context.Tenants.AsNoTracking();
         var metrics = overview && settings.Enabled
             ? await OverviewAsync(now, token).ConfigureAwait(false) : null;
         int? total = overview && metrics is null ? await directory.CountAsync(token).ConfigureAwait(false) : null;
         List<PlatformTenantSummary> rows;
-        if (search is not null && settings.DirectorySearch)
-            rows = await ExpandedSearchAsync(afterTenantId, limit, search, now, token).ConfigureAwait(false);
+        if (settings.DirectorySearch && (search is not null || scope is not null))
+            rows = await ExpandedSearchAsync(afterTenantId, limit, search, scope ?? "all", now, token).ConfigureAwait(false);
         else
         {
             if (search is not null)
@@ -51,29 +55,32 @@ internal sealed class PlatformDirectoryReader(MediPosDbContext context, IService
     private static string? StatusFilter(string search) => search.ToUpperInvariant() switch
     {
         "TRIAL" or "PRUEBA" or "PRUEBA GRATUITA" => "trial",
-        "ACTIVA" or "ACTIVE" => "active",
+        "ACTIVA" or "ACTIVAS" or "ACTIVE" => "active",
         "GRACIA" or "EN GRACIA" or "GRACE" => "grace",
-        "SUSPENDIDA" or "SUSPENDED" => "suspended",
+        "SUSPENDIDA" or "SUSPENDIDAS" or "SUSPENDED" => "suspended",
         "CANCELADA" or "CANCELLED" => "cancelled",
-        "VENCIDA" or "EXPIRED" => "expired",
-        "VIGENTE" or "CURRENT" => "current",
+        "VENCIDA" or "VENCIDAS" or "EXPIRED" => "expired",
+        "VIGENTE" or "VIGENTES" or "CURRENT" => "current",
         "POR VENCER" or "VENCE PRONTO" => "expiring",
+        "INICIO PENDIENTE" or "PROGRAMADA" or "SCHEDULED" => "scheduled",
+        "RESTRINGIDA" or "RESTRINGIDAS" or "RESTRICTED" => "restricted",
         "PURGE_PENDING" or "RETIRO PENDIENTE" => "purge_pending",
         "PURGED" or "RETIRADA" => "purged",
         _ => null
     };
 
-    private async Task<List<PlatformTenantSummary>> ExpandedSearchAsync(Guid? after, int limit, string search, DateTimeOffset now, CancellationToken token)
+    private async Task<List<PlatformTenantSummary>> ExpandedSearchAsync(Guid? after, int limit, string? search, string scope, DateTimeOffset now, CancellationToken token)
     {
         await using var connection = new NpgsqlConnection(settings.ConnectionString);
         await connection.OpenAsync(token).ConfigureAwait(false);
-        await using var command = new NpgsqlCommand("SELECT * FROM public.platform_directory_search(@pattern, @status, @at, @operational, @after, @limit)", connection);
-        command.Parameters.AddWithValue("pattern", SearchPattern(search));
-        command.Parameters.AddWithValue("status", NpgsqlTypes.NpgsqlDbType.Text, (object?)StatusFilter(search) ?? DBNull.Value);
+        await using var command = new NpgsqlCommand("SELECT * FROM public.platform_directory_search(@pattern, @status, @at, @operational, @after, @limit, @scope)", connection);
+        command.Parameters.AddWithValue("pattern", NpgsqlTypes.NpgsqlDbType.Text, search is null ? DBNull.Value : SearchPattern(search));
+        command.Parameters.AddWithValue("status", NpgsqlTypes.NpgsqlDbType.Text, (object?)(search is null ? null : StatusFilter(search)) ?? DBNull.Value);
         command.Parameters.AddWithValue("at", now);
         command.Parameters.AddWithValue("operational", OperationalStatuses(now));
         command.Parameters.AddWithValue("after", NpgsqlTypes.NpgsqlDbType.Uuid, (object?)after ?? DBNull.Value);
         command.Parameters.AddWithValue("limit", limit);
+        command.Parameters.AddWithValue("scope", scope);
         await using var reader = await command.ExecuteReaderAsync(token).ConfigureAwait(false);
         var rows = new List<PlatformTenantSummary>();
         while (await reader.ReadAsync(token).ConfigureAwait(false))

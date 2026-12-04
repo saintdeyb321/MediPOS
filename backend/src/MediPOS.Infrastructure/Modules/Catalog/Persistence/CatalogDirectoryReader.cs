@@ -7,28 +7,46 @@ using Microsoft.EntityFrameworkCore;
 
 namespace MediPOS.Infrastructure.Modules.Catalog.Persistence;
 
-public sealed class CatalogDirectoryReader(MediPosDbContext context, PresentationPricingOptions? pricing = null) : ICatalogDirectoryReader
+public sealed record DigemidCodeSearchOptions(bool Enabled);
+
+public sealed class CatalogDirectoryReader(MediPosDbContext context, PresentationPricingOptions? pricing = null,
+    DigemidCodeSearchOptions? digemidCodes = null) : ICatalogDirectoryReader
 {
     public async Task<IReadOnlyList<CategoryDetails>> CategoriesAsync(int offset, int limit, CancellationToken token) =>
         (await context.Categories.AsNoTracking().Where(value => value.IsActive).OrderBy(value => value.Id).Skip(offset).Take(limit).ToListAsync(token).ConfigureAwait(false))
         .Select(CategoryDetails.From).ToArray();
     public async Task<IReadOnlyList<GlobalProductDetails>> GlobalProductsAsync(int offset, int limit, CancellationToken token, string search = "") =>
-        (await GlobalPage(context.GlobalProducts.AsNoTracking(), offset, limit, search).ToListAsync(token).ConfigureAwait(false))
+        (await GlobalPage(context.GlobalProducts.AsNoTracking(), offset, limit, search, SearchDigemidCode(search)).ToListAsync(token).ConfigureAwait(false))
         .Select(GlobalProductDetails.From).ToArray();
 
-    public static IQueryable<GlobalProduct> GlobalPage(IQueryable<GlobalProduct> products, int offset, int limit, string search)
+    private IQueryable<Guid>? SearchDigemidCode(string search) =>
+        digemidCodes?.Enabled == true && search.Length is >= 1 and <= 32 && search.All(char.IsAsciiDigit)
+            ? context.Database.SqlQuery<Guid>($"""SELECT global_product_id AS "Value" FROM public.published_digemid_products({search})""")
+            : null;
+
+    public static IQueryable<GlobalProduct> GlobalPage(IQueryable<GlobalProduct> products, int offset, int limit, string search,
+        IQueryable<Guid>? officialCodeMatches = null)
     {
         var rows = products.Include(value => value.MedicineProfile).Where(value => value.IsActive);
         if (search.Length > 0)
         {
             var pattern = LiteralPattern(search);
-            rows = rows.Where(product => EF.Functions.ILike(product.Name, pattern, "\\") ||
+            System.Linq.Expressions.Expression<Func<GlobalProduct, bool>> textMatches = product =>
+                EF.Functions.ILike(product.Name, pattern, "\\") ||
                 EF.Functions.ILike(product.BrandOrLaboratory, pattern, "\\") ||
                 (product.MedicineProfile != null &&
                     (EF.Functions.ILike(product.MedicineProfile.Data.SanitaryRegistration ?? "", pattern, "\\") ||
                      EF.Functions.ILike(product.MedicineProfile.Data.NormalizedStrength, pattern, "\\") ||
                      EF.Property<string[]>(product.MedicineProfile.Data, "_activeIngredients")
-                        .Any(ingredient => EF.Functions.ILike(ingredient, pattern, "\\")))));
+                        .Any(ingredient => EF.Functions.ILike(ingredient, pattern, "\\"))));
+            if (officialCodeMatches is null)
+                rows = rows.Where(textMatches);
+            else
+            {
+                var textIds = products.Where(textMatches).Select(product => product.Id);
+                return rows.Where(product => textIds.Contains(product.Id) || officialCodeMatches.Contains(product.Id))
+                    .OrderByDescending(product => officialCodeMatches.Contains(product.Id)).ThenBy(product => product.Id).Skip(offset).Take(limit);
+            }
         }
         return rows.OrderBy(product => product.Id).Skip(offset).Take(limit);
     }

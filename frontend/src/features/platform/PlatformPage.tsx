@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Navigate, useSearchParams } from 'react-router'
+import { Link, Navigate, useSearchParams } from 'react-router'
 import { Building2, KeyRound, Layers3, ShieldCheck, UserRoundCheck } from 'lucide-react'
 import { Button } from '../../shared/ui/Button'
 import { TextField } from '../../shared/ui/TextField'
@@ -17,7 +17,6 @@ import { PlatformReadError } from './PlatformAdmissionError'
 import { PlatformTenantDirectory } from './PlatformTenantDirectory'
 import { PlatformTenantDetails } from './PlatformTenantDetails'
 import { PlatformGlobalCatalog } from './PlatformGlobalCatalog'
-import { OfficialCatalogPanel } from './OfficialCatalogPanel'
 import { PlatformRecovery } from './PlatformRecovery'
 import { licenseActions, platformDestination, platformLicenseLabel } from './presentation'
 import '../../shared/styles/operations.css'
@@ -40,6 +39,13 @@ export function PlatformPage() {
 function PlatformConsole({ http, userId, expiresAt, serverTime, admitted }: { http: NonNullable<ReturnType<typeof usePlatformAdmission>['http']>; userId: string; expiresAt?: string; serverTime?: string; admitted: boolean }) {
   const [params] = useSearchParams()
   const area = params.get('area') ?? 'home'
+  const catalogTab = params.get('tab') === 'categories' ? 'categories' : 'medicines'
+  function catalogDestination(tab: 'medicines' | 'categories') {
+    const next = new URLSearchParams(params)
+    if (tab === 'medicines') next.delete('tab')
+    else next.set('tab', 'categories')
+    return '?' + next.toString()
+  }
   const current = sections[area as keyof typeof sections]
   const inDirectory = ['home', 'businesses', 'owners', 'licenses'].includes(area)
   const selected = params.get('tenant')
@@ -103,9 +109,14 @@ function PlatformConsole({ http, userId, expiresAt, serverTime, admitted }: { ht
 
     {area === 'home' && <PlatformHome p={p} destination={next => platformDestination(params, area, next)} />}
     {inDirectory && area !== 'home' && <PlatformTenantDirectory key={area} p={p} area={area} select={p.select} />}
-    {area === 'catalog' && <><PlatformCategories p={p} create={() => openTask('category')} />
-      <PlatformGlobalCatalog http={http} identity={userId + '/' + (expiresAt ?? '')} admitted={p.admitted && !p.denied} categories={p.categories.data ?? []} />
-      <OfficialCatalogPanel http={http} identity={userId + '/' + (expiresAt ?? '')} disabled={p.locked} categories={p.categories.data ?? []} /></>}
+    {area === 'catalog' && <>
+      <nav className="task-tabs" aria-label="Vistas del catálogo global">
+        <Link className={catalogTab === 'medicines' ? 'button primary' : 'button quiet'} aria-current={catalogTab === 'medicines' ? 'page' : undefined} to={catalogDestination('medicines')}>Medicamentos</Link>
+        <Link className={catalogTab === 'categories' ? 'button primary' : 'button quiet'} aria-current={catalogTab === 'categories' ? 'page' : undefined} to={catalogDestination('categories')}>Categorías</Link>
+      </nav>
+      {catalogTab === 'categories' ? <PlatformCategories p={p} create={() => openTask('category')} /> :
+        <PlatformGlobalCatalog http={http} identity={userId + '/' + (expiresAt ?? '')} admitted={p.admitted && !p.denied} disabled={p.locked} categories={p.categories.data ?? []} />}
+    </>}
     {!current && <Notice>Selecciona un área desde el menú de plataforma.</Notice>}
     <PlatformTenantDetails p={p} open={detailOpen} close={p.closeDetails} manage={manage} />
 

@@ -12,9 +12,24 @@ using Npgsql;
 namespace MediPOS.Infrastructure.Modules.Catalog.OfficialCuration;
 
 internal sealed class OfficialCatalogCurationStore(MediPosDbContext context, IOfficialCatalogCurationAdministration authority,
-    bool publisher, IOfficialCatalogPublicationSource? approvedSource = null) : IOfficialCatalogCurationStore, IOfficialCatalogPublicationStore, IAsyncDisposable
+    bool publisher, IOfficialCatalogPublicationSource? approvedSource = null) : IOfficialCatalogCurationStore, IOfficialCatalogPublicationStore, IOfficialCatalogPublicationHistory, IAsyncDisposable
 {
     private Task AccessAsync(CancellationToken token) => OfficialCatalogDatabaseAccess.RequireAsync(context, publisher, token);
+    public async Task<IReadOnlyList<OfficialCatalogPublishedVersion>> ReadAsync(string[] sources, CancellationToken token)
+    {
+        ReviewOnly();
+        await AccessAsync(token).ConfigureAwait(false);
+        var origins = from origin in context.OfficialCatalogPublications.AsNoTracking()
+                      join batch in context.OfficialCatalogImportBatches.AsNoTracking() on origin.ImportBatchId equals batch.Id
+                      where sources.Contains(origin.SourceCode)
+                      select new { origin.SourceCode, batch.SourceVersion, origin.PublishedAtUtc };
+        return await origins.GroupBy(origin => new { origin.SourceCode, origin.SourceVersion })
+            .Select(group => new { group.Key.SourceCode, group.Key.SourceVersion, PublishedAtUtc = group.Max(origin => origin.PublishedAtUtc) })
+            .OrderByDescending(version => version.PublishedAtUtc).ThenBy(version => version.SourceCode).ThenBy(version => version.SourceVersion)
+            .Take(20).Select(version => new OfficialCatalogPublishedVersion(version.SourceCode, version.SourceVersion, version.PublishedAtUtc))
+            .ToArrayAsync(token).ConfigureAwait(false);
+    }
+
     private async Task ReauthorizeAsync(OfficialCatalogActor initial, CancellationToken token)
     {
         var actor = await OfficialCurationAccess.RequireAsync(authority, publisher, token).ConfigureAwait(false);
@@ -201,6 +216,8 @@ internal sealed class OfficialCatalogCurationStore(MediPosDbContext context, IOf
         if (command.SourceCode is not null) query = query.Where(candidate => candidate.SourceCode == command.SourceCode);
         if (command.Status is not null) query = query.Where(candidate => candidate.Status == command.Status);
         if (command.Error is not null) query = query.Where(candidate => candidate.Errors.Contains(command.Error));
+        if (command.ReadyForApproval)
+            query = query.Where(candidate => candidate.Status == OfficialCurationStates.PendingReview && candidate.Errors.Length == 0 && !candidate.HasPotentialMatches);
         if (command.HasPotentialMatch.HasValue) query = query.Where(candidate => candidate.HasPotentialMatches == command.HasPotentialMatch);
         var rows = await query.OrderBy(candidate => candidate.CreatedAtUtc).ThenBy(candidate => candidate.Id).Skip(command.Offset).Take(command.Limit + 1).ToArrayAsync(token).ConfigureAwait(false);
         return new(rows.Take(command.Limit).ToArray(), rows.Length > command.Limit);

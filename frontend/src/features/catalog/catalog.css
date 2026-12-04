@@ -11,8 +11,6 @@
 .catalog-directory .data-table :is(th, td).catalog-price { text-align: end; font-variant-numeric: tabular-nums; }
 .catalog-view-heading { align-items: center; }
 .catalog-filters > .form-field { max-inline-size: min(100%, 26rem); }
-.catalog-import-menu { display: none; }
-.catalog-import-menu .action-menu-content { inset-inline-start: 0; inset-inline-end: auto; }
 .catalog-directory .business-product-table td:first-child { min-inline-size: 0; overflow-wrap: anywhere; }
 .catalog-directory .business-product-table :is(th, td) { padding-block: var(--space-2); }
 .business-product-table small { display: block; color: var(--text-muted); }
@@ -23,8 +21,6 @@
   .catalog-view-heading > .operation-actions { gap: var(--space-2); }
   .catalog-filters > .form-field { flex-basis: 100%; }
   .catalog-filters > label { flex: 1 1 5.5rem; }
-  .catalog-directory .catalog-import-direct { display: none; }
-  .catalog-import-menu { display: block; }
   .business-product-table .catalog-extra { display: none; }
   .catalog-directory .business-product-table :is(th, td) { padding-inline: var(--space-1); }
   .business-product-table :is(th, td):nth-child(5) { white-space: nowrap; }

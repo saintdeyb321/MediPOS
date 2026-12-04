@@ -10,7 +10,8 @@ public sealed record PlatformTenantAdministration(string LicenseStatus, DateTime
 public sealed record PlatformTenantPage(IReadOnlyList<PlatformTenantSummary> Items, Guid? NextAfterTenantId,
     DateTimeOffset? EvaluatedAt = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? TotalTenants = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PlatformOverview? Overview = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool ExpandedSearch = false);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool ExpandedSearch = false,
+    bool ScopeAvailable = true);
 public sealed record PlatformOverview(long TotalTenants, long CurrentLicenses, long ExpiringLicenses,
     long ExpiredLicenses, long PendingOwners, long TenantsWithActiveOwner);
 public sealed record PlatformTenantDetails(PlatformTenantSummary Tenant, LicenseDetails License, Guid? InitialOwnerUserId);
@@ -19,7 +20,7 @@ public sealed record PlatformGoogleIdentity(Guid UserId, string DisplayName, str
 // Exact identity lookup only; never a global customer, employee or commercial-data directory.
 public interface IPlatformDirectoryReader
 {
-    Task<PlatformTenantPage> TenantsAsync(Guid? afterTenantId, int limit, CancellationToken token, string? search = null, bool overview = false);
+    Task<PlatformTenantPage> TenantsAsync(Guid? afterTenantId, int limit, CancellationToken token, string? search = null, bool overview = false, string? scope = null);
     Task<PlatformTenantDetails?> TenantAsync(Guid tenantId, CancellationToken token);
     Task<PlatformGoogleIdentity?> GoogleIdentityAsync(Guid userId, CancellationToken token);
     Task<LicenseDetails?> CreationResultAsync(Guid actorId, Guid requestKey, CancellationToken token);
@@ -27,14 +28,15 @@ public interface IPlatformDirectoryReader
 
 public sealed class PlatformDirectoryQueries(IPlatformDirectoryReader reader, IPlatformAdministration administration)
 {
-    public async Task<PlatformTenantPage> TenantsAsync(Guid? afterTenantId, int limit, CancellationToken token, string? search = null, bool overview = false)
+    public async Task<PlatformTenantPage> TenantsAsync(Guid? afterTenantId, int limit, CancellationToken token, string? search = null, bool overview = false, string? scope = null)
     {
         await PlatformAdministrationAccess.RequireAsync(administration, null, token).ConfigureAwait(false);
         if (afterTenantId == Guid.Empty || limit is < 1 or > 100 ||
             search is not null && (search.Length > 128 || string.IsNullOrWhiteSpace(search) || search.Any(char.IsControl)) ||
-            overview && (afterTenantId.HasValue || search is not null))
+            scope is not (null or "owners" or "licenses") ||
+            overview && (afterTenantId.HasValue || search is not null || scope is not null))
             throw new ApplicationErrorException(ApplicationErrors.InvalidRequest);
-        var page = await reader.TenantsAsync(afterTenantId, limit, token, search?.Trim(), overview).ConfigureAwait(false);
+        var page = await reader.TenantsAsync(afterTenantId, limit, token, search?.Trim(), overview, scope).ConfigureAwait(false);
         await PlatformAdministrationAccess.RequireAsync(administration, null, token).ConfigureAwait(false);
         return page;
     }

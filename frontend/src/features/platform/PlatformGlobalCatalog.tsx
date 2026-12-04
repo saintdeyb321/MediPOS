@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import type { HttpClient } from '../../shared/api/http'
 import { ApiErrorState } from '../access'
+import { OfficialCatalogPanel } from './OfficialCatalogPanel'
 import { GlobalReferenceTable } from '../catalog/GlobalReferenceTable'
 import { globalCatalogQuery, parseGlobalCatalog } from '../catalog/api'
 import { DataSection } from '../../shared/ui/DataSection'
@@ -12,8 +13,8 @@ import { useDebouncedCommit } from '../../shared/ui/useDebouncedCommit'
 
 const size = 50
 
-export function PlatformGlobalCatalog({ http, identity, admitted, categories }: { http: HttpClient; identity: string; admitted: boolean;
-  categories: readonly { id: string; name: string }[] }) {
+export function PlatformGlobalCatalog({ http, identity, admitted, disabled, categories }: { http: HttpClient; identity: string; admitted: boolean; disabled: boolean;
+  categories: readonly { id: string; name: string; isActive: boolean }[] }) {
   const [draft, setDraft] = useState('')
   const [selection, setSelection] = useState({ search: '', offset: 0 })
   const { search, offset } = selection
@@ -25,8 +26,10 @@ export function PlatformGlobalCatalog({ http, identity, admitted, categories }: 
       '/platform/catalog/products?' + globalCatalogQuery(offset, size, search), { signal })) })
   const rows = admitted && !editing && !result.isError ? result.data : undefined
   return <DataSection tabs={<h2>Referencias publicadas</h2>}
-    toolbar={<SmartSearch label="Buscar referencias globales" placeholder="Nombre, ingrediente, concentración o registro" maxLength={128}
-      value={draft} disabled={!admitted} onChange={event => setDraft(event.target.value)} onClear={() => setDraft('')} />}
+    toolbar={<div className="platform-context"><SmartSearch label="Buscar referencias globales" placeholder="Nombre, ingrediente, concentración o registro" maxLength={128}
+      value={draft} disabled={!admitted} onChange={event => setDraft(event.target.value)} onClear={() => setDraft('')} />
+      <OfficialCatalogPanel http={http} identity={identity} admitted={admitted} disabled={disabled} categories={categories} />
+    </div>}
     footer={rows && <PageControls offset={offset} size={size} maxOffset={100_000} count={rows.length} busy={result.isFetching}
       change={next => setSelection(current => ({ ...current, offset: next }))} />}>
     {admitted && (editing || result.isFetching) && <p role="status">Consultando referencias…</p>}

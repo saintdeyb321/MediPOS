@@ -17,7 +17,7 @@ public sealed record StageOfficialCatalogImportCommand(string SourceCode, string
 public interface IOfficialCatalogPublicationSource
 { bool IsApproved(string sourceCode, string sourceVersion, string checksumSha256); }
 public sealed record GetOfficialCatalogImportBatchCommand(Guid BatchId);
-public sealed record GetOfficialCatalogStagingRowsCommand(Guid BatchId, string? Status = null, string? ErrorCode = null, int Offset = 0, int Limit = 100, string? DuplicateSignal = null);
+public sealed record GetOfficialCatalogStagingRowsCommand(Guid BatchId, string? Status = null, string? ErrorCode = null, int Offset = 0, int Limit = 100, string? DuplicateSignal = null, bool ExceptionsOnly = false);
 public sealed record OfficialCatalogBatchResult(Guid Id, string SourceCode, string SourceVersion, string SourceFileName,
     string SourceChecksumSha256, DateTimeOffset? SourcePublishedAtUtc, string InputFormat, string SourceInstitution,
     string OfficialReference, string ReuseAuthorization, string Coverage, string RecordIdentifierDescription,

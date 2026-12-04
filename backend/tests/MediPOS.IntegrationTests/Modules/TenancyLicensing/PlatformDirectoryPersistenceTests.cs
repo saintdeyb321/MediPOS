@@ -187,7 +187,7 @@ public sealed class PlatformDirectoryPersistenceTests(PostgreSqlFixture fixture)
         {
             await runtime.Database.ExecuteSqlInterpolatedAsync($"SELECT set_config('medipos.platform_actor_id', {actor.ToString("D")}, true)", Token);
             var forbidden = await Assert.ThrowsAsync<PostgresException>(() => runtime.Database.ExecuteSqlRawAsync(
-                "SELECT * FROM public.platform_directory_search('%synthetic%',null,now(),ARRAY['trial'],null,20)", Token));
+                "SELECT * FROM public.platform_directory_search('%synthetic%',null,now(),ARRAY['trial'],null,20,'all')", Token));
             Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, forbidden.SqlState);
         }
         Assert.False(await runtime.Database.SqlQuery<bool>($"SELECT pg_has_role(session_user, 'medipos_platform_overview', 'MEMBER') AS \"Value\"").SingleAsync(Token));
@@ -222,11 +222,17 @@ public sealed class PlatformDirectoryPersistenceTests(PostgreSqlFixture fixture)
             SELECT has_column_privilege(session_user, 'public.users', 'email', 'SELECT') AS "Value"
             """).SingleAsync(Token));
         var page = await admin.Database.SqlQuery<Guid>($"""
-            SELECT tenant_id AS "Value" FROM public.platform_directory_search({emailPattern},null,{clock},ARRAY['trial'],null,1)
+            SELECT tenant_id AS "Value" FROM public.platform_directory_search({emailPattern},null,{clock},ARRAY['trial'],null,1,'owners')
             """).ToListAsync(Token);
         Assert.Equal(pending.TenantId, Assert.Single(page));
+        Assert.Contains(pending.TenantId, await admin.Database.SqlQuery<Guid>($"""
+            SELECT tenant_id AS "Value" FROM public.platform_directory_search(NULL,NULL,{clock},ARRAY['trial'],null,100,'owners')
+            """).ToListAsync(Token));
         Assert.Empty(await admin.Database.SqlQuery<Guid>($"""
-            SELECT tenant_id AS "Value" FROM public.platform_directory_search({emailPattern},null,{clock},ARRAY['trial'],{pending.TenantId},1)
+            SELECT tenant_id AS "Value" FROM public.platform_directory_search('%synthetic-overview@example.invalid%',null,{clock},ARRAY['trial'],null,1,'invalid')
+            """).ToListAsync(Token));
+        Assert.Empty(await admin.Database.SqlQuery<Guid>($"""
+            SELECT tenant_id AS "Value" FROM public.platform_directory_search({emailPattern},null,{clock},ARRAY['trial'],{pending.TenantId},1,'owners')
             """).ToListAsync(Token));
         await search.RollbackAsync(Token);
     }

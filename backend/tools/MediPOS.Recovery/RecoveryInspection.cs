@@ -142,7 +142,8 @@ public static class RecoveryInspection
             SELECT NOT EXISTS (
                 SELECT 1 FROM pg_proc p JOIN pg_roles r ON r.oid=p.proowner
                 JOIN (VALUES (to_regprocedure('public.platform_global_overview(timestamptz,text[])'), 'medipos_platform_overview'),
-                    (to_regprocedure('public.platform_directory_search(text,text,timestamptz,text[],uuid,integer)'), 'medipos_platform_directory'))
+                    (to_regprocedure('public.platform_directory_search(text,text,timestamptz,text[],uuid,integer)'), 'medipos_platform_directory'),
+                    (to_regprocedure('public.platform_directory_search(text,text,timestamptz,text[],uuid,integer,text)'), 'medipos_platform_directory'))
                     AS expected(function_oid, owner) ON expected.function_oid=p.oid
                 WHERE (r.rolname<>expected.owner OR r.rolcanlogin OR r.rolsuper OR r.rolbypassrls OR
                      r.rolcreatedb OR r.rolcreaterole OR r.rolreplication OR NOT p.prosecdef OR

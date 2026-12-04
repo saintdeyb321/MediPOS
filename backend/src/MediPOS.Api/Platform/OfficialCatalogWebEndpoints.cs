@@ -30,6 +30,15 @@ public static partial class PlatformLicenseEndpoints
                 Inputs = settings.Inputs.Select(input => new { input.Source, input.Version, input.Sha256, input.OriginalWorkbookSha256 })
             });
         })).WithName("medipos.platform.official.sources");
+        MapRead(group, "/publications", context => CatalogRead(context, [], async () =>
+        {
+            var settings = context.RequestServices.GetRequiredService<OfficialCatalogWeb>();
+            var sources = settings.Inputs.Select(input => input.Source.Code).Distinct(StringComparer.Ordinal).ToArray();
+            var versions = await context.RequestServices.GetRequiredService<IOfficialCatalogPublicationHistory>()
+                .ReadAsync(sources, context.RequestAborted);
+            await CatalogActor(context);
+            return Results.Ok(versions);
+        })).WithName("medipos.platform.official.publications");
         group.MapPost("/imports", StageOfficial).WithName("medipos.platform.official.import");
         MapRead(group, "/imports/by-source", context => CatalogRead(context, ["source", "version"], async () =>
         {
@@ -48,14 +57,23 @@ public static partial class PlatformLicenseEndpoints
             return Results.Ok(await context.RequestServices.GetRequiredService<GetOfficialCatalogImportBatchHandler>()
                 .CompareAsync(input.Source.Code, input.Version, input.Sha256, baseline?.Version, baseline?.Sha256, context.RequestAborted));
         })).WithName("medipos.platform.official.import_comparison");
-        MapRead(group, "/imports/{batchId}", context => CatalogRead(context, ["offset"], async () =>
-            Results.Ok(await context.RequestServices.GetRequiredService<GetOfficialCatalogStagingRowsHandler>()
-                .HandleAsync(new(Id(context, "batchId"), Offset: Offset(context), Limit: 25), context.RequestAborted))))
+        MapRead(group, "/imports/{batchId}", context => CatalogRead(context, ["offset", "exceptions"], async () =>
+        {
+            var exceptions = context.Request.Query.TryGetValue("exceptions", out var value);
+            if (exceptions && value.ToString() != "true") throw new HttpBoundaryException(400, "platform.invalid_query");
+            return Results.Ok(await context.RequestServices.GetRequiredService<GetOfficialCatalogStagingRowsHandler>()
+                .HandleAsync(new(Id(context, "batchId"), Offset: Offset(context), Limit: 25, ExceptionsOnly: exceptions), context.RequestAborted));
+        }))
             .WithName("medipos.platform.official.rows");
-        MapRead(group, "/candidates", context => CatalogRead(context, ["batchId", "offset"], async () =>
-            Results.Ok(await context.RequestServices.GetRequiredService<GetOfficialCatalogCurationQueueHandler>()
+        MapRead(group, "/candidates", context => CatalogRead(context, ["batchId", "offset", "queue"], async () =>
+        {
+            var queue = context.Request.Query.TryGetValue("queue", out var value) ? value.ToString() : null;
+            if (queue is not (null or "ready" or "approved")) throw new HttpBoundaryException(400, "platform.invalid_query");
+            return Results.Ok(await context.RequestServices.GetRequiredService<GetOfficialCatalogCurationQueueHandler>()
                 .HandleAsync(new(context.Request.Query.TryGetValue("batchId", out var batch) ? BootstrapIdentifier(batch.ToString()) : null,
-                    Offset: Offset(context), Limit: 25), context.RequestAborted))))
+                    Status: queue == "approved" ? OfficialCurationStates.Approved : null,
+                    Offset: Offset(context), Limit: 25, ReadyForApproval: queue == "ready"), context.RequestAborted));
+        }))
             .WithName("medipos.platform.official.candidates");
         MapRead(group, "/candidates/{candidateId}", context => CatalogRead(context, [], async () =>
             Results.Ok(await context.RequestServices.GetRequiredService<GetOfficialCatalogCandidateHandler>()
@@ -78,6 +96,16 @@ public static partial class PlatformLicenseEndpoints
         group.MapPost("/rows/{rowId}/prepare", (HttpContext context, PrepareOfficialCatalogCandidateHandler handler) =>
             CatalogWrite<OfficialEmpty, OfficialCatalogCuration>(context, false, (_, token) => handler.HandleAsync(new(Id(context, "rowId")), token)))
             .WithName("medipos.platform.official.prepare");
+        group.MapPost("/rows/bulk-prepare", (HttpContext context, PrepareOfficialCatalogCandidateHandler handler) =>
+            CatalogWrite<OfficialPrepareRows, IReadOnlyList<OfficialBulkResult>>(context, false, (request, token) =>
+            {
+                ValidateSelection(request.RowIds);
+                // Preparation has a durable unique key on the staging row. The original page can be repeated explicitly.
+                return ExecuteBatchAsync(request.RowIds, async (id, cancellation) =>
+                {
+                    await handler.HandleAsync(new(id), cancellation);
+                }, token);
+            })).WithName("medipos.platform.official.bulk_prepare");
         group.MapPost("/candidates/{candidateId}/review", (HttpContext context, ReviewOfficialCatalogCandidateHandler handler) =>
             CatalogWrite<OfficialReview, OfficialCatalogCuration>(context, false, (request, token) => handler.HandleAsync(new(
                 Id(context, "candidateId"), request.ExpectedVersion, request.Action, request.Reason,
@@ -177,6 +205,7 @@ public static partial class PlatformLicenseEndpoints
 
     private sealed record OfficialEmpty;
     private sealed record OfficialPublish([property: JsonRequired] long ApprovedVersion);
+    private sealed record OfficialPrepareRows([property: JsonRequired] IReadOnlyList<Guid> RowIds);
     private sealed record OfficialBulkItem([property: JsonRequired] Guid CandidateId, [property: JsonRequired] long Version);
     private sealed record OfficialBulkDecision([property: JsonRequired] IReadOnlyList<OfficialBulkItem> Items, string? Reason);
     private sealed record OfficialBulkResult(Guid CandidateId, bool Confirmed, string? Code);
@@ -185,25 +214,36 @@ public static partial class PlatformLicenseEndpoints
     private static async Task<IReadOnlyList<OfficialBulkResult>> DecideBatchAsync(OfficialBulkDecision request,
         Func<OfficialBulkItem, CancellationToken, Task> decision, CancellationToken token)
     {
-        if (request.Items is not { Count: >= 1 and <= 25 } ||
-            request.Items.Any(item => item is null || item.CandidateId == Guid.Empty || item.Version < 1) ||
-            request.Items.Select(item => item.CandidateId).Distinct().Count() != request.Items.Count)
+        if (request.Items is not { Count: >= 1 and <= 25 } || request.Items.Any(item => item is null || item.Version < 1))
             throw new HttpBoundaryException(400, "official_catalog.bulk_selection_invalid");
+        var ids = request.Items.Select(item => item.CandidateId).ToArray();
+        ValidateSelection(ids);
+        var byId = request.Items.ToDictionary(item => item.CandidateId);
+        return await ExecuteBatchAsync(ids, (id, cancellation) => decision(byId[id], cancellation), token);
+    }
 
-        // Each entry uses the original transactional, versioned handler. A response
-        // failure can leave a committed prefix; callers reconcile the same candidates.
-        var results = new List<OfficialBulkResult>(request.Items.Count);
-        foreach (var item in request.Items)
+    private static void ValidateSelection(IReadOnlyList<Guid>? ids)
+    {
+        if (ids is not { Count: >= 1 and <= 25 } || ids.Contains(Guid.Empty) || ids.Distinct().Count() != ids.Count)
+            throw new HttpBoundaryException(400, "official_catalog.bulk_selection_invalid");
+    }
+
+    private static async Task<IReadOnlyList<OfficialBulkResult>> ExecuteBatchAsync(IReadOnlyList<Guid> ids,
+        Func<Guid, CancellationToken, Task> action, CancellationToken token)
+    {
+        // Each entry uses its existing transaction and recovery contract; failure can leave a committed prefix.
+        var results = new List<OfficialBulkResult>(ids.Count);
+        foreach (var id in ids)
         {
             token.ThrowIfCancellationRequested();
             try
             {
-                await decision(item, token);
-                results.Add(new(item.CandidateId, true, null));
+                await action(id, token);
+                results.Add(new(id, true, null));
             }
             catch (ApplicationErrorException error) when (error.Error.Category is ErrorCategory.Conflict or ErrorCategory.Validation or ErrorCategory.NotFound)
             {
-                results.Add(new(item.CandidateId, false, error.Error.Code));
+                results.Add(new(id, false, error.Error.Code));
                 // On an indeterminate result, report the committed prefix and stop.
                 if (error.Error.Code is "official_catalog.curation_persistence_failed" or "official_catalog.curation_failure_audit_unavailable")
                     break;

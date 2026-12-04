@@ -1,4 +1,16 @@
+## RUN-70 · Cierre UX y catálogo operativo
+
+- Base verificada: `6a87c5bf9d6f09009bea046eeae5ff1e1246818a`. Árbol limpio al iniciar. Se conservan RESET_DEV_VERIFIED, PF1 y los conteos RUN-69.
+- DEV PostgreSQL 18.4, 49 migraciones, cero boticas y referencias globales. TLS apagado, VerifyFull falla y falta el lector dedicado. El mismo clúster aloja LAB; el cambio de TLS global requiere autorización específica adicional.
+- Directorio: implementados un SmartSearch y ámbitos SQL previos a paginación. Siguiente: pruebas de permisos/alcance y reorganización del catálogo; publicación real pendiente de procedencia, reutilización y autoridades.
+- A PostgreSQL 18.4 aislado PASS con 32 boticas, un propietario fuera de la primera página, ámbito y vigencia antes del límite, escape literal y denegación al runtime aun con GUC de plataforma. DEV continúa con TLS apagado.
+- B/C: retirados filtros administrativos de página y acciones repetidas en Personal, Inventario y Productos. Medicamentos y Categorías separados, dialog, detección de capacidad, historial y excepciones consultadas antes de paginar.
+- D: colas por lote y preparación por páginas con la clave durable de cada fila; consulta de código DIGEMID exacto a través de una función opcional que solo devuelve IDs ya publicados. Carga, preparación y reconciliación conservan las decisiones versionadas. Piloto sintético diferencial PASS y conteos conciliados. La publicación real espera procedencia, reutilización y autoridades acreditadas.
+
+
 # Checkpoint RFA
+- E: 122 Vitest + 50 HTTP PASS, builds y lint PASS. 30 observaciones en Chromium con doble de transporte. Instalado candidato local, readiness 200 y 31 assets iguales por hash; PID 16140, `index-DmLKF7Xc.js`. Sesión/productos 401 anónimo y oficial 404 desactivado. Conteos posteriores de DEV intactos. [Evidencia y guía](VALIDATION.md#run-70--directorio-y-catálogo-operativo).
+- **RUN70_PARCIAL.** Próxima acción exacta: resolver alcance TLS del clúster compartido con el operador, acreditar el permiso de reutilización y las fechas oficiales de origen, y configurar las autoridades separadas. Sigue pendiente ligar el refresco a versiones oficiales ordenadas, certificar adopción y realizar aceptación autenticada. PF1 y RESET_DEV_VERIFIED preservados. Producción NO-GO.
 
 ## Ejecución activa
 

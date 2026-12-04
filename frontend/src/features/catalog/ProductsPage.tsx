@@ -17,7 +17,6 @@ import { PageHeader } from '../../shared/ui/PageHeader'
 import { SmartSearch, TextField } from '../../shared/ui/TextField'
 import { Drawer, Modal } from '../../shared/ui/Modal'
 import '../../shared/styles/operations.css'
-import { ActionMenu } from '../../shared/ui/ActionMenu'
 import { DataSection } from '../../shared/ui/DataSection'
 import { PageToolbar } from '../../shared/ui/PageToolbar'
 import { Badge } from '../../shared/ui/Badge'
@@ -161,8 +160,7 @@ function CatalogWorkspace() {
             <Button variant="quiet" aria-label="Lista" aria-pressed={viewMode === 'list'} onClick={() => setViewMode('list')}><List size={18} aria-hidden="true" /></Button>
             <Button variant="quiet" aria-label="Tarjetas" aria-pressed={viewMode === 'grid'} onClick={() => setViewMode('grid')}><LayoutGrid size={18} aria-hidden="true" /></Button>
           </div>
-          <Link className="button secondary catalog-import-direct" to={importLocation}>Importar Excel</Link>
-          <div className="catalog-import-menu"><ActionMenu label="Más"><Link className="button quiet" to={importLocation}>Importar Excel</Link></ActionMenu></div>
+          <Link className="button secondary" to={importLocation}>Importar Excel</Link>
           <Button disabled={write.locked} onClick={() => openCreate(null)}><Plus size={18} aria-hidden="true" />Nuevo producto</Button>
         </div>}
       </div>}
@@ -177,7 +175,7 @@ function CatalogWorkspace() {
           <SmartSearch onClear={() => setFilterInput({ ...filterInput, text: '' })} label="Buscar en mis productos" placeholder="Nombre, código, marca o ingrediente" maxLength={128} value={filterInput.text} onChange={event => setFilterInput({ ...filterInput, text: event.target.value })} />
           <label>Categoría<select value={filterInput.categoryId} onChange={event => setFilterInput({ ...filterInput, categoryId: event.target.value })}><option value="">Todas</option>{!categories.isError && categories.data?.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}</select></label>
           <label>Estado<select value={filterInput.status} onChange={event => setFilterInput({ ...filterInput, status: event.target.value as CatalogProductFilters['status'] })}><option value="all">Todos</option><option value="active">Activos</option><option value="inactive">Inactivos</option></select></label>
-          {filtered && <Button variant="quiet" onClick={clearFilters}>Limpiar filtros</Button>}
+          {(filters.categoryId || filters.status !== 'all') && <Button variant="quiet" onClick={clearFilters}>Restablecer filtros</Button>}
         </form>
       </PageToolbar>}
       footer={mode === 'global'

@@ -8,7 +8,7 @@ import type { HttpClient } from '../../shared/api/http'
 import { Button } from '../../shared/ui/Button'
 import { ConfirmDialog } from '../../shared/ui/ConfirmDialog'
 import { DateText } from '../../shared/ui/DateText'
-import { DataSection } from '../../shared/ui/DataSection'
+import { Modal } from '../../shared/ui/Modal'
 import { PageControls } from '../../shared/ui/PageControls'
 import { MetricGrid } from '../../shared/ui/MetricCard'
 import { SelectField, TextField } from '../../shared/ui/TextField'
@@ -20,16 +20,50 @@ import { OfficialCatalogReview } from './OfficialCatalogReview'
 const unavailable = (error: unknown) => error instanceof ApiError && [401, 403, 404].includes(error.status)
 const states: Record<string, string> = { pending_review: 'Pendiente de revisión', needs_correction: 'Requiere corrección',
   approved: 'Aprobado', rejected: 'Rechazado', published: 'Publicado', staged: 'Validado', processing: 'Procesando', failed: 'Fallido' }
-type Props = { http: HttpClient; identity: string; disabled: boolean
+type Props = { http: HttpClient; identity: string; admitted: boolean; disabled: boolean
   categories: readonly { id: string; name: string; isActive: boolean }[] }
 
 export function OfficialCatalogPanel(props: Props) {
+  const api = officialCatalogApi(props.http)
+  const key = ['official-catalog', props.identity]
+  const capability = useQuery({ queryKey: [...key, 'sources'], queryFn: ({ signal }) => api.scopes(signal),
+    enabled: props.admitted, retry: false, refetchOnWindowFocus: false })
+  const access = props.admitted && capability.isSuccess ? capability.data : undefined
+  const publications = useQuery({ queryKey: [...key, 'publications'], queryFn: ({ signal }) => api.publications(signal),
+    enabled: Boolean(access), retry: false, refetchOnWindowFocus: false })
   const [open, setOpen] = useState(false)
-  return open ? <OfficialCatalogWorkspace {...props} /> :
-    <Button variant="secondary" disabled={props.disabled} onClick={() => setOpen(true)}>Actualizar catálogo DIGEMID</Button>
+  const [opened, setOpened] = useState(false)
+  const [history, setHistory] = useState(false)
+  const latest = publications.isSuccess ? publications.data[0] : undefined
+  const title = access?.canImport ? latest ? 'Actualizar catálogo' : 'Importar catálogo' : 'Revisión y publicación'
+  if (!props.admitted) return null
+  if (!access) {
+    if (capability.error instanceof ApiError && capability.error.status === 404)
+      return <Notice>La importación oficial está desactivada en el servidor.</Notice>
+    if (capability.isError) return <ApiErrorState error={capability.error} title="No pudimos verificar los permisos del catálogo" retry={() => void capability.refetch()} />
+    return null
+  }
+  return <>
+    {publications.isError && <ApiErrorState error={publications.error} title="No pudimos consultar las publicaciones" retry={() => void publications.refetch()} />}
+    {latest && <Button variant="quiet" onClick={() => setHistory(true)}>Versiones publicadas</Button>}
+    {publications.isSuccess && access.inputs.length > 0 && (access.canImport || access.canReview || access.canPublish) &&
+      <Button variant="secondary" disabled={props.disabled} onClick={() => { setOpened(true); setOpen(true) }}>{title}</Button>}
+    {opened && <OfficialCatalogWorkspace {...props} access={access} open={open} title={title} close={() => setOpen(false)} />}
+    <Modal open={history} title="Versiones publicadas" onClose={() => setHistory(false)}>
+      <ul>{publications.data?.map(version => <li key={version.sourceCode + '/' + version.sourceVersion}>
+        {version.sourceCode} · {version.sourceVersion} · <DateText value={version.publishedAtUtc} />
+      </li>)}</ul>
+    </Modal>
+  </>
 }
 
 type PendingDecision = { id: string; version: number }
+function readPendingDecision(key: string): PendingDecision | null {
+  try {
+    const raw = JSON.parse(sessionStorage.getItem(key) ?? 'null') as PendingDecision | null
+    return raw ? { id: uuid(raw.id), version: uint(raw.version) } : null
+  } catch { return null }
+}
 
 function readBulkIntent(key: string): OfficialBatchIntent | null {
   try {
@@ -39,12 +73,14 @@ function readBulkIntent(key: string): OfficialBatchIntent | null {
   } catch { return null }
 }
 
-function OfficialCatalogWorkspace({ http, identity, categories, disabled }: Props) {
+function OfficialCatalogWorkspace({ http, identity, categories, disabled, access, open, title, close }: Props & {
+  access: Awaited<ReturnType<ReturnType<typeof officialCatalogApi>['scopes']>>
+  open: boolean; title: string; close: () => void
+}) {
   const api = officialCatalogApi(http)
   const client = useQueryClient()
   const key = ['official-catalog', identity]
-  const capability = useQuery({ queryKey: [...key, 'sources'], queryFn: ({ signal }) => api.scopes(signal), retry: false })
-  const access = capability.isSuccess && !disabled ? capability.data : undefined
+  const [pane, setPane] = useState<'review' | 'rows' | 'exceptions'>('review')
   const [choice, setChoice] = useState(0)
   const [file, setFile] = useState<File | null>(null)
   const [baseline, setBaseline] = useState('')
@@ -52,7 +88,10 @@ function OfficialCatalogWorkspace({ http, identity, categories, disabled }: Prop
   const [batchId, setBatchId] = useState('')
   const [rowOffset, setRowOffset] = useState(0)
   const [queueOffset, setQueueOffset] = useState(0)
-  const [selectedId, setSelectedId] = useState('')
+  const [queueMode, setQueueMode] = useState<'ready' | 'approved' | ''>(access.canReview ? 'ready' : 'approved')
+  const decisionKey = 'medipos:official-decision:' + identity
+  const [pending, setPending] = useState(() => readPendingDecision(decisionKey))
+  const [selectedId, setSelectedId] = useState(pending?.id ?? '')
   const bulkKey = 'medipos:official-bulk:' + identity
   const [bulkIntent, setBulkIntent] = useState(() => readBulkIntent(bulkKey))
   const [verifiedBulk, setVerifiedBulk] = useState<{ confirmed: number; unchanged: number } | null>(null)
@@ -60,31 +99,39 @@ function OfficialCatalogWorkspace({ http, identity, categories, disabled }: Prop
   const [bulkReason, setBulkReason] = useState('')
   const [confirming, setConfirming] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [pending, setPending] = useState<PendingDecision | null>(null)
   const [error, setError] = useState<unknown>(null)
   const [notice, setNotice] = useState('')
   const controller = useRef<AbortController | null>(null)
   useEffect(() => () => controller.current?.abort(), [])
 
-  const rows = useQuery({ queryKey: [...key, 'batch', batchId, rowOffset],
-    queryFn: ({ signal }) => api.rows(batchId, rowOffset, signal), enabled: Boolean(batchId && access), retry: false })
-  const queue = useQuery({ queryKey: [...key, 'candidates', queueOffset],
-    queryFn: ({ signal }) => api.candidates(queueOffset, signal), enabled: Boolean(access && (access.canReview || access.canPublish)), retry: false })
+  const rows = useQuery({ queryKey: [...key, 'batch', batchId, rowOffset, pane === 'exceptions'],
+    queryFn: ({ signal }) => api.rows(batchId, rowOffset, pane === 'exceptions', signal), enabled: Boolean(open && batchId), retry: false })
+  const queue = useQuery({ queryKey: [...key, 'candidates', batchId, queueMode, queueOffset],
+    queryFn: ({ signal }) => api.candidates(batchId, queueOffset, queueMode, signal), enabled: Boolean(open && batchId && (access.canReview || access.canPublish)), retry: false })
   const detail = useQuery({ queryKey: [...key, 'candidate', selectedId],
-    queryFn: ({ signal }) => api.candidate(selectedId, signal), enabled: Boolean(selectedId && access && (access.canReview || access.canPublish)), retry: false })
-  const readDenied = [error, queue.error, rows.error, capability.error, detail.error].some(unavailable)
+    queryFn: ({ signal }) => api.candidate(selectedId, signal), enabled: Boolean(open && selectedId && (access.canReview || access.canPublish)), retry: false })
+  const readDenied = [error, queue.error, rows.error, detail.error].some(unavailable)
   const observedBatch = rows.isSuccess ? rows.data : undefined
   const selected = detail.isSuccess ? detail.data.curation : undefined
   const selectedInput = access?.inputs[choice]
   const canCompare = Boolean(selectedInput && observedBatch?.batch.status === 'staged' &&
     observedBatch.batch.sourceCode === selectedInput.source.code && observedBatch.batch.sourceVersion === selectedInput.version)
   const comparison = useQuery({ queryKey: [...key, 'compare', selectedInput?.source.code, selectedInput?.version, baseline],
-    enabled: canCompare && !readDenied, queryFn: ({ signal }) => api.compare(selectedInput!, baseline, signal), retry: false, refetchOnWindowFocus: false })
+    enabled: open && canCompare && !readDenied, queryFn: ({ signal }) => api.compare(selectedInput!, baseline, signal), retry: false, refetchOnWindowFocus: false })
   const denied = readDenied || comparison.error instanceof ApiError && [401, 403].includes(comparison.error.status)
   const locked = busy || disabled || denied || !access || Boolean(pending || bulkIntent)
 
+  function clearDecision() {
+    sessionStorage.removeItem(decisionKey)
+    setPending(null)
+  }
+
   async function run(action: (signal: AbortSignal) => Promise<string | void>, original?: PendingDecision, kind?: 'stage' | 'bulk') {
     if (locked || controller.current) return
+    if (original) {
+      try { sessionStorage.setItem(decisionKey, JSON.stringify({ id: original.id, version: original.version })) }
+      catch { setNotice('El navegador no pudo conservar la revisión. No se envió la decisión.'); return }
+    }
     const abort = new AbortController()
     controller.current = abort
     setBusy(true)
@@ -93,7 +140,12 @@ function OfficialCatalogWorkspace({ http, identity, categories, disabled }: Prop
     try {
       const message = await action(abort.signal)
       if (abort.signal.aborted) return
+      if (original) clearDecision()
       await client.invalidateQueries({ queryKey: [...key, 'candidates'] })
+      if (kind === 'bulk' || original) {
+        void client.invalidateQueries({ queryKey: [...key, 'publications'] })
+        void client.invalidateQueries({ queryKey: ['platform', identity, 'global-products'] })
+      }
       if (original) await client.invalidateQueries({ queryKey: [...key, 'candidate', original.id] })
       setNotice(message ?? 'El servidor confirmó la operación.')
     } catch (failure) {
@@ -101,9 +153,13 @@ function OfficialCatalogWorkspace({ http, identity, categories, disabled }: Prop
         setError(failure)
         if (failure instanceof ApiError && failure.outcomeUnknown) {
           if (kind === 'stage') setStagePending(true)
-          setPending(original ?? null)
+          if (original) setPending({ id: original.id, version: original.version })
           setNotice(original ? 'Consulta el candidato original antes de registrar otra decisión.'
             : kind === 'stage' ? 'Consulta el estado de esta versión para recuperar la carga original.' : kind === 'bulk' ? 'Consulta la selección original antes de continuar.' : 'Consulta de nuevo la fila original.')
+        } else if (original && failure instanceof ApiError) {
+          clearDecision()
+        } else if (original) {
+          setPending({ id: original.id, version: original.version })
         }
         if (failure instanceof ApiError && failure.status === 409 && original)
           await client.invalidateQueries({ queryKey: [...key, 'candidate', original.id] })
@@ -122,7 +178,7 @@ function OfficialCatalogWorkspace({ http, identity, categories, disabled }: Prop
     try {
       const result = await api.importBySource(selectedInput, abort.signal)
       if (abort.signal.aborted) return
-      setBatchId(result.id); setRowOffset(0)
+      setBatchId(result.id); setRowOffset(0); setQueueOffset(0)
       await client.invalidateQueries({ queryKey: [...key, 'batch', result.id] })
       setStagePending(result.status === 'processing')
       setNotice(result.status === 'processing' ? 'La versión sigue en proceso. Puedes volver a consultar su estado.'
@@ -143,6 +199,9 @@ function OfficialCatalogWorkspace({ http, identity, categories, disabled }: Prop
   const readyToApprove = visible.filter(item => item.status === 'pending_review' && item.errors.length === 0 &&
     item.duplicateEvidence.length === 0 && item.proposal.identityVerified &&
     (item.proposal.productType !== 'medicine' || item.proposal.clinicalDataVerified))
+  const readyToPrepare = pane === 'rows' && !rows.isFetching && observedBatch?.batch.status === 'staged'
+    ? observedBatch.rows.filter(row => row.validationStatus === 'valid' && row.duplicateSignals.length === 0)
+    : []
   const readyToPublish = visible.filter(item => item.status === 'approved' && item.approvedVersion !== null)
 
   function showBatch(mode: OfficialBatchIntent['mode']) {
@@ -202,10 +261,9 @@ function OfficialCatalogWorkspace({ http, identity, categories, disabled }: Prop
     }
   }
 
-  return <DataSection tabs={<h2>Actualización del catálogo oficial</h2>}>
-    {capability.isPending && <p role="status">Verificando fuentes y permisos…</p>}
-    {denied && <Notice tone="warning">El catálogo oficial requiere activación y autorización específica de plataforma.</Notice>}
-    {capability.isError && !denied && <ApiErrorState error={capability.error} retry={() => void capability.refetch()} />}
+  return <Modal open={open} title={title} onClose={close} onRecoveryClose={close} wide busy={busy}
+    recovery={Boolean(pending || bulkIntent || stagePending)}>
+    {denied && <Notice tone="warning">La consulta requiere autorización específica para el catálogo oficial.</Notice>}
     {error != null && !denied && <ApiErrorState error={error} />}
     {notice && <p role="status">{notice}</p>}
     {access && !denied && <>
@@ -213,7 +271,7 @@ function OfficialCatalogWorkspace({ http, identity, categories, disabled }: Prop
       {access.inputs.length > 0 && <form className="operation-body" onSubmit={event => {
         event.preventDefault()
         if (!selectedInput || !file || stagePending) return
-        void run(async signal => { const result = await api.stage(selectedInput, file, signal); signal.throwIfAborted(); setBatchId(result.id); setRowOffset(0); setStagePending(result.status === 'processing') }, undefined, 'stage')
+        void run(async signal => { const result = await api.stage(selectedInput, file, signal); signal.throwIfAborted(); setBatchId(result.id); setRowOffset(0); setQueueOffset(0); setStagePending(result.status === 'processing') }, undefined, 'stage')
       }}>
         <label>Fuente y versión aprobadas<select value={choice} disabled={locked || stagePending} onChange={event => { setChoice(Number(event.target.value)); setFile(null); setBatchId(''); setBaseline('') }}>
           {access.inputs.map((input, index) => <option key={input.source.code + '/' + input.version} value={index}>{input.source.institution} · {input.version}</option>)}
@@ -245,7 +303,24 @@ function OfficialCatalogWorkspace({ http, identity, categories, disabled }: Prop
             ['Filas iguales', comparison.data.unchanged], ['Excepciones de validación', comparison.data.exceptions],
           ] as const).map(([label, value]) => [label, String(value)])} />}
         </>}
-        <DataTable label="Filas oficiales"><thead><tr>
+        <div className="operation-actions">
+          {pane !== 'rows' && <Button variant="quiet" disabled={locked} onClick={() => { setRowOffset(0); setPane('rows') }}>Ver filas</Button>}
+          {pane !== 'exceptions' && <Button variant="quiet" disabled={locked} onClick={() => { setRowOffset(0); setPane('exceptions') }}>Revisar excepciones</Button>}
+          {pane !== 'review' && <Button variant="quiet" disabled={locked} onClick={() => { setRowOffset(0); setPane('review') }}>Volver al resumen</Button>}
+        </div>
+        {access.canReview && readyToPrepare.length > 0 && <Button variant="secondary" disabled={locked} onClick={() => {
+          const rowIds = readyToPrepare.map(row => row.id)
+          void run(async signal => {
+            const results = await api.prepareRows(rowIds, signal)
+            signal.throwIfAborted()
+            if (results.length !== rowIds.length || results.some((result, index) => result.candidateId !== rowIds[index] ||
+              result.code === 'official_catalog.curation_persistence_failed' || result.code === 'official_catalog.curation_failure_audit_unavailable'))
+              return 'Preparación incompleta. Consulta candidatos o vuelve a preparar estas mismas filas.'
+            const confirmed = results.filter(result => result.confirmed).length
+            return 'Filas preparadas: ' + confirmed + ' de ' + rowIds.length + '.'
+          })
+        }}>Preparar {readyToPrepare.length} filas válidas</Button>}
+        {pane !== 'review' && <><DataTable label={pane === 'exceptions' ? 'Excepciones de validación' : 'Filas oficiales'}><thead><tr>
           <th scope="col">Fila original</th><th scope="col">Validación</th><th scope="col">Curación</th>
         </tr></thead><tbody>{observedBatch.rows.map(row => <tr key={row.id}>
           <td>{row.rawFields ?? row.rowNumber} · {row.originalName} {row.originalRegistration}</td>
@@ -253,10 +328,16 @@ function OfficialCatalogWorkspace({ http, identity, categories, disabled }: Prop
           <td>{access.canReview && observedBatch.batch.status === 'staged' && <Button variant="secondary" disabled={locked}
             onClick={() => void run(async signal => { const saved = await api.prepare(row.id, signal); signal.throwIfAborted(); setQueueOffset(0); setSelectedId(saved.id) })}>Preparar revisión</Button>}</td>
         </tr>)}</tbody></DataTable>
-        <PageControls size={25} offset={rowOffset} count={observedBatch.hasMore ? 25 : 0} busy={locked || rows.isFetching} change={setRowOffset} />
+        <PageControls size={25} offset={rowOffset} count={observedBatch.hasMore ? 25 : 0} busy={locked || rows.isFetching} change={setRowOffset} /></>}
       </section>}
       {(access.canReview || access.canPublish) && <section className="operation-body" aria-label="Candidatos oficiales">
         <h3>Candidatos oficiales</h3>
+        {observedBatch?.batch.status === 'staged' && <SelectField label="Cola de revisión" value={queueMode} disabled={locked}
+          onChange={event => { setQueueMode(event.target.value as typeof queueMode); setQueueOffset(0); setSelectedId(''); setConfirming(false) }}>
+          {access.canReview && <option value="ready">Listos para aprobar</option>}
+          <option value="approved">Aprobados para publicar</option>
+          <option value="">Todas las revisiones</option>
+        </SelectField>}
         {bulkIntent && <Notice tone="warning">Hay una selección pendiente de conciliar.
           <Button variant="secondary" disabled={busy} onClick={() => void consultBulk()}>Consultar las revisiones originales</Button>
           {verifiedBulk && <>
@@ -282,7 +363,7 @@ function OfficialCatalogWorkspace({ http, identity, categories, disabled }: Prop
             setNotice('El candidato conserva la versión anterior. La decisión sigue pendiente de verificar.')
             return
           }
-          setPending(null)
+          clearDecision()
           setError(null)
           setNotice('Consulta el historial de la versión actual antes de continuar.')
         })}>Consultar candidato original</Button>}
@@ -320,5 +401,5 @@ function OfficialCatalogWorkspace({ http, identity, categories, disabled }: Prop
         </div>}
       </section>}
     </>}
-  </DataSection>
+  </Modal>
 }

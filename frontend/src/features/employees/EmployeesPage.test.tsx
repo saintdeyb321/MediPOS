@@ -248,7 +248,7 @@ it('distinguishes a filtered page and offers to clear the filter without writing
   await screen.findByRole('button', { name: 'Ver Trabajador unitario' })
   fireEvent.change(screen.getByRole('searchbox', { name: 'Filtrar nombres de esta página' }), { target: { value: ' ausente ' } })
   expect(screen.getByText('No hay coincidencias en esta página.')).toBeVisible()
-  fireEvent.click(screen.getByRole('button', { name: 'Limpiar filtro' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Limpiar búsqueda' }))
   expect(screen.getByRole('button', { name: 'Ver Trabajador unitario' })).toBeVisible()
   expect(fake.writes()).toHaveLength(0)
 })

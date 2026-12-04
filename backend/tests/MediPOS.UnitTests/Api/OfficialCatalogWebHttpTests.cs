@@ -62,6 +62,14 @@ public sealed class OfficialCatalogWebHttpTests
                 new { items = new[] { new { candidateId = Guid.NewGuid(), version = 1 } } }, await host.Csrf());
             Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
         }
+        using var prepareDenied = await Send(host, "POST", "/platform/official-catalog/rows/bulk-prepare",
+            new { rowIds = new[] { Guid.NewGuid() } }, await host.Csrf());
+        Assert.Equal(HttpStatusCode.Forbidden, prepareDenied.StatusCode);
+        if (!scoped)
+        {
+            using var historyDenied = await Send(host, "GET", "/platform/official-catalog/publications");
+            Assert.Equal(HttpStatusCode.Forbidden, historyDenied.StatusCode);
+        }
         using var unapprovedReceipt = await Send(host, "GET", "/platform/official-catalog/imports/by-source?source=synthetic&version=unapproved");
         Assert.Equal(HttpStatusCode.Forbidden, unapprovedReceipt.StatusCode);
     }
