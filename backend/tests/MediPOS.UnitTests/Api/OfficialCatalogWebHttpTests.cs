@@ -22,6 +22,26 @@ public sealed class OfficialCatalogWebHttpTests
     }
 
     [Theory]
+    [InlineData(1_137_511, 403, "official_catalog.source_checksum_unapproved")]
+    [InlineData(16_777_217, 413, "platform.body_too_large")]
+    public async Task ApprovedWorkbookRouteUsesItsBoundedFileLimit(int bytes, int status, string code)
+    {
+        var state = SeedBranch();
+        await using var host = await Host(state, platform: true, extraConfiguration: config =>
+        {
+            SetCatalog(config, state.User.Id);
+            config["OfficialCatalogWeb:ApprovedInputs:0:OriginalWorkbookSha256"] = new string('1', 64);
+        });
+        await PlatformLicenseHttpTests.Login(host);
+        using var request = Request("POST", "/platform/official-catalog/imports?source=synthetic&version=v1&file=fixture.xlsx", csrf: await host.Csrf());
+        request.Headers.ExpectContinue = true;
+        request.Content = new ByteArrayContent(new byte[bytes]);
+        request.Content.Headers.ContentType = new("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+        using var response = await host.Client.SendAsync(request, TestContext.Current.CancellationToken);
+        await Problem(response, status, code);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task PlatformAdmissionAndSeparateScopeProtectOfficialCatalog(bool scoped)

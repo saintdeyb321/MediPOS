@@ -1,5 +1,7 @@
 # B-02 · Piloto aislado de MediPOS
 
+RUN-77 añade el modo focal `foundations`: alta/admisión, estructura/personal y adopción de referencia/presentaciones/recuperación. Usa el mismo `BrowserHost` y fixture. En Windows puede indicarse `MEDIPOS_E2E_POSTGRES_BIN=C:/Program Files/PostgreSQL/18/bin` para usar los binarios PostgreSQL 18 ya instalados y Chrome instalado, sin Docker ni descargas. El adaptador crea su propio clúster temporal, credenciales aleatorias, base `medipos_e2e_*` y puerto alto solo loopback; nunca acepta un destino externo. Los demás modos conservan Testcontainers por defecto. Fijar `MEDIPOS_E2E_BUILD` y `MEDIPOS_E2E_SHA` como en el piloto; opcionalmente `MEDIPOS_E2E_EVIDENCE` señala una carpeta local para capturas/trazas de fallos sintéticos. El resumen B-02 de los seis modos de certificación no se sustituye por este focal.
+
 Proyecto opt-in fuera de la solución principal. xUnit y Testcontainers reutilizan el fixture PostgreSQL y el seed de estructura de Integración. Playwright .NET 1.64.1 (MIT, NuGet con lockfile) automatiza Chromium y comparte las cookies del contexto con las consultas directas. El código HTTP y comercial es el de MediPOS. La sesión de identidad sintética existe exclusivamente en este ejecutable de pruebas. Usa cookie, keyring, HTTPS y antiforgery reales. [Paquete y licencia](https://www.nuget.org/packages/Microsoft.Playwright/1.64.1)
 
 ## Ejecución del operador

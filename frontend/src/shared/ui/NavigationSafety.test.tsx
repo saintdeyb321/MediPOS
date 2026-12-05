@@ -60,6 +60,26 @@ it('preserves the original pending address through navigation and a reload on th
   const recovery = await screen.findByRole('link', { name: 'Volver a la operación original sin reenviar' }); expect(recovery).toHaveAttribute('href', purchase + search)
   view.unmount(); mount(); expect(await screen.findByRole('link', { name: 'Volver a la operación original sin reenviar' })).toHaveAttribute('href', purchase + search)
 })
+it('finishes navigation after logout revokes the identity without asking to continue', async () => {
+  let revoke = () => {}
+  function Shell() {
+    const [identity, setIdentity] = React.useState<string | undefined>('synthetic-admin')
+    revoke = () => setIdentity(undefined)
+    return <NavigationSafety identity={identity}><Content /></NavigationSafety>
+  }
+  function Content() {
+    const location = useLocation()
+    useNavigationProtection({ busy: location.pathname === '/plataforma' })
+    return <><Link to="/">Salir</Link><output data-testid="logout-path">{location.pathname}</output></>
+  }
+  const router = createMemoryRouter([{ path: '*', element: <Shell /> }], { initialEntries: ['/plataforma'] })
+  render(<RouterProvider router={router} />)
+  fireEvent.click(screen.getByRole('link', { name: 'Salir' }))
+  expect(await screen.findByRole('dialog')).toBeInTheDocument()
+  act(() => revoke())
+  await waitFor(() => expect(screen.getByTestId('logout-path')).toHaveTextContent(/^\/$/))
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+})
 it('removes the pointer only when the original module clears its marker with replace', async () => {
   mount('?receiptPending=lines'); fireEvent.click(screen.getByText('Conciliar sin escritura'))
   await waitFor(() => expect(JSON.parse(sessionStorage.getItem('medipos-operation-addresses-v1/synthetic-owner')!)).toEqual([]))

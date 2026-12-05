@@ -78,6 +78,7 @@ Initial Owner onboarding by email (SA1–SA2): the independently approved platfo
 - **FR-CAT-003 P0** Name/internal code/category/brand-lab/optional barcode/state.
 - **FR-CAT-004 P0** Medicine composition, normalized strength, dosage form and sanitary registration when available.
 - **FR-CAT-005 P0** Retail and wholesale price.
+- Reference adoption in the current UI assigns an internal SKU on the server, unique within the tenant, and copies published pharmaceutical metadata/category. A documented private barcode is optional; retail/wholesale prices remain private. Automatic-SKU HTTP requests require an idempotency key and branch context, and reuse the existing actor/membership-bound transactional receipt for recovery. Legacy clients may continue supplying an internal code. Adoption and presentation configuration never create stock or acquisition cost.
 - **FR-CAT-006 P0** Product units/packages with exact conversion to base unit.
 - **FR-CAT-007 P0** Tenant-local product when absent from global catalog.
 - **FR-CAT-008 P1** Curated candidates for global catalog.

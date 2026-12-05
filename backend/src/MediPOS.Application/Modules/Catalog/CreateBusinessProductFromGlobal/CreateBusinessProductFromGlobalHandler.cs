@@ -8,12 +8,13 @@ using MediPOS.Domain.Modules.Catalog;
 namespace MediPOS.Application.Modules.Catalog.CreateBusinessProductFromGlobal;
 
 // TenantId and ActorId come from authenticated server context; internal commands grant no authorization themselves.
-public sealed record CreateBusinessProductFromGlobalCommand(Guid TenantId, Guid GlobalProductId, string InternalCode,
-    decimal RetailPrice, decimal? WholesalePrice, Guid ActorId, bool IsActive = true);
+public sealed record CreateBusinessProductFromGlobalCommand(Guid TenantId, Guid GlobalProductId, string? InternalCode,
+    decimal RetailPrice, decimal? WholesalePrice, Guid ActorId, bool IsActive = true, string? Barcode = null);
 
 public sealed class CreateBusinessProductFromGlobalHandler(
     IGlobalCatalogStore globalStore, IBusinessProductStore store, ITenantLicenseProvisioning provisioning, TimeProvider timeProvider, ITenantOperationAuthorizer authorization)
 {
+    public const string ReceiptKind = "product-adoption-v1";
     public async Task<BusinessProductDetails> HandleAsync(CreateBusinessProductFromGlobalCommand command, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
@@ -38,8 +39,9 @@ public sealed class CreateBusinessProductFromGlobalHandler(
         BusinessProduct product;
         try
         {
-            product = BusinessProduct.FromGlobal(command.TenantId, global, command.InternalCode,
-            command.RetailPrice, command.WholesalePrice, now, command.IsActive);
+            var code = command.InternalCode ?? "MP-" + Guid.CreateVersion7().ToString("N");
+            product = BusinessProduct.FromGlobal(command.TenantId, global, code,
+            command.RetailPrice, command.WholesalePrice, now, command.IsActive, command.Barcode);
         }
         catch (ArgumentException) { throw new ApplicationErrorException(ApplicationErrors.InvalidRequest); }
         if (await store.InternalCodeExistsAsync(command.TenantId, product.InternalCode, cancellationToken).ConfigureAwait(false))

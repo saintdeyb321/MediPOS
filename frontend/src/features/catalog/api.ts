@@ -4,6 +4,8 @@ import type { BranchScope } from '../../shared/api/contracts'
 import type { JsonNumber } from '../../shared/api/exactJson'
 import { optionalPresentationPrice } from '../../shared/api/presentationPricing'
 import type { PresentationPrice, PresentationPrices } from '../../shared/api/presentationPricing'
+import { recoverOperation } from '../../shared/api/operations'
+import type { OperationIntention } from '../../shared/api/operations'
 
 // Backend: SearchProducts/IProductSearchStore.cs, ReplaceProductUnits/ProductUnitDetails.
 export interface ProductUnit { id: string; name: string; conversionToBase: JsonNumber; isBaseUnit: boolean; isActive: boolean; presentationPrice?: PresentationPrice }
@@ -32,7 +34,7 @@ export interface BusinessProduct extends GlobalProduct { tenantId: string; globa
 export interface ProductDetail { product: BusinessProduct; units: ProductUnit[]; revision: string }
 export interface PricesInput { retailPrice: JsonNumber; wholesalePrice: JsonNumber | null }
 export interface LocalProductInput extends PricesInput { internalCode: string; productType: 'medicine' | 'retail'; name: string; categoryId: string; brandOrLaboratory: string; barcode: string | null; medicine: MedicineInput | null; isActive: boolean }
-export interface FromGlobalInput extends PricesInput { globalProductId: string; internalCode: string; isActive: boolean }
+export interface FromGlobalInput extends PricesInput { globalProductId: string; internalCode: string | null; isActive: boolean; barcode?: string | null }
 export type UnitInput = Omit<ProductUnit, 'id' | 'presentationPrice'>
 export interface UnitConfiguration { version: number; units: ProductUnit[]; presentationPricingEnabled?: boolean }
 export interface UnitPriceChange { unitId: string; prices: PresentationPrices }
@@ -68,8 +70,8 @@ function scopedProduct(data: unknown, scope: BranchScope, id?: string) {
 }
 export function catalogApi(http: HttpClient) {
   const root = (scope: BranchScope) => `/api/tenants/${uuid(scope.tenantId)}`
-  async function write(scope: BranchScope, path: string, body: unknown, method: 'POST' | 'PUT', signal?: AbortSignal, id?: string) {
-    const data = await http.request(root(scope) + path, { method, body, signal, exactNumbers: true })
+  async function write(scope: BranchScope, path: string, body: unknown, method: 'POST' | 'PUT', signal?: AbortSignal, id?: string, intention?: OperationIntention) {
+    const data = await http.request(root(scope) + path, { method, body, signal, exactNumbers: true, intention })
     try { return scopedProduct(data, scope, id) } catch { throw new ApiError(0, 'client.outcome_unknown', undefined, true) }
   }
   return {
@@ -101,7 +103,11 @@ export function catalogApi(http: HttpClient) {
       scopedProduct(result.product, scope, id); return result
     },
     create: (scope: BranchScope, input: LocalProductInput, signal?: AbortSignal) => write(scope, '/products/local', input, 'POST', signal),
-    fromGlobal: (scope: BranchScope, input: FromGlobalInput, signal?: AbortSignal) => write(scope, '/products/from-global', input, 'POST', signal),
+    fromGlobal: (scope: BranchScope, input: FromGlobalInput, signal?: AbortSignal, requestId?: string) =>
+      write(scope, '/products/from-global', input, 'POST', signal, undefined, requestId ? { id: uuid(requestId), branchId: scope.branchId } : undefined),
+    async creationReceipt(scope: BranchScope, requestId: string, signal?: AbortSignal) {
+      return scopedProduct(await recoverOperation(http, scope, requestId, 'product-adoption-v1', signal), scope)
+    },
     correctLocal: (scope: BranchScope, id: string, input: { expectedRevision: string; name: string; categoryId: string; brandOrLaboratory: string; barcode: string | null; medicine: MedicineInput | null }, signal?: AbortSignal) => write(scope, `/products/${uuid(id)}/local-data`, input, 'PUT', signal, id),
     prices: (scope: BranchScope, id: string, input: PricesInput, signal?: AbortSignal) => write(scope, `/products/${uuid(id)}/prices`, input, 'PUT', signal, id),
     status: (scope: BranchScope, id: string, isActive: boolean, signal?: AbortSignal) => write(scope, `/products/${uuid(id)}/status`, { isActive }, 'PUT', signal, id),

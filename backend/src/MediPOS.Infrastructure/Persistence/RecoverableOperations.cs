@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using MediPOS.Application.Errors;
 using MediPOS.Application.Modules.Cash.DispatchCashTransfer;
+using MediPOS.Application.Modules.Catalog.CreateBusinessProductFromGlobal;
 using MediPOS.Application.Modules.IdentityAccess.Authentication;
 using MediPOS.Application.Modules.IdentityAccess.OperationalAccess;
 using MediPOS.Application.Modules.Inventory;
@@ -22,7 +23,7 @@ internal sealed class RecoverableOperations(MediPosDbContext db, ITenantOperatio
 
     private static TenantOperation Policy(string kind) => kind switch
     {
-        "supplier" or "minimum" or "product-import" or InventoryOpeningHandler.ReceiptKind or TenantStructureExport.ReceiptKind or TenantCommercialExport.ReceiptKind => TenantOperation.Administration,
+        "supplier" or "minimum" or "product-import" or CreateBusinessProductFromGlobalHandler.ReceiptKind or InventoryOpeningHandler.ReceiptKind or TenantStructureExport.ReceiptKind or TenantCommercialExport.ReceiptKind => TenantOperation.Administration,
         TenantExportParts.ReceiptKind => TenantOperation.ExportParts,
         "adjustment" => TenantOperation.Inventory,
         "sale-draft" or "transfer-request" or DirectCheckoutHandler.ReceiptKind => TenantOperation.ProductSearch,
@@ -59,7 +60,7 @@ internal sealed class RecoverableOperations(MediPosDbContext db, ITenantOperatio
         await db.Database.OpenConnectionAsync(token);
         var branchLock = LockId($"{tenantId:D}/{branchId:D}/{access.UserId:D}/{requestId:D}");
         var cashDispatch = kind == DispatchCashTransferHandler.ReceiptKind;
-        var bindToFirstBranch = cashDispatch || kind is "transfer-request" or DirectPurchaseHandler.ReceiptKind or DirectCheckoutHandler.ReceiptKind or InventoryOpeningHandler.ReceiptKind or TenantStructureExport.ReceiptKind or TenantCommercialExport.ReceiptKind or TenantExportParts.ReceiptKind;
+        var bindToFirstBranch = cashDispatch || kind is "transfer-request" or CreateBusinessProductFromGlobalHandler.ReceiptKind or DirectPurchaseHandler.ReceiptKind or DirectCheckoutHandler.ReceiptKind or InventoryOpeningHandler.ReceiptKind or TenantStructureExport.ReceiptKind or TenantCommercialExport.ReceiptKind or TenantExportParts.ReceiptKind;
         // A transfer intention binds to its first branch, even when its actor is authorized elsewhere.
         long[] lockIds = bindToFirstBranch ? [LockId($"{kind}/{tenantId:D}/{access.UserId:D}/{requestId:D}"), branchLock] : [branchLock];
         var acquired = 0;

@@ -9,6 +9,7 @@ import { globalCatalogPublished } from '../../shared/api/globalCatalogFreshness'
 import { Button } from '../../shared/ui/Button'
 import { ConfirmDialog } from '../../shared/ui/ConfirmDialog'
 import { DateText } from '../../shared/ui/DateText'
+import { HelpPopover } from '../../shared/ui/HelpPopover'
 import { Modal } from '../../shared/ui/Modal'
 import { PageControls } from '../../shared/ui/PageControls'
 import { MetricGrid } from '../../shared/ui/MetricCard'
@@ -92,7 +93,7 @@ function OfficialCatalogWorkspace({ http, identity, categories, disabled, access
   const [file, setFile] = useState<File | null>(null)
   const [baseline, setBaseline] = useState('')
   const [stagePending, setStagePending] = useState(false)
-  const [batchId, setBatchId] = useState('')
+  const [readBatchId, setBatchId] = useState('')
   const [rowOffset, setRowOffset] = useState(0)
   const [queueOffset, setQueueOffset] = useState(0)
   const [queueMode, setQueueMode] = useState<'ready' | 'approved' | ''>(access.canReview ? 'ready' : 'approved')
@@ -111,9 +112,22 @@ function OfficialCatalogWorkspace({ http, identity, categories, disabled, access
   const [publishedNames, setPublishedNames] = useState<string[]>([])
   const [confirmReference, setConfirmReference] = useState(false)
   const [referenceProgress, setReferenceProgress] = useState('')
+  const [referenceComplete, setReferenceComplete] = useState(false)
   const controller = useRef<AbortController | null>(null)
   useEffect(() => () => controller.current?.abort(), [])
 
+  const selectedInput = access.inputs[choice]
+  const receiptKey = [...key, 'stage-receipt', selectedInput?.source.code, selectedInput?.version]
+  const missingReceipt = (failure: unknown) => failure instanceof ApiError && failure.status === 404 && failure.code === 'official_catalog.batch_not_found'
+  const receipt = useQuery({ queryKey: receiptKey, queryFn: ({ signal }) => api.importBySource(selectedInput!, signal),
+    enabled: Boolean(open && selectedInput?.devReferenceOnly), retry: false, refetchOnWindowFocus: false,
+    refetchInterval: ({ state }) => !open ? false :
+      state.data?.status === 'processing' || stagePending && missingReceipt(state.error) && state.errorUpdateCount < 4 ? 5_000 : false })
+  const devStage = selectedInput?.devReferenceOnly ? receipt.data : undefined
+  const recoveringStage = selectedInput?.devReferenceOnly
+    ? devStage?.status === 'processing' || stagePending && !devStage && (!missingReceipt(receipt.error) || receipt.errorUpdateCount < 4)
+    : stagePending
+  const batchId = selectedInput?.devReferenceOnly ? devStage?.status === 'staged' ? devStage.id : '' : readBatchId
   const rows = useQuery({ queryKey: [...key, 'batch', batchId, rowOffset, pane === 'exceptions'],
     queryFn: ({ signal }) => api.rows(batchId, rowOffset, pane === 'exceptions', signal), enabled: Boolean(open && batchId), retry: false })
   const queue = useQuery({ queryKey: [...key, 'candidates', batchId, queueMode, queueOffset],
@@ -127,7 +141,6 @@ function OfficialCatalogWorkspace({ http, identity, categories, disabled, access
   const refresh = useQuery({ queryKey: [...key, 'refresh', selectedId], queryFn: ({ signal }) => api.refreshTarget(selectedId, signal),
     enabled: Boolean(open && selectedId && canHaveRefresh && (access.canReview || access.canPublish)), retry: false, refetchOnWindowFocus: false })
   const target = refresh.isSuccess ? refresh.data.target : null
-  const selectedInput = access?.inputs[choice]
   const canCompare = Boolean(selectedInput && observedBatch?.batch.status === 'staged' &&
     observedBatch.batch.sourceCode === selectedInput.source.code && observedBatch.batch.sourceVersion === selectedInput.version)
   const comparison = useQuery({ queryKey: [...key, 'compare', selectedInput?.source.code, selectedInput?.version, baseline],
@@ -165,12 +178,15 @@ function OfficialCatalogWorkspace({ http, identity, categories, disabled, access
       setNotice(message ?? 'El servidor confirmó la operación.')
     } catch (failure) {
       if (!abort.signal.aborted) {
-        setError(failure)
+        setError(kind === 'stage' && selectedInput?.devReferenceOnly && failure instanceof ApiError && failure.outcomeUnknown ? null : failure)
         if (failure instanceof ApiError && failure.outcomeUnknown) {
-          if (kind === 'stage') setStagePending(true)
+          if (kind === 'stage') {
+            setStagePending(true)
+            if (selectedInput?.devReferenceOnly) void client.resetQueries({ queryKey: receiptKey, exact: true })
+          }
           if (original) setPending({ id: original.id, version: original.version, surface: original.surface })
           setNotice(original ? 'Consulta el candidato original antes de registrar otra decisión.'
-            : kind === 'stage' ? 'Consulta el estado de esta versión para recuperar la carga original.' : kind === 'bulk' ? 'Consulta la selección original antes de continuar.' : 'Consulta de nuevo la fila original.')
+            : kind === 'stage' ? selectedInput?.devReferenceOnly ? '' : 'Consulta el estado de esta versión para recuperar la carga original.' : kind === 'bulk' ? 'Consulta la selección original antes de continuar.' : 'Consulta de nuevo la fila original.')
         } else if (original && failure instanceof ApiError) {
           clearDecision()
         } else if (original) {
@@ -285,13 +301,15 @@ function OfficialCatalogWorkspace({ http, identity, categories, disabled, access
       }
     }
     sessionStorage.removeItem(cursorKey)
+    setReferenceComplete(true)
     return 'Recorrido referencial DEV completado. Las excepciones permanecen en revisión.'
   }
 
   function resetFileSelection() {
     setFile(null); setBatchId(''); setBaseline(''); setSelectedId(''); setQueueOffset(0); setRowOffset(0)
+    setStagePending(false)
     setPane('review'); setQueueMode(access.canReview ? 'ready' : 'approved'); setConfirming(false); setNotice(''); setError(null); setPublishedNames([])
-    setConfirmReference(false); setReferenceProgress('')
+    setConfirmReference(false); setReferenceProgress(''); setReferenceComplete(false)
   }
 
   function showBatch(mode: OfficialBatchIntent['mode']) {
@@ -356,7 +374,7 @@ function OfficialCatalogWorkspace({ http, identity, categories, disabled, access
   }
 
   return <Modal open={open} title={title} onClose={close} onRecoveryClose={close} wide busy={busy}
-    recovery={Boolean(pending || bulkIntent || stagePending)}>
+    recovery={Boolean(pending || bulkIntent || recoveringStage)}>
     {denied && <Notice tone="warning">La consulta requiere autorización específica para el catálogo oficial.</Notice>}
     {error != null && !denied && <ApiErrorState error={error} />}
     {notice && <p role="status">{notice}</p>}
@@ -369,22 +387,33 @@ function OfficialCatalogWorkspace({ http, identity, categories, disabled, access
       {!access.inputs.length && <Notice tone="warning">Aún no hay una fuente y versión aprobadas para cargar.</Notice>}
       {stage === 0 && access.inputs.length > 0 && <form className="operation-body" onSubmit={event => {
         event.preventDefault()
-        if (!selectedInput || !file || stagePending) return
-        void run(async signal => { const result = await api.stage(selectedInput, file, signal); signal.throwIfAborted(); setBatchId(result.id); setRowOffset(0); setQueueOffset(0); setStagePending(result.status === 'processing') }, undefined, 'stage')
+        if (!selectedInput || !file || recoveringStage || selectedInput.devReferenceOnly && receipt.isFetching) return
+        void run(async signal => {
+          const result = await api.stage(selectedInput, file, signal)
+          signal.throwIfAborted(); setBatchId(result.id); setRowOffset(0); setQueueOffset(0); setStagePending(result.status === 'processing')
+          if (selectedInput.devReferenceOnly) client.setQueryData(receiptKey, result)
+          return result.status === 'failed' ? 'La validación se interrumpió.' : ''
+        }, undefined, 'stage')
       }}>
         {access.inputs.length > 1 ? <SelectField label="Fuente y versión aprobadas" value={choice} disabled={locked || stagePending} onChange={event => { setChoice(Number(event.target.value)); resetFileSelection() }}>
           {access.inputs.map((input, index) => <option key={input.source.code + '/' + input.version} value={index}>{input.source.institution} · {input.version}</option>)}
         </SelectField> : selectedInput && <p><strong>{selectedInput.source.institution}</strong> · {selectedInput.version}</p>}
-        {selectedInput && <details><summary>Fuente, permiso y cobertura</summary>
+        {selectedInput?.devReferenceOnly && <Notice>Referencia para simulación privada en DEV.</Notice>}
+        {selectedInput && <HelpPopover label="Fuente, permiso y cobertura">
           {selectedInput.sourcePublishedAtUtc && <p>Publicación oficial <DateText value={selectedInput.sourcePublishedAtUtc} /></p>}
           <dl className="data-summary"><div><dt>Referencia</dt><dd>{selectedInput.source.officialReference}</dd></div>
           <div><dt>Permiso de reutilización</dt><dd>{selectedInput.source.reuseAuthorization}</dd></div>
-          <div><dt>Cobertura</dt><dd>{selectedInput.source.coverage}</dd></div></dl></details>}
+          <div><dt>Cobertura</dt><dd>{selectedInput.source.coverage}</dd></div></dl></HelpPopover>}
+        {selectedInput?.devReferenceOnly && (recoveringStage || receipt.isFetching) && <p role="status">
+          {devStage?.status === 'processing' ? `${devStage.totalRows} filas almacenadas. Validación en curso.` : 'Verificando la constancia de esta versión…'}</p>}
+        {selectedInput?.devReferenceOnly && stagePending && !recoveringStage && !devStage && <Notice tone="warning">Todavía no hay una constancia visible. Puedes reenviar el mismo Excel aprobado. Su versión y huella evitan crear otro lote.</Notice>}
+        {selectedInput?.devReferenceOnly && devStage?.status === 'failed' && <Notice tone="warning">La carga se interrumpió. Validar el mismo Excel reanuda las filas ya almacenadas si queda un intento disponible.</Notice>}
+        {selectedInput?.devReferenceOnly && receipt.isError && !missingReceipt(receipt.error) && <ApiErrorState error={receipt.error} retry={() => void receipt.refetch()} />}
         {access.canImport && selectedInput && <TextField key={selectedInput.version + selectedInput.source.code}
           label="Archivo XLSX original aprobado" type="file" accept=".xlsx"
-          disabled={locked || stagePending} onChange={e => setFile(e.target.files?.[0] ?? null)} required />}
-        {access.canImport && <Button type="submit" pending={busy} disabled={locked || stagePending || !file || !selectedInput}>Validar archivo</Button>}
-        <Button variant="quiet" disabled={locked || !selectedInput} onClick={() => void consultStage()}>Recuperar carga de esta versión</Button>
+          disabled={locked || recoveringStage} onChange={e => setFile(e.target.files?.[0] ?? null)} required />}
+        {access.canImport && <Button type="submit" pending={busy} disabled={locked || recoveringStage || !file || !selectedInput || selectedInput.devReferenceOnly && (receipt.isFetching || receipt.isError && !missingReceipt(receipt.error))}>Validar archivo</Button>}
+        {!selectedInput?.devReferenceOnly && <Button variant="quiet" disabled={locked || !selectedInput} onClick={() => void consultStage()}>Recuperar carga de esta versión</Button>}
       </form>}
       {rows.isError && <ApiErrorState error={rows.error} retry={() => void rows.refetch()} />}
       {stage === 1 && observedBatch && <section className="operation-body" aria-label="Resultado de validación">
@@ -435,13 +464,13 @@ function OfficialCatalogWorkspace({ http, identity, categories, disabled, access
       </section>}
       {confirmReference && devReference && <section className="operation-body" aria-label="Publicación referencial DEV">
         <Notice tone="warning">Uso interno DEV. Se publican los registros factuales elegibles. Las combinaciones, coincidencias conflictivas y filas incompletas requieren revisión.</Notice>
-        <Button disabled={locked} onClick={() => void run(async signal => {
+        {!referenceComplete && <Button disabled={locked} onClick={() => void run(async signal => {
           try { return await publishReference(signal) }
           finally { if (!signal.aborted) void globalCatalogPublished(client) }
-        })}>{referenceProgress ? 'Conciliar y continuar publicación DEV' : 'Publicar elegibles DEV'}</Button>
+        })}>{referenceProgress || error ? 'Conciliar y continuar publicación DEV' : 'Publicar elegibles DEV'}</Button>}
         <Button variant="secondary" disabled={locked} onClick={() => setConfirmReference(false)}>Volver al resumen</Button>
       </section>}
-      {stage > 0 && (access.canReview || access.canPublish) && <section className="operation-body" aria-label={stage === 2 ? 'Publicación' : 'Candidatos oficiales'}>
+      {stage > 0 && !confirmReference && (access.canReview || access.canPublish) && <section className="operation-body" aria-label={stage === 2 ? 'Publicación' : 'Candidatos oficiales'}>
         <h3>{stage === 2 ? 'Publicar revisiones aprobadas' : 'Candidatos oficiales'}</h3>
         {observedBatch?.batch.status === 'staged' && <SelectField label="Cola de revisión" value={queueMode} disabled={locked}
           onChange={event => { setQueueMode(event.target.value as typeof queueMode); setQueueOffset(0); setSelectedId(''); setConfirming(false) }}>

@@ -86,6 +86,32 @@ public sealed class CatalogApplicationTests
     }
 
     [Fact]
+    public async Task FromGlobalGeneratesServerSkuWhenCodeIsAbsent()
+    {
+        var setup = new Setup();
+        var global = GlobalProduct.Create(ProductType.Retail, "Referencia", setup.Global.Categories[0].Id, "Marca", null, null, Now);
+        setup.Global.Products.Add(global);
+        var first = await setup.FromGlobal.HandleAsync(new(setup.TenantId, global.Id, null!, 1.2345m, null, setup.ActorId), TestContext.Current.CancellationToken);
+        var second = await setup.FromGlobal.HandleAsync(new(setup.TenantId, global.Id, null!, 2m, 1m, setup.ActorId), TestContext.Current.CancellationToken);
+        Assert.StartsWith("MP-", first.InternalCode);
+        Assert.NotEqual(first.InternalCode, second.InternalCode);
+        Assert.Equal((1.2345m, (decimal?)null), (first.RetailPrice, first.WholesalePrice));
+        Assert.Equal(2, setup.Business.Products.Count);
+        Assert.Null(first.Barcode);
+    }
+
+    [Fact]
+    public async Task AdoptionAcceptsDocumentedPrivateBarcodeWithoutChangingTheReference()
+    {
+        var setup = new Setup();
+        var global = GlobalProduct.Create(ProductType.Retail, "Referencia", setup.Global.Categories[0].Id, "Marca", null, null, Now);
+        setup.Global.Products.Add(global);
+        var product = await setup.FromGlobal.HandleAsync(new(setup.TenantId, global.Id, null, 1m, null, setup.ActorId, Barcode: "SCANNER-TEST"), TestContext.Current.CancellationToken);
+        Assert.Equal("SCANNER-TEST", product.Barcode);
+        Assert.Null(global.Barcode);
+    }
+
+    [Fact]
     public async Task PriceChangeHasMinimalBeforeAfterAndIdenticalValuesDoNotWriteOrAudit()
     {
         var setup = new Setup();

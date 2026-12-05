@@ -55,8 +55,11 @@ public static partial class TenantEndpoints
         tenants.MapPost("/products/from-global", async (HttpContext c, CreateBusinessProductFromGlobalHandler handler) =>
         {
             var input = await TenantHttp.Read<GlobalProductRequest>(c);
-            return TenantHttp.Response(ProductResponse.From(await handler.HandleAsync(new(TenantHttp.Tenant(c), input.GlobalProductId, input.InternalCode, input.RetailPrice, input.WholesalePrice, TenantHttp.Actor(c), input.IsActive), c.RequestAborted)), 201);
-        }).Accepts<GlobalProductRequest>("application/json").Produces<ProductResponse>(201).WithName("tenant.products.create_from_global");
+            if (input.InternalCode is null && !c.Request.Headers.ContainsKey("Idempotency-Key"))
+                throw new MediPOS.Application.Errors.ApplicationErrorException(MediPOS.Application.Errors.ApplicationErrors.InvalidRequest);
+            return TenantHttp.Response(ProductResponse.From(await handler.HandleAsync(new(TenantHttp.Tenant(c), input.GlobalProductId, input.InternalCode, input.RetailPrice, input.WholesalePrice, TenantHttp.Actor(c), input.IsActive, input.Barcode), c.RequestAborted)), 201);
+        }).Accepts<GlobalProductRequest>("application/json").Produces<ProductResponse>(201).WithName("tenant.products.create_from_global")
+            .AddEndpointFilter(new RecoverableWriteFilter(CreateBusinessProductFromGlobalHandler.ReceiptKind));
         tenants.MapPut("/products/{productId}/prices", async (HttpContext c, UpdateBusinessProductPricesHandler handler) =>
         {
             var input = await TenantHttp.Read<PricesRequest>(c);
@@ -103,8 +106,8 @@ public static partial class TenantEndpoints
     public sealed record LocalProductRequest([property: JsonRequired] string InternalCode, [property: JsonRequired] ProductType ProductType,
         [property: JsonRequired] string Name, [property: JsonRequired] Guid CategoryId, [property: JsonRequired] string BrandOrLaboratory,
         [property: JsonRequired] decimal RetailPrice, string? Barcode = null, MedicineInput? Medicine = null, decimal? WholesalePrice = null, bool IsActive = true);
-    public sealed record GlobalProductRequest([property: JsonRequired] Guid GlobalProductId, [property: JsonRequired] string InternalCode,
-        [property: JsonRequired] decimal RetailPrice, decimal? WholesalePrice = null, bool IsActive = true);
+    public sealed record GlobalProductRequest([property: JsonRequired] Guid GlobalProductId, [property: JsonRequired] decimal RetailPrice,
+        string? InternalCode = null, decimal? WholesalePrice = null, bool IsActive = true, string? Barcode = null);
     public sealed record PricesRequest([property: JsonRequired] decimal RetailPrice, decimal? WholesalePrice = null);
     public sealed record ProductStatusRequest([property: JsonRequired] bool IsActive);
     public sealed record UnitsRequest([property: JsonRequired] IReadOnlyList<ProductUnitDefinition> Units);

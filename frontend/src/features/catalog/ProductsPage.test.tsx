@@ -28,10 +28,17 @@ const workspace: Workspace = { tenantId, branchId, tenantName: 'Negocio unitario
     licenseStatus: 'trial', licenseStartsAt: null, licenseExpiresAt: null, evaluatedAtUtc: timestamp } }
 function json(data: unknown, status = 200) { return new Response(stringifyExactJson(data), { status, headers: { 'Content-Type': 'application/json' } }) }
 function server() {
-  const state = { products: [{ ...record }], units: [base, box], unitVersion: 17, presentationPricingEnabled: false, loseUnits: false, globals: [] as GlobalProduct[], loseCreate: false, losePrices: false, rejectStatus: false, failList: false, failCategories: false }
+  const state = { products: [{ ...record }], units: [base, box], unitVersion: 17, presentationPricingEnabled: false, loseUnits: false, globals: [] as GlobalProduct[], loseCreate: false, losePrices: false, rejectStatus: false, failList: false, failCategories: false,
+    adoptionReceipts: new Map<string, BusinessProduct>(), loseAdoption: false, missingReceipt: false }
   const fetcher = vi.fn<typeof fetch>().mockImplementation(async (input, init) => {
     const path = String(input); const method = init?.method ?? 'GET'
     if (path === '/auth/csrf') return json({ requestToken: 'unit-csrf' })
+    if (method === 'GET' && path.includes('/operations/')) {
+      const requestId = path.split('/').at(-1)!
+      const result = state.adoptionReceipts.get(requestId)
+      return !result || state.missingReceipt ? json({ code: 'operation.not_observed' }, 404)
+        : json({ requestId, kind: 'product-adoption-v1', resultJson: stringifyExactJson(result) })
+    }
     if (path.includes('/categories?')) return state.failCategories ? json({ code: 'server.unavailable' }, 503) : json([{ id: id('8'), name: 'Categoría unitaria', isActive: true, createdAt: timestamp }])
     if (path.includes('/global-products?')) return json(state.globals)
     if (path.includes('/products?')) {
@@ -52,10 +59,13 @@ function server() {
       return json(created, 201)
     }
     if (method === 'POST' && path.endsWith('/products/from-global')) {
-      const data = parseExactJson(String(init?.body)) as { globalProductId: string; internalCode: string; retailPrice: JsonNumber; wholesalePrice: JsonNumber | null; isActive: boolean }
+      const data = parseExactJson(String(init?.body)) as { globalProductId: string; internalCode: string | null; retailPrice: JsonNumber; wholesalePrice: JsonNumber | null; isActive: boolean; barcode?: string | null }
       const source = state.globals.find(row => row.id === data.globalProductId)!
-      const created = { ...source, ...data, id: id('20'), tenantId, createdAt: timestamp }
-      state.products.push(created); return json(created, 201)
+      const created = { ...source, ...data, internalCode: data.internalCode ?? 'MP-TEST-SERVER', barcode: data.barcode ?? source.barcode, id: id('20'), tenantId, createdAt: timestamp }
+      state.products.push(created)
+      state.adoptionReceipts.set(new Headers(init?.headers).get('Idempotency-Key')!, created)
+      if (state.loseAdoption) throw new TypeError('Synthetic lost adoption acknowledgement')
+      return json(created, 201)
     }
     const match = /\/products\/([^/?]+)(?:\/(prices|status|unit-configuration))?$/.exec(path)
     if (match) {
@@ -285,7 +295,8 @@ it('shows an empty global catalog honestly and associates a selected reference w
   fireEvent.click(await screen.findByRole('button', { name: 'Añadir Referencia unitaria a mi botica' }))
   expect(businessReads()).toBe(before)
   const form = within(screen.getByRole('form', { name: 'Asociar producto global' }))
-  fireEvent.change(form.getByRole('textbox', { name: 'Código interno' }), { target: { value: 'GLOBAL-UNIT' } })
+  expect(form.queryByRole('textbox', { name: 'Código interno' })).not.toBeInTheDocument()
+  expect(form.getByText(/Categoría: Categoría unitaria/)).toBeVisible()
   fillPrice(form, '2.00', false)
   reviewWithoutSubmitting(form, 'Asociar al negocio')
   expectNoCreationIntent(fake)
@@ -303,6 +314,34 @@ it('shows an empty global catalog honestly and associates a selected reference w
   expect(fake.writes()).toHaveLength(1)
   expect(String(fake.writes()[0]?.[0])).toMatch(/\/products\/from-global$/)
   expect(fake.state.products[1]?.globalProductId).toBe(id('90'))
+  expect(fake.state.products[1]?.internalCode).toBe('MP-TEST-SERVER')
+  expect(String(fake.writes()[0]?.[1]?.body)).toContain('"internalCode":null')
+  expect(new Headers(fake.writes()[0]?.[1]?.headers).get('Idempotency-Key')).toMatch(/^[0-9a-f-]{36}$/)
+})
+it('recovers the automatic SKU from its original receipt after reload without another adoption POST', async () => {
+  const fake = server(); fake.state.globals = [{ ...record, id: id('90'), name: 'Referencia recuperable' }]
+  fake.state.loseAdoption = true
+  const view = mount(fake)
+  fireEvent.click(screen.getByRole('button', { name: 'Catálogo global' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Añadir Referencia recuperable a mi botica' }))
+  const form = within(screen.getByRole('form', { name: 'Asociar producto global' }))
+  fillPrice(form, '2.3456', false)
+  fireEvent.click(form.getByRole('button', { name: 'Continuar' }))
+  fireEvent.click(form.getByRole('button', { name: 'Asociar al negocio' }))
+  await screen.findByText('No pudimos completar la operación de catálogo')
+  expect(fake.writes()).toHaveLength(1)
+  view.unmount(); mount(fake)
+  fake.state.missingReceipt = true
+  fireEvent.click(screen.getByRole('button', { name: 'Consultar producto de la operación' }))
+  await waitFor(() => expect(fake.fetcher.mock.calls.some(([path]) => String(path).includes('/operations/'))).toBe(true))
+  expect(screen.getByRole('button', { name: 'Nuevo producto' })).toBeDisabled()
+  expect(fake.writes()).toHaveLength(1)
+  fake.state.missingReceipt = false
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Consultar producto de la operación' })).toBeEnabled())
+  fireEvent.click(screen.getByRole('button', { name: 'Consultar producto de la operación' }))
+  await screen.findAllByText(/Producto consultado: Referencia recuperable · Código MP-TEST-SERVER/)
+  expect(fake.writes()).toHaveLength(1)
+  expect(screen.getByRole('button', { name: 'Nuevo producto' })).toBeDisabled()
 })
 it('retains uncertain creation across reload and never resends it automatically', async () => {
   const fake = server(); fake.state.loseCreate = true; const view = mount(fake); const form = await fillLocal()

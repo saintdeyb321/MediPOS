@@ -82,7 +82,8 @@ public sealed partial class CashPilotTests
         Assert.Equal((product, "Corrección P5", 2.5678m, (decimal?)1.2345m, false),
             (local.Id, local.Name, local.RetailPrice, local.WholesalePrice, local.IsActive));
         Assert.Null(local.GlobalProductId);
-        var linked = await verify.BusinessProducts.SingleAsync(row => row.InternalCode == "P5-REFERENCE", Token);
+        var linked = await verify.BusinessProducts.SingleAsync(row => row.GlobalProductId == reference, Token);
+        Assert.StartsWith("MP-", linked.InternalCode);
         Assert.Equal(reference, linked.GlobalProductId);
         Assert.Equal(ReferenceName, (await verify.GlobalProducts.SingleAsync(row => row.Id == reference, Token)).Name);
         trace.Step("UNITS");
@@ -441,7 +442,7 @@ public sealed partial class CashPilotTests
         {
             await Button(page, "Añadir " + ReferenceName + " a mi botica").ClickAsync();
             var link = page.GetByRole(AriaRole.Form, new() { Name = "Asociar producto global" });
-            await link.GetByLabel("Código interno").FillAsync("P5-REFERENCE");
+            await Expect(link.GetByLabel("Código interno", new() { Exact = true })).ToHaveCountAsync(0);
             await link.GetByLabel("Precio minorista por unidad base (S/)").FillAsync("4.1234");
             await link.GetByRole(AriaRole.Button, new() { Name = "Continuar", Exact = true }).ClickAsync();
             var confirm = link.GetByRole(AriaRole.Button, new() { Name = "Asociar al negocio", Exact = true });

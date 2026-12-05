@@ -72,10 +72,11 @@ export function officialCatalogApi(http: HttpClient) {
   }
   return {
     async processDevReferencePage(batchId: string, offset: number, signal: AbortSignal) {
-      const value = await http.request(root + '/imports/dev-reference-page', { method: 'POST', body: { batchId: uuid(batchId), offset: uint(offset) }, signal, timeoutMs: 60_000 })
+      if (!Number.isInteger(offset) || offset < 0 || offset > 100_000) throw new ApiError(0, 'client.invalid_request')
+      const value = await http.request(root + '/imports/dev-reference-page', { method: 'POST', body: { batchId: uuid(batchId), offset }, signal, exactNumbers: true, timeoutMs: 60_000 })
       const result = object({ scanned: uint, published: uint, previouslyPublished: uint, exceptions: uint, nextOffset: nullable(uint) })(value)
       if (result.scanned !== result.published + result.previouslyPublished + result.exceptions || result.scanned > 500 ||
-        result.nextOffset !== null && (result.scanned !== 500 || result.nextOffset !== offset + result.scanned))
+        result.nextOffset !== null && (result.scanned === 0 || result.nextOffset !== offset + result.scanned))
         throw new ApiError(0, 'client.outcome_unknown', undefined, true)
       return result
     },

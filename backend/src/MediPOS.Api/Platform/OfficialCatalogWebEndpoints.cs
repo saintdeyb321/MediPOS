@@ -9,6 +9,7 @@ using MediPOS.Application.Modules.Catalog.OfficialRefresh;
 using MediPOS.Domain.Modules.Catalog.OfficialCuration;
 using MediPOS.Domain.Modules.Catalog.OfficialRefresh;
 using MediPOS.Infrastructure.Modules.Catalog.OfficialImport;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.Net.Http.Headers;
 
 namespace MediPOS.Api.Platform;
@@ -192,6 +193,18 @@ public static partial class PlatformLicenseEndpoints
             type.Charset.HasValue && (workbook is not null || !string.Equals(type.Charset.Value, "utf-8", StringComparison.OrdinalIgnoreCase)))
             throw new HttpBoundaryException(415, workbook is null ? "official_catalog.csv_required" : "official_catalog.xlsx_required");
         context.Response.Headers.CacheControl = "private, no-store";
+        // The platform default is for JSON. Raise the transport cap only on this
+        // authenticated, version-bound upload, before the first body read.
+        if (context.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } transportLimit)
+            transportLimit.MaxRequestBodySize = options.MaximumFileBytes;
+        try { return await StageBodyAsync(context, handler, options, preparer, approved, workbook); }
+        catch (BadHttpRequestException error) when (error.StatusCode is 400 or 413)
+        { throw new HttpBoundaryException(error.StatusCode, error.StatusCode == 413 ? "platform.body_too_large" : "official_catalog.file_unreadable"); }
+    }
+
+    private static async Task<IResult> StageBodyAsync(HttpContext context, StageOfficialCatalogImportHandler handler,
+        OfficialCatalogImportOptions options, IOfficialCatalogFilePreparer preparer, ApprovedOfficialInput approved, string? workbook)
+    {
         var token = context.RequestAborted;
         var command = new StageOfficialCatalogImportCommand(approved.Source.Code, approved.Version, approved.SourcePublishedAtUtc, context.Request.Query["file"].ToString(),
             OfficialCatalogInput.Format, context.Request.Body, approved.Sha256);

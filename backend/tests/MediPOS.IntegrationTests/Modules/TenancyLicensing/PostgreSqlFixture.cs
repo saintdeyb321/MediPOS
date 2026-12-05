@@ -19,6 +19,8 @@ public sealed class PostgreSqlFixture : IAsyncLifetime
         """;
 
     private PostgreSqlContainer? _container;
+    private NativeBrowserPostgreSql? _nativeBrowser;
+    private string? _adminConnectionString;
     private string? _runtimeConnectionString;
     private string? _officialCatalogConnectionString;
     private string? _catalogReviewConnectionString;
@@ -37,7 +39,7 @@ public sealed class PostgreSqlFixture : IAsyncLifetime
 
     // Independent FK/constraint tests only. Isolation/RLS tests always use the runtime role.
     public MediPosDbContext CreateConstraintContext(Guid? tenantId = null) =>
-        CreateScopedContext(_container?.GetConnectionString() ?? throw new InvalidOperationException("Fixture has not started."), tenantId);
+        CreateScopedContext(_adminConnectionString ?? throw new InvalidOperationException("Fixture has not started."), tenantId);
 
     private static MediPosDbContext CreateScopedContext(string connectionString, Guid? tenantId)
     {
@@ -68,6 +70,15 @@ public sealed class PostgreSqlFixture : IAsyncLifetime
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         timeout.CancelAfter(TimeSpan.FromMinutes(2));
+        var nativeBin = isolatedBrowser ? Environment.GetEnvironmentVariable("MEDIPOS_E2E_POSTGRES_BIN") : null;
+        if (nativeBin is not null)
+        {
+            _nativeBrowser = new NativeBrowserPostgreSql();
+            _adminConnectionString = await _nativeBrowser.StartAsync(nativeBin, timeout.Token);
+            await VerifyBrowserTargetAsync(_adminConnectionString, _nativeBrowser.Database, runtime: false, timeout.Token);
+            await ProvisionAsync(isolatedBrowser, _nativeBrowser.Database, timeout.Token);
+            return;
+        }
         var builder = new PostgreSqlBuilder("postgres:18-alpine").WithPassword(Guid.NewGuid().ToString("N"));
         var database = "medipos_e2e_" + Guid.NewGuid().ToString("N");
         if (isolatedBrowser)
@@ -84,6 +95,7 @@ public sealed class PostgreSqlFixture : IAsyncLifetime
         }
         _container = (customize?.Invoke(builder) ?? builder).Build();
         await _container.StartAsync(timeout.Token);
+        _adminConnectionString = _container.GetConnectionString();
 
         if (isolatedBrowser)
         {
@@ -95,19 +107,24 @@ public sealed class PostgreSqlFixture : IAsyncLifetime
             Assert.True(target.Port >= 1024 && target.Port != 5432);
             await VerifyBrowserTargetAsync(target.ConnectionString, database, runtime: false, timeout.Token);
         }
+        await ProvisionAsync(isolatedBrowser, database, timeout.Token);
+    }
+
+    private async Task ProvisionAsync(bool isolatedBrowser, string database, CancellationToken token)
+    {
         await using (var context = CreateConstraintContext())
         {
-            Assert.Empty(await context.Database.GetAppliedMigrationsAsync(timeout.Token));
-            await context.Database.MigrateAsync(timeout.Token);
+            Assert.Empty(await context.Database.GetAppliedMigrationsAsync(token));
+            await context.Database.MigrateAsync(token);
         }
 
         // Ephemeral hexadecimal test password generated here; no production credentials.
         var password = Guid.NewGuid().ToString("N");
-        await using var admin = new NpgsqlConnection(_container.GetConnectionString());
-        await admin.OpenAsync(timeout.Token);
+        await using var admin = new NpgsqlConnection(_adminConnectionString);
+        await admin.OpenAsync(token);
         await using var command = admin.CreateCommand();
         command.CommandText = $"CREATE ROLE medipos_test_runtime LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE PASSWORD '{password}'";
-        await command.ExecuteNonQueryAsync(timeout.Token);
+        await command.ExecuteNonQueryAsync(token);
         command.CommandText = """
             GRANT USAGE ON SCHEMA public TO medipos_test_runtime;
             GRANT SELECT, INSERT, UPDATE, DELETE ON tenants, users, licenses, license_changes,
@@ -160,38 +177,38 @@ public sealed class PostgreSqlFixture : IAsyncLifetime
             GRANT SELECT, INSERT ON cash_transfers TO medipos_test_runtime;
             GRANT UPDATE (status, destination_cash_session_id, received_at, received_by_actor_id) ON cash_transfers TO medipos_test_runtime;
             """;
-        await command.ExecuteNonQueryAsync(timeout.Token);
+        await command.ExecuteNonQueryAsync(token);
         command.CommandText = """
             GRANT SELECT, INSERT, UPDATE (status, membership_id, completed_at)
             ON public.gmail_employee_designations TO medipos_test_runtime;
             """;
-        await command.ExecuteNonQueryAsync(timeout.Token);
+        await command.ExecuteNonQueryAsync(token);
         command.CommandText = EmployeeInvitationRuntimeGrant;
-        await command.ExecuteNonQueryAsync(timeout.Token);
-        _runtimeConnectionString = new NpgsqlConnectionStringBuilder(_container.GetConnectionString())
+        await command.ExecuteNonQueryAsync(token);
+        _runtimeConnectionString = new NpgsqlConnectionStringBuilder(_adminConnectionString)
         {
             Username = "medipos_test_runtime",
             Password = password,
         }.ConnectionString;
         if (isolatedBrowser)
-            BrowserServerVersion = await VerifyBrowserTargetAsync(_runtimeConnectionString, database, runtime: true, timeout.Token);
+            BrowserServerVersion = await VerifyBrowserTargetAsync(_runtimeConnectionString, database, runtime: true, token);
         var catalogPassword = Guid.NewGuid().ToString("N");
         command.CommandText = $"CREATE ROLE medipos_test_catalog_platform LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE PASSWORD '{catalogPassword}'";
-        await command.ExecuteNonQueryAsync(timeout.Token);
+        await command.ExecuteNonQueryAsync(token);
         command.CommandText = "GRANT medipos_catalog_importer TO medipos_test_catalog_platform";
-        await command.ExecuteNonQueryAsync(timeout.Token);
-        _officialCatalogConnectionString = new NpgsqlConnectionStringBuilder(_container.GetConnectionString())
+        await command.ExecuteNonQueryAsync(token);
+        _officialCatalogConnectionString = new NpgsqlConnectionStringBuilder(_adminConnectionString)
         { Username = "medipos_test_catalog_platform", Password = catalogPassword }.ConnectionString;
         var reviewPassword = Guid.NewGuid().ToString("N"); var publicationPassword = Guid.NewGuid().ToString("N");
         command.CommandText = $"CREATE ROLE medipos_test_catalog_reviewer LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE PASSWORD '{reviewPassword}'";
-        await command.ExecuteNonQueryAsync(timeout.Token);
+        await command.ExecuteNonQueryAsync(token);
         command.CommandText = $"CREATE ROLE medipos_test_catalog_publisher LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE PASSWORD '{publicationPassword}'";
-        await command.ExecuteNonQueryAsync(timeout.Token);
+        await command.ExecuteNonQueryAsync(token);
         command.CommandText = "GRANT medipos_catalog_reviewer TO medipos_test_catalog_reviewer; GRANT medipos_catalog_publisher TO medipos_test_catalog_publisher";
-        await command.ExecuteNonQueryAsync(timeout.Token);
-        _catalogReviewConnectionString = new NpgsqlConnectionStringBuilder(_container.GetConnectionString())
+        await command.ExecuteNonQueryAsync(token);
+        _catalogReviewConnectionString = new NpgsqlConnectionStringBuilder(_adminConnectionString)
         { Username = "medipos_test_catalog_reviewer", Password = reviewPassword }.ConnectionString;
-        _catalogPublicationConnectionString = new NpgsqlConnectionStringBuilder(_container.GetConnectionString())
+        _catalogPublicationConnectionString = new NpgsqlConnectionStringBuilder(_adminConnectionString)
         { Username = "medipos_test_catalog_publisher", Password = publicationPassword }.ConnectionString;
     }
 
@@ -218,6 +235,8 @@ public sealed class PostgreSqlFixture : IAsyncLifetime
 
     public async ValueTask DisposeAsync()
     {
+        if (_nativeBrowser is not null)
+            await _nativeBrowser.DisposeAsync();
         if (_container is not null)
         {
             await _container.DisposeAsync();

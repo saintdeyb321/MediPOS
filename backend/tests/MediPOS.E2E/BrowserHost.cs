@@ -43,6 +43,9 @@ internal sealed class BrowserHost : IAsyncDisposable
     {
         foreach (var key in keys)
         {
+            // Windows may inject this standard compatibility marker into every child process.
+            // It is not an ASP.NET configuration path or a database/hosting override.
+            if (key.Equals("__COMPAT_LAYER", StringComparison.OrdinalIgnoreCase)) continue;
             if (key.Contains("__", StringComparison.Ordinal) || key.Contains(':', StringComparison.Ordinal) ||
                 key.Contains("CONNSTR_", StringComparison.OrdinalIgnoreCase) ||
                 key.StartsWith("ASPNETCORE_", StringComparison.OrdinalIgnoreCase) ||
@@ -65,7 +68,7 @@ internal sealed class BrowserHost : IAsyncDisposable
         var build = Environment.GetEnvironmentVariable("MEDIPOS_E2E_BUILD");
         var sha = Environment.GetEnvironmentVariable("MEDIPOS_E2E_SHA");
         var mode = Environment.GetEnvironmentVariable("MEDIPOS_E2E_MODE");
-        if (mode is not ("legacy" or "direct" or "pricing" or "opening" or "access" or "pwa"))
+        if (mode is not ("legacy" or "direct" or "pricing" or "opening" or "access" or "pwa" or "foundations"))
             throw new InvalidOperationException("B-02 requires the legacy, direct, pricing, opening, access or pwa build mode.");
         if (build is null || !Path.IsPathFullyQualified(build) || !File.Exists(Path.Combine(build, "index.html")) ||
             !Directory.Exists(Path.Combine(build, "assets")) || sha is null || sha.Length != 40 || !sha.All(Uri.IsHexDigit))
@@ -73,7 +76,7 @@ internal sealed class BrowserHost : IAsyncDisposable
         return (build, sha, mode);
     }
 
-    internal async Task StartAsync(PostgreSqlFixture database, string build, CancellationToken token, bool pricing = false, bool access = false, bool serviceWorkerPilot = false)
+    internal async Task StartAsync(PostgreSqlFixture database, string build, CancellationToken token, bool pricing = false, bool access = false, bool serviceWorkerPilot = false, Guid? platformAdministrator = null)
     {
         var reserve = new TcpListener(IPAddress.Loopback, 0);
         reserve.Start();
@@ -93,8 +96,10 @@ internal sealed class BrowserHost : IAsyncDisposable
         san.AddDnsName("localhost");
         request.CertificateExtensions.Add(san.Build());
         var now = DateTimeOffset.UtcNow;
-        _certificate = request.CreateSelfSigned(now.AddMinutes(-5), now.AddHours(2));
-        await File.WriteAllBytesAsync(certificatePath, _certificate.Export(X509ContentType.Pfx, password), token);
+        using var generated = request.CreateSelfSigned(now.AddMinutes(-5), now.AddHours(2));
+        await File.WriteAllBytesAsync(certificatePath, generated.Export(X509ContentType.Pfx, password), token);
+        // Schannel requires a loaded user key, as in the existing HTTPS/OIDC test host.
+        _certificate = X509CertificateLoader.LoadPkcs12FromFile(certificatePath, password, X509KeyStorageFlags.UserKeySet);
 
         _apiFactory = enablePricing => global::Program.CreateApplication(
         [
@@ -102,7 +107,8 @@ internal sealed class BrowserHost : IAsyncDisposable
             "--preventHostingStartup=true", "--ForwardedHeaders_Enabled=false",
             "--ConnectionStrings:MediPosDatabase=" + database.ConnectionString,
             "--PublishedFrontend:Enabled=true", "--PublishedFrontend:RootPath=" + build, "--LocalFrontend:Enabled=false",
-            "--TenantApi:Enabled=true", "--PlatformAdministration:Enabled=false", "--PlatformApi:Enabled=false",
+            "--TenantApi:Enabled=true", $"--PlatformAdministration:Enabled={platformAdministrator.HasValue}", $"--PlatformApi:Enabled={platformAdministrator.HasValue}",
+            "--PlatformAdministration:AdministratorUserIds:0=" + platformAdministrator.GetValueOrDefault().ToString("D"),
             "--Notifications:ExpirationAlerts:Enabled=false",
             $"--Commerce:PresentationPricing:Enabled={enablePricing}",
             "--Authentication:Google:Enabled=true", "--Authentication:Google:ClientId=" + SyntheticOidcProvider.ClientId,
@@ -142,6 +148,7 @@ internal sealed class BrowserHost : IAsyncDisposable
         }
         _browser = await _playwright.Chromium.LaunchAsync(new()
         {
+            Channel = OperatingSystem.IsWindows() && Environment.GetEnvironmentVariable("MEDIPOS_E2E_POSTGRES_BIN") is not null ? "chrome" : null,
             Proxy = new()
             {
                 Server = $"http://127.0.0.1:{proxyPort}",
@@ -250,6 +257,35 @@ internal sealed class BrowserHost : IAsyncDisposable
             finally { await login.DisposeAsync(); }
         }
         finally { await start.DisposeAsync(); }
+    }
+
+    internal async Task SignInThroughPageCallbackAsync(IPage page, string subject, string email, bool verified)
+    {
+        Assert.True(IsTestOrigin(page.Url));
+        var provider = _identityProvider ?? throw new InvalidOperationException("The synthetic provider is disabled.");
+        provider.Subject = subject; provider.Email = email; provider.EmailVerified = verified; provider.PkceVerified = false;
+        string? state = null;
+        const string pattern = "https://accounts.google.com/**";
+        await page.RouteAsync(pattern, async route =>
+        {
+            var flow = QueryHelpers.ParseQuery(new Uri(route.Request.Url).Query);
+            Assert.Equal(Origin + "/auth/google/callback", flow["redirect_uri"].ToString());
+            Assert.Equal("S256", flow["code_challenge_method"].ToString());
+            provider.Nonce = flow["nonce"].ToString(); provider.Challenge = flow["code_challenge"].ToString();
+            state = flow["state"].ToString();
+            // Page routing fulfills this request in memory, before the context's external-egress rejection.
+            await route.FulfillAsync(new() { Status = 200, ContentType = "text/html", Body = "<h1>Proveedor OIDC de pruebas</h1>" });
+        });
+        try
+        {
+            await page.GetByRole(AriaRole.Button, new() { Name = "Continuar con Google", Exact = true }).ClickAsync();
+            await Microsoft.Playwright.Assertions.Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Proveedor OIDC de pruebas" })).ToBeVisibleAsync();
+            Assert.False(string.IsNullOrWhiteSpace(state));
+            await page.GotoAsync(Origin + "/auth/google/callback?code=" + Guid.NewGuid().ToString("N") + "&state=" + Uri.EscapeDataString(state));
+            Assert.True(provider.PkceVerified);
+            Assert.True(IsTestOrigin(page.Url));
+        }
+        finally { await page.UnrouteAsync(pattern); }
     }
 
     internal async Task SignInPageAsync(IPage page, Guid userId, Action<string>? enter = null, Action<int>? observeStatus = null)

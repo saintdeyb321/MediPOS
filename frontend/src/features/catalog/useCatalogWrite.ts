@@ -17,6 +17,7 @@ export function useCatalogWrite(select: (id: string) => void, onConfirmed?: (det
     try { return sessionStorage.getItem(creationKey) } catch { return null }
   })
   const [expectedId, setExpectedId] = useState(() => parameters.get('catalogProduct'))
+  const receiptId = originalCode?.startsWith('receipt:') && isUuid(originalCode.slice(8)) ? originalCode.slice(8) : null
   useEffect(() => { latest.current = parameters }, [parameters])
   const [busy, setBusy] = useState(false); const running = useRef(false); const [denied, setDenied] = useState(false)
   const [error, setError] = useState<unknown>(null); const [notice, setNotice] = useState('')
@@ -88,16 +89,22 @@ export function useCatalogWrite(select: (id: string) => void, onConfirmed?: (det
     } finally { running.current = false; if (mounted.current) setBusy(false) }
   }
   async function consult(selected = '') {
-    const id = latest.current.get('catalogProduct') || selected
-    if (!isUuid(id) || running.current) return
+    let id = latest.current.get('catalogProduct') || selected
+    if ((!isUuid(id) && !receiptId) || running.current || !http) return
     running.current = true; setBusy(true); setObserved(null); setError(null); controller.current = new AbortController()
-    try { await refresh(id, controller.current.signal) } catch (failure) { if (mounted.current) setError(failure) }
+    try {
+      if (receiptId) {
+        const receipt = await catalogApi(http).creationReceipt(w, receiptId, controller.current.signal)
+        id = receipt.id; setExpectedId(id); mark('global', id)
+      }
+      await refresh(id, controller.current.signal)
+    } catch (failure) { if (mounted.current) setError(failure) }
     finally { running.current = false; if (mounted.current) setBusy(false) }
   }
   const originalIdentified = Boolean(expectedId || originalCode)
   const canAcknowledge = Boolean(observed && originalIdentified &&
     (!expectedId || expectedId.toLowerCase() === observed.product.id.toLowerCase()) &&
-    (originalCode === null || originalCode === observed.product.internalCode))
+    (originalCode === null || receiptId !== null && expectedId === observed.product.id || originalCode === observed.product.internalCode))
   function acknowledge(code: string) {
     if (!observed || running.current || !pending || !canAcknowledge || code.trim() !== observed.product.internalCode) return
     if (originalCode !== null && !clearCreation()) return

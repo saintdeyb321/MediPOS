@@ -640,6 +640,45 @@ it('does not offer the synthetic CSV on the ordinary DIGEMID screen', async () =
   expect(fake.writes()).toHaveLength(0)
 })
 
+it('recovers the DEV workbook by source after an uncertain upload without resending it', async () => {
+  const fake = fixture()
+  const root = '/platform/official-catalog'
+  const batch = { id: id(71), sourceCode: 'digemid_opm', sourceVersion: 'dev-v1', sourceChecksumSha256: 'a'.repeat(64),
+    status: 'staged', totalRows: 1, validRows: 1, invalidRows: 0, duplicateRows: 0 }
+  let uploaded = false
+  const fallback = fake.fetcher.getMockImplementation()!
+  fake.fetcher.mockImplementation(async (url, init) => {
+    const path = String(url).split('?')[0]
+    if (path === root + '/sources') return json({ canImport: true, canReview: true, canPublish: true, inputs: [{
+      source: { code: batch.sourceCode, institution: 'Fuente de prueba', officialReference: 'Fixture', reuseAuthorization: 'Fixture', coverage: 'Fixture', recordIdentifierDescription: 'Código' },
+      version: batch.sourceVersion, sha256: batch.sourceChecksumSha256, originalWorkbookSha256: 'b'.repeat(64), devReferenceOnly: true,
+    }] })
+    if (path === root + '/imports/by-source') return uploaded ? json(batch) : json({ code: 'official_catalog.batch_not_found' }, 404)
+    if (path === root + '/imports') { uploaded = true; throw new TypeError('Synthetic lost upload response') }
+    if (path === root + '/imports/' + batch.id) return json({ batch, rows: [], hasMore: false })
+    if (path === root + '/imports/comparison') return json({ added: 1, changed: 0, unchanged: 0, exceptions: 0 })
+    if (path === root + '/candidates') return json({ candidates: [], hasMore: false })
+    if (path === root + '/imports/dev-reference-page') {
+      expect(JSON.parse(String(init?.body))).toEqual({ batchId: batch.id, offset: 0 })
+      return json({ scanned: 1, published: 1, previouslyPublished: 0, exceptions: 0, nextOffset: null })
+    }
+    return fallback(url, init)
+  })
+  mount(fake, '?area=catalog')
+  fireEvent.click(await screen.findByRole('button', { name: 'Importar catálogo' }))
+  const dialog = within(await screen.findByRole('dialog', { name: 'Importar catálogo' }))
+  fireEvent.change(dialog.getByLabelText('Archivo XLSX original aprobado'), { target: { files: [new File(['fixture'], 'catalogo.xlsx')] } })
+  const validate = dialog.getByRole('button', { name: 'Validar archivo' })
+  await waitFor(() => expect(validate).toBeEnabled())
+  fireEvent.submit(validate.closest('form')!)
+  fireEvent.click(await dialog.findByRole('button', { name: 'Revisar publicación referencial DEV' }))
+  expect(fake.writes()).toHaveLength(1)
+  expect(fake.reads(root + '/imports/by-source')).toHaveLength(2)
+  fireEvent.click(dialog.getByRole('button', { name: 'Publicar elegibles DEV' }))
+  expect(await dialog.findByText(/Recorrido referencial DEV completado/)).toBeInTheDocument()
+  expect(fake.writes()).toHaveLength(2)
+})
+
 it('reads the newly published reference in the same directory without closing the XLSX workspace', async () => {
   const fake = fixture()
   const root = '/platform/official-catalog'

@@ -34,6 +34,11 @@ public sealed partial class CashPilotTests(ITestOutputHelper output)
             trace.Enter("SETUP_FIXTURE");
             await using var database = new PostgreSqlFixture();
             await database.StartForBrowserAsync();
+            if (mode == "foundations")
+            {
+                await RunFoundationsAsync(database, build);
+                return;
+            }
             trace.Enter("SETUP_HOST");
             await using var host = new BrowserHost();
             await host.StartAsync(database, build, Token, pricing: mode is "pricing" or "pwa", access: mode == "access", serviceWorkerPilot: mode == "pwa");

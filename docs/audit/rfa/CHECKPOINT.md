@@ -1,4 +1,23 @@
-## Ejecución activa · RUN-76
+## Ejecución activa · RUN-77 F01–F03
+
+- Base `67e13091089cb3e84af8cca6eab007b7a957db38` + código RUN-77 `29fcca7b…ee389` (manifiesto local en `backend/obj/run77/code-manifest.json`); ocho archivos previos RUN-76 conservados. Sin commit. Nexus histórico, Git/rg actual.
+- F01–F03 focal PASS aislado; aceptación DEV pendiente. Inventario ligero y protocolo específico en `docs/MEDIPOS_RFA2_EJECUTABLE.md`.
+- `CashPilotTests.Foundations`, BrowserHost y fixture nativo opt-in reutilizan PostgreSQL 18 instalado; `NavigationSafety` corrige bloqueo residual al revocar sesión, con RED/GREEN.
+- E2E conectado 24/24, .NET focal 66/66, Vitest catálogo 38/38 y F01/navegación 67/67 PASS; TypeScript/Vite, lint y diff-check PASS. DEV instalado PID 16304, DLL `ece3146b…`, `index-nJmcOt8n.js`, 32 assets/HTML/SW cotejados, readiness 200 e invitado 401; PG TLS 18.4, 49 migraciones, 6437 productos/perfiles y runtime restringido conservados.
+- DEV creó Botica Simulación RUN-77 por UI/constancia, Trial 7 días y cupo 2. Owner pendiente; el operador eligió usar la cuenta ya designada. Su login será necesario para aceptación F02/F03. Sin identidades sintéticas DEV.
+- Siguiente exacto: login Google con el Owner ya designado, reclamar la botica RUN-77 `01a2470a-6834-7a06-a29f-5b134e3c333b`, y continuar aceptación DEV de sede/personal/adopción DIGEMID. No repetir alta ni catálogo. Instalar tuvo un fallo de script, restauración del API previo acreditada y segundo intento PASS. Producción NO-GO.
+
+## RUN-76 reparación DIGEMID
+
+- Base `67e13091089cb3e84af8cca6eab007b7a957db38` limpia al iniciar. Índice Nexus histórico, recorrido con `rg`.
+- Trace `0e82ade2d45667c79af5889b1453e1af`: `BadHttpRequestException`, HTTP 500 `server.unexpected`, 24,57 ms. El límite de plataforma de 4 KiB se aplicaba al XLSX de 1.137.511 bytes. Sin SQLSTATE en el trace. `psql` confirmó lote y staging exactos 0/0 antes de cualquier reenvío.
+- Límite corregido solo en la carga oficial autorizada, mismo tope de archivo, HTTP 400/413 saneados. DEV concilia por origen/versión automáticamente y pagina el procesador con presupuesto temporal y cursor recuperable.
+- DEV aislado arrancado desde el PGDATA verificado, PostgreSQL PID `8092` TLS 5434. API PID `8400` en 7243, readiness y SPA 200, plataforma invitado 401, 31 assets verificados, `index-CMtV2Cj8.js`. Manifiesto de fuentes conservado.
+- L1 .NET 20/20, Vitest 3/3 focalizados, build TypeScript/Vite, ESLint y diff-check PASS. Google Superadmin real acreditado en navegador y categoría Medicamentos creada. XLSX real `staged` en 22,04 s con 18.460 filas, 17.255 válidas, 1.205 inválidas, 2.895 con coincidencias y 3.901 excepciones combinadas. Sin duplicados de código. Por SQL 0 publicaciones y 0 perfiles tras el primer intento.
+- Corregido el cursor de publicación: número entero validado al enviar y respuesta con JSON exacto. Bundle `index-DHWgqtoJ.js` instalado sin reiniciar PID `8400`. React 3/3 incluida recuperación y primer POST del cursor. Se recuperó el lote existente sin volver a subir.
+- Publicación final PASS DEV: 18.460/18.460 recorridas, 6.437 publicadas, 6.437 perfiles y códigos únicos, 12.023 no publicadas por revisión conservadora, 0 inconsistencias de procedencia. SQL en una instantánea TLS. Navegador Superadmin PASS por nombre ACITREXOL y código `47131` después de recargar. Adopción diferida por el operador hasta disponer de botica autorizada. Próxima acción: verificar adopción con Owner de esa botica. Producción NO-GO.
+
+## RUN-76 · Incorporación referencial
 
 - Base limpia `3f4c0f49222d2bfe92d222b0d780222518bc365c`. Se conserva RUN-75 y se usa Git/rg por índice histórico.
 - Procedencia del XLSX cotejada con SHA y `Zone.Identifier` del Observatorio. Decisión acotada a extracción factual para simulación privada DEV conforme al DL 822, arts. 9.d y 78. Fecha de publicación no acreditada.

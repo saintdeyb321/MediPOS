@@ -4,6 +4,15 @@
 
 ## Router
 
+RUN-77 reancla únicamente F01–F03 sobre `67e1309` + diff local. El router vigente usa carga por chunks e incorpora `categorias`; el inventario ligero F01–F12 está en [protocolo ejecutable](../../MEDIPOS_RFA2_EJECUTABLE.md). Los 156 IDs de este documento son referencia histórica, no aceptación actual. [Evidencia diferencial](VALIDATION.md#run-77--f01-y-navegación-de-sesión).
+
+| Circuito | Reconciliación de UC afectados |
+|---|---|
+| F01 | PLA-02/06/07/14 y ACC-12–15/17/27 vigentes; alta/admisión y reclamo recorridos. PLA-13/15 retirados del consumidor ordinario, conservan compatibilidad HTTP. Licencias de alta fusionadas en PLA-14; renovación/suspensión/reactivación conservan sus UC y evidencia previa, sin aceptación DEV nueva. |
+| F02 | ACC-19–23 vigentes; ACC-26 modificado: datos fiscales y primera sede en un compromiso UI; ACC-02/06–11 conservan caminos legacy, mientras Gmail preautorizado es una superficie nueva opt-in (ACC-28–30 en MATRIX). Las ediciones/desactivación conservan sus contratos, sin atribuirles ejecución RUN-77. |
+| F03 | CAT-05/07/08/13/14 vigentes; CAT-10 modificado para SKU automático y barcode opcional, con clave/constancia; CAT-21 modificado para recuperar SKU por constancia tras recarga. CAT-15 retirado del editor (compatibilidad no-op preservada); CAT-22 retirado/no expuesto. Costos/stock corresponden a circuitos posteriores. |
+| Transversal | Regresión demostrada de confirmación residual de salida tras revocar sesión corregida con RED/GREEN. F04–F12 inventariados ligeramente, sin radiografía detallada ni aceptación global nueva. |
+
 - `39:      <Route path="/" element={<LoginPage />} />`
 - `40:      <Route path="/aceptar-invitacion" element={<AcceptInvitationPage />} />`
 - `41:      <Route path="/contingencia" element={<ContingencyPage />} />`

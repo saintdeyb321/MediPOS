@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json.Serialization;
 using MediPOS.Application.Errors;
 using MediPOS.Application.Modules.Catalog;
@@ -17,13 +18,15 @@ internal sealed class DevReferenceCatalogPage(OfficialCatalogWeb settings, Sessi
 {
     private const int PageSize = 100;
     private const int PagesPerRequest = 5;
+    private static readonly TimeSpan PageBudget = TimeSpan.FromSeconds(25);
     private const string CorrectionNote = "DEV referencial: campos factuales de un solo principio activo copiados de la fila XLSX, sin equivalencia ni conversión comercial.";
     private const string ApprovalNote = "DEV referencial: revisión acotada de código, registro, principio activo, concentración y forma de la fuente aprobada.";
 
     public async Task<DevReferencePageResult> RunAsync(DevReferencePageRequest request, CancellationToken token)
     {
-        if (request.BatchId == Guid.Empty || request.Offset is < 0 or > 100_000 || request.Offset % PageSize != 0)
+        if (request.BatchId == Guid.Empty || request.Offset is < 0 or > 100_000)
             throw OfficialCatalogErrors.Error("dev_reference_cursor_invalid");
+        var startedAt = Stopwatch.GetTimestamp();
         var supervisor = await OfficialCurationAccess.RequireAsync(authority, true, token);
         var reviewer = await OfficialCurationAccess.RequireAsync(authority, false, token);
         if (supervisor.ActorId != reviewer.ActorId || !settings.CanImport(supervisor.ActorId))
@@ -52,6 +55,8 @@ internal sealed class DevReferenceCatalogPage(OfficialCatalogWeb settings, Sessi
             foreach (var row in page.Rows)
             {
                 token.ThrowIfCancellationRequested();
+                if (scanned > 0 && Stopwatch.GetElapsedTime(startedAt) >= PageBudget)
+                    return new(scanned, published, previouslyPublished, exceptions, request.Offset + scanned);
                 scanned++;
                 var proposal = OfficialCatalogInput.DevReferenceProposal(row, input.OriginalWorkbookSha256!, medicineCategory.Id);
                 if (proposal is null) { exceptions++; continue; }
@@ -68,7 +73,7 @@ internal sealed class DevReferenceCatalogPage(OfficialCatalogWeb settings, Sessi
                 { exceptions++; }
             }
             if (!page.HasMore) return new(scanned, published, previouslyPublished, exceptions, null);
-            offset += PageSize;
+            offset += page.Rows.Count;
         }
         return new(scanned, published, previouslyPublished, exceptions, offset);
     }

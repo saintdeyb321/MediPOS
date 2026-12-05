@@ -27,7 +27,7 @@ public sealed class BrowserPreflightTests
 
     [Fact]
     public void PermitsRunnerInputsWithoutOperationalConfiguration() =>
-        BrowserHost.RejectAmbientConfiguration(["MEDIPOS_E2E_BUILD", "MEDIPOS_E2E_SHA", "MEDIPOS_E2E_MODE", "PATH", "DOTNET_NOLOGO"]);
+        BrowserHost.RejectAmbientConfiguration(["MEDIPOS_E2E_BUILD", "MEDIPOS_E2E_SHA", "MEDIPOS_E2E_MODE", "PATH", "DOTNET_NOLOGO", "__COMPAT_LAYER"]);
 
     [Fact]
     public void AccessOvernightScheduleQueryTranslatesWithoutConnecting()

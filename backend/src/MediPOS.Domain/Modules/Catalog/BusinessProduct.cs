@@ -48,13 +48,13 @@ public sealed class BusinessProduct
     }
 
     public static BusinessProduct FromGlobal(Guid tenantId, GlobalProduct global, string internalCode,
-        decimal retailPrice, decimal? wholesalePrice, DateTimeOffset createdAt, bool isActive = true)
+        decimal retailPrice, decimal? wholesalePrice, DateTimeOffset createdAt, bool isActive = true, string? barcode = null)
     {
         ArgumentNullException.ThrowIfNull(global);
         if (!global.IsActive)
             throw new ArgumentException("An active global product is required.", nameof(global));
         var product = CreateLocal(tenantId, internalCode, global.ProductType, global.Name, global.CategoryId,
-            global.BrandOrLaboratory, global.Barcode, global.MedicineProfile?.Data, retailPrice, wholesalePrice, createdAt, isActive);
+            global.BrandOrLaboratory, barcode ?? global.Barcode, global.MedicineProfile?.Data, retailPrice, wholesalePrice, createdAt, isActive);
         product.GlobalProductId = global.Id;
         return product;
     }
