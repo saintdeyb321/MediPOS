@@ -1,11 +1,11 @@
 ## Ejecución activa · RUN-77 F01–F03
 
-- Base `67e13091089cb3e84af8cca6eab007b7a957db38` + código RUN-77 `29fcca7b…ee389` (manifiesto local en `backend/obj/run77/code-manifest.json`); ocho archivos previos RUN-76 conservados. Sin commit. Nexus histórico, Git/rg actual.
-- F01–F03 focal PASS aislado; aceptación DEV pendiente. Inventario ligero y protocolo específico en `docs/MEDIPOS_RFA2_EJECUTABLE.md`.
-- `CashPilotTests.Foundations`, BrowserHost y fixture nativo opt-in reutilizan PostgreSQL 18 instalado; `NavigationSafety` corrige bloqueo residual al revocar sesión, con RED/GREEN.
-- E2E conectado 24/24, .NET focal 66/66, Vitest catálogo 38/38 y F01/navegación 67/67 PASS; TypeScript/Vite, lint y diff-check PASS. DEV instalado PID 16304, DLL `ece3146b…`, `index-nJmcOt8n.js`, 32 assets/HTML/SW cotejados, readiness 200 e invitado 401; PG TLS 18.4, 49 migraciones, 6437 productos/perfiles y runtime restringido conservados.
-- DEV creó Botica Simulación RUN-77 por UI/constancia, Trial 7 días y cupo 2. Owner pendiente; el operador eligió usar la cuenta ya designada. Su login será necesario para aceptación F02/F03. Sin identidades sintéticas DEV.
-- Siguiente exacto: login Google con el Owner ya designado, reclamar la botica RUN-77 `01a2470a-6834-7a06-a29f-5b134e3c333b`, y continuar aceptación DEV de sede/personal/adopción DIGEMID. No repetir alta ni catálogo. Instalar tuvo un fallo de script, restauración del API previo acreditada y segundo intento PASS. Producción NO-GO.
+- Base de las pruebas aisladas `67e1309` + código RUN-77 `29fcca7b…ee389`. Al reanudar, HEAD `df5e7f01d4254634d4e6fdce34736c0b43e90689`, con 28/28 archivos iguales al manifiesto del código instalado.
+- F01 DEV PASS para reclamo y separación de plataforma. F02 DEV PASS para estructura/cupo e invitación emitida, con personal pendiente. F03 DEV PASS para adopción mínima/completa, presentaciones y aislamiento comprobados.
+- Playwright Owner real y SQL TLS 18.4 en solo lectura. API 7243/PID 16304, `index-nJmcOt8n.js`. Owner 403 en plataforma, producto 404 bajo Boticas SAS y 0 filas cruzadas por SQL. POS e Inventario consumen el catálogo propio; 0 lotes, movimientos o líneas de compra.
+- Datos para F04–F05 en `01a2470a-6834-7a06-a29f-5b134e3c333b`: entidad fiscal de simulación y dos sedes vinculadas. ABUFENE y ALICAM FORTE con SKU distintos y una Tableta base por producto. Versiones 33585/33587. DIGEMID conserva 6.437 referencias y perfiles.
+- Brecha RUC reproducida: texto no numérico habilita alta. Marcador fiscal DEV `00000000000` persistido. SKU de 35 caracteres se ve y funciona en búsquedas, con transcripción manual incómoda. La invitación Cajero figura `pending_acceptance`, sin membresía. Falta una segunda identidad real autorizada.
+- Siguiente exacto en F02: con un Cajero autorizado disponible en otro perfil, preparar un enlace utilizable, aceptar, aprobar con Owner, asignar sede y horario y contrastar las negativas. El enlace efímero de esta prueba no se guardó. Datos de F03 disponibles para F04–F05. Producción NO-GO.
 
 ## RUN-76 reparación DIGEMID
 
