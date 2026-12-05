@@ -49,9 +49,9 @@ it('lists names, roles, state, assigned branches, schedules and registration fro
   const details = await employeeDetails(); expect(details.getByText(/Integrante desde/)).toBeInTheDocument()
   fireEvent.click(details.getByRole('button', { name: 'Horarios' })); expect(details.getByText('Lunes 09:00:00–18:00:00')).toBeInTheDocument()
   fireEvent.click(details.getByRole('button', { name: /Cerrar/ }))
-  expect(screen.getByRole('button', { name: 'Invitaciones' })).toBeInTheDocument()
-  fireEvent.click(screen.getByRole('button', { name: 'Invitar integrante' }))
-  expect(screen.getByRole('button', { name: 'Crear enlace temporal' })).toBeEnabled()
+  expect(screen.queryByRole('button', { name: 'Invitaciones' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Invitar integrante' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Crear enlace temporal' })).not.toBeInTheDocument()
   expect(screen.queryByRole('textbox', { name: /correo|UUID|UserId/i })).not.toBeInTheDocument()
   expect(fake.writes()).toHaveLength(0)
 })
@@ -119,8 +119,11 @@ it('requires an explicit save for an empty schedule and never labels it as perma
 })
 it.each([1, 2])('blocks deactivating any Owner even with %s Owners visible, without trusting a paginated count', async count => {
   const fake = employeeServer(); fake.state.employees = count === 1 ? [owner] : [owner, { ...owner, userId: id(90), membershipId: id(91), displayName: 'Otro Owner unitario' }]
-  mountEmployees(fake, <EmployeesPage />); await manage(owner.displayName, 'status')
-  expect(screen.getByRole('button', { name: 'Desactivar Owner · bloqueado' })).toBeDisabled(); expect(screen.queryByRole('button', { name: 'Desactivar empleado una vez' })).not.toBeInTheDocument(); expect(fake.writes()).toHaveLength(0)
+  mountEmployees(fake, <EmployeesPage />)
+  const details = await employeeDetails(owner.displayName)
+  fireEvent.click(details.getByRole('button', { name: 'Estado' }))
+  expect(details.queryByRole('button', { name: /desactivar|reactivar/i })).not.toBeInTheDocument()
+  expect(fake.writes()).toHaveLength(0)
 })
 it('deactivates an active non-Owner only after explicit activation, then rereads without deleting history', async () => {
   const fake = employeeServer(); mountEmployees(fake, <EmployeesPage />); await manage(worker.displayName, 'status')

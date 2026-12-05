@@ -76,6 +76,23 @@ internal sealed class IdentityAccessStore(MediPosDbContext context) : IIdentityA
         await context.SaveAuditedChangesAsync(cancellationToken).ConfigureAwait(false);
     }
 
+    public async Task SaveWorkerAsync(Membership membership, AuditLog audit, CancellationToken cancellationToken)
+    {
+        context.SelectTenant(membership.TenantId);
+        RequireProvisioningTransaction();
+        context.ValidateAudit(audit, membership.TenantId, AuditAction.MembershipWorkerUpdated, membership.Id);
+        var employees = context.Memberships.Where(value => value.TenantId == membership.TenantId && value.Id == membership.Id && value.Role != TenantRole.Owner);
+        var updated = await employees.ExecuteUpdateAsync(setters => setters
+            .SetProperty(value => value.GivenNames, membership.GivenNames)
+            .SetProperty(value => value.FamilyNames, membership.FamilyNames)
+            .SetProperty(value => value.Role, membership.Role)
+            .SetProperty(value => value.IsActive, membership.IsActive)
+            .SetProperty(value => value.DeactivatedAt, membership.DeactivatedAt), cancellationToken).ConfigureAwait(false);
+        if (updated != 1) throw new ApplicationErrorException(ApplicationErrors.MembershipNotFound);
+        context.AddAudit(audit, membership.TenantId, AuditAction.MembershipWorkerUpdated, membership.Id);
+        await context.SaveAuditedChangesAsync(cancellationToken).ConfigureAwait(false);
+    }
+
     public async Task ReplaceBranchesAsync(
         Guid tenantId, Guid membershipId, IReadOnlyList<MembershipBranch> branches, AuditLog audit, CancellationToken cancellationToken)
     {

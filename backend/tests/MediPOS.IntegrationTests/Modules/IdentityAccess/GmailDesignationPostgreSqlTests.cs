@@ -96,7 +96,7 @@ public sealed class GmailDesignationPostgreSqlTests(PostgreSqlFixture fixture)
         await using (var scope = services.CreateAsyncScope())
         {
             var sp = scope.ServiceProvider;
-            var clock = new ClaimCommitClock(issued.ExpiresAt);
+            var clock = new ClaimCommitClock(issued.ExpiresAt!.Value);
             await new GmailDesignation(sp.GetRequiredService<IGmailDesignationStore>(), sp.GetRequiredService<IIdentityAccessStore>(),
                 sp.GetRequiredService<IBranchesStore>(), sp.GetRequiredService<ITenantLicenseProvisioning>(),
                 sp.GetRequiredService<ITenantOperationAuthorizer>(), clock).ClaimAsync(owner.TenantId, claimant, identity, Token);

@@ -21,8 +21,7 @@ import { employeesApi, sameId } from './api'
 import type { Employee } from './api'
 import { windowLabel } from './schedule'
 import { useEmployeeWrite } from './useEmployeeWrite'
-import { EmployeeBranchesForm, EmployeeDeactivation, EmployeeScheduleForm } from './EmployeeForms'
-import { EmployeeInvitationsPanel } from './EmployeeInvitationsPanel'
+import { EmployeeBranchesForm, EmployeeDeactivation, EmployeeProfileForm, EmployeeScheduleForm } from './EmployeeForms'
 import { GmailDesignationsPanel } from './GmailDesignationsPanel'
 import '../../shared/styles/operations.css'
 
@@ -37,8 +36,7 @@ function EmployeesWorkspace() {
   const offset = /^\d{1,5}$/.test(rawOffset) && Number(rawOffset) <= 10000 && Number(rawOffset) % 20 === 0 ? Number(rawOffset) : 0
   const selected = params.get('employee') ?? ''; const write = useEmployeeWrite(offset)
   const [reviewed, setReviewed] = useState(false)
-  const [section, setSection] = useState<'team' | 'invitations' | 'gmail'>(params.has('invitationRequest') || params.has('invitationTarget') ? 'invitations' : 'team')
-  const [invitationOpen, setInvitationOpen] = useState(false)
+  const [addOpen, setAddOpen] = useState(false)
   const selectionKey = offset + '/' + selected
   const [detailSurface, setDetailSurface] = useState({ selectionKey, open: Boolean(selected) && !write.pending })
   const [tab, setTab] = useState<'profile' | 'branches' | 'schedule' | 'status'>('profile')
@@ -49,13 +47,13 @@ function EmployeesWorkspace() {
   }
   function setDrawerOpen(open: boolean) { setDetailSurface({ selectionKey, open }) }
   const drawerOpen = detailSurface.open && detailSurface.selectionKey === selectionKey
-  const [task, setTask] = useState<'branches' | 'schedule' | 'status' | null>(null)
+  const [task, setTask] = useState<'profile' | 'branches' | 'schedule' | 'status' | 'reactivate' | null>(null)
   const [taskOpen, setTaskOpen] = useState(false)
   const [editSnapshot, setEditSnapshot] = useState<Employee | null>(null)
   const [filter, setFilter] = useState('')
   const [viewMode, setViewMode] = useState<'cards' | 'list'>('list')
   const key = scopedKey(w, 'employees', w.session.userId, w.access.membershipId, offset)
-  const employees = useQuery({ queryKey: key, queryFn: ({ signal }) => { if (!http) throw new ApiError(0, 'client.https_required'); return employeesApi(http).list(w, offset, 20, signal) }, enabled: Boolean(http), retry: false, staleTime: 0, refetchOnWindowFocus: false })
+  const employees = useQuery({ queryKey: key, queryFn: ({ signal }) => { if (!http) throw new ApiError(0, 'client.https_required'); return employeesApi(http).list(w, offset, 20, signal) }, enabled: Boolean(http), retry: false, staleTime: 0, refetchInterval: w.session.preauthorizedEmployeeInvitations ? 30_000 : false })
   const branches = useQuery({ queryKey: scopedKey(w, 'employee-branches', w.session.userId, w.access.membershipId), queryFn: ({ signal }) => service.branches(w.tenantId, signal), enabled: Boolean(http), retry: false, staleTime: 0, refetchOnWindowFocus: false })
   const complete = branches.isSuccess && !branches.isError && branches.data.length < 100
   const employee = !employees.isError ? employees.data?.find(row => sameId(row.membershipId, selected)) : undefined
@@ -74,20 +72,17 @@ function EmployeesWorkspace() {
     }, { replace: true })
   }
   function page(value: number) { setReviewed(false); setParams(current => { const next = new URLSearchParams(current); next.set('employeePage', String(value)); if (!write.pending) next.delete('employee'); return next }, { replace: true }) }
-  function edit(value: 'branches' | 'schedule' | 'status') { setDrawerOpen(false); setEditSnapshot(employee ?? null); setTask(value); setTaskOpen(true) }
+  function edit(value: NonNullable<typeof task>) { setDrawerOpen(false); setEditSnapshot(employee ?? null); setTask(value); setTaskOpen(true) }
   function closeTask() { setTaskOpen(false); setTask(null); setEditSnapshot(null) }
   const taskEmployee = editSnapshot ?? employee
   const deactivationVerified = task === 'status' && editSnapshot?.isActive && write.observed?.isActive === false && sameId(write.observed.membershipId, editSnapshot.membershipId) && !write.pending && !write.busy
   const search = filter.trim().toLocaleLowerCase('es-PE')
-  const visibleEmployees = employees.data?.filter(row => row.displayName.toLocaleLowerCase('es-PE').includes(search))
+  const visibleEmployees = employees.data?.filter(row => [row.displayName, row.email].some(value => value?.toLocaleLowerCase('es-PE').includes(search)))
   const emptyDirectory = employees.isSuccess && !visibleEmployees?.length && (
     <p role="status" className="loading-strip">{search && employees.data.length ? 'No hay coincidencias en esta página.' : 'No hay empleados en esta página.'}
     </p>
   )
-  return <div className="operations"><PageHeader icon={UsersRound} eyebrow="" title="Personal" action={section === 'team' && <Button disabled={!http || write.locked} onClick={() => {
-    if (w.session.preauthorizedEmployeeInvitations) setSection('gmail')
-    else { setSection('invitations'); setInvitationOpen(true) }
-  }}>Invitar integrante</Button>} />
+  return <div className="operations"><PageHeader icon={UsersRound} eyebrow="" title="Personal" action={w.session.preauthorizedEmployeeInvitations && <Button disabled={!http || write.locked || !complete} onClick={() => setAddOpen(true)}>Añadir empleado</Button>} />
     {!http && <Notice tone="warning">Esta pantalla requiere conexión HTTPS real.</Notice>}
     {write.error != null && <ApiErrorState error={write.error} title="No pudimos completar el cambio de acceso" />}
     {write.notice && <p role="status">{write.notice}</p>}
@@ -101,16 +96,10 @@ function EmployeesWorkspace() {
       {write.pending === 'deactivate' && <p>Mientras la membresía siga activa no se repite la desactivación. Solo observarla inactiva permite verificar ese resultado terminal.</p>}
     </div></Panel>}
     {branches.isError && <ApiErrorState error={branches.error} retry={() => void branches.refetch()} title="No pudimos consultar las sucursales" />}
-    <DataSection className="team-directory" tabs={<nav className="task-tabs" aria-label="Secciones de personal">
-      <Button variant="quiet" aria-pressed={section === 'team'} onClick={() => setSection('team')}>Integrantes</Button>
-      {w.session.preauthorizedEmployeeInvitations && <Button variant="quiet" aria-pressed={section === 'gmail'} onClick={() => setSection('gmail')}>Acceso por Gmail</Button>}
-      <Button variant="quiet" aria-pressed={section === 'invitations'} onClick={() => setSection('invitations')}>Invitaciones</Button>
-    </nav>}
-    toolbar={section === 'team' && <PageToolbar actions={<div className="segmented-control" role="group" aria-label="Vista de personal"><Button variant="quiet" aria-pressed={viewMode === 'cards'} onClick={() => setViewMode('cards')}><LayoutGrid size={18} aria-hidden="true" />Tarjetas</Button><Button variant="quiet" aria-pressed={viewMode === 'list'} onClick={() => setViewMode('list')}><List size={18} aria-hidden="true" />Lista</Button></div>}><SmartSearch label="Filtrar nombres de esta página" placeholder="Nombre del integrante" onClear={() => setFilter('')} value={filter} onChange={event => setFilter(event.target.value)} /></PageToolbar>}
-    footer={section === 'team' && <PageControls offset={offset} count={employees.isError ? undefined : employees.data?.length} busy={employees.isFetching || write.busy || Boolean(write.pending)} change={page} />}>
-      <EmployeeInvitationsPanel active={section === 'invitations'} createOpen={invitationOpen} onCreateClose={() => setInvitationOpen(false)} onCreateOpen={() => { setSection('invitations'); setInvitationOpen(true) }} />
-      {w.session.preauthorizedEmployeeInvitations && <GmailDesignationsPanel active={section === 'gmail'} onOpen={() => setSection('gmail')} branches={complete ? branches.data : []} />}
-      <div hidden={section !== 'team'}>
+    <DataSection className="team-directory"
+    toolbar={<PageToolbar actions={<div className="segmented-control" role="group" aria-label="Vista de personal"><Button variant="quiet" aria-pressed={viewMode === 'cards'} onClick={() => setViewMode('cards')}><LayoutGrid size={18} aria-hidden="true" />Tarjetas</Button><Button variant="quiet" aria-pressed={viewMode === 'list'} onClick={() => setViewMode('list')}><List size={18} aria-hidden="true" />Lista</Button></div>}><SmartSearch label="Filtrar nombres de esta página" placeholder="Nombre o Gmail" onClear={() => setFilter('')} value={filter} onChange={event => setFilter(event.target.value)} /></PageToolbar>}
+    footer={<PageControls offset={offset} count={employees.isError ? undefined : employees.data?.length} busy={employees.isFetching || write.busy || Boolean(write.pending)} change={page} />}>
+      {w.session.preauthorizedEmployeeInvitations && <GmailDesignationsPanel open={addOpen} onClose={() => setAddOpen(false)} filter={filter} branches={complete ? branches.data : []} />}
       {employees.isFetching && <p role="status">Consultando empleados…</p>}
       {employees.isError && <ApiErrorState error={employees.error} title="No pudimos consultar empleados" retry={() => void employees.refetch()} />}
       {emptyDirectory}
@@ -127,19 +116,21 @@ function EmployeesWorkspace() {
         <td>{row.schedule.length ? `${row.schedule.length} ventanas · ver detalle` : 'Sin horario configurado'}</td>
         <td className="table-action"><Button variant="quiet" disabled={write.busy || Boolean(write.pending && !sameId(row.membershipId, write.targetId))} aria-label={`Ver ${row.displayName}`} onClick={() => select(row.membershipId)}>Ver</Button></td>
       </tr>)}</tbody></DataTable>}
-      </div>
     </DataSection>
-    <Drawer open={section === 'team' && drawerOpen && Boolean(employee)} title={employee ? employee.displayName : 'Detalle del integrante'} onClose={closeDrawer}>
+    <Drawer open={drawerOpen && Boolean(employee)} title={employee ? employee.displayName : 'Detalle del integrante'} onClose={closeDrawer}>
     {employee && <div className="operation-body"><p>{roleLabels[employee.role]} · {employee.isActive ? 'Activo' : 'Inactivo'}</p>
       <nav className="task-tabs" aria-label="Ficha del integrante">{([['profile', 'Perfil'], ['branches', 'Sucursales'], ['schedule', 'Horarios'], ['status', 'Estado']] as const).map(([id, label]) => <Button key={id} variant="quiet" aria-pressed={tab === id} onClick={() => setTab(id)}>{label}</Button>)}</nav>
-      {sameId(employee.userId, w.session.userId) && <Notice>Estás modificando tu propia membresía. Se cancelará el contexto almacenado y se volverá a verificar el acceso antes de continuar operando.</Notice>}
-      {tab === 'profile' && <><h3>Cuenta registrada con Google</h3><p>Integrante desde <DateText value={employee.createdAt} />.</p><p>El rol y las asignaciones se verifican en cada operación. No conceden autoridad de plataforma.</p></>}
+      {tab === 'profile' && <><h3>Cuenta registrada con Google</h3>{employee.email && <p>{employee.email}</p>}<p>Integrante desde <DateText value={employee.createdAt} />.</p>
+        {employee.role !== 'owner' && <Button disabled={write.locked} onClick={() => edit('profile')}>Editar perfil</Button>}</>}
       {tab === 'branches' && <><ul>{employee.branchIds.map(id => <li key={id}>{branches.data?.find(branch => sameId(branch.id, id))?.name ?? 'Sucursal no disponible en la consulta'}</li>)}</ul><Button disabled={write.locked || !employee.isActive} onClick={() => edit('branches')}>Editar sucursales</Button></>}
       {tab === 'schedule' && <><h3>Horario en Lima</h3>{employee.schedule.length ? <ul>{employee.schedule.map(window => <li key={windowLabel(window)}>{windowLabel(window)}</li>)}</ul> : <p>Sin horario configurado. Un horario vacío no habilita operaciones a trabajadores.</p>}<Button disabled={write.locked || !employee.isActive} onClick={() => edit('schedule')}>Editar horario</Button></>}
-      {tab === 'status' && <><p>La desactivación conserva el historial y afecta las nuevas operaciones autorizadas.</p><Button variant="secondary" disabled={write.locked} onClick={() => edit('status')}>Revisar estado y desactivación</Button></>}
+      {tab === 'status' && (employee.role === 'owner' ? <p>El estado de un Owner se gestiona fuera de Personal.</p> : <>
+        <p>La desactivación conserva el historial y afecta las nuevas operaciones autorizadas.</p>
+        {employee.isActive ? <Button variant="secondary" disabled={write.locked} onClick={() => edit('status')}>Revisar estado y desactivación</Button>
+          : <Button variant="secondary" disabled={write.locked} onClick={() => edit('reactivate')}>Reactivar empleado</Button>}</>)}
     </div>}
     </Drawer>
-    <Modal open={taskOpen && task !== null && !deactivationVerified} title={task === 'branches' ? 'Asignar sucursales' : task === 'schedule' ? 'Configurar horario' : 'Estado del integrante'} onClose={closeTask} onRecoveryClose={() => setTaskOpen(false)} busy={write.busy} recovery={Boolean(write.pending)} wide={task === 'schedule'}>
+    <Modal open={taskOpen && task !== null && !deactivationVerified} title={task === 'branches' ? 'Asignar sucursales' : task === 'schedule' ? 'Configurar horario' : task === 'profile' ? 'Editar perfil' : task === 'reactivate' ? 'Reactivar empleado' : 'Estado del integrante'} onClose={closeTask} onRecoveryClose={() => setTaskOpen(false)} busy={write.busy} recovery={Boolean(write.pending)} wide={task === 'schedule'}>
       <div className="operation-body">
         {write.error != null && <ApiErrorState error={write.error} />}{write.notice && <p role="status">{write.notice}</p>}
         {!employee && <Notice tone="warning">El integrante no está disponible en esta consulta. Conserva la operación original y vuelve a consultarlo antes de editar.</Notice>}
@@ -155,6 +146,7 @@ function EmployeesWorkspace() {
           {task === 'branches' && <EmployeeBranchesForm employee={taskEmployee} branches={branches.data ?? []} complete={complete} write={write} onSaved={closeTask} />}
           {task === 'schedule' && <EmployeeScheduleForm employee={taskEmployee} write={write} onSaved={closeTask} />}
           {task === 'status' && <EmployeeDeactivation employee={taskEmployee} write={write} onSaved={closeTask} />}
+          {(task === 'profile' || task === 'reactivate') && <EmployeeProfileForm employee={taskEmployee} write={write} reactivate={task === 'reactivate'} onSaved={closeTask} />}
         </div>}
       </div>
     </Modal>

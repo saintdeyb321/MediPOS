@@ -1,9 +1,6 @@
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
-using MediPOS.Application.Errors;
 using MediPOS.Application.Modules.IdentityAccess.Authentication;
-using MediPOS.Application.Modules.IdentityAccess.Invitations;
-using MediPOS.Domain.Modules.IdentityAccess;
 
 namespace MediPOS.Api.Authentication;
 
@@ -29,27 +26,10 @@ public sealed class GoogleAuthenticationEvents(VerifiedGoogleIdentitySource sour
         var token = context.HttpContext.RequestAborted;
         var identity = await source.GetVerifiedIdentityAsync(token).ConfigureAwait(false)
             ?? throw new InvalidOperationException("Verified identity is absent.");
-        if (context.Properties?.Items.TryGetValue(InvitationState, out var invitation) == true && invitation is not null)
+        if (context.Properties?.Items.ContainsKey(InvitationState) == true)
         {
-            var request = context.HttpContext;
-            var services = request.RequestServices;
-            try
-            {
-                if (!identity.EmailVerified) throw new ApplicationErrorException(InvitationErrors.Unavailable);
-                var candidate = User.Create(identity.Subject, identity.Email, identity.DisplayName, clock.GetUtcNow(), true);
-                var command = services.GetRequiredService<EmployeeInvitationTickets>().Read(invitation);
-                var existing = await services.GetRequiredService<IGoogleAdmissionStore>()
-                    .FindSubjectAsync(candidate.GoogleSubject, token).ConfigureAwait(false);
-                await services.GetRequiredService<EmployeeInvitationHandler>()
-                    .RegisterAcceptanceAsync(command, candidate, existing?.Id, token).ConfigureAwait(false);
-                context.HandleResponse();
-                context.Response.Redirect("/?invitacion=aceptada");
-            }
-            catch (ApplicationErrorException error) when (error.Error == InvitationErrors.Unavailable)
-            {
-                context.HandleResponse();
-                context.Response.Redirect("/?invitacion=no-disponible");
-            }
+            context.HandleResponse();
+            context.Response.Redirect("/?invitacion=no-disponible");
             return;
         }
         var admitted = await admission.AdmitAsync(context.HttpContext, identity, token).ConfigureAwait(false);

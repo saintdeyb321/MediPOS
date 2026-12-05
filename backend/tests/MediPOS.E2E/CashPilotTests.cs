@@ -41,7 +41,9 @@ public sealed partial class CashPilotTests(ITestOutputHelper output)
             }
             trace.Enter("SETUP_HOST");
             await using var host = new BrowserHost();
-            await host.StartAsync(database, build, Token, pricing: mode is "pricing" or "pwa", access: mode == "access", serviceWorkerPilot: mode == "pwa");
+            var personalClock = mode == "personal" ? new PersonalClock() : null;
+            await host.StartAsync(database, build, Token, pricing: mode is "pricing" or "pwa", access: mode is "access" or "personal",
+                serviceWorkerPilot: mode == "pwa", platformAdministrator: personalClock is null ? null : Guid.NewGuid(), clock: personalClock);
             output.WriteLine($"B02 POSTGRES {database.BrowserServerVersion} ORIGIN {host.Origin} ROLE medipos_test_runtime");
             if (mode == "pwa")
             {
@@ -54,6 +56,12 @@ public sealed partial class CashPilotTests(ITestOutputHelper output)
             trace.Enter("SETUP_SEED");
             var (origin, destination, other) = await SeedAsync(database);
 
+            if (mode == "personal")
+            {
+                await RunPersonalAsync(host, database, origin, destination, other, personalClock!);
+                output.WriteLine("RFA F02 PERSONAL PASS");
+                return;
+            }
             trace.Enter("SETUP_CONTEXTS");
 
             await using var browser = await host.NewBrowserContextAsync();

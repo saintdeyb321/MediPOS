@@ -6,11 +6,11 @@ import { useRuntime, useWorkspace } from '../access'
 import { scopedKey } from '../../shared/api/contracts'
 import { ApiError } from '../../shared/api/http'
 import { employeesApi, canDeactivate, sameId } from './api'
-import type { Employee } from './api'
+import type { Employee, WorkerProfile } from './api'
 import type { WorkWindow } from './schedule'
 import { resetOwnWorkspace } from './accessReset'
 
-type Kind = 'branches' | 'schedule' | 'deactivate'
+type Kind = 'branches' | 'schedule' | 'deactivate' | 'profile'
 export function useEmployeeWrite(offset: number) {
   const w = useWorkspace(); const { http } = useRuntime(); const client = useQueryClient()
   const [params, setParams] = useSearchParams(); const latest = useRef(params)
@@ -47,7 +47,8 @@ export function useEmployeeWrite(offset: number) {
     return result
   }
   async function run(kind: Kind, employee: Employee, write: (signal: AbortSignal) => Promise<unknown>, matches: (current: Employee) => boolean) {
-    if (!http || running.current || latest.current.has('employeePending') || denied || w.access.role !== 'owner' || !employee.isActive || kind === 'deactivate' && !canDeactivate(employee)) return
+    if (!http || running.current || latest.current.has('employeePending') || denied || w.access.role !== 'owner') return
+    if (kind === 'profile' ? employee.role === 'owner' || sameId(employee.userId, w.session.userId) : !employee.isActive || kind === 'deactivate' && !canDeactivate(employee)) return
     running.current = true; setBusy(true); setError(null); setNotice(''); setObserved(null); mark(kind, employee.membershipId); controller.current = new AbortController()
     let acknowledged = false; let reevaluate = sameId(employee.userId, w.session.userId) || sameId(employee.membershipId, w.access.membershipId)
     selfMutation.current = reevaluate
@@ -93,6 +94,8 @@ export function useEmployeeWrite(offset: number) {
   const scheduleKey = (windows: readonly WorkWindow[]) => windows.map(row => `${row.dayOfWeek}/${row.startTime}/${row.endTime}`).sort().join('|')
   useNavigationProtection({ busy, pending: Boolean(pending) })
   return { busy, pending, targetId, error, notice, observed, consult, acknowledge, locked: busy || Boolean(pending) || denied || !http,
+    profile: (employee: Employee, profile: WorkerProfile) => run('profile', employee, signal => employeesApi(http!).profile(w, employee, profile, signal),
+      row => row.givenNames === profile.givenNames && row.familyNames === profile.familyNames && row.role === profile.role && row.isActive === (employee.isActive || profile.reactivate)),
     branches: (employee: Employee, ids: string[], available: readonly string[]) => run('branches', employee, signal => employeesApi(http!).branches(w, employee, ids, available, signal), row => idsKey(row.branchIds) === idsKey(ids)),
     schedule: (employee: Employee, windows: WorkWindow[]) => run('schedule', employee, signal => employeesApi(http!).schedule(w, employee, windows, signal), row => scheduleKey(row.schedule) === scheduleKey(windows)),
     deactivate: (employee: Employee) => run('deactivate', employee, signal => employeesApi(http!).deactivate(w, employee, signal), row => !row.isActive),

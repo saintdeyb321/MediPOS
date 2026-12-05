@@ -17,8 +17,10 @@ public static partial class TenantEndpoints
         tenants.MapPost(path, async (HttpContext c, GmailDesignation handler) =>
         {
             var input = await TenantHttp.Read<CreateGmailDesignationRequest>(c);
+            if (string.IsNullOrWhiteSpace(input.GivenNames) || string.IsNullOrWhiteSpace(input.FamilyNames))
+                throw new MediPOS.Application.Errors.ApplicationErrorException(MediPOS.Application.Errors.ApplicationErrors.InvalidRequest);
             return TenantHttp.Response(await handler.IssueAsync(TenantHttp.Tenant(c), TenantHttp.Actor(c),
-                new(input.IntentionId, input.Email, input.Role, input.Branches, input.Windows), c.RequestAborted));
+                new(input.IntentionId, input.Email, input.Role, input.Branches, input.Windows, input.GivenNames, input.FamilyNames), c.RequestAborted));
         }).Accepts<CreateGmailDesignationRequest>("application/json").Produces<GmailDesignationDetails>().WithName("tenant.gmail_designations.issue");
         tenants.MapPost(path + "/{designationId}/revoke", async (HttpContext c, GmailDesignation handler) =>
             TenantHttp.Response(await handler.RevokeAsync(TenantHttp.Tenant(c), TenantHttp.Actor(c), TenantHttp.Id(c, "designationId"), c.RequestAborted)))
@@ -28,5 +30,6 @@ public static partial class TenantEndpoints
     public sealed class GmailDesignationQuery : TenantOpenApi.Page { public Guid? IntentionId { get; init; } public Guid? DesignationId { get; init; } }
 
     public sealed record CreateGmailDesignationRequest([property: JsonRequired] Guid IntentionId, [property: JsonRequired] string Email,
-        [property: JsonRequired] TenantRole Role, [property: JsonRequired] Guid[] Branches, [property: JsonRequired] WorkWindow[] Windows);
+        [property: JsonRequired] TenantRole Role, [property: JsonRequired] Guid[] Branches, [property: JsonRequired] WorkWindow[] Windows,
+        [property: JsonRequired] string GivenNames, [property: JsonRequired] string FamilyNames);
 }

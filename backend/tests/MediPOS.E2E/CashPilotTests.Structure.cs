@@ -45,21 +45,7 @@ public sealed partial class CashPilotTests
         await ownerPage.ReloadAsync();
         await Expect(ownerPage.GetByText("Secundaria RFA", new() { Exact = true })).ToBeVisibleAsync();
         await GoToAsync(ownerPage, host.Origin + workspace + "/empleados");
-        await Button(ownerPage, "Invitar integrante").ClickAsync();
-        await ownerPage.GetByLabel("Gmail del integrante", new() { Exact = true }).FillAsync("worker-rfa@gmail.com");
-        await ownerPage.GetByLabel("Rol", new() { Exact = true }).SelectOptionAsync("cashier");
-        await ownerPage.GetByRole(AriaRole.Checkbox, new() { Name = "Principal RFA", Exact = true }).CheckAsync();
-        var save = Button(ownerPage, "Autorizar acceso por Gmail");
-        await Expect(save).ToBeDisabledAsync();
-        foreach (var day in new[] { "sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday" })
-        {
-            await ownerPage.GetByLabel("Día de inicio", new() { Exact = true }).SelectOptionAsync(day);
-            await ownerPage.GetByLabel("Hora de inicio", new() { Exact = true }).FillAsync("00:00");
-            await ownerPage.GetByLabel("Hora de fin", new() { Exact = true }).FillAsync("23:59:59");
-            await Button(ownerPage, "Agregar ventana").ClickAsync();
-        }
-        var designation = await ResponseAsync(ownerPage, api + "/employee-gmail-designations", save.ClickAsync);
-        Assert.Equal(200, designation.Status);
+        await DesignateWorkerAsync(ownerPage, api, "worker-rfa@gmail.com", "Cajero", "Simulado", "cashier", "Principal RFA", "00:00", "23:59:59");
         await using var worker = await host.NewBrowserContextAsync();
         var workerPage = await worker.NewPageAsync();
         await GoToAsync(workerPage, host.Origin + "/");

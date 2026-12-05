@@ -27,7 +27,7 @@ public sealed partial class CashPilotTests
             new { dayOfWeek = day.ToString().ToLowerInvariant(), startTime = "00:00:00", endTime = "12:00:00", endsNextDay = false },
             new { dayOfWeek = day.ToString().ToLowerInvariant(), startTime = "12:00:00", endTime = "00:00:00", endsNextDay = true },
         }).ToArray();
-        var intention = new { intentionId = Guid.CreateVersion7(), email, role = "cashier", branches = new[] { owner.BranchId }, windows };
+        var intention = new { intentionId = Guid.CreateVersion7(), email, givenNames = "Personal", familyNames = "Simulado", role = "cashier", branches = new[] { owner.BranchId }, windows };
         trace.Enter("ACCESS_DESIGNATE");
         var denied = await PostAsync(host, outsideTenant, designations, intention);
         trace.Http(denied.Status);

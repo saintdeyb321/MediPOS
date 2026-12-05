@@ -16,6 +16,8 @@ internal static class MembershipProvisioning
         try { Membership.EnsureCreationAllowed(command.Role, duplicate, owners); }
         catch (InvalidOperationException) { throw new ApplicationErrorException(duplicate ? ApplicationErrors.MembershipDuplicate : ApplicationErrors.OwnerLimitReached); }
         var membership = Membership.Create(command.TenantId, command.UserId, command.Role, now);
+        if (command.GivenNames is not null || command.FamilyNames is not null)
+            membership.UpdateWorkerProfile(command.GivenNames ?? "", command.FamilyNames ?? "", command.Role);
         var audit = AuditTrail.Record(command.TenantId, command.ActorId, AuditAction.MembershipCreated, membership.Id, now, null, AuditTrail.MembershipState(membership));
         await store.AddMembershipAsync(membership, audit, token).ConfigureAwait(false);
         return membership;

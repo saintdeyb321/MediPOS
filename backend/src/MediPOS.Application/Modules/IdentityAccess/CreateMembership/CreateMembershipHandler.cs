@@ -10,7 +10,8 @@ using MediPOS.Domain.Modules.IdentityAccess;
 namespace MediPOS.Application.Modules.IdentityAccess.CreateMembership;
 
 // ActorId is supplied by the authenticated server caller, never a freely bound HTTP field.
-public sealed record CreateMembershipCommand(Guid TenantId, Guid UserId, TenantRole Role, Guid ActorId);
+public sealed record CreateMembershipCommand(Guid TenantId, Guid UserId, TenantRole Role, Guid ActorId,
+    string? GivenNames = null, string? FamilyNames = null);
 
 public sealed class CreateMembershipHandler(IIdentityAccessStore store, ITenantLicenseProvisioning provisioning, TimeProvider timeProvider,
     ITenantOperationAuthorizer authorization, IPlatformAdministration administration, IInitialOwnerInvitationStore? ownerInvitations = null)

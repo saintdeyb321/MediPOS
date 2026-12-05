@@ -13,10 +13,12 @@ using MediPOS.Domain.Modules.IdentityAccess;
 namespace MediPOS.Application.Modules.IdentityAccess.Invitations;
 
 public sealed record GmailDesignationRow(Guid Id, Guid TenantId, Guid IssuerId, Guid IntentionId, string Email, string Role,
-    Guid[] Branches, string Windows, string Status, DateTimeOffset CreatedAt, DateTimeOffset ExpiresAt, Guid? MembershipId);
+    Guid[] Branches, string Windows, string Status, DateTimeOffset CreatedAt, DateTimeOffset? ExpiresAt, Guid? MembershipId,
+    string? GivenNames = null, string? FamilyNames = null);
 public sealed record GmailDesignationDetails(Guid Id, Guid TenantId, Guid IntentionId, string Email, string Role, Guid[] Branches,
-    WorkWindow[] Windows, string Status, DateTimeOffset ExpiresAt);
-public sealed record IssueGmailDesignation(Guid IntentionId, string Email, TenantRole Role, Guid[] Branches, WorkWindow[] Windows);
+    WorkWindow[] Windows, string Status, DateTimeOffset? ExpiresAt, string? GivenNames, string? FamilyNames);
+public sealed record IssueGmailDesignation(Guid IntentionId, string Email, TenantRole Role, Guid[] Branches, WorkWindow[] Windows,
+    string? GivenNames = null, string? FamilyNames = null);
 
 public interface IGmailDesignationStore
 {
@@ -58,7 +60,16 @@ public sealed class GmailDesignation(IGmailDesignationStore store, IIdentityAcce
             input.Windows.Any(window => window is null) || input.Windows.Distinct().Count() != input.Windows.Length)
             throw new ApplicationErrorException(ApplicationErrors.InvalidRequest);
         var windows = input.Windows.OrderBy(w => w.DayOfWeek).ThenBy(w => w.StartTime).ThenBy(w => w.EndTime).ToArray();
-        try { _ = Schedule(tenant, input.IntentionId, windows); }
+        string? given = null, family = null;
+        try
+        {
+            _ = Schedule(tenant, input.IntentionId, windows);
+            if (input.GivenNames is not null || input.FamilyNames is not null)
+            {
+                given = Membership.NormalizeWorkerName(input.GivenNames ?? "");
+                family = Membership.NormalizeWorkerName(input.FamilyNames ?? "");
+            }
+        }
         catch (ArgumentException) { throw new ApplicationErrorException(ApplicationErrors.InvalidRequest); }
         var branchIds = input.Branches.Order().ToArray();
         var role = TenantRoleCodes.ToCode(input.Role);
@@ -70,7 +81,8 @@ public sealed class GmailDesignation(IGmailDesignationStore store, IIdentityAcce
         var original = await store.FindIntentionAsync(tenant, access.MembershipId, input.IntentionId, token).ConfigureAwait(false);
         if (original is not null)
         {
-            if (original.Email != email || original.Role != role || !original.Branches.SequenceEqual(branchIds) || original.Windows != serialized)
+            if (original.Email != email || original.Role != role || !original.Branches.SequenceEqual(branchIds) || original.Windows != serialized ||
+                original.GivenNames != given || original.FamilyNames != family)
                 throw new ApplicationErrorException(InvitationErrors.IntentionConflict);
             await scope.CompleteAsync(token).ConfigureAwait(false);
             return Details(original);
@@ -84,7 +96,7 @@ public sealed class GmailDesignation(IGmailDesignationStore store, IIdentityAcce
 
         var now = clock.GetUtcNow();
         var row = new GmailDesignationRow(Guid.CreateVersion7(), tenant, access.MembershipId, input.IntentionId, email, role,
-            branchIds, serialized, "pending", now, now.AddDays(7), null);
+            branchIds, serialized, "pending", now, given is null ? now.AddDays(7) : null, null, given, family);
         await store.CreateAsync(row, Audit(row, actor, AuditAction.EmployeeInvitationCreated, now), token).ConfigureAwait(false);
         await AuthorizeAsync(tenant, actor, token).ConfigureAwait(false);
         RequireLicense(scope);
@@ -149,7 +161,7 @@ public sealed class GmailDesignation(IGmailDesignationStore store, IIdentityAcce
 
         var now = clock.GetUtcNow();
         var membership = await MembershipProvisioning.CreateAsync(identities,
-            new(tenant, userId, TenantRoleCodes.FromCode(row.Role), userId), now, token).ConfigureAwait(false);
+            new(tenant, userId, TenantRoleCodes.FromCode(row.Role), userId, row.GivenNames, row.FamilyNames), now, token).ConfigureAwait(false);
         await identities.ReplaceBranchesAsync(tenant, membership.Id, row.Branches.Select(branch => MembershipBranch.Create(tenant, membership.Id, tenant, branch, tenant)).ToArray(),
             AuditTrail.Record(tenant, userId, AuditAction.MembershipBranchesReplaced, membership.Id, now, null, AuditTrail.BranchAssignments(row.Branches)), token).ConfigureAwait(false);
         var schedule = Schedule(tenant, membership.Id, ReadWindows(row));
@@ -187,7 +199,8 @@ public sealed class GmailDesignation(IGmailDesignationStore store, IIdentityAcce
     private static WorkWindow[] ReadWindows(GmailDesignationRow row) =>
         JsonSerializer.Deserialize<WorkWindow[]>(row.Windows) ?? throw new InvalidOperationException("Missing employee work windows.");
     private GmailDesignationDetails Details(GmailDesignationRow row) => new(row.Id, row.TenantId, row.IntentionId, row.Email, row.Role, row.Branches,
-        ReadWindows(row), row.Status == "pending" && row.ExpiresAt <= clock.GetUtcNow() ? "expired" : row.Status, row.ExpiresAt);
+        ReadWindows(row), row.Status == "pending" && row.ExpiresAt <= clock.GetUtcNow() ? "expired" : row.Status, row.ExpiresAt,
+        row.GivenNames, row.FamilyNames);
     private static AuditLog Audit(GmailDesignationRow row, Guid actor, AuditAction action, DateTimeOffset now) =>
         AuditTrail.Record(row.TenantId, actor, action, row.Id, now, null, JsonSerializer.Serialize(new
         { mode = "verified_google", row.Status, row.Role, row.IssuerId, row.MembershipId, row.ExpiresAt }));

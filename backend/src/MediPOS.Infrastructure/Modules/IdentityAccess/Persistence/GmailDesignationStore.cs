@@ -30,7 +30,7 @@ internal sealed class GmailDesignationStore(MediPosDbContext context) : IGmailDe
     {
         if (context.SelectedTenantId.HasValue) throw new InvalidOperationException("Gmail designation discovery requires an unselected tenant.");
         await SetIdentityAsync(actor, subject, token).ConfigureAwait(false);
-        return await Rows().Where(row => row.Email == email && row.Status == "pending" && row.ExpiresAt > now)
+        return await Rows().Where(row => row.Email == email && row.Status == "pending" && (row.ExpiresAt == null || row.ExpiresAt > now))
             .OrderBy(row => row.TenantId).Select(row => row.TenantId).ToArrayAsync(token).ConfigureAwait(false);
     }
 
@@ -61,9 +61,9 @@ internal sealed class GmailDesignationStore(MediPosDbContext context) : IGmailDe
         RequireTransaction();
         await context.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT INTO public.gmail_employee_designations
-                (id, tenant_id, issuer_id, intention_id, email, role, branches, windows, created_at, expires_at)
+                (id, tenant_id, issuer_id, intention_id, email, role, branches, windows, created_at, expires_at, given_names, family_names)
             VALUES ({row.Id}, {row.TenantId}, {row.IssuerId}, {row.IntentionId}, {row.Email}, {row.Role},
-                {row.Branches}, {row.Windows}, {row.CreatedAt}, {row.ExpiresAt})
+                {row.Branches}, {row.Windows}, {row.CreatedAt}, {row.ExpiresAt}, {row.GivenNames}, {row.FamilyNames})
             """, token).ConfigureAwait(false);
         context.AddAudit(audit, row.TenantId, AuditAction.EmployeeInvitationCreated, row.Id);
         await context.SaveAuditedChangesAsync(token).ConfigureAwait(false);
@@ -88,7 +88,8 @@ internal sealed class GmailDesignationStore(MediPosDbContext context) : IGmailDe
         return context.Database.SqlQuery<GmailDesignationRow>($"""
             SELECT id AS "Id", tenant_id AS "TenantId", issuer_id AS "IssuerId", intention_id AS "IntentionId",
                 email AS "Email", role AS "Role", branches AS "Branches", windows AS "Windows", status AS "Status",
-                created_at AS "CreatedAt", expires_at AS "ExpiresAt", membership_id AS "MembershipId"
+                created_at AS "CreatedAt", expires_at AS "ExpiresAt", membership_id AS "MembershipId",
+                given_names AS "GivenNames", family_names AS "FamilyNames"
             FROM public.gmail_employee_designations
             """);
     }

@@ -26,7 +26,6 @@ public static class GoogleAuthenticationRegistration
         var certificate = settings.LoadKeyEncryptionCertificate();
         builder.Services.AddSingleton<System.Security.Cryptography.X509Certificates.X509Certificate2>(_ => certificate);
         builder.Services.AddSingleton(settings);
-        builder.Services.AddScoped<EmployeeInvitationTickets>();
         builder.Services.AddDataProtection().SetApplicationName("MediPOS.Authentication")
             .PersistKeysToFileSystem(new DirectoryInfo(settings.KeyRingPath)).ProtectKeysWithCertificate(certificate);
         builder.Services.AddHttpContextAccessor();
@@ -195,22 +194,16 @@ public static class GoogleAuthenticationRegistration
     {
         app.MapGet("/auth/csrf", (HttpContext context, IAntiforgery csrf) =>
             Results.Json(new { requestToken = csrf.GetAndStoreTokens(context).RequestToken })).WithName("medipos.auth.csrf");
-        app.MapPost("/auth/login", async (HttpContext context, IAntiforgery csrf, EmployeeInvitationTickets invitations) =>
+        app.MapPost("/auth/login", async (HttpContext context, IAntiforgery csrf) =>
         {
             if (!await ValidCsrf(context, csrf)) return;
             if (context.Request.Query.TryGetValue("returnUrl", out var target) && target != "/")
             { await AuthProblem.WriteAsync(context, 400, "auth.redirect_denied"); return; }
             var properties = new AuthenticationProperties { RedirectUri = "/" };
-            if (context.Request.HasFormContentType && (await context.Request.ReadFormAsync(context.RequestAborted)).TryGetValue("invitationTicket", out var ticket))
+            if (context.Request.HasFormContentType && (await context.Request.ReadFormAsync(context.RequestAborted)).ContainsKey("invitationTicket"))
             {
-                try
-                {
-                    if (ticket.Count != 1) throw new MediPOS.Application.Errors.ApplicationErrorException(MediPOS.Application.Modules.IdentityAccess.Invitations.InvitationErrors.Unavailable);
-                    _ = invitations.Read(ticket.ToString());
-                }
-                catch (MediPOS.Application.Errors.ApplicationErrorException)
-                { context.Response.Redirect("/?invitacion=no-disponible"); return; }
-                properties.Items[GoogleAuthenticationEvents.InvitationState] = ticket.ToString();
+                context.Response.Redirect("/?invitacion=no-disponible");
+                return;
             }
             // Revoke the previous session before starting a new round trip; callback creates a fresh session key.
             await context.SignOutAsync(SessionScheme);

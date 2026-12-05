@@ -32,6 +32,13 @@ public static partial class TenantEndpoints
             await handler.HandleAsync(new(TenantHttp.Tenant(c), TenantHttp.Id(c, "membershipId"), input.BranchIds, TenantHttp.Actor(c)), c.RequestAborted);
             return Results.NoContent();
         }).Accepts<EmployeeBranchesRequest>("application/json").Produces(204).WithName("tenant.employees.branches");
+        tenants.MapPut("/employees/{membershipId}/worker", async (HttpContext c, UpdateWorker handler) =>
+        {
+            var input = await TenantHttp.Read<WorkerRequest>(c);
+            await handler.HandleAsync(new(TenantHttp.Tenant(c), TenantHttp.Id(c, "membershipId"), TenantHttp.Actor(c),
+                input.GivenNames, input.FamilyNames, input.Role, input.Reactivate), c.RequestAborted);
+            return Results.NoContent();
+        }).Accepts<WorkerRequest>("application/json").Produces(204).WithName("tenant.employees.worker");
         tenants.MapPut("/employees/{membershipId}/schedule", async (HttpContext c, ReplaceWorkScheduleHandler handler) =>
         {
             var input = await TenantHttp.Read<EmployeeScheduleRequest>(c);
@@ -42,4 +49,6 @@ public static partial class TenantEndpoints
     public sealed record EmployeeRequest([property: JsonRequired] Guid UserId, [property: JsonRequired] TenantRole Role);
     public sealed record EmployeeBranchesRequest([property: JsonRequired] IReadOnlyList<Guid> BranchIds);
     public sealed record EmployeeScheduleRequest([property: JsonRequired] IReadOnlyList<WorkWindow> Windows);
+    public sealed record WorkerRequest([property: JsonRequired] string GivenNames, [property: JsonRequired] string FamilyNames,
+        [property: JsonRequired] TenantRole Role, [property: JsonRequired] bool Reactivate);
 }

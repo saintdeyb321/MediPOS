@@ -6,12 +6,14 @@ import { timeInput, validSchedule, weekday, wireTime } from './schedule'
 import type { WorkWindow } from './schedule'
 
 // EmployeeEndpoints / EmployeeDirectoryQueries / MembershipDetails; no invitation or global user directory.
-export interface Employee { membershipId: string; userId: string; displayName: string; role: TenantRole; isActive: boolean; createdAt: string; branchIds: string[]; schedule: WorkWindow[] }
+export interface Employee { membershipId: string; userId: string; displayName: string; role: TenantRole; isActive: boolean; createdAt: string; branchIds: string[]; schedule: WorkWindow[]; givenNames?: string | null; familyNames?: string | null; email?: string | null }
+export interface WorkerProfile { givenNames: string; familyNames: string; role: Exclude<TenantRole, 'owner'>; reactivate: boolean }
 export interface Membership { id: string; tenantId: string; userId: string; role: TenantRole; isActive: boolean; createdAt: string; deactivatedAt: string | null }
 export interface CreateEmployeeInput { userId: string; role: TenantRole }
 const role = oneOf('owner', 'pharmacist', 'cashier')
 const window = object<WorkWindow>({ dayOfWeek: weekday, startTime: wireTime, endTime: wireTime, endsNextDay: value => value === undefined ? undefined : boolean(value) })
-const summary = object<Employee>({ membershipId: uuid, userId: uuid, displayName: text, role, isActive: boolean, createdAt: utc, branchIds: array(uuid), schedule: array(window) })
+const optionalText = (value: unknown) => value === undefined ? undefined : nullable(text)(value)
+const summary = object<Employee>({ membershipId: uuid, userId: uuid, displayName: text, role, isActive: boolean, createdAt: utc, branchIds: array(uuid), schedule: array(window), givenNames: optionalText, familyNames: optionalText, email: optionalText })
 const membership = object<Membership>({ id: uuid, tenantId: uuid, userId: uuid, role, isActive: boolean, createdAt: utc, deactivatedAt: nullable(utc) })
 export const sameId = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 export function canDeactivate(employee: Employee) { return employee.isActive && employee.role !== 'owner' }
@@ -34,6 +36,10 @@ export function employeesApi(http: HttpClient) {
       // No arbitrary identity input may bypass the invitation's Google acceptance and Owner approval.
       void scope; void input; void signal
       throw new ApiError(409, 'membership.invitation_required')
+    },
+    async profile(scope: BranchScope, employee: Employee, profile: WorkerProfile, signal?: AbortSignal) {
+      const data = await http.request(`${root(scope)}/${uuid(employee.membershipId)}/worker`, { method: 'PUT', body: profile, signal })
+      if (data !== undefined) throw new ApiError(0, 'client.outcome_unknown', undefined, true)
     },
     async branches(scope: BranchScope, employee: Employee, branchIds: string[], availableIds: readonly string[], signal?: AbortSignal) {
       if (!employee.isActive || !uniqueIds(branchIds) || branchIds.some(id => !availableIds.some(available => sameId(id, available)))) throw new ApiError(400, 'employees.invalid_branches')

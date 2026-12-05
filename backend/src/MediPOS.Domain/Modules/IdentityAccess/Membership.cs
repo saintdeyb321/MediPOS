@@ -11,6 +11,8 @@ public sealed class Membership
     public bool IsActive { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
     public DateTimeOffset? DeactivatedAt { get; private set; }
+    public string? GivenNames { get; private set; }
+    public string? FamilyNames { get; private set; }
 
     public static Membership Create(Guid tenantId, Guid userId, TenantRole role, DateTimeOffset createdAt)
     {
@@ -52,6 +54,33 @@ public sealed class Membership
             throw new ArgumentOutOfRangeException(nameof(at), "Deactivation cannot precede creation.");
         IsActive = false;
         DeactivatedAt = utc;
+    }
+
+    public static string NormalizeWorkerName(string value)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(value);
+        var normalized = value.Trim();
+        if (normalized.Length > 100 || normalized.Any(char.IsControl))
+            throw new ArgumentException("Worker name must be at most 100 characters without control characters.", nameof(value));
+        return normalized;
+    }
+
+    public void UpdateWorkerProfile(string givenNames, string familyNames, TenantRole role)
+    {
+        if (Role == TenantRole.Owner || role is not (TenantRole.Cashier or TenantRole.Pharmacist))
+            throw new InvalidOperationException("Only worker roles can be edited here.");
+        var given = NormalizeWorkerName(givenNames);
+        var family = NormalizeWorkerName(familyNames);
+        GivenNames = given;
+        FamilyNames = family;
+        Role = role;
+    }
+
+    public void ReactivateWorker()
+    {
+        if (Role == TenantRole.Owner) throw new InvalidOperationException("Owner reactivation is not a worker operation.");
+        IsActive = true;
+        DeactivatedAt = null;
     }
 
     // The caller must read the count while holding the tenant provisioning lock.

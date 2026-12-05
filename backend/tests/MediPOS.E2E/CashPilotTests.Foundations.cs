@@ -120,7 +120,7 @@ public sealed partial class CashPilotTests
               }
               const response = await fetch(input.path, { method: input.method, headers, redirect: 'error',
                 body: input.method === 'GET' ? undefined : input.bodyJson });
-              return JSON.stringify({ status: response.status, replayed: response.headers.get('Idempotency-Replayed'), body: await response.json() });
+              return JSON.stringify({ status: response.status, replayed: response.headers.get('Idempotency-Replayed'), body: response.status === 204 ? null : await response.json() });
             }
             """, new { path, method, bodyJson = JsonSerializer.Serialize(body), key, branch = branch?.ToString("D") });
         using var parsed = JsonDocument.Parse(raw);

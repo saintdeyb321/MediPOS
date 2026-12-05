@@ -17,6 +17,7 @@ public interface IIdentityAccessStore
     Task<IReadOnlyList<WorkSchedule>> FindWorkScheduleAsync(Guid tenantId, Guid membershipId, CancellationToken cancellationToken);
     Task AddMembershipAsync(Membership membership, AuditLog audit, CancellationToken cancellationToken);
     Task SaveDeactivationAsync(Membership membership, AuditLog audit, CancellationToken cancellationToken);
+    Task SaveWorkerAsync(Membership membership, AuditLog audit, CancellationToken cancellationToken) => throw new NotSupportedException();
     Task ReplaceBranchesAsync(Guid tenantId, Guid membershipId, IReadOnlyList<MembershipBranch> branches, AuditLog audit, CancellationToken cancellationToken);
     Task ReplaceScheduleAsync(Guid tenantId, Guid membershipId, IReadOnlyList<WorkSchedule> schedule, AuditLog audit, CancellationToken cancellationToken);
 }

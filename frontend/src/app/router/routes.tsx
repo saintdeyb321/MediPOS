@@ -5,7 +5,6 @@ import { BranchSelection } from '../../features/branches'
 import { DashboardPage } from '../../features/dashboard'
 import { PosPage } from '../../features/pos'
 import { CashPage } from '../../features/cash'
-import { AcceptInvitationPage } from '../../features/employees'
 import { SettingsPage, TenantOnboardingPage } from '../../features/settings'
 import { ContingencyPage, OfflinePage } from '../../features/offline'
 import { OwnerDashboard } from '../../features/reporting'
@@ -43,7 +42,6 @@ export function AppRoutes() {
   return (
     <Routes>
       <Route path="/" element={<LoginPage />} />
-      <Route path="/aceptar-invitacion" element={<AcceptInvitationPage />} />
       <Route path="/contingencia" element={<ContingencyPage />} />
       <Route element={<SessionGate />}>
         <Route path="/entrada" element={<EntryRouter />} />

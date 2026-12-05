@@ -228,6 +228,7 @@ public static class DependencyInjection
         services.AddScoped<SetMembershipBranchesHandler>();
         services.AddScoped<ReplaceWorkScheduleHandler>();
         services.AddScoped<DeactivateMembershipHandler>();
+        services.AddScoped<UpdateWorker>();
         services.AddScoped<IGlobalCatalogStore, GlobalCatalogStore>();
         services.AddScoped<IBusinessProductStore, BusinessProductStore>();
         services.AddScoped<ICatalogDirectoryReader, CatalogDirectoryReader>();

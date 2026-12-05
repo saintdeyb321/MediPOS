@@ -1,5 +1,5 @@
 import { ApiError, HttpClient } from '../../shared/api/http'
-import { array, boolean, object, oneOf, text, utc, uuid } from '../../shared/api/contracts'
+import { array, boolean, nullable, object, oneOf, text, utc, uuid } from '../../shared/api/contracts'
 import type { BranchScope } from '../../shared/api/contracts'
 import { weekday, wireTime } from './schedule'
 import type { WorkWindow } from './schedule'
@@ -12,11 +12,17 @@ const window = object<WorkWindow>({
 })
 const designation = object({
   id: uuid, tenantId: uuid, intentionId: uuid, email: text, role, branches: array(uuid),
-  windows: array(window), status, expiresAt: utc,
+  windows: array(window), status, expiresAt: nullable(utc),
+  givenNames: value => value === undefined ? null : nullable(text)(value),
+  familyNames: value => value === undefined ? null : nullable(text)(value),
 })
 export type Designation = ReturnType<typeof designation>
-export interface DesignationInput { intentionId: string; email: string; role: Designation['role']; branches: string[]; windows: WorkWindow[] }
+export interface DesignationInput { intentionId: string; email: string; role: Designation['role']; branches: string[]; windows: WorkWindow[]; givenNames: string; familyNames: string }
 export interface DesignationTarget { kind: 'issue' | 'revoke'; id: string }
+
+const branchKey = (ids: string[]) => ids.map(id => id.toLowerCase()).sort().join('/')
+const windowKey = (windows: WorkWindow[]) => windows.map(row =>
+  [row.dayOfWeek, row.startTime.replace(/\.0+$/, ''), row.endTime.replace(/\.0+$/, ''), Boolean(row.endsNextDay)].join('/')).sort().join('|')
 
 export function gmailApi(http: HttpClient, scope: BranchScope) {
   const tenant = uuid(scope.tenantId)
@@ -47,7 +53,8 @@ export function gmailApi(http: HttpClient, scope: BranchScope) {
     async issue(input: DesignationInput, signal: AbortSignal) {
       const result = await http.request(root, { method: 'POST', body: input, signal })
       return receipt(result, row => row.intentionId === input.intentionId && row.role === input.role &&
-        row.email === input.email.trim().toLowerCase())
+        row.email === input.email.trim().toLowerCase() && row.givenNames === input.givenNames.trim() && row.familyNames === input.familyNames.trim() &&
+        branchKey(row.branches) === branchKey(input.branches) && windowKey(row.windows) === windowKey(input.windows))
     },
     async revoke(id: string, signal: AbortSignal) {
       const result = await http.request(root + '/' + uuid(id) + '/revoke', { method: 'POST', body: {}, signal })

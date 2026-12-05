@@ -16,7 +16,7 @@ public enum AuditAction
     SupplierUblImported, SupplierUblReviewed, SupplierUblRejected, SupplierUblConverted, SupplierUblFileRejected,
     BusinessProductDataCorrected,
     InitialOwnerInvited, InitialOwnerClaimed, InitialOwnerRevoked,
-    CatalogProductImportInterrupted, InventoryOpened,
+    CatalogProductImportInterrupted, InventoryOpened, MembershipWorkerUpdated,
 }
 
 public enum AuditEntityType { ElectronicSeries, ElectronicDocument, Tenant, License, LegalEntity, Branch, Membership, BusinessProduct, Purchase, InventoryLot, ImportJob, CashSession, Sale, Transfer, CashTransfer, TenantCommissionSettings, CommissionRule, BranchStockThreshold, SyncDevice, OfflineSaleConflict, SupplierUblImport, EmployeeInvitation, InitialOwnerInvitation, InventoryOpening }
@@ -54,6 +54,7 @@ public static class AuditCodes
         AuditAction.MembershipBranchesReplaced => "membership.branches_replaced",
         AuditAction.MembershipScheduleReplaced => "membership.schedule_replaced",
         AuditAction.MembershipDeactivated => "membership.deactivated",
+        AuditAction.MembershipWorkerUpdated => "membership.worker_updated",
         AuditAction.BusinessProductDataCorrected => "business_product.data_corrected",
         AuditAction.BusinessProductCreated => "business_product.created",
         AuditAction.BusinessProductPriceChanged => "business_product.price_changed",
@@ -116,6 +117,7 @@ public static class AuditCodes
         "membership.branches_replaced" => AuditAction.MembershipBranchesReplaced,
         "membership.schedule_replaced" => AuditAction.MembershipScheduleReplaced,
         "membership.deactivated" => AuditAction.MembershipDeactivated,
+        "membership.worker_updated" => AuditAction.MembershipWorkerUpdated,
         "business_product.data_corrected" => AuditAction.BusinessProductDataCorrected,
         "business_product.created" => AuditAction.BusinessProductCreated,
         "business_product.price_changed" => AuditAction.BusinessProductPriceChanged,
@@ -160,7 +162,7 @@ public static class AuditCodes
         AuditAction.BranchCreated or AuditAction.BranchMainHubChanged => AuditEntityType.Branch,
         AuditAction.EmployeeInvitationCreated or AuditAction.EmployeeInvitationAccepted or AuditAction.EmployeeInvitationApproved or AuditAction.EmployeeInvitationRevoked => AuditEntityType.EmployeeInvitation,
         AuditAction.MembershipCreated or AuditAction.MembershipBranchesReplaced or
-            AuditAction.MembershipScheduleReplaced or AuditAction.MembershipDeactivated => AuditEntityType.Membership,
+            AuditAction.MembershipScheduleReplaced or AuditAction.MembershipDeactivated or AuditAction.MembershipWorkerUpdated => AuditEntityType.Membership,
         AuditAction.BusinessProductCreated or AuditAction.BusinessProductPriceChanged or
             AuditAction.BusinessProductDataCorrected or AuditAction.BusinessProductStatusChanged or AuditAction.BusinessProductUnitsChanged => AuditEntityType.BusinessProduct,
         AuditAction.PurchaseConfirmed => AuditEntityType.Purchase,
