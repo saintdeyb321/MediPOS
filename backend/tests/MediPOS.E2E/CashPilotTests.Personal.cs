@@ -189,7 +189,7 @@ public sealed partial class CashPilotTests
         await Button(page, "Añadir empleado").ClickAsync();
         var dialog = page.GetByRole(AriaRole.Dialog, new() { Name = "Añadir empleado" });
         var save = dialog.GetByRole(AriaRole.Button, new() { Name = "Añadir empleado", Exact = true });
-        await Expect(save).ToBeDisabledAsync();
+        await Expect(save).ToBeEnabledAsync();
         await Expect(dialog.GetByRole(AriaRole.Checkbox, new() { Name = selectedBranch, Exact = true })).ToBeCheckedAsync();
         await dialog.GetByLabel("Nombres", new() { Exact = true }).FillAsync(givenNames);
         await dialog.GetByLabel("Apellidos", new() { Exact = true }).FillAsync(familyNames);
@@ -199,8 +199,7 @@ public sealed partial class CashPilotTests
             await dialog.GetByRole(AriaRole.Checkbox, new() { Name = day, Exact = true }).CheckAsync();
         await dialog.GetByLabel("Hora de inicio", new() { Exact = true }).FillAsync(start);
         await dialog.GetByLabel("Hora de fin", new() { Exact = true }).FillAsync(end);
-        if (endsNextDay) await dialog.GetByRole(AriaRole.Checkbox, new() { Name = "Termina al día siguiente" }).CheckAsync();
-        await dialog.GetByRole(AriaRole.Button, new() { Name = "Aplicar horario a los días seleccionados" }).ClickAsync();
+        await Expect(dialog.GetByText("El turno termina al día siguiente.", new() { Exact = true })).ToHaveCountAsync(endsNextDay ? 1 : 0);
         var response = await ResponseAsync(page, api + "/employee-gmail-designations", save.ClickAsync);
         Assert.Equal(200, response.Status);
         await Expect(dialog).ToBeHiddenAsync();

@@ -1,0 +1,142 @@
+.employee-onboarding {
+  max-inline-size: var(--form-width);
+  margin-inline: auto;
+}
+
+.employee-onboarding .employee-onboarding-fields,
+.employee-onboarding .employee-onboarding-section {
+  border: 0;
+  padding: 0;
+}
+
+.employee-onboarding-fields {
+  display: grid;
+  gap: var(--space-5);
+}
+
+.employee-onboarding .employee-onboarding-fields > .employee-onboarding-section { margin-block-start: 0; }
+
+.employee-onboarding-section > legend {
+  margin-block-end: var(--space-2);
+  padding-inline: 0;
+  font-weight: 700;
+}
+
+.employee-onboarding .employee-onboarding-section > :is(.employee-onboarding-grid, .employee-onboarding-branches, .employee-onboarding-shifts) {
+  margin-block-start: 0;
+}
+
+.employee-onboarding-grid,
+.employee-shift-time,
+.employee-onboarding-branches {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+.employee-branch-option {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-block-size: 3rem;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.employee-branch-option:has(input:checked),
+.employee-shift-week input:checked + span {
+  color: var(--primary);
+  border-color: var(--primary);
+  background: var(--section-fill);
+}
+
+.employee-branch-option small {
+  display: block;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.employee-shift-time {
+  margin-block-start: var(--space-3);
+}
+
+.employee-onboarding-shifts {
+  display: grid;
+  gap: var(--space-3);
+  margin-block-start: 0;
+}
+
+.employee-onboarding-shift {
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.employee-shift-heading,
+.employee-shift-shortcuts {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.employee-shift-heading { justify-content: space-between; }
+.employee-shift-heading strong { font-size: var(--text-sm); }
+
+.employee-shift-week {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: var(--space-1);
+}
+
+.employee-onboarding .employee-shift-week > label:has(> input[type="checkbox"]) {
+  position: relative;
+  display: block;
+  inline-size: 100%;
+  padding: 0;
+  cursor: pointer;
+}
+
+.employee-onboarding .employee-shift-week input[type="checkbox"] {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: inherit;
+}
+
+.employee-shift-week span {
+  display: grid;
+  place-items: center;
+  min-block-size: var(--control-height);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  font-size: var(--text-sm);
+  font-weight: 650;
+}
+
+.employee-shift-week input:focus-visible + span {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.employee-shift-note,
+.employee-onboarding .field-error {
+  margin-block-start: var(--space-2);
+  font-size: var(--text-sm);
+}
+
+.employee-shift-note { color: var(--text-muted); }
+.employee-onboarding .field-error { color: var(--error); }
+.employee-add-shift { margin-block-start: var(--space-2); }
+
+@media (max-width: 38rem) {
+  .employee-onboarding-grid,
+  .employee-onboarding-branches { grid-template-columns: minmax(0, 1fr); }
+  .employee-onboarding-shift { padding-inline: var(--space-2); }
+}

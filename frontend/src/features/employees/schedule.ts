@@ -10,10 +10,10 @@ export interface WorkWindow { dayOfWeek: Weekday; startTime: string; endTime: st
 
 // PostgreSQL time and WorkSchedule permit microseconds. A seventh zero emitted by TimeOnly is lossless.
 export function timeInput(value: string): string | null {
-  const match = /^([01]\d|2[0-3]):([0-5]\d)(?::([0-5]\d)(?:\.(\d{1,7}))?)?$/.exec(value.trim())
+  const match = /^([01]?\d|2[0-3]):([0-5]\d)(?::([0-5]\d)(?:\.(\d{1,7}))?)?$/.exec(value.trim())
   if (!match || match[4]?.length === 7 && !match[4].endsWith('0')) return null
   const fraction = (match[4] ?? '').replace(/0+$/, '')
-  return `${match[1]}:${match[2]}:${match[3] ?? '00'}${fraction ? '.' + fraction : ''}`
+  return `${match[1]!.padStart(2, '0')}:${match[2]}:${match[3] ?? '00'}${fraction ? '.' + fraction : ''}`
 }
 export function wireTime(value: unknown): string {
   const input = text(value)

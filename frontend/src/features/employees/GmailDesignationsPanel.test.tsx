@@ -66,9 +66,8 @@ it('recovers the original designation by GET after losing the POST response and 
   fireEvent.change(dialog.getByLabelText('Apellidos'), { target: { value: 'Simulada' } })
   fireEvent.click(dialog.getByRole('checkbox', { name: 'Lunes' }))
   fireEvent.change(screen.getByLabelText('Hora de inicio'), { target: { value: '22:00' } })
-  fireEvent.change(screen.getByLabelText('Hora de fin'), { target: { value: '02:00' } })
-  fireEvent.click(screen.getByRole('checkbox', { name: 'Termina al día siguiente' }))
-  fireEvent.click(screen.getByRole('button', { name: 'Aplicar horario a los días seleccionados' }))
+  fireEvent.change(screen.getByLabelText('Hora de fin'), { target: { value: '2:00' } })
+  expect(dialog.getByText('El turno termina al día siguiente.')).toBeVisible()
   fireEvent.click(dialog.getByRole('button', { name: 'Añadir empleado' }))
   await screen.findByText('No pudimos completar la operación')
   expect(fake.writes()).toHaveLength(1)
@@ -85,4 +84,44 @@ it('recovers the original designation by GET after losing the POST response and 
   await screen.findByText('Ana Simulada')
   expect(fake.writes()).toHaveLength(1)
   await waitFor(() => expect(screen.queryByRole('button', { name: 'Consultar operación original' })).not.toBeInTheDocument())
+})
+
+it('explains incomplete fields and saves a same-day schedule in one submit with 8:00', async () => {
+  const fake = employeeServer()
+  const base = fake.fetcher.getMockImplementation()!
+  let issued: Record<string, unknown> | undefined
+  fake.fetcher.mockImplementation(async (input, init) => {
+    if (!new URL(String(input), 'https://unit.test').pathname.endsWith('/employee-gmail-designations')) return base(input, init)
+    if (init?.method === 'POST') {
+      issued = { ...JSON.parse(String(init.body)), id: id(32), tenantId: workspace.tenantId, status: 'pending', expiresAt: null }
+      return json(issued, 201)
+    }
+    return json(issued ? [issued] : [])
+  })
+  const context = { ...workspace, session: { ...workspace.session, preauthorizedEmployeeInvitations: true } }
+  mountEmployees(fake, <EmployeesPage />, '', context)
+  const open = screen.getByRole('button', { name: 'Añadir empleado' })
+  await waitFor(() => expect(open).toBeEnabled())
+  fireEvent.click(open)
+  const modal = screen.getByRole('dialog', { name: 'Añadir empleado' })
+  const dialog = within(modal)
+  const submit = dialog.getByRole('button', { name: 'Añadir empleado' })
+  expect(submit.closest('footer')).not.toBeNull()
+  fireEvent.click(submit)
+  expect(dialog.getByText('Escribe los nombres.')).toBeVisible()
+  expect(dialog.getByText('Selecciona al menos un día.')).toBeVisible()
+  expect(dialog.getByLabelText('Nombres')).toHaveFocus()
+  expect(fake.writes()).toHaveLength(0)
+  fireEvent.change(dialog.getByLabelText('Nombres'), { target: { value: 'Ana' } })
+  fireEvent.change(dialog.getByLabelText('Apellidos'), { target: { value: 'Simulada' } })
+  fireEvent.change(dialog.getByLabelText('Gmail del integrante'), { target: { value: 'prueba@gmail.com' } })
+  fireEvent.click(dialog.getByRole('button', { name: 'Todos' }))
+  fireEvent.change(dialog.getByLabelText('Hora de inicio'), { target: { value: '8:00' } })
+  fireEvent.change(dialog.getByLabelText('Hora de fin'), { target: { value: '23:59' } })
+  expect(dialog.queryByText('El turno termina al día siguiente.')).not.toBeInTheDocument()
+  fireEvent.click(submit)
+  await screen.findByText('Ana Simulada')
+  expect(fake.writes()).toHaveLength(1)
+  expect(issued?.windows).toHaveLength(7)
+  expect(issued?.windows).toEqual(expect.arrayContaining([{ dayOfWeek: 'monday', startTime: '08:00:00', endTime: '23:59:00', endsNextDay: false }]))
 })
