@@ -68,7 +68,7 @@ internal sealed class BrowserHost : IAsyncDisposable
         var build = Environment.GetEnvironmentVariable("MEDIPOS_E2E_BUILD");
         var sha = Environment.GetEnvironmentVariable("MEDIPOS_E2E_SHA");
         var mode = Environment.GetEnvironmentVariable("MEDIPOS_E2E_MODE");
-        if (mode is not ("legacy" or "direct" or "pricing" or "opening" or "access" or "pwa" or "foundations" or "personal" or "blue-studio"))
+        if (mode is not ("legacy" or "direct" or "pricing" or "opening" or "access" or "pwa" or "foundations" or "personal" or "blue-studio" or "blue-layout" or "blue-layout-before" or "blue-secondary" or "blue-closing-views"))
             throw new InvalidOperationException("MediPOS E2E requires a supported build mode.");
         if (build is null || !Path.IsPathFullyQualified(build) || !File.Exists(Path.Combine(build, "index.html")) ||
             !Directory.Exists(Path.Combine(build, "assets")) || sha is null || sha.Length != 40 || !sha.All(Uri.IsHexDigit))

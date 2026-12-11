@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
+import { Truck } from 'lucide-react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router'
 import { ApiErrorState, isUuid, useRuntime, useWorkspace } from '../access'
@@ -11,11 +12,12 @@ import { isRuc } from '../../shared/ui/identityInput'
 import { Button } from '../../shared/ui/Button'
 import { PageControls } from '../../shared/ui/PageControls'
 import { Modal } from '../../shared/ui/Modal'
-import { FormFooter } from '../../shared/ui/FormLayout'
+import { FormFooter, FormGrid } from '../../shared/ui/FormLayout'
 import { purchasingApi } from './api'
 import type { Supplier } from './api'
 
 export function SuppliersPanel({ selected, select, disabled, onBusyChange, receiptSupplierId }: { selected: Supplier | null; select: (supplier: Supplier | null) => void; disabled: boolean; onBusyChange: (busy: boolean) => void; receiptSupplierId?: string | null }) {
+  const form = useId()
   const w = useWorkspace(); const { http } = useRuntime(); const [offset, setOffset] = useState(0)
   const client = useQueryClient()
   const suppliersKey = scopedKey(w, 'suppliers', w.session.userId, w.access.membershipId)
@@ -73,15 +75,16 @@ export function SuppliersPanel({ selected, select, disabled, onBusyChange, recei
       {name ? <p>Solicitud original: {name} · RUC {ruc || 'No informado'} · Contacto {contact || 'No informado'}.</p> : <p>Recupera los datos del proveedor original para revisar si se guardó.</p>}
       <Button data-recovery-focus variant="secondary" disabled={busy} onClick={() => { setDirectoryOpen(true); setCreateOpen(true) }}>Revisar alta pendiente sin reenviar</Button>
     </section>}
-    <Modal open={createOpen} title="Nuevo proveedor" description="RUC y contacto son opcionales. No uses datos fiscales inventados." busy={busy} recovery={pending} onRecoveryClose={() => setCreateOpen(false)} onClose={() => { setCreateOpen(false); setName(''); setRuc(''); setContact('') }}>
+    <Modal open={createOpen} icon={Truck} dockedActions title="Nuevo proveedor" busy={busy} recovery={pending} onRecoveryClose={() => setCreateOpen(false)} onClose={() => { setCreateOpen(false); setName(''); setRuc(''); setContact('') }}>
       {error != null && <ApiErrorState error={error} title="No pudimos crear el proveedor" />}
       {pending && <><p role="alert">El alta sigue pendiente. No repitas el envío; compara los datos con el directorio antes de conciliar con soporte.</p>{directory}</>}
-    {w.access.role === 'owner' && <form className="operation-body" aria-label="Crear proveedor" onSubmit={event => { event.preventDefault(); void create() }}><fieldset disabled={disabled || busy || pending || denied || !http}><legend>Datos del proveedor</legend>
-      <TextField label="Nombre del proveedor" required value={name} maxLength={256} onChange={event => setName(event.target.value)} />
+    {w.access.role === 'owner' && <form id={form} className="operation-body" aria-label="Crear proveedor" onSubmit={event => { event.preventDefault(); void create() }}><fieldset className="task-fieldset" disabled={disabled || busy || pending || denied || !http}><FormGrid>
+      <div className="form-span"><TextField label="Nombre del proveedor" required value={name} maxLength={256} onChange={event => setName(event.target.value)} /></div>
       <RucField label="RUC del proveedor (opcional)" value={ruc} maxLength={32} onChange={event => setRuc(event.target.value)} />
       <TextField label="Contacto (opcional)" value={contact} maxLength={512} onChange={event => setContact(event.target.value)} />
-      <FormFooter><Button type="submit" disabled={!name.trim() || Boolean(ruc.trim() && !isRuc(ruc))} pending={busy}>Crear proveedor una vez</Button></FormFooter>
-    </fieldset></form>}
+    </FormGrid></fieldset>
+      <FormFooter docked><Button form={form} type="submit" disabled={disabled || pending || denied || !http || !name.trim() || Boolean(ruc.trim() && !isRuc(ruc))} pending={busy}>Crear proveedor una vez</Button></FormFooter>
+    </form>}
     </Modal>
   </div></Panel>
 }

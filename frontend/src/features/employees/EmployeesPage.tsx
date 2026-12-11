@@ -130,7 +130,7 @@ function EmployeesWorkspace() {
           : <Button variant="secondary" disabled={write.locked} onClick={() => edit('reactivate')}>Reactivar empleado</Button>}</>)}
     </div>}
     </Drawer>
-    <Modal open={taskOpen && task !== null && !deactivationVerified} title={task === 'branches' ? 'Asignar sucursales' : task === 'schedule' ? 'Configurar horario' : task === 'profile' ? 'Editar perfil' : task === 'reactivate' ? 'Reactivar empleado' : 'Estado del integrante'} onClose={closeTask} onRecoveryClose={() => setTaskOpen(false)} busy={write.busy} recovery={Boolean(write.pending)} wide={task === 'schedule'}>
+    <Modal dockedActions open={taskOpen && task !== null && !deactivationVerified} title={task === 'branches' ? 'Asignar sucursales' : task === 'schedule' ? 'Configurar horario' : task === 'profile' ? 'Editar perfil' : task === 'reactivate' ? 'Reactivar empleado' : 'Estado del integrante'} onClose={closeTask} onRecoveryClose={() => setTaskOpen(false)} busy={write.busy} recovery={Boolean(write.pending)} wide={task === 'schedule'}>
       <div className="operation-body">
         {write.error != null && <ApiErrorState error={write.error} />}{write.notice && <p role="status">{write.notice}</p>}
         {!employee && <Notice tone="warning">El integrante no está disponible en esta consulta. Conserva la operación original y vuelve a consultarlo antes de editar.</Notice>}

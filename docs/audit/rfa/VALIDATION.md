@@ -1,5 +1,35 @@
 # RFA2 · Validación conductual y persistencia
 
+## Composición visual Blue Studio
+
+Base auditada `ed2976d7f62c3180b03836cd991184ded020fdd3`. Playwright midió el paquete anterior `index-CNAeKa_U.js` con la misma ficha sintética que el candidato. A 1366×768, la pantalla de datos de adopción medía 822 px de cuerpo para 596 px visibles. Exigía 226 px de desplazamiento y dos activaciones de acción tras ingresar los precios. La revisión separada medía 473 px. Capturas y traza en `backend/obj/run77-layout/adopcion-antes.*`.
+
+La composición se compartió mediante `Modal`, `FormFooter`, `FormGrid`, `FormSection` y `ReadOnlyFields`. Se conservan la semántica de `Dialog`, la navegación por teclado, la recuperación y las validaciones especializadas. La ficha heredada de adopción y sus campos comerciales quedaron juntos. El alta local conserva la verificación de fuente para medicamentos. Los editores de recepción y transferencia mantienen sus propias páginas.
+
+La adopción final mide 438 px tanto en 1366×768 como en 1920×1080, y 645 px en 768×1024. Los tres tamaños muestran el contenido completo. En 390×844 y 320×768 el desplazamiento interno es de 435 y 563 px, respectivamente. La acción permanece visible y el ancho no desborda. El contraste del cierre es 6,61:1. Tab recorre los controles del diálogo y Escape restaura el foco. Playwright obtuvo HTTP 201, un identificador de intención válido, precio exacto de 1,2345 y código interno automático en PostgreSQL aislado. [Medición y envío aislados](../../../backend/obj/run77-layout/adopcion-instalada.xml).
+
+La lectura DEV en `medipos_dev` con TLS VerifyFull y 5434 confirmó 50 migraciones, 6.437 referencias y perfiles y dos boticas visibles. En RUN-77 se contaron una licencia, dos sucursales, una entidad fiscal, dos productos, dos presentaciones y una membresía. La designación de Kevin sigue revocada y sin membresía. F02 real y F04–F05 permanecen suspendidos.
+
+Instalación efectiva en HTTPS 7243 con API PID 8864 y readiness 200. Los 34 assets y los cuatro archivos de entrada coincidieron por SHA-256. Chrome controlado por `/sw.js` cargó `index-DEKMYeYV.js` con la caché `medipos-shell-5c85cb4ca17956c1f643`. Tras la reanudación del clúster DEV existente, la lectura PostgreSQL repitió los mismos conteos. Evidencia en `backend/obj/run77-layout/dev-https-closure.log`, `dev-chrome-closure.log` y `dev-postgres-secondary.log`.
+
+Compilaciones de TypeScript, Vite y runner .NET, ESLint y diff-check correctos. Vitest focal con 245 casos de consumidores acumulados tras corregir selectores y aserciones de presentación, 7 de POS con reejecución aislada de dos esperas y revalidación de Personal 32/32 tras retirar bordes anidados. Playwright de adopción y recorrido de módulos aprobados en PostgreSQL efímero. El recorrido tras el ajuste de Personal se documenta en `modulos-instalados.xml`. La última revisión conserva el tipo publicado cuando faltan la ficha y el nombre de categoría y pasó su caso de regresión focal.
+
+| Módulo | Superficie | Patrón aplicado | Scroll necesario | Verificación | Estado |
+|---|---|---|---|---|---|
+| Plataforma | Boticas, propietarios, licencias, categorías, ficha global y carga oficial | Modal S/M, ficha lateral y editor de carga a pantalla completa | Categoría y gestión de licencia sin scroll. La carga de prueba cabe completa | Playwright con administración aislada. Solo los permisos y la fuente de carga usan datos sintéticos de lectura | Cobertura visual focal. Revisión y publicación con lote real fuera de este recorrido |
+| Personal | Alta, perfil, sucursales, horario y estado | Rejillas, horario nativo y pie fijo | Mantenimiento sin scroll en escritorio y tablet. En móvil, el alta desplaza el cuerpo | Playwright de alta y cuatro editores secundarios. Vitest de mantenimiento | PASS visual representativo |
+| Catálogo | Alta, adopción, corrección, precios y presentaciones | Modal M/L, secciones y pie fijo. Ficha lateral | Alta, precios y dos presentaciones sin scroll a 1366×768 | Medición antes/después y editores secundarios en Playwright. Vitest de cambios y recuperación | PASS visual representativo |
+| Compras | Proveedor y editor de recepción | Modal con pie fijo y editor de página con rejilla y tabla | Según líneas. Proveedor comprobado en tablet | Chrome y Vitest | Cobertura representativa |
+| Inventario y caja | Aperturas, ajustes, mínimos y arqueo | Fichas, rejillas y pie fijo | Ajuste y mínimo sin scroll a 1366. El conteo con filas desplaza el cuerpo | Playwright de ajuste, mínimo, conteo manual y cierre sintético. Vitest de recuperación | PASS visual representativo |
+| POS | Presentación, cobro y anulación | Importes junto a resumen y pie fijo | Selector y anulación sin scroll a 390. Cobro desplaza 84 px con acción visible | Playwright en móvil, con venta confirmada en PostgreSQL aislado. Vitest de anulación | PASS visual representativo |
+| Transferencias y comisiones | Solicitud, despacho, recepción, sencillo y reglas | Editor de página con tablas y fichas. Modal para regla y estado | Depende de filas. Nueva regla sin scroll a 1366 | Playwright de despacho sintético, recepción preparada y editor de sencillo. Vitest de transiciones | PASS visual representativo |
+| Reportes, auditoría y configuración | Filtros, detalle y alta fiscal | Rejilla, drawer y pie fijo | Alta fiscal sin scroll a 1366 | Playwright y Vitest | Cobertura representativa |
+| Importaciones y recuperación | Carga por página, avisos y conciliación | Edición existente y patrón común de cierre | Depende de resultados y registros | Navegación y regresiones con respuestas inciertas en Vitest | Aceptación de incidencias reales diferida |
+
+El recorrido de secundarios pasó en 68,2 s y ejercitó 18 diálogos sobre la SPA publicada con PostgreSQL efímero. En la simulación se confirmó una venta y un cierre de caja. Se visualizó el formulario de anulación y la recepción del traslado tras despacharlo. Las capturas y métricas están en `backend/obj/run77-layout/secundarios-completo.xml`. Los cortes adicionales focales de consumidores pasaron 83 casos de plataforma, comisiones y efectivo tras revalidar la recuperación del XLSX, 15 de flujos afectados y 5 de catálogo compacto.
+
+El paquete final pasó el corte de arqueo y carga oficial en 46,9 s y siete regresiones focales. A 390×844 el arqueo confirmado muestra «Resultado del arqueo», importes y «Cerrar» sin desplazamiento. A 1366×768 el editor oficial muestra la fuente a un lado, el archivo al otro y la acción fija. La prueba usó una respuesta sintética de lectura para la fuente, sin carga ni publicación. [Resultado final Playwright](../../../backend/obj/run77-layout/cierre-visual.xml).
+
 ## Consolidación Blue Studio
 
 Base `edecc89d346a474307ade1c0de0f718bcdf5c0b0` más cambios locales. Inventario por router, controles editables, diálogos y consumidores de `shared/ui`. Se conservaron las primitivas de composición. Los controles especializados cubren horarios, fechas y rangos, importes, cantidades, porcentajes, RUC, correo y códigos de barras. El cupo de 1 a 5 sucursales pasa a selector. El contacto de proveedor sigue aceptando texto libre por contrato.

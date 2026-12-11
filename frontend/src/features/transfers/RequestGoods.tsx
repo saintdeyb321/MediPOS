@@ -4,6 +4,8 @@ import { ProductLookup } from '../catalog'
 import type { ProductDetail } from '../catalog'
 import { decimalLabel } from '../../shared/api/decimal'
 import { Button } from '../../shared/ui/Button'
+import { FormFooter, FormGrid, ReadOnlyFields } from '../../shared/ui/FormLayout'
+import { SelectField } from '../../shared/ui/TextField'
 import { QuantityField } from '../../shared/ui/NumericFields'
 import { equalId } from './api'
 import type { TransferLineInput } from './api'
@@ -15,23 +17,28 @@ export function RequestGoods({ branches, destinationId, destinationName, disable
   const [lines, setLines] = useState<RequestLine[]>([]); const id = useId()
   const candidate = product ? requestLine(product, product.units.find(row => equalId(row.id, unitId)), quantity) : null
   const sources = branches.filter(branch => !equalId(branch.id, destinationId))
-  return <section aria-label="Solicitar mercadería"><h2>Solicitar mercadería</h2><p>Destino operativo: {destinationName}. Solicitar no reserva ni descuenta stock. Orígenes limitados al directorio consultable; no se presupone autorización para aprobar o despachar desde ellos.</p>
+  return <section className="task-form" aria-label="Solicitar mercadería"><h2>Solicitar mercadería</h2>
+    <ReadOnlyFields columns={2} entries={[[ 'Sucursal destino', destinationName ]]} />
+    <p className="form-support">El stock se descuenta al despachar. Cada sucursal actúa con sus propios permisos.</p>
     <fieldset disabled={disabled}><legend>Origen, productos y cantidades</legend>
-      <label htmlFor={id}>Sucursal origen</label><select id={id} value={source} onChange={event => { setSource(event.target.value) }}><option value="">Seleccionar origen consultable</option>{sources.map(branch => <option key={branch.id} value={branch.id}>{branch.name}</option>)}</select>
+      <SelectField id={id} label="Sucursal origen" value={source} onChange={event => { setSource(event.target.value) }}><option value="">Seleccionar origen consultable</option>{sources.map(branch => <option key={branch.id} value={branch.id}>{branch.name}</option>)}</SelectField>
       {!sources.length && <p>No tienes otra sucursal disponible como origen.</p>}
       <ProductLookup disabled={disabled || Boolean(quantity.trim())} onSelect={value => { setProduct(value); setUnitId(''); setQuantity('') }} />
       {product && <><p>{product.product.name}</p>{!product.units.some(unit => unit.isActive) && <p>Sin presentaciones activas. Owner debe configurar o activar una presentación desde Productos antes de solicitar este producto.</p>}
-        <label htmlFor={id + '-unit'}>Presentación solicitada</label><select id={id + '-unit'} value={unitId} onChange={event => setUnitId(event.target.value)}><option value="">Seleccionar presentación</option>{product.units.filter(unit => unit.isActive).map(unit => <option key={unit.id} value={unit.id}>{unit.name} · {decimalLabel(unit.conversionToBase)} unidades base</option>)}</select>
+        <FormGrid>
+        <SelectField id={id + '-unit'} label="Presentación solicitada" value={unitId} onChange={event => setUnitId(event.target.value)}><option value="">Seleccionar presentación</option>{product.units.filter(unit => unit.isActive).map(unit => <option key={unit.id} value={unit.id}>{unit.name} · {decimalLabel(unit.conversionToBase)} unidades base</option>)}</SelectField>
         <QuantityField label="Cantidad solicitada" value={quantity} maxLength={60} onChange={event => setQuantity(event.target.value)} />
-        {candidate && <p>Conversión base exacta: {decimalLabel(candidate.base)}</p>}
-        <Button disabled={!candidate || !validRequest([...lines, candidate])} onClick={() => { if (candidate && validRequest([...lines, candidate])) { setLines(current => [...current, candidate]); setQuantity('') } }}>Agregar producto a la solicitud</Button>
+        </FormGrid>
+        {candidate && <p className="form-support">Conversión base exacta: {decimalLabel(candidate.base)}</p>}
+        <Button variant="secondary" disabled={!candidate || !validRequest([...lines, candidate])} onClick={() => { if (candidate && validRequest([...lines, candidate])) { setLines(current => [...current, candidate]); setQuantity('') } }}>Agregar producto a la solicitud</Button>
       </>}
       <p>Puedes solicitar hasta 200 productos y presentaciones distintos.</p>
-      {source && <p>Solicitud desde {sources.find(branch => equalId(branch.id, source))?.name} hacia {destinationName}.</p>}
       <ul>{lines.map((row, index) => <li key={row.input.businessProductId + '/' + row.input.productUnitId}>{row.name} · {decimalLabel(row.input.quantity)} {row.unit} = {decimalLabel(row.base)} base <Button variant="quiet" onClick={() => { setLines(current => current.filter((_, position) => position !== index)) }}>Quitar {row.name} · {row.unit}</Button></li>)}</ul>
-      <Button disabled={!sources.some(branch => equalId(branch.id, source)) || !validRequest(lines) || Boolean(quantity.trim())} onClick={() => { create(source, lines.map(row => row.input)) }}>Enviar solicitud de mercadería</Button>
       {quantity.trim() && <p>Agrega la cantidad en edición o vacía el campo antes de enviar.</p>}
     </fieldset>
-    {cancel && <Button variant="quiet" onClick={cancel}>Cancelar solicitud</Button>}
+    <FormFooter>
+      {cancel && <Button variant="secondary" onClick={cancel}>Cancelar solicitud</Button>}
+      <Button disabled={disabled || !sources.some(branch => equalId(branch.id, source)) || !validRequest(lines) || Boolean(quantity.trim())} onClick={() => { create(source, lines.map(row => row.input)) }}>Enviar solicitud de mercadería</Button>
+    </FormFooter>
   </section>
 }

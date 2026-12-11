@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { Branch } from '../access'
 import { SelectField } from '../../shared/ui/TextField'
 import { DateRangePicker } from '../../shared/ui/TemporalFields'
+import { FormGrid } from '../../shared/ui/FormLayout'
 import { dimensions, periodKinds, sorts } from './contracts'
 import type { Dimension, PeriodKind, ReportKind, SalesSort } from './contracts'
 import { allowedSort, reportLabels, usesDates, validFilters } from './filters'
@@ -20,12 +21,12 @@ export function ReportFilters({ value: f, branches, activeBranch, complete, disa
     {usesDates(f) && <DateRangePicker fromLabel={f.kind === 'expirations' ? 'Vencimiento desde' : 'Desde (Lima)'}
       toLabel={f.kind === 'expirations' ? 'Vencimiento hasta' : 'Hasta (Lima)'} from={f.from} to={f.to}
       changeFrom={from => change({ from })} changeTo={to => change({ to })} />}
-    </div>{['sales', 'stock-risk', 'product-rotation', 'commissions'].includes(f.kind) && <details className="inline-help" open={additionalOpen} onToggle={event => setAdditionalOpen(event.currentTarget.open)}><summary>Filtros adicionales y agrupación</summary><div className="form-section-fields">
+    </div>{['sales', 'stock-risk', 'product-rotation', 'commissions'].includes(f.kind) && <details className="inline-help" open={additionalOpen} onToggle={event => setAdditionalOpen(event.currentTarget.open)}><summary>Filtros adicionales y agrupación</summary><FormGrid columns={3}>
     {f.kind === 'sales' && <><SelectField id="report-dimension" label="Agrupar ventas por" value={f.dimension} onChange={event => change({ dimension: event.target.value as Dimension, sort: 'sales_amount_desc' })}>{dimensions.map(dimension => <option key={dimension} value={dimension}>{dimensionLabels[dimension]}</option>)}</SelectField><SelectField id="report-sort" label="Orden de ventas" value={f.sort} onChange={event => change({ sort: event.target.value as SalesSort })}>{sorts.filter(sort => allowedSort(f.dimension, sort)).map(sort => <option key={sort} value={sort}>{sortLabels[sort]}</option>)}</SelectField></>}
     {f.kind === 'stock-risk' && <label><input type="checkbox" checked={f.criticalOnly} onChange={event => change({ criticalOnly: event.target.checked })} /> Solo críticos con mínimo configurado</label>}
     {f.kind === 'product-rotation' && <><SelectField id="report-rotation" label="Rotación" value={f.rotation} onChange={event => change({ rotation: event.target.value as Filters['rotation'] })}><option value="top">Mayor importe de ventas</option><option value="low_activity">Baja actividad (incluye cero)</option></SelectField></>}
     {additionalOpen && <ReportSelectors filters={f} change={change} />}
-    </div></details>}
+    </FormGrid></details>}
     {!validFilters(f) && <p role="alert">Revisa el rango de fechas y los filtros admitidos. Máximo {f.kind === 'overview' || f.kind === 'commissions' ? '31' : '366'} días inclusivos.</p>}{!complete && <p>Directorio de sucursales no disponible o incompleto; no se aplica un alcance sin verificar.</p>}
   </fieldset></section>
 }

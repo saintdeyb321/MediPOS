@@ -8,6 +8,8 @@ import { ApiError } from '../../shared/api/http'
 import { scopedKey } from '../../shared/api/contracts'
 import { compare, decimalInput, decimalLabel, maximumQuantity, zero } from '../../shared/api/decimal'
 import { Button } from '../../shared/ui/Button'
+import { FormFooter, ReadOnlyFields } from '../../shared/ui/FormLayout'
+import { SelectField } from '../../shared/ui/TextField'
 import { QuantityField } from '../../shared/ui/NumericFields'
 import { PageControls } from '../../shared/ui/PageControls'
 import type { DispatchSelection, Transfer } from './api'
@@ -28,20 +30,21 @@ export function DispatchGoods({ transfer, disabled, dispatch }: { transfer: Tran
   const assigned = total(rows.filter(row => equalId(row.input.transferLineId, lineId)).map(row => row.input.quantityBase))
   const canAdd = Boolean(line && lot && quantity && compare(total([already, quantity]), lot.quantityAvailableBase) <= 0 && compare(total([assigned, quantity]), line.requestedBaseQuantity) <= 0 && rows.length < 1000 && !rows.some(row => equalId(row.input.transferLineId, line.id) && equalId(row.input.inventoryLotId, lot.inventoryLotId)))
   const valid = validDispatch(transfer, rows)
-  return <section aria-label="Despachar por lotes"><h3>Despacho desde {transfer.sourceBranchName}</h3><p>Asigna manualmente lotes y cantidades base. No hay selección automática FEFO. Los saldos son una consulta; el servidor bloquea y valida los lotes al despachar.</p>
-    <fieldset disabled={disabled}><legend>Asignaciones del despacho</legend>
-      <label htmlFor={control}>Línea aprobada</label><select id={control} value={lineId} onChange={event => { setLineId(event.target.value); setOffset(0); setLotId(''); setText('') }}>{transfer.lines.map((row, index) => <option key={row.id} value={row.id}>Línea {index + 1} · {row.unitNameSnapshot} · {decimalLabel(row.requestedBaseQuantity)} base</option>)}</select>
-      {line && <p>Producto: <ProductLabel id={line.businessProductId} /> · Solicitado: {decimalLabel(line.requestedBaseQuantity)} base. Ya asignado: {decimalLabel(total(rows.filter(row => equalId(row.input.transferLineId, line.id)).map(row => row.input.quantityBase)))}</p>}
+  return <section className="task-form" aria-label="Despachar por lotes"><h3>Despacho desde {transfer.sourceBranchName}</h3>
+    <fieldset className="task-fieldset task-form" disabled={disabled}><legend className="sr-only">Asignaciones del despacho</legend>
+      <SelectField id={control} label="Línea aprobada" value={lineId} onChange={event => { setLineId(event.target.value); setOffset(0); setLotId(''); setText('') }}>{transfer.lines.map((row, index) => <option key={row.id} value={row.id}>Línea {index + 1} · {row.unitNameSnapshot} · {decimalLabel(row.requestedBaseQuantity)} base</option>)}</SelectField>
+      {line && <ReadOnlyFields entries={[[ 'Producto', <ProductLabel id={line.businessProductId} /> ], [ 'Cantidad solicitada (base)', decimalLabel(line.requestedBaseQuantity) ],
+        [ 'Cantidad asignada (base)', decimalLabel(assigned) ]]} />}
       {lots.isFetching && <p>Consultando lotes del origen…</p>}{lots.isError && <ApiErrorState error={lots.error} title="No pudimos consultar los lotes del origen" retry={() => void lots.refetch()} />}
       {lots.data && !lots.isError && <DataTable label="Lotes de origen" footer={!lots.data.length && <p>No hay lotes en esta página. No es evidencia de stock en otra página.</p>}><caption>Lotes del producto en la sucursal origen</caption><thead><tr><th>Lote</th><th>Vencimiento</th><th>Disponible base</th><th>Selección</th></tr></thead><tbody>{lots.data.filter(row => line && equalId(row.businessProductId, line.businessProductId)).map(row => <tr key={row.inventoryLotId}><td>{row.batchNumber ?? 'Sin número'}</td><td>{row.expirationDate ?? 'No informado'}</td><td>{decimalLabel(row.quantityAvailableBase)}</td><td><Button variant="quiet" disabled={compare(row.quantityAvailableBase, zero) <= 0} onClick={() => { setLotId(row.inventoryLotId); setText('') }}>Elegir lote {row.batchNumber ?? 'sin número'}</Button></td></tr>)}</tbody></DataTable>}
       <PageControls offset={offset} count={lots.isError ? undefined : lots.data?.length} busy={lots.isFetching} change={value => { setOffset(value); setLotId('') }} />
       {lot && <p>Lote elegido: {lot.batchNumber ?? 'Sin número'} · Disponible {decimalLabel(lot.quantityAvailableBase)} base</p>}
       <QuantityField label="Cantidad base del lote" value={text} maxLength={60} onChange={event => setText(event.target.value)} />
-      <Button disabled={!canAdd || lots.isFetching} onClick={() => { if (canAdd && line && lot && quantity) { setRows(current => [...current, { lot, input: { transferLineId: line.id, inventoryLotId: lot.inventoryLotId, quantityBase: quantity } }]); setText(''); setLotId('') } }}>Agregar asignación de lote</Button>
+      <div><Button variant="secondary" disabled={!canAdd || lots.isFetching} onClick={() => { if (canAdd && line && lot && quantity) { setRows(current => [...current, { lot, input: { transferLineId: line.id, inventoryLotId: lot.inventoryLotId, quantityBase: quantity } }]); setText(''); setLotId('') } }}>Agregar asignación de lote</Button></div>
       <ul>{rows.map((row, index) => <li key={row.input.transferLineId + '/' + row.input.inventoryLotId}>Línea {transfer.lines.findIndex(line => equalId(line.id, row.input.transferLineId)) + 1} · Lote {row.lot.batchNumber ?? 'Sin número'} · {row.lot.expirationDate ?? 'Sin vencimiento'} · {decimalLabel(row.input.quantityBase)} base <Button variant="quiet" onClick={() => { setRows(current => current.filter((_, position) => position !== index)) }}>Quitar asignación {index + 1}</Button></li>)}</ul>
-      {!valid && <p>Falta cubrir exactamente todas las líneas, o una asignación supera la disponibilidad agregada del lote. Máximo 1000 asignaciones distintas línea/lote.</p>}
+      {!valid && <p className="form-support">Cubre toda la cantidad de cada línea sin superar el saldo de los lotes elegidos.</p>}
       <p>Confirma al entregar estos lotes desde {transfer.sourceBranchName} hacia {transfer.destinationBranchName}; el traslado quedará en tránsito.</p>
-      <Button disabled={!valid || Boolean(text.trim())} onClick={() => dispatch(rows.map(row => row.input))}>Confirmar despacho de mercadería</Button>
     </fieldset>
+    <FormFooter><Button disabled={disabled || !valid || Boolean(text.trim())} onClick={() => dispatch(rows.map(row => row.input))}>Confirmar despacho de mercadería</Button></FormFooter>
   </section>
 }

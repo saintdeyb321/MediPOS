@@ -42,13 +42,13 @@ public sealed partial class CashPilotTests
             await Button(page, "Catálogo global").ClickAsync();
             var form = await AdoptionFormAsync(page);
             await Expect(form.GetByLabel("Código interno", new() { Exact = true })).ToHaveCountAsync(0);
-            await Expect(form.GetByText("Categoría: Medicamentos RFA · Laboratorio sintético RFA", new() { Exact = true })).ToBeVisibleAsync();
+            await Expect(form.GetByText("Medicamentos RFA", new() { Exact = true })).ToBeVisibleAsync();
+            await Expect(form.GetByText("Laboratorio sintético RFA", new() { Exact = true })).ToBeVisibleAsync();
             var retail = form.GetByLabel("Precio minorista por unidad base (S/)", new() { Exact = true });
             await retail.FillAsync("-0.0001");
-            await Expect(form.GetByRole(AriaRole.Button, new() { Name = "Continuar", Exact = true })).ToBeDisabledAsync();
+            await Expect(Button(page, "Añadir producto")).ToBeDisabledAsync();
             await retail.FillAsync("1.2345");
-            await form.GetByRole(AriaRole.Button, new() { Name = "Continuar", Exact = true }).ClickAsync();
-            var created = await ResponseAsync(page, endpoint, form.GetByRole(AriaRole.Button, new() { Name = "Asociar al negocio", Exact = true }).ClickAsync);
+            var created = await ResponseAsync(page, endpoint, Button(page, "Añadir producto").ClickAsync);
             Assert.Equal(201, created.Status);
             var minimal = (await created.JsonAsync())!.Value;
             var firstId = minimal.GetProperty("id").GetGuid();
@@ -59,7 +59,7 @@ public sealed partial class CashPilotTests
             Assert.Equal(JsonValueKind.Null, minimal.GetProperty("wholesalePrice").ValueKind);
             Assert.Equal(1.2345m, minimal.GetProperty("retailPrice").GetDecimal());
             Assert.Equal("Oral", minimal.GetProperty("medicine").GetProperty("route").GetString());
-            await Expect(form.GetByRole(AriaRole.Button, new() { Name = "Producto guardado", Exact = true })).ToBeDisabledAsync();
+            await Expect(Button(page, "Producto guardado")).ToBeDisabledAsync();
             var firstKey = key!; var firstPayload = payload;
             await Button(page, "Configurar presentaciones del producto guardado").ClickAsync();
             var units = page.GetByRole(AriaRole.Form, new() { Name = "Guardar configuración de presentaciones", Exact = true });
@@ -67,7 +67,7 @@ public sealed partial class CashPilotTests
             await units.GetByRole(AriaRole.Button, new() { Name = "Agregar presentación", Exact = true }).ClickAsync();
             await units.GetByLabel("Nombre de presentación 2", new() { Exact = true }).FillAsync("Caja de prueba");
             await units.GetByLabel("Conversión a base 2", new() { Exact = true }).FillAsync("10");
-            var put = await page.RunAndWaitForResponseAsync(() => units.GetByRole(AriaRole.Button, new() { Name = "Guardar presentaciones", Exact = true }).ClickAsync(),
+            var put = await page.RunAndWaitForResponseAsync(() => Button(page, "Guardar presentaciones").ClickAsync(),
                 response => response.Request.Method == "PUT" && new Uri(response.Url).AbsolutePath == api + $"/products/{firstId:D}/unit-configuration");
             Assert.Equal(200, put.Status);
             var versioned = (await put.JsonAsync())!.Value;
@@ -86,7 +86,6 @@ public sealed partial class CashPilotTests
             await form.GetByLabel("Precio minorista por unidad base (S/)", new() { Exact = true }).FillAsync("2.3456");
             await form.GetByLabel("Precio mayorista por unidad base (S/, opcional)", new() { Exact = true }).FillAsync("1.2345");
             await form.GetByLabel("Código de barras (opcional)", new() { Exact = true }).FillAsync("SCANNER-RFA-TEST");
-            await form.GetByRole(AriaRole.Button, new() { Name = "Continuar", Exact = true }).ClickAsync();
             JsonElement lostProduct = default;
             await page.RouteAsync(host.Origin + endpoint, async route =>
             {
@@ -96,7 +95,7 @@ public sealed partial class CashPilotTests
                 await upstream.DisposeAsync();
                 await route.AbortAsync("failed");
             });
-            await form.GetByRole(AriaRole.Button, new() { Name = "Asociar al negocio", Exact = true }).ClickAsync();
+            await Button(page, "Añadir producto").ClickAsync();
             await Expect(page.GetByText("No pudimos completar la operación de catálogo", new() { Exact = true })).ToBeVisibleAsync();
             await page.UnrouteAsync(host.Origin + endpoint);
             Assert.NotEqual(firstCode, lostProduct.GetProperty("internalCode").GetString());

@@ -230,15 +230,13 @@ public sealed partial class CashPilotTests
     {
         trace.Step("FORM");
         await Button(page, "Nuevo producto").ClickAsync();
-        var form = page.GetByRole(AriaRole.Form, new() { Name = "Crear producto local" });
+        var form = page.GetByRole(AriaRole.Dialog, new() { Name = "Nuevo producto" });
         await form.GetByLabel("Código interno").FillAsync(CatalogCode);
         await form.GetByLabel("Tipo de producto").SelectOptionAsync("retail");
         await form.GetByLabel("Nombre del producto").FillAsync(CatalogCreated);
-        await form.GetByRole(AriaRole.Button, new() { Name = "Continuar" }).ClickAsync();
         await form.GetByLabel("Categoría").SelectOptionAsync(category.ToString("D"));
         await form.GetByLabel("Marca o laboratorio documentado").FillAsync("Marca P5");
         await form.GetByLabel("Precio minorista por unidad base (S/)").FillAsync("1.2345");
-        await form.GetByRole(AriaRole.Button, new() { Name = "Continuar" }).ClickAsync();
         trace.Step("REVIEW");
         var key = $"medipos-catalog-creation/{owner.UserId:D}/{owner.TenantId:D}/{owner.BranchId:D}/{owner.MembershipId:D}";
         var save = form.GetByRole(AriaRole.Button, new() { Name = "Guardar producto", Exact = true });
@@ -444,8 +442,7 @@ public sealed partial class CashPilotTests
             var link = page.GetByRole(AriaRole.Form, new() { Name = "Asociar producto global" });
             await Expect(link.GetByLabel("Código interno", new() { Exact = true })).ToHaveCountAsync(0);
             await link.GetByLabel("Precio minorista por unidad base (S/)").FillAsync("4.1234");
-            await link.GetByRole(AriaRole.Button, new() { Name = "Continuar", Exact = true }).ClickAsync();
-            var confirm = link.GetByRole(AriaRole.Button, new() { Name = "Asociar al negocio", Exact = true });
+            var confirm = Button(page, "Añadir producto");
             await Expect(link.GetByRole(AriaRole.Heading, new() { Name = ReferenceName, Exact = true })).ToBeVisibleAsync();
             await Expect(confirm).ToBeEnabledAsync();
             Assert.False(QueryHelpers.ParseQuery(new Uri(page.Url).Query).ContainsKey("catalogPending"));

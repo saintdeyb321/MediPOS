@@ -18,6 +18,7 @@ import { Badge } from '../../shared/ui/Badge'
 import { Panel } from '../../shared/ui/Panel'
 import { Modal } from '../../shared/ui/Modal'
 import { DateText } from '../../shared/ui/DateText'
+import { FormFooter, ReadOnlyFields } from '../../shared/ui/FormLayout'
 import type { Rule } from './api'
 import { commissionsApi } from './api'
 import { useCommissionWrite } from './useCommissionWrite'
@@ -62,20 +63,24 @@ function CommissionsWorkspace() {
     </DataSection>
     <Panel className="commission-settings"><div className="operation-body"><h2>Habilitación del negocio</h2>{configuration.isFetching && <p role="status">Consultando configuración…</p>}{configuration.isError && <ApiErrorState error={configuration.error} title="No pudimos consultar configuración de comisiones" retry={() => void configuration.refetch()} />}
       {configuration.data && (!configuration.isError || settingsOpen) && <><p>{configuration.data.isConfigured ? 'Configuración registrada' : 'Sin configurar'} · {configuration.data.isEnabled ? 'Comisiones habilitadas' : 'Comisiones deshabilitadas'} · <DateText value={configuration.data.updatedAt} /></p><Button variant="secondary" disabled={write.locked || configuration.isFetching || configuration.isError} onClick={() => setSettingsOpen(true)}>Cambiar habilitación</Button>
-        <Modal open={settingsOpen} title="Habilitación de comisiones" onClose={() => { setSettingsOpen(false) }} onRecoveryClose={() => setSettingsOpen(false)} busy={write.busy} recovery={Boolean(write.pending)}>
+        <Modal open={settingsOpen} size="sm" icon={BadgePercent} dockedActions title="Habilitación de comisiones" onClose={() => { setSettingsOpen(false) }} onRecoveryClose={() => setSettingsOpen(false)} busy={write.busy} recovery={Boolean(write.pending)}>
           {write.error != null && <ApiErrorState error={write.error} />}<CommissionRecovery write={write} />{write.notice && <p role="status">{write.notice}</p>}
           {configuration.isError && <ApiErrorState error={configuration.error} retry={() => void configuration.refetch()} />}
-          <fieldset disabled={write.locked || configuration.isFetching || configuration.isError}><legend>Cambiar habilitación</legend><p>{configuration.data.isEnabled ? 'Se dejarán de devengar comisiones en nuevas operaciones.' : 'Las nuevas operaciones podrán devengar comisiones según las reglas vigentes.'} El historial se conserva.</p><Button onClick={() => { if (configuration.data) { void write.run('settings', !configuration.data.isEnabled) } }}>Confirmar {configuration.data.isEnabled ? 'deshabilitación' : 'habilitación'} de comisiones</Button></fieldset>
+          <p>{configuration.data.isEnabled ? 'Se dejarán de devengar comisiones en nuevas operaciones.' : 'Las nuevas operaciones podrán devengar comisiones según las reglas vigentes.'} El historial se conserva.</p>
+          <FormFooter docked><Button disabled={write.locked || configuration.isFetching || configuration.isError} onClick={() => { if (configuration.data) { void write.run('settings', !configuration.data.isEnabled) } }}>Confirmar {configuration.data.isEnabled ? 'deshabilitación' : 'habilitación'} de comisiones</Button></FormFooter>
         </Modal></>}
     </div></Panel>
-    <Modal open={ruleOpen && !ruleHidden} wide title="Nueva regla de comisión" onClose={() => { setRuleOpen(false); setRuleHidden(false) }} onRecoveryClose={() => setRuleHidden(true)} busy={write.busy} recovery={Boolean(write.pending)}>
+    <Modal open={ruleOpen && !ruleHidden} size="lg" icon={BadgePercent} dockedActions title="Nueva regla de comisión" onClose={() => { setRuleOpen(false); setRuleHidden(false) }} onRecoveryClose={() => setRuleHidden(true)} busy={write.busy} recovery={Boolean(write.pending)}>
       <div className="operation-body">{write.error != null && <ApiErrorState error={write.error} />}<CommissionRecovery write={write} />{write.notice && <p role="status">{write.notice}</p>}
         {ruleOpen && <RuleForm locked={write.locked || !api} save={(productId, rule) => void write.run('rule', { productId, rule })} />}
       </div>
     </Modal>
-    <Modal open={deactivation !== null && !deactivationHidden} title="Desactivar revisión de comisión" onClose={() => { setDeactivation(null); setDeactivationHidden(false) }} onRecoveryClose={() => setDeactivationHidden(true)} busy={write.busy} recovery={Boolean(write.pending)}>
+    <Modal open={deactivation !== null && !deactivationHidden} size="sm" icon={BadgePercent} dockedActions title="Desactivar revisión de comisión" onClose={() => { setDeactivation(null); setDeactivationHidden(false) }} onRecoveryClose={() => setDeactivationHidden(true)} busy={write.busy} recovery={Boolean(write.pending)}>
       {write.error != null && <ApiErrorState error={write.error} />}<CommissionRecovery write={write} />{write.notice && <p role="status">{write.notice}</p>}
-      {deactivation && <div className="operation-body"><p><RuleProduct rule={deactivation} /> · {decimalLabel(deactivation.value)} · Inicio <DateText value={deactivation.validFrom} /></p><p>Desactivar conserva esta revisión y los devengamientos registrados.</p><Button variant="danger" disabled={write.locked} onClick={() => { void write.run('deactivate', deactivation) }}>Desactivar esta regla</Button></div>}
+      {deactivation && <div className="operation-body"><ReadOnlyFields columns={2} entries={[[ 'Producto', <RuleProduct rule={deactivation} /> ],
+        [ 'Valor', `${deactivation.ruleType === 'fixed' ? 'S/ ' : ''}${decimalLabel(deactivation.value)}${deactivation.ruleType === 'percentage' ? ' %' : ''}` ],
+        [ 'Inicio', <DateText value={deactivation.validFrom} /> ]]} /><p>Desactivar conserva esta revisión y los devengamientos registrados.</p>
+        <FormFooter docked><Button variant="danger" disabled={write.locked} onClick={() => { void write.run('deactivate', deactivation) }}>Desactivar esta regla</Button></FormFooter></div>}
     </Modal>
   </div>
 }

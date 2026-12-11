@@ -34,9 +34,19 @@ public sealed partial class CashPilotTests(ITestOutputHelper output)
             trace.Enter("SETUP_FIXTURE");
             await using var database = new PostgreSqlFixture();
             await database.StartForBrowserAsync();
+            if (mode is "blue-layout-before" or "blue-layout")
+            {
+                await MeasureAdoptionLayoutAsync(database, build, mode == "blue-layout-before");
+                return;
+            }
             if (mode == "blue-studio")
             {
                 await RunBlueStudioAsync(database, build);
+                return;
+            }
+            if (mode is "blue-secondary" or "blue-closing-views")
+            {
+                await RunBlueSecondaryAsync(database, build, mode == "blue-secondary");
                 return;
             }
             if (mode == "foundations")

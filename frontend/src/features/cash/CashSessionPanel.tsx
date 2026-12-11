@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
+import { Banknote } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { ApiErrorState } from '../access'
 import { Badge } from '../../shared/ui/Badge'
@@ -12,6 +13,7 @@ import type { CashController } from './useCashSession'
 import { CashAge } from './CashAge'
 
 export function CashSessionPanel({ cash, compact = false, blocked = false, actions }: { cash: CashController; compact?: boolean; blocked?: boolean; actions?: ReactNode }) {
+  const form = useId()
   const [amount, setAmount] = useState('')
   const [opening, setOpening] = useState(false)
   const valid = decimalInput(amount, maximumMoney, 4, true)
@@ -33,15 +35,15 @@ export function CashSessionPanel({ cash, compact = false, blocked = false, actio
       {cash.query.isError && <Button variant="quiet" onClick={() => void cash.refresh()} disabled={cash.pending || cash.query.isFetching || !cash.connected}>Reintentar lectura de caja</Button>}
       {cash.uncertain && !opening && <Button data-recovery-focus variant="secondary" disabled={cash.pending} onClick={() => setOpening(true)}>Revisar apertura pendiente sin reenviar</Button>}
     </div>
-    <Modal open={opening && (!cash.session || cash.uncertain)} title="Abrir caja en esta sucursal" onClose={() => { setOpening(false); setAmount('') }} onRecoveryClose={() => setOpening(false)} busy={cash.pending} recovery={cash.uncertain}>
+    <Modal open={opening && (!cash.session || cash.uncertain)} size="sm" icon={Banknote} dockedActions title="Abrir caja en esta sucursal" onClose={() => { setOpening(false); setAmount('') }} onRecoveryClose={() => setOpening(false)} busy={cash.pending} recovery={cash.uncertain}>
       <div className="pos-section-body">
         {cash.error != null && <ApiErrorState error={cash.error} />}
         {cash.uncertain && <><Notice tone="warning">Apertura pendiente de verificar. No la repitas aunque no aparezca todavía una caja abierta.</Notice><Button disabled={cash.pending || cash.query.isFetching} onClick={() => void cash.refresh()}>Consultar resultado de apertura</Button></>}
-        <form onSubmit={event => { event.preventDefault(); if (!blocked) void cash.open(amount) }}>
+        <form id={form} onSubmit={event => { event.preventDefault(); if (!blocked) void cash.open(amount) }}>
             <MoneyField allowZero label="Monto inicial de caja (S/)" value={amount} maxLength={32} required
               hint="Efectivo físico inicial, no pagos electrónicos."
               error={amount && !valid ? 'Escribe un importe no negativo válido.' : undefined} onChange={event => setAmount(event.target.value)} disabled={cash.pending || cash.uncertain || blocked} />
-            <FormFooter><Button type="submit" pending={cash.pending} disabled={!valid || cash.query.isFetching || cash.uncertain || blocked}>Confirmar apertura</Button></FormFooter>
+            <FormFooter docked><Button form={form} type="submit" pending={cash.pending} disabled={!valid || cash.query.isFetching || cash.uncertain || blocked}>Confirmar apertura</Button></FormFooter>
           </form>
       </div>
     </Modal>

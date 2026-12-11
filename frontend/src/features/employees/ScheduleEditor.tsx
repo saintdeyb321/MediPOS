@@ -18,8 +18,8 @@ export function ScheduleEditor({ shifts, onChange, showErrors, maximumWindows, a
     onChange(shifts.map(shift => shift.id === shiftId ? { ...shift, ...values } : shift))
   }
   return (
-      <fieldset className="employee-onboarding-section">
-        <legend>Horario de trabajo · Lima</legend>
+      <fieldset className="employee-onboarding-section task-fieldset">
+        <legend className="form-section-heading">Horario de trabajo · Lima</legend>
         {!shifts.length && <p>Sin horario, el trabajador no puede operar.</p>}
         <div className="employee-onboarding-shifts">
           {shifts.map((shift, index) => {

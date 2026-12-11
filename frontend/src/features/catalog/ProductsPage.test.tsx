@@ -126,42 +126,25 @@ async function openTask(task: 'prices' | 'units' | 'status') {
   if (task === 'status') fireEvent.click(detail.getByRole('button', { name: 'Datos' }))
   fireEvent.click(detail.getByRole('button', { name: { prices: 'Editar precios', units: 'Configurar presentaciones', status: 'Desactivar producto' }[task] }))
 }
-function nextStep(form: ReturnType<typeof within>) { fireEvent.click(form.getByRole('button', { name: 'Continuar' })) }
-function fillPrice(form: ReturnType<typeof within>, value: string, advance = true) {
+function fillPrice(form: ReturnType<typeof within>, value: string) {
   fireEvent.change(form.getByRole('textbox', { name: 'Precio minorista por unidad base (S/)' }), { target: { value } })
-  if (advance) nextStep(form)
 }
-async function fillLocal(type: 'retail' | 'medicine' = 'retail', advance = true) {
+async function fillLocal(type: 'retail' | 'medicine' = 'retail') {
   const button = screen.getByRole('button', { name: 'Nuevo producto' })
   await waitFor(() => expect(button).toBeEnabled()); fireEvent.click(button)
-  const form = within(await screen.findByRole('form', { name: 'Crear producto local' }))
+  const form = within(await screen.findByRole('dialog', { name: 'Nuevo producto' }))
   fireEvent.change(form.getByRole('textbox', { name: 'Código interno' }), { target: { value: 'UNIT-NEW' } })
   fireEvent.change(form.getByRole('combobox', { name: 'Tipo de producto' }), { target: { value: type } })
   fireEvent.change(form.getByRole('textbox', { name: 'Nombre del producto' }), { target: { value: 'Nuevo producto unitario' } })
-  nextStep(form)
   fireEvent.change(form.getByRole('combobox', { name: 'Categoría' }), { target: { value: id('8') } })
   fireEvent.change(form.getByRole('textbox', { name: 'Marca o laboratorio documentado' }), { target: { value: 'Marca documentada unitaria' } })
-  if (type === 'retail') fillPrice(form, '1.2345', advance)
+  if (type === 'retail') fillPrice(form, '1.2345')
   return form
 }
 function expectNoCreationIntent(fake: ReturnType<typeof server>) {
   expect(fake.writes()).toHaveLength(0)
   expect(screen.getByTestId('location')).not.toHaveTextContent('catalogPending')
   expect(sessionStorage.getItem(`medipos-catalog-creation/${workspace.session.userId}/${tenantId}/${branchId}/${workspace.access.membershipId}`)).toBeNull()
-}
-function reviewWithoutSubmitting(form: ReturnType<typeof within>, confirm: string) {
-  const advance = form.getByRole('button', { name: 'Continuar' })
-  const click = new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 })
-  expect(advance).toHaveAttribute('type', 'button')
-  fireEvent(advance, click)
-  const submit = form.getByRole('button', { name: confirm })
-  expect({
-    cancelled: click.defaultPrevented,
-    sameNode: submit === advance,
-    advanceTypeAfterClick: advance.getAttribute('type'),
-    submitType: submit.getAttribute('type'),
-  }).toEqual({ cancelled: true, sameNode: false, advanceTypeAfterClick: 'button', submitType: 'submit' })
-  return submit
 }
 it('lists real-shaped records without inventing stock and reads presentations/prices from the scoped detail', async () => {
   const fake = server(); mount(fake)
@@ -174,7 +157,7 @@ it('lists real-shaped records without inventing stock and reads presentations/pr
   fireEvent.click(detail.getByRole('button', { name: 'Configurar presentaciones' }))
   const form = within(await screen.findByRole('form', { name: 'Guardar configuración de presentaciones' }))
   expect(form.getByRole('textbox', { name: 'Conversión a base 2' })).toBeDisabled()
-  expect(form.getByRole('button', { name: 'Quitar presentación nueva 2' })).toBeDisabled()
+  expect(form.queryByRole('button', { name: 'Quitar presentación nueva 2' })).not.toBeInTheDocument()
   expect(screen.queryByText('1.0000')).not.toBeInTheDocument()
   expect(fake.writes()).toHaveLength(0)
 })
@@ -248,14 +231,10 @@ it('aborts the previous filter and keeps administrative filters out of the globa
   expect(fake.writes()).toHaveLength(0)
 })
 
-it('creates a local general product only after review, serializes exact prices and refreshes the selected product once', async () => {
-  const fake = server(); mount(fake); const form = await fillLocal('retail', false)
-  reviewWithoutSubmitting(form, 'Guardar producto')
-  expectNoCreationIntent(fake)
-  fireEvent.click(form.getByRole('button', { name: 'Anterior' }))
+it('creates a local general product only when saved, serializes exact prices and refreshes the selected product once', async () => {
+  const fake = server(); mount(fake); const form = await fillLocal()
   expect(form.getByRole('textbox', { name: 'Precio minorista por unidad base (S/)' })).toHaveValue('1.2345')
-  expectNoCreationIntent(fake)
-  const button = reviewWithoutSubmitting(form, 'Guardar producto')
+  const button = form.getByRole('button', { name: 'Guardar producto' })
   expect(button).toBeEnabled()
   expectNoCreationIntent(fake)
   fireEvent.click(button); fireEvent.click(button)
@@ -270,7 +249,7 @@ it('creates a local general product only after review, serializes exact prices a
 })
 it('requires structured documented medicine fields and preserves microgram/spelling payloads', async () => {
   const fake = server(); mount(fake); const form = await fillLocal('medicine')
-  expect(form.getByRole('button', { name: 'Continuar' })).toBeDisabled()
+  expect(form.getByRole('button', { name: 'Guardar producto' })).toBeDisabled()
   fireEvent.change(form.getByRole('textbox', { name: 'Principio activo 1' }), { target: { value: 'Ingrediente sintético de prueba' } })
   fireEvent.change(form.getByRole('textbox', { name: 'Concentración documentada 1' }), { target: { value: '25 µg' } })
   fireEvent.change(form.getByRole('textbox', { name: 'Forma farmacéutica' }), { target: { value: 'Forma de prueba' } })
@@ -294,18 +273,14 @@ it('shows an empty global catalog honestly and associates a selected reference w
   await refocus()
   fireEvent.click(await screen.findByRole('button', { name: 'Añadir Referencia unitaria a mi botica' }))
   expect(businessReads()).toBe(before)
-  const form = within(screen.getByRole('form', { name: 'Asociar producto global' }))
+  const form = within(screen.getByRole('dialog', { name: 'Añadir producto a mi botica' }))
   expect(form.queryByRole('textbox', { name: 'Código interno' })).not.toBeInTheDocument()
-  expect(form.getByText(/Categoría: Categoría unitaria/)).toBeVisible()
-  fillPrice(form, '2.00', false)
-  reviewWithoutSubmitting(form, 'Asociar al negocio')
-  expectNoCreationIntent(fake)
-  fireEvent.click(form.getByRole('button', { name: 'Anterior' }))
+  expect(form.getByText('Categoría unitaria')).toBeVisible()
+  fillPrice(form, '2.00')
   expectNoCreationIntent(fake)
   const user = userEvent.setup()
-  form.getByRole('button', { name: 'Continuar' }).focus()
-  await user.keyboard('{Enter}')
-  const confirm = form.getByRole('button', { name: 'Asociar al negocio' })
+  expect(form.queryByRole('button', { name: 'Continuar' })).not.toBeInTheDocument()
+  const confirm = form.getByRole('button', { name: 'Añadir producto' })
   expect(confirm).toBeEnabled()
   expectNoCreationIntent(fake)
   confirm.focus()
@@ -318,16 +293,26 @@ it('shows an empty global catalog honestly and associates a selected reference w
   expect(String(fake.writes()[0]?.[1]?.body)).toContain('"internalCode":null')
   expect(new Headers(fake.writes()[0]?.[1]?.headers).get('Idempotency-Key')).toMatch(/^[0-9a-f-]{36}$/)
 })
+it('keeps the published product type when the profile and category name are unavailable', async () => {
+  const fake = server()
+  fake.state.globals = [{ ...record, id: id('90'), categoryId: id('91'), productType: 'medicine', name: 'Referencia sin ficha', medicine: null }]
+  mount(fake)
+  fireEvent.click(screen.getByRole('button', { name: 'Catálogo global' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Añadir Referencia sin ficha a mi botica' }))
+  const dialog = within(screen.getByRole('dialog', { name: 'Añadir producto a mi botica' }))
+  expect(dialog.getByText('Tipo de producto').nextElementSibling).toHaveTextContent('Medicamento')
+  expect(dialog.queryByText('Registro sanitario')).not.toBeInTheDocument()
+  expectNoCreationIntent(fake)
+})
 it('recovers the automatic SKU from its original receipt after reload without another adoption POST', async () => {
   const fake = server(); fake.state.globals = [{ ...record, id: id('90'), name: 'Referencia recuperable' }]
   fake.state.loseAdoption = true
   const view = mount(fake)
   fireEvent.click(screen.getByRole('button', { name: 'Catálogo global' }))
   fireEvent.click(await screen.findByRole('button', { name: 'Añadir Referencia recuperable a mi botica' }))
-  const form = within(screen.getByRole('form', { name: 'Asociar producto global' }))
-  fillPrice(form, '2.3456', false)
-  fireEvent.click(form.getByRole('button', { name: 'Continuar' }))
-  fireEvent.click(form.getByRole('button', { name: 'Asociar al negocio' }))
+  const form = within(screen.getByRole('dialog', { name: 'Añadir producto a mi botica' }))
+  fillPrice(form, '2.3456')
+  fireEvent.click(form.getByRole('button', { name: 'Añadir producto' }))
   await screen.findByText('No pudimos completar la operación de catálogo')
   expect(fake.writes()).toHaveLength(1)
   view.unmount(); mount(fake)
@@ -434,7 +419,7 @@ it('retains uncertain creation across reload and never resends it automatically'
 })
 it('updates prices and status through their official endpoints, refetching actual detail', async () => {
   const fake = server(); mount(fake); await openTask('prices')
-  const form = within(screen.getByRole('form', { name: 'Actualizar precios' }))
+  const form = within(screen.getByRole('dialog', { name: 'Editar precios' }))
   fireEvent.change(form.getByRole('textbox', { name: 'Precio minorista por unidad base (S/)' }), { target: { value: '2.1234' } })
   fireEvent.click(form.getByRole('button', { name: 'Guardar precios' }))
   await screen.findAllByText(/Operación guardada y producto consultado/)
@@ -485,9 +470,9 @@ it('initializes units with the version observed from the server and generated id
   fireEvent.click(form.getByRole('button', { name: 'Agregar presentación' }))
   fireEvent.change(form.getByRole('textbox', { name: 'Nombre de presentación 2' }), { target: { value: 'Caja' } })
   fireEvent.change(form.getByRole('textbox', { name: 'Conversión a base 2' }), { target: { value: '10' } })
-  expect(form.getByRole('button', { name: 'Guardar presentaciones' })).toBeEnabled()
+  expect(screen.getByRole('button', { name: 'Guardar presentaciones' })).toBeEnabled()
   expect(form.getByRole('textbox', { name: 'Conversión a base 2' })).toHaveValue('10')
-  fireEvent.click(form.getByRole('button', { name: 'Guardar presentaciones' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Guardar presentaciones' }))
   await screen.findAllByText(/Operación guardada/)
   expect(fake.writes()).toHaveLength(1)
   expect(String(fake.writes()[0]?.[0])).toMatch(/\/unit-configuration$/)
@@ -508,7 +493,7 @@ it.each([false, true])('keeps presentation pricing opt-in and preserves the deci
     expect(form.queryByRole('textbox', { name: price })).not.toBeInTheDocument()
     fireEvent.change(form.getByRole('textbox', { name: 'Nombre de presentación 2' }), { target: { value: 'Caja existente' } })
   }
-  fireEvent.click(form.getByRole('button', { name: 'Guardar presentaciones' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Guardar presentaciones' }))
   await screen.findAllByText(/Operación guardada/)
   expect(fake.writes()).toHaveLength(1)
   const body = String(fake.writes()[0]?.[1]?.body)
@@ -526,7 +511,7 @@ it('preserves the reviewed unit revision when a concurrent change rejects the wr
   fireEvent.change(name, { target: { value: 'Mi edición' } })
   fake.state.unitVersion = 18
   fake.state.units[1] = { ...box, name: 'Cambio concurrente' }
-  fireEvent.click(form.getByRole('button', { name: 'Guardar presentaciones' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Guardar presentaciones' }))
   await screen.findAllByRole('alert')
   expect(name).toHaveValue('Mi edición')
   expect(fake.writes()).toHaveLength(1)
@@ -539,7 +524,7 @@ it('preserves ids on rename/deactivation and reconciles lost unit responses with
   const form = within(await screen.findByRole('form', { name: 'Guardar configuración de presentaciones' }))
   fireEvent.change(form.getByRole('textbox', { name: 'Nombre de presentación 2' }), { target: { value: 'Caja LAB' } })
   fireEvent.click(form.getByRole('checkbox', { name: 'Presentación activa 2' }))
-  fireEvent.click(form.getByRole('button', { name: 'Guardar presentaciones' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Guardar presentaciones' }))
   await screen.findByRole('heading', { name: 'Operación pendiente de conciliación' })
   await waitFor(() => expect(fake.state.units[1]?.name).toBe('Caja LAB'))
   expect(fake.state.units[1]?.id).toBe(box.id); expect(fake.state.units[1]?.isActive).toBe(false)

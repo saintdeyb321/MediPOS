@@ -9,7 +9,7 @@ import { ApiError } from '../../shared/api/http'
 import { decimalInput, decimalLabel, maximumMoney, maximumQuantity } from '../../shared/api/decimal'
 import { usePostedDocument } from '../../shared/api/usePostedDocument'
 import { Button } from '../../shared/ui/Button'
-import { FormFooter } from '../../shared/ui/FormLayout'
+import { FormFooter, FormGrid } from '../../shared/ui/FormLayout'
 import { Modal } from '../../shared/ui/Modal'
 import { TextField } from '../../shared/ui/TextField'
 import { useNavigationProtection } from '../../shared/ui/NavigationProtection'
@@ -102,7 +102,7 @@ export function InventoryOpeningPanel({ blocked }: { blocked: boolean }) {
       {posting.pending ? 'Revisar apertura pendiente' : 'Registrar existencias iniciales'}
     </Button>
     {!open && notice && <p role="status">{notice}</p>}
-    <Modal open={open} title="Apertura de existencias" wide onClose={close} onRecoveryClose={() => setOpen(false)}
+    <Modal open={open} title="Apertura de existencias" size="lg" dockedActions onClose={close} onRecoveryClose={() => setOpen(false)}
       busy={reading || posting.busy} recovery={Boolean(posting.pending)} trackNavigation={false}>
     <div className="operation-body">
     <p>Registra el conteo por código del negocio y expresa cantidades y costos en unidades base.</p>
@@ -115,14 +115,14 @@ export function InventoryOpeningPanel({ blocked }: { blocked: boolean }) {
           batchNumber: manual.batch.trim() || null, expirationDate: manual.expiration || null }])
         setManual(emptyRow)
       }}>
-        <fieldset disabled={disabled}><legend>Fila de apertura</legend>
+        <fieldset disabled={disabled}><legend>Fila de apertura</legend><FormGrid columns={3}>
           <TextField label="Código del producto" value={manual.productCode} maxLength={64} required onChange={event => setManual({ ...manual, productCode: event.target.value })} />
           <QuantityField label="Cantidad inicial en unidades base" value={manual.quantity} maxLength={40} required onChange={event => setManual({ ...manual, quantity: event.target.value })} />
           <MoneyField allowZero label="Costo por unidad base" value={manual.cost} maxLength={24} required onChange={event => setManual({ ...manual, cost: event.target.value })} />
           <TextField label="Lote de apertura" value={manual.batch} maxLength={128} onChange={event => setManual({ ...manual, batch: event.target.value })} />
           <DatePicker label="Vencimiento del lote de apertura" min="0001-01-02" max="9999-12-30" value={manual.expiration} onChange={event => setManual({ ...manual, expiration: event.target.value })} />
           <Button type="submit" disabled={!countReady}>Agregar al conteo</Button>
-        </fieldset>
+        </FormGrid></fieldset>
       </form>
     </details>}
     {!posting.pending && <div className="operation-actions">
@@ -147,7 +147,7 @@ export function InventoryOpeningPanel({ blocked }: { blocked: boolean }) {
       </DataTable>
       <TextField label="Referencia del conteo o documento de apertura" disabled={disabled} maxLength={256}
         value={reference} onChange={event => setReference(event.target.value)} />
-      <FormFooter><Button disabled={disabled || !reference.trim() || manualDirty} onClick={() => {
+      <FormFooter docked><Button disabled={disabled || !reference.trim() || manualDirty} onClick={() => {
         if (api && !disabled) void posting.submit((id, signal) => api.receiveOpening(workspace, reference.trim(), rows, id, signal))
       }}>Confirmar ingreso de existencias iniciales</Button></FormFooter>
     </>}

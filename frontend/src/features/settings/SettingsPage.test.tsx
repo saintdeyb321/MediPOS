@@ -45,7 +45,7 @@ it('sends only backend fields once and uses a valid response to close without re
 it('creates a branch only with an observed legal entity and permits no license changes', async () => {
   const fake = managementServer(); fake.management.license.maxBranches = 5; mountTransfers(fake, <SettingsPage />); await screen.findByText('Prueba gratuita')
   const open = screen.getByRole('button', { name: 'Nueva sucursal' }); await waitFor(() => expect(open).toBeEnabled()); fireEvent.click(open)
-  fireEvent.change(screen.getByRole('textbox', { name: 'Nombre de la sucursal' }), { target: { value: 'Sucursal unitaria nueva' } }); expect(within(screen.getByRole('dialog', { name: 'Crear sucursal' })).getByText(/RUC UNIT-NO-FISCAL/)).toBeInTheDocument(); fireEvent.click(screen.getByRole('button', { name: 'Crear sucursal' }))
+  fireEvent.change(screen.getByRole('textbox', { name: 'Nombre de la sucursal' }), { target: { value: 'Sucursal unitaria nueva' } }); expect(within(screen.getByRole('dialog', { name: 'Crear sucursal' })).getByText('UNIT-NO-FISCAL')).toBeInTheDocument(); fireEvent.click(screen.getByRole('button', { name: 'Crear sucursal' }))
   await screen.findByText('Sucursal creada.'); expect(await screen.findByText('Sucursal unitaria nueva')).toBeInTheDocument(); expect(fake.writes()).toHaveLength(1); expect(String(fake.writes()[0]![0])).toMatch(/\/branches$/); expect(fake.management.branches).toHaveLength(3)
 })
 it('uses the same form to create fiscal data and a branch from management', async () => {

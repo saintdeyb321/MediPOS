@@ -1,9 +1,11 @@
 import { useNavigationProtection } from './NavigationProtection'
-import { useEffect, useId, useRef } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { X } from 'lucide-react'
+import { PanelTop, X } from 'lucide-react'
+import type { LucideIcon } from 'lucide-react'
 import { Button, IconButton } from './Button'
 import { Dialog } from './Dialog'
+import { DialogActions } from './dialogActions'
 
 export interface ModalProps {
   open: boolean
@@ -11,6 +13,7 @@ export interface ModalProps {
   description?: string
   children: ReactNode
   footer?: ReactNode
+  dockedActions?: boolean
   cancelLabel?: string
   onClose: () => void
   busy?: boolean
@@ -18,17 +21,22 @@ export interface ModalProps {
   // Hide only: retain the original request, form state and persistent recovery marker.
   onRecoveryClose?: () => void
   wide?: boolean
+  size?: 'sm' | 'md' | 'lg' | 'editor'
+  icon?: LucideIcon
   trackNavigation?: boolean
 }
 
 // Children remain mounted: closing a surface must not discard an operation's hook,
 // identity or reconciliation state. The feature owns those states and resets them.
-export function Modal({ open, title, description, children, footer, cancelLabel, onClose, onRecoveryClose, busy = false, recovery = false, wide = false, trackNavigation = true, side = false }: ModalProps & { side?: boolean }) {
+export function Modal({ open, title, description, children, footer, dockedActions = false, cancelLabel = dockedActions ? 'Cancelar' : undefined,
+  onClose, onRecoveryClose, busy = false, recovery = false, wide = false, size = wide ? 'lg' : 'md', icon: Icon = PanelTop,
+  trackNavigation = true, side = false }: ModalProps & { side?: boolean }) {
   useNavigationProtection({ busy: trackNavigation && open && busy, pending: trackNavigation && open && recovery })
   const dialog = useRef<HTMLDialogElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
   const trigger = useRef<HTMLElement | null>(null)
   const wasBusy = useRef(busy)
+  const [actions, setActions] = useState<HTMLDivElement | null>(null)
   const descriptionId = useId(); const titleId = useId()
   const blocked = busy || (recovery && !onRecoveryClose)
   function restoreFocus() {
@@ -66,21 +74,25 @@ export function Modal({ open, title, description, children, footer, cancelLabel,
     if (recovery) onRecoveryClose?.()
     else onClose()
   }
-  return <Dialog dialogRef={dialog} label={title} labelledBy={titleId} describedBy={description ? descriptionId : undefined} className={`task-dialog${side ? ' task-drawer' : ''}${wide ? ' task-dialog-wide' : ''}`}
+  return <Dialog dialogRef={dialog} label={title} labelledBy={titleId} describedBy={description ? descriptionId : undefined} className={`task-dialog task-dialog-${size}${side ? ' task-drawer' : ''}`}
     closeDisabled={blocked} onRequestClose={requestClose}>
     <header className="task-dialog-heading">
+      <Icon className="task-dialog-icon" size={20} aria-hidden="true" />
       <div><h2 id={titleId} ref={heading} tabIndex={-1}>{title}</h2>
         {description && <p id={descriptionId}>{description}</p>}</div>
       <IconButton label={recovery && onRecoveryClose ? `Volver a la página conservando ${title}` : `Cerrar ${title}`} disabled={blocked} onClick={requestClose}><X size={20} /></IconButton>
     </header>
     <div className="task-dialog-body">
-      <div className="task-dialog-content">{children}</div>
+      <DialogActions.Provider value={dockedActions ? actions : undefined}>
+        <div className="task-dialog-content">{children}</div>
+      </DialogActions.Provider>
     </div>
-    {(footer || cancelLabel || busy || recovery) && <footer className="task-dialog-footer">
+    {(footer || dockedActions || cancelLabel || busy || recovery) && <footer className="task-dialog-footer">
       {(busy || recovery) && <p className="task-dialog-lock" role="status">{busy ? 'Petición en curso. Espera a que termine antes de salir.' : onRecoveryClose ? 'Resultado pendiente de conciliación. Volver a la página conserva la operación y no permite repetirla.' : 'Resultado pendiente de conciliación. Consulta la operación original antes de continuar.'}</p>}
       {recovery && onRecoveryClose && <Button variant="secondary" disabled={busy} onClick={requestClose}>Volver a la página</Button>}
       {cancelLabel && !recovery && <Button variant="secondary" disabled={blocked} onClick={requestClose}>{cancelLabel}</Button>}
       {footer}
+      {dockedActions && <div className="task-dialog-actions" ref={setActions} />}
     </footer>}
   </Dialog>
 }

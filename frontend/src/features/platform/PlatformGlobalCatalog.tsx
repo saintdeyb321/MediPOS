@@ -11,7 +11,7 @@ import { PageControls } from '../../shared/ui/PageControls'
 import { EmptyState } from '../../shared/ui/States'
 import { useDebouncedCommit } from '../../shared/ui/useDebouncedCommit'
 import { Button } from '../../shared/ui/Button'
-import { Modal } from '../../shared/ui/Modal'
+import { Drawer } from '../../shared/ui/Modal'
 import type { GlobalProduct } from '../catalog/api'
 
 const size = 50
@@ -42,7 +42,7 @@ export function PlatformGlobalCatalog({ http, identity, admitted, disabled, cate
       action={row => <Button variant="quiet" size="sm" aria-label={'Ver ficha de ' + row.name} onClick={() => setSelected(row)}>Ver ficha</Button>} />
       : <EmptyState title={search ? 'Sin coincidencias' : 'Sin referencias en esta página'} description={search ? 'Prueba con otro término.' : 'Las referencias publicadas se muestran en este directorio.'} />)}
   </DataSection>
-    <Modal open={Boolean(selected && admitted)} title={selected?.name ?? 'Ficha de referencia'} onClose={() => setSelected(null)} cancelLabel="Cerrar ficha">
+    <Drawer open={Boolean(selected && admitted)} title={selected?.name ?? 'Ficha de referencia'} onClose={() => setSelected(null)} cancelLabel="Cerrar ficha">
       {selected && <dl className="summary-grid">
         {selected.digemidCode && <div><dt>Código DIGEMID</dt><dd>{selected.digemidCode}</dd></div>}
         <div><dt>Marca o laboratorio</dt><dd>{selected.brandOrLaboratory || 'Sin dato'}</dd></div>
@@ -55,6 +55,6 @@ export function PlatformGlobalCatalog({ http, identity, admitted, disabled, cate
           <div><dt>Registro sanitario</dt><dd>{selected.medicine.sanitaryRegistration ?? 'Sin dato'}</dd></div>
         </>}
       </dl>}
-    </Modal>
+    </Drawer>
   </>
 }

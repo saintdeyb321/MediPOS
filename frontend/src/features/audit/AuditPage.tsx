@@ -15,7 +15,7 @@ import { Panel } from '../../shared/ui/Panel'
 import { EmptyState } from '../../shared/ui/States'
 import { Drawer } from '../../shared/ui/Modal'
 import { DateText } from '../../shared/ui/DateText'
-import { InlineHelp } from '../../shared/ui/FormLayout'
+import { InlineHelp, ReadOnlyFields } from '../../shared/ui/FormLayout'
 import { auditApi, validPeriod } from './api'
 import type { AuditFilters } from './api'
 import '../../shared/styles/operations.css'
@@ -93,8 +93,9 @@ function AuditWorkspace() {
     <Drawer open={selectedId !== null} title="Detalle del evento de auditoría" onClose={() => setSelected(null)}>
       {selectedId && !selected && (query.isFetching ? <p role="status">Verificando evento…</p> : <p>El evento no está disponible en esta consulta.</p>)}
       {selected && <div className="operation-body">
-        <h3>{selected.action}</h3><p>{selected.entityType} · <DateText value={selected.occurredAt} /></p>
-        <p>Estado anterior: {selected.hasBefore ? 'Registrado' : 'No registrado'}. Estado posterior: {selected.hasAfter ? 'Registrado' : 'No registrado'}.</p>
+        <h3>{selected.action}</h3>
+        <ReadOnlyFields columns={2} entries={[[ 'Entidad', selected.entityType ], [ 'Fecha', <DateText value={selected.occurredAt} /> ],
+          [ 'Estado anterior', selected.hasBefore ? 'Registrado' : 'No registrado' ], [ 'Estado posterior', selected.hasAfter ? 'Registrado' : 'No registrado' ]]} />
         <InlineHelp title="Identificadores para soporte"><dl className="technical-details"><dt>Actor</dt><dd>{selected.actorId}</dd><dt>Entidad</dt><dd>{selected.entityId}</dd><dt>Correlación</dt><dd>{selected.correlationId}</dd><dt>Evento</dt><dd>{selected.auditId}</dd></dl></InlineHelp>
       </div>}
     </Drawer>

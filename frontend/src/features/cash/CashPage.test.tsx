@@ -190,7 +190,7 @@ it('closes the edited opening directly and submits only after an explicit confir
   fireEvent.click(open)
   expect(field()).toHaveValue('')
   fireEvent.change(field(), { target: { value: '0.0000' } })
-  fireEvent.submit(screen.getByRole('button', { name: 'Confirmar apertura' }).closest('form')!)
+  fireEvent.click(screen.getByRole('button', { name: 'Confirmar apertura' }))
   await screen.findByText('Caja abierta')
   await waitFor(() => expect(screen.queryByRole('dialog', { name: title })).not.toBeInTheDocument())
   expect(fake.posts()).toHaveLength(1)

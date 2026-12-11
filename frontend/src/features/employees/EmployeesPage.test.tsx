@@ -28,7 +28,7 @@ async function manage(name = worker.displayName, task: 'branches' | 'schedule' |
   fireEvent.click(action)
 }
 async function saveBranches() {
-  const form = within(screen.getByRole('form', { name: 'Asignar sucursales' }))
+  const form = within(screen.getByRole('dialog', { name: 'Asignar sucursales' }))
   const second = form.getByRole('checkbox', { name: 'Otra sede unitaria' }); await waitFor(() => expect(second).toBeEnabled()); fireEvent.click(second)
   const save = form.getByRole('button', { name: 'Guardar sucursales' }); fireEvent.click(save); return save
 }
@@ -73,7 +73,7 @@ it.each(['pharmacist', 'cashier'] as const)('denies %s before querying or exposi
 })
 it('replaces the complete branch set using 204, checks review and rereads after one write', async () => {
   const fake = employeeServer(); mountEmployees(fake, <EmployeesPage />); await manage()
-  const form = within(screen.getByRole('form', { name: 'Asignar sucursales' }))
+  const form = within(screen.getByRole('dialog', { name: 'Asignar sucursales' }))
   expect(form.getByRole('checkbox', { name: 'Sede unitaria' })).toBeChecked(); expect(form.getByRole('button', { name: 'Guardar sucursales' })).toBeDisabled()
   const button = await saveBranches(); fireEvent.click(button)
   await expectSavedAccess('Asignar sucursales')
@@ -84,7 +84,7 @@ it('replaces the complete branch set using 204, checks review and rereads after 
 it('never erases an unconsultable assignment or invents branch names when lookup fails', async () => {
   const fake = employeeServer(); fake.state.employees[1]!.branchIds = [id(99)]
   const view = mountEmployees(fake, <EmployeesPage />); await manage()
-  const form = within(screen.getByRole('form', { name: 'Asignar sucursales' }))
+  const form = within(screen.getByRole('dialog', { name: 'Asignar sucursales' }))
   expect(form.getByText(/No se pudo cargar la lista completa de sucursales/)).toBeInTheDocument(); expect(form.getByRole('button', { name: 'Guardar sucursales' })).toBeDisabled()
   view.unmount(); fake.state.failBranches = true; mountEmployees(fake, <EmployeesPage />); await manage()
   await screen.findByText('No pudimos consultar las sucursales'); expect(screen.getByRole('button', { name: 'Guardar sucursales' })).toBeDisabled(); expect(fake.writes()).toHaveLength(0)
@@ -96,7 +96,7 @@ it('refuses a foreign-tenant branch response and leaves the full replacement dis
 })
 it('keeps microseconds, supports overnight shifts and prevents exact duplicates', async () => {
   const fake = employeeServer(); mountEmployees(fake, <EmployeesPage />); await manage(worker.displayName, 'schedule')
-  const form = within(screen.getByRole('form', { name: 'Configurar horario' }))
+  const form = within(screen.getByRole('dialog', { name: 'Configurar horario' }))
   fireEvent.click(form.getByRole('button', { name: 'Añadir otro horario' }))
   fireEvent.click(form.getAllByRole('checkbox', { name: 'Martes' })[1]!)
   fireEvent.click(form.getAllByText('Segundos y precisión')[1]!)
@@ -120,7 +120,7 @@ it('keeps microseconds, supports overnight shifts and prevents exact duplicates'
 })
 it('requires an explicit save for an empty schedule and never labels it as permanent access', async () => {
   const fake = employeeServer(); mountEmployees(fake, <EmployeesPage />); await manage(worker.displayName, 'schedule')
-  const form = within(screen.getByRole('form', { name: 'Configurar horario' }))
+  const form = within(screen.getByRole('dialog', { name: 'Configurar horario' }))
   fireEvent.click(form.getByRole('button', { name: 'Quitar horario 1' }))
   expect(form.getByText(/Sin horario, el trabajador no puede operar/)).toBeInTheDocument(); expect(fake.writes()).toHaveLength(0)
   fireEvent.click(form.getByRole('button', { name: 'Guardar horario' }))
@@ -136,7 +136,7 @@ it.each([1, 2])('blocks deactivating any Owner even with %s Owners visible, with
 })
 it('deactivates an active non-Owner only after explicit activation, then rereads without deleting history', async () => {
   const fake = employeeServer(); mountEmployees(fake, <EmployeesPage />); await manage(worker.displayName, 'status')
-  const form = within(screen.getByRole('form', { name: 'Desactivar empleado' })); const button = form.getByRole('button', { name: 'Desactivar empleado una vez' }); expect(fake.writes()).toHaveLength(0)
+  const form = within(screen.getByRole('dialog', { name: 'Estado del integrante' })); const button = form.getByRole('button', { name: 'Desactivar empleado una vez' }); expect(fake.writes()).toHaveLength(0)
   fireEvent.click(button); fireEvent.click(button)
   await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Estado del integrante' })).not.toBeInTheDocument())
   await within(screen.getByRole('row', { name: /Trabajador unitario/ })).findByText('Inactivo'); expect(fake.writes()).toHaveLength(1); expect(fake.state.employees).toHaveLength(2)
@@ -155,7 +155,7 @@ it('keeps lost branch writes blocked even if the read matches, including reload 
 })
 it('requires verified reconciliation to unlock an uncertain schedule rather than retrying it', async () => {
   const fake = employeeServer(); fake.state.loseSchedule = true; mountEmployees(fake, <EmployeesPage />); await manage(worker.displayName, 'schedule')
-  const form = within(screen.getByRole('form', { name: 'Configurar horario' }));
+  const form = within(screen.getByRole('dialog', { name: 'Configurar horario' }));
   fireEvent.click(form.getByRole('button', { name: 'Quitar horario 1' }))
   fireEvent.click(form.getByRole('button', { name: 'Guardar horario' }))
   await screen.findByRole('heading', { name: 'Cambio pendiente de conciliación' })
@@ -167,7 +167,7 @@ it('requires verified reconciliation to unlock an uncertain schedule rather than
 })
 it.each([true, false])('reconciles a lost deactivation only when the same membership is inactive (active=%s)', async active => {
   const fake = employeeServer(); fake.state.loseDeactivate = true; fake.state.remainActive = active; mountEmployees(fake, <EmployeesPage />); await manage(worker.displayName, 'status')
-  const form = within(screen.getByRole('form', { name: 'Desactivar empleado' })); fireEvent.click(form.getByRole('button', { name: 'Desactivar empleado una vez' }))
+  const form = within(screen.getByRole('dialog', { name: 'Estado del integrante' })); fireEvent.click(form.getByRole('button', { name: 'Desactivar empleado una vez' }))
   if (active) {
     await screen.findByRole('heading', { name: 'Cambio pendiente de conciliación' }); await waitFor(() => expect(screen.getByRole('button', { name: 'Consultar empleado de la operación' })).toBeEnabled()); fireEvent.click(screen.getByRole('button', { name: 'Consultar empleado de la operación' }))
     await waitFor(() => expect(screen.getByRole('button', { name: 'Consultar empleado de la operación' })).toBeEnabled()); expect(screen.getByRole('button', { name: 'Desactivar empleado una vez' })).toBeDisabled()

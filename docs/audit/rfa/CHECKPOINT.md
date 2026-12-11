@@ -1,4 +1,13 @@
-## Ejecución activa · Consolidación Blue Studio
+## Ejecución activa · Composición visual Blue Studio
+
+- Base auditada `ed2976d7f62c3180b03836cd991184ded020fdd3`, árbol limpio. El paquete anterior usa `index-CNAeKa_U.js`.
+- La composición comparte cabecera, pie fijo, rejillas y fichas. Adopción simple y alta local en una vista. La verificación de fuente permanece en el alta clínica.
+- Migrados Catálogo, Plataforma, Personal, Compras, Inventario, Caja, POS, Transferencias, Comisiones, Reportes, Auditoría y Configuración. Cierre seguro y recuperación conservan sus guardas.
+- Playwright de adopción PASS con 201 aislado. A 1366×768, cuerpo 822→438 px, desplazamiento 226→0 y dos activaciones→una. Cinco resoluciones verificadas. TypeScript/Vite, ESLint y consumidores focales PASS.
+- Instalado en 7243 con 34 assets y cuatro archivos de entrada cotejados. Chrome cargó `index-DEKMYeYV.js` bajo el Service Worker con caché `medipos-shell-5c85cb4ca17956c1f643`. Readiness 200, API PID 8864. PostgreSQL 5434 TLS VerifyFull conserva los conteos y la designación revocada sin membresía.
+- PASS Playwright de secundarios y revisión final de arqueo y editor oficial. Persisten suspendidos F02 real y F04–F05. Cargas y publicación oficiales reales fuera de la fase visual. [Validación y matriz visual](VALIDATION.md#composición-visual-blue-studio). Producción NO-GO.
+
+## Consolidación de controles Blue Studio
 
 - Base `edecc89`, árbol limpio al inicio. Se suspende la aceptación real de Kevin y F04–F05. El registro de la designación y los datos comerciales se preservan.
 - Inventario ligero desde router, `shared/ui` y consumidores. Inicio por editores de horario y controles especializados. Cobertura de navegación, formularios y validación por familias.

@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
+import { FileSpreadsheet } from 'lucide-react'
 import { DataTable } from '../../shared/ui/DataTable'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ApiErrorState } from '../access'
@@ -10,6 +11,8 @@ import { Button } from '../../shared/ui/Button'
 import { ConfirmDialog } from '../../shared/ui/ConfirmDialog'
 import { DateText } from '../../shared/ui/DateText'
 import { HelpPopover } from '../../shared/ui/HelpPopover'
+import { EditorLayout } from '../../shared/ui/EditorLayout'
+import { FormFooter, FormSection, ReadOnlyFields } from '../../shared/ui/FormLayout'
 import { Modal } from '../../shared/ui/Modal'
 import { PageControls } from '../../shared/ui/PageControls'
 import { MetricGrid } from '../../shared/ui/MetricCard'
@@ -85,6 +88,7 @@ function OfficialCatalogWorkspace({ http, identity, categories, disabled, access
   access: Awaited<ReturnType<ReturnType<typeof officialCatalogApi>['scopes']>>
   open: boolean; title: string; close: () => void
 }) {
+  const uploadForm = useId()
   const api = officialCatalogApi(http)
   const client = useQueryClient()
   const key = ['official-catalog', identity]
@@ -373,7 +377,7 @@ function OfficialCatalogWorkspace({ http, identity, categories, disabled, access
     }
   }
 
-  return <Modal open={open} title={title} onClose={close} onRecoveryClose={close} wide busy={busy}
+  return <Modal open={open} title={title} onClose={close} onRecoveryClose={close} size="editor" icon={FileSpreadsheet} dockedActions cancelLabel="Volver al catálogo" busy={busy}
     recovery={Boolean(pending || bulkIntent || recoveringStage)}>
     {denied && <Notice tone="warning">La consulta requiere autorización específica para el catálogo oficial.</Notice>}
     {error != null && !denied && <ApiErrorState error={error} />}
@@ -385,7 +389,16 @@ function OfficialCatalogWorkspace({ http, identity, categories, disabled, access
     {access && !denied && <>
       <Steps labels={importSteps} current={stage} label="Progreso del catálogo" focusOnChange />
       {!access.inputs.length && <Notice tone="warning">Aún no hay una fuente y versión aprobadas para cargar.</Notice>}
-      {stage === 0 && access.inputs.length > 0 && <form className="operation-body" onSubmit={event => {
+      {stage === 0 && access.inputs.length > 0 && <EditorLayout summary={selectedInput && <FormSection title="Fuente aprobada">
+        <ReadOnlyFields columns={1} entries={[[ 'Institución', selectedInput.source.institution ], [ 'Versión', selectedInput.version ]]} />
+        {selectedInput.devReferenceOnly && <Notice>Referencia para simulación privada en DEV.</Notice>}
+        <HelpPopover label="Permiso y cobertura" variant="label">
+          {selectedInput.sourcePublishedAtUtc && <p>Publicación oficial <DateText value={selectedInput.sourcePublishedAtUtc} /></p>}
+          <dl className="data-summary"><div><dt>Referencia</dt><dd>{selectedInput.source.officialReference}</dd></div>
+          <div><dt>Permiso de reutilización</dt><dd>{selectedInput.source.reuseAuthorization}</dd></div>
+          <div><dt>Cobertura</dt><dd>{selectedInput.source.coverage}</dd></div></dl>
+        </HelpPopover>
+      </FormSection>}><form id={uploadForm} className="operation-body" onSubmit={event => {
         event.preventDefault()
         if (!selectedInput || !file || recoveringStage || selectedInput.devReferenceOnly && receipt.isFetching) return
         void run(async signal => {
@@ -395,15 +408,10 @@ function OfficialCatalogWorkspace({ http, identity, categories, disabled, access
           return result.status === 'failed' ? 'La validación se interrumpió.' : ''
         }, undefined, 'stage')
       }}>
-        {access.inputs.length > 1 ? <SelectField label="Fuente y versión aprobadas" value={choice} disabled={locked || stagePending} onChange={event => { setChoice(Number(event.target.value)); resetFileSelection() }}>
+        <FormSection title="Archivo de la fuente">
+        {access.inputs.length > 1 && <SelectField label="Fuente y versión aprobadas" value={choice} disabled={locked || stagePending} onChange={event => { setChoice(Number(event.target.value)); resetFileSelection() }}>
           {access.inputs.map((input, index) => <option key={input.source.code + '/' + input.version} value={index}>{input.source.institution} · {input.version}</option>)}
-        </SelectField> : selectedInput && <p><strong>{selectedInput.source.institution}</strong> · {selectedInput.version}</p>}
-        {selectedInput?.devReferenceOnly && <Notice>Referencia para simulación privada en DEV.</Notice>}
-        {selectedInput && <HelpPopover label="Fuente, permiso y cobertura">
-          {selectedInput.sourcePublishedAtUtc && <p>Publicación oficial <DateText value={selectedInput.sourcePublishedAtUtc} /></p>}
-          <dl className="data-summary"><div><dt>Referencia</dt><dd>{selectedInput.source.officialReference}</dd></div>
-          <div><dt>Permiso de reutilización</dt><dd>{selectedInput.source.reuseAuthorization}</dd></div>
-          <div><dt>Cobertura</dt><dd>{selectedInput.source.coverage}</dd></div></dl></HelpPopover>}
+        </SelectField>}
         {selectedInput?.devReferenceOnly && (recoveringStage || receipt.isFetching) && <p role="status">
           {devStage?.status === 'processing' ? `${devStage.totalRows} filas almacenadas. Validación en curso.` : 'Verificando la constancia de esta versión…'}</p>}
         {selectedInput?.devReferenceOnly && stagePending && !recoveringStage && !devStage && <Notice tone="warning">Todavía no hay una constancia visible. Puedes reenviar el mismo Excel aprobado. Su versión y huella evitan crear otro lote.</Notice>}
@@ -412,9 +420,10 @@ function OfficialCatalogWorkspace({ http, identity, categories, disabled, access
         {access.canImport && selectedInput && <TextField key={selectedInput.version + selectedInput.source.code}
           label="Archivo XLSX original aprobado" type="file" accept=".xlsx"
           disabled={locked || recoveringStage} onChange={e => setFile(e.target.files?.[0] ?? null)} required />}
-        {access.canImport && <Button type="submit" pending={busy} disabled={locked || recoveringStage || !file || !selectedInput || selectedInput.devReferenceOnly && (receipt.isFetching || receipt.isError && !missingReceipt(receipt.error))}>Validar archivo</Button>}
-        {!selectedInput?.devReferenceOnly && <Button variant="quiet" disabled={locked || !selectedInput} onClick={() => void consultStage()}>Recuperar carga de esta versión</Button>}
-      </form>}
+        {access.canImport && <FormFooter docked><Button form={uploadForm} type="submit" pending={busy} disabled={locked || recoveringStage || !file || !selectedInput || selectedInput.devReferenceOnly && (receipt.isFetching || receipt.isError && !missingReceipt(receipt.error))}>Validar archivo</Button></FormFooter>}
+        {!selectedInput?.devReferenceOnly && <div><Button variant="quiet" disabled={locked || !selectedInput} onClick={() => void consultStage()}>Recuperar carga de esta versión</Button></div>}
+        </FormSection>
+      </form></EditorLayout>}
       {rows.isError && <ApiErrorState error={rows.error} retry={() => void rows.refetch()} />}
       {stage === 1 && observedBatch && <section className="operation-body" aria-label="Resultado de validación">
         <h3>{observedBatch.batch.sourceCode} · {observedBatch.batch.sourceVersion}</h3>

@@ -4,6 +4,7 @@ import type { Branch } from '../access'
 import { roleLabels } from '../access'
 import { SelectField, TextField } from '../../shared/ui/TextField'
 import { EmailField } from '../../shared/ui/IdentityFields'
+import { FormGrid } from '../../shared/ui/FormLayout'
 import { isGmail } from '../../shared/ui/identityInput'
 import { newShift, readSchedule } from './schedule'
 import { ScheduleEditor } from './ScheduleEditor'
@@ -52,21 +53,23 @@ export function EmployeeOnboardingForm({ id, branches, branchId, disabled, onSub
   }
 
   return <form id={id} ref={form} className="employee-onboarding" noValidate onSubmit={submit}>
-    <fieldset className="employee-onboarding-fields" disabled={disabled}>
-      <fieldset className="employee-onboarding-section">
-        <legend>Datos personales</legend>
-        <div className="employee-onboarding-grid">
+    <fieldset className="employee-onboarding-fields task-fieldset" disabled={disabled}>
+      <fieldset className="employee-onboarding-section task-fieldset">
+        <legend className="form-section-heading">Datos personales</legend>
+        <FormGrid columns={3}>
           <TextField label="Nombres" required maxLength={100} autoComplete="off" value={name} error={errorText(nameError)} onChange={event => setName(event.target.value)} />
           <TextField label="Apellidos" required maxLength={100} autoComplete="off" value={surname} error={errorText(surnameError)} onChange={event => setSurname(event.target.value)} />
           <EmailField label="Gmail del integrante" gmail required autoComplete="off" value={email} error={errorText(emailError)} onChange={event => setEmail(event.target.value)} placeholder="nombre@gmail.com" />
-        </div>
+        </FormGrid>
       </fieldset>
-      <fieldset className="employee-onboarding-section">
-        <legend>Acceso y permisos</legend>
+      <fieldset className="employee-onboarding-section task-fieldset">
+        <legend className="form-section-heading">Acceso y permisos</legend>
+        <FormGrid>
         <SelectField label="Rol" value={role} onChange={event => setRole(event.target.value === 'pharmacist' ? 'pharmacist' : 'cashier')}>
           <option value="cashier">{roleLabels.cashier}</option>
           <option value="pharmacist">{roleLabels.pharmacist}</option>
         </SelectField>
+        <div>
         <h3 className="employee-shift-note">Sucursales autorizadas</h3>
         <div className="employee-onboarding-branches">
           {branches.map((branch, index) => <label key={branch.id} className="employee-branch-option">
@@ -79,6 +82,8 @@ export function EmployeeOnboardingForm({ id, branches, branchId, disabled, onSub
           </label>)}
         </div>
         {errorText(branchError) && <p className="field-error" id={`${id}-branches`} role="alert">{branchError}</p>}
+        </div>
+        </FormGrid>
       </fieldset>
       <ScheduleEditor shifts={shifts} onChange={setShifts} showErrors={showErrors} maximumWindows={50} />
     </fieldset>

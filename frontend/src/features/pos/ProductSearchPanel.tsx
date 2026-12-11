@@ -16,6 +16,7 @@ import { PosCatalogBrowser } from './PosCatalogBrowser'
 import { priceFor } from '../../shared/api/presentationPricing'
 import { multiply } from '../../shared/api/decimal'
 import { Modal } from '../../shared/ui/Modal'
+import { FormFooter } from '../../shared/ui/FormLayout'
 
 function ProductChoice({ product, onSelect, disabled }: { product: ProductMatch; onSelect: (selection: ProductSelection) => void; disabled?: boolean }) {
   const id = useId()
@@ -49,8 +50,8 @@ function ProductChoice({ product, onSelect, disabled }: { product: ProductMatch;
         </div>
         <QuantityField label={`Cantidad a agregar de ${product.name}`} value={quantityText} maxLength={32} disabled={disabled}
           onChange={event => setQuantityText(event.target.value)} error={!quantity ? 'Cantidad positiva, hasta 12 decimales.' : undefined} />
-        <Button disabled={disabled || !selectable} aria-describedby={!selectable ? `${id}-availability` : undefined} onClick={() => { if (unit && quantity && selectable) onSelect({ product, unit, quantity, priceKind }) }} aria-label={`Seleccionar ${product.name}`}><Plus size={18} aria-hidden="true" />Agregar</Button>
       </div>
+      <FormFooter docked><Button disabled={disabled || !selectable} aria-describedby={!selectable ? `${id}-availability` : undefined} onClick={() => { if (unit && quantity && selectable) onSelect({ product, unit, quantity, priceKind }) }} aria-label={`Seleccionar ${product.name}`}><Plus size={18} aria-hidden="true" />Agregar al ticket</Button></FormFooter>
       {unit && selectedPrice && <p className="selection-price">S/ {decimalLabel(selectedPrice.review ? selectedPrice.amount : multiply(selectedPrice.amount, unit.conversionToBase))} por {unit.name} · {decimalLabel(unit.conversionToBase)} unidades base</p>}
       {!selectable && <p id={`${id}-availability`}>No hay stock vendible suficiente para esta presentación o no hay presentaciones activas.</p>}
     </div>
@@ -131,7 +132,7 @@ export function ProductSearchPanel({ onSelect, disabled }: { onSelect: (selectio
       </div>
       {ready && query.isSuccess && !query.isFetching && text && query.data.equivalentInBranch.length > 0 && <section aria-label="Coincidencias estructuradas en esta sucursal"><h3>Coincidencias estructuradas · misma sucursal</h3><p>No son recomendaciones médicas ni sustitución terapéutica automática. Revisa composición, forma y concentración documentadas.</p><ul>{query.data.equivalentInBranch.map(row => <li key={row.product.businessProductId}><strong>{row.product.name}</strong><p>{row.description} · Stock vendible base: {decimalLabel(row.product.quantityAvailableBase)}</p><Button disabled={disabled} onClick={() => setChoice(row.product)}>Elegir presentación de {row.product.name}</Button></li>)}</ul></section>}
       {ready && query.isSuccess && !query.isFetching && text && query.data.otherBranchAvailability.length > 0 && <section aria-label="Disponibilidad en otras sucursales"><h3>Otras sucursales · solo consulta</h3><ul>{query.data.otherBranchAvailability.map(row => <li key={row.branchId + row.businessProductId}>{[...matches, ...query.data.equivalentInBranch.map(v => v.product)].find(p => p.businessProductId === row.businessProductId)?.name ?? 'Producto relacionado'} · {row.branchName} · {decimalLabel(row.quantityAvailableBase)} base. No se puede agregar este stock al ticket de la sede actual.</li>)}</ul></section>}
-      <Modal open={choice !== null} title="Agregar al ticket" description={choice?.name} onClose={() => setChoice(null)}>
+      <Modal open={choice !== null} dockedActions icon={choice?.productType === 'medicine' ? Pill : Package} title="Agregar al ticket" onClose={() => setChoice(null)}>
         {choice && <ProductChoice key={choice.businessProductId} product={choice} disabled={disabled} onSelect={addToTicket} />}
       </Modal>
     </Panel>

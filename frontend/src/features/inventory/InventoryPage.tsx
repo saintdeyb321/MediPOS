@@ -109,13 +109,13 @@ function InventoryWorkspace() {
               <td className="table-number">S/ {decimalLabel(row.potentialSaleValue, 2)}</td></tr>)}</tbody></DataTable>
       </>}
     </DataSection>
-    <Modal open={adjustmentOpen && lot !== null} title="Ajustar lote" onClose={() => { setAdjustmentOpen(false); setLot(null) }} onRecoveryClose={() => setAdjustmentOpen(false)} busy={write.busy} recovery={write.pending}>
+    <Modal open={adjustmentOpen && lot !== null} icon={Boxes} dockedActions title="Ajustar lote" onClose={() => { setAdjustmentOpen(false); setLot(null) }} onRecoveryClose={() => setAdjustmentOpen(false)} busy={write.busy} recovery={write.pending}>
       <div className="operation-body">{write.error != null && <ApiErrorState error={write.error} />}
         {write.pending && <Notice tone="warning">Resultado pendiente. Conserva esta dirección y concilia el movimiento antes de otra escritura; consultar el saldo no identifica el ajuste.</Notice>}
         {lot && <AdjustmentForm key={lot.inventoryLotId + ':' + decimalLabel(lot.quantityAvailableBase)} lot={lot} write={write} onSaved={() => { setAdjustmentOpen(false); setLot(null) }} />}
       </div>
     </Modal>
-    <Modal open={minimumOpen && Boolean(product)} title="Configurar mínimo de stock" onClose={() => { setMinimumOpen(false); setMinimumEpoch(value => value + 1) }} onRecoveryClose={() => setMinimumOpen(false)} busy={write.busy} recovery={write.pending}>
+    <Modal open={minimumOpen && Boolean(product)} size="sm" icon={Boxes} dockedActions title="Configurar mínimo de stock" onClose={() => { setMinimumOpen(false); setMinimumEpoch(value => value + 1) }} onRecoveryClose={() => setMinimumOpen(false)} busy={write.busy} recovery={write.pending}>
       <div className="operation-body">{write.error != null && <ApiErrorState error={write.error} />}
         {write.pending && <Notice tone="warning">Resultado pendiente. La API no permite consultar el mínimo actual; no lo vuelvas a guardar sin conciliación.</Notice>}
         {w.access.role === 'owner' && product && <MinimumForm key={`${product.id}/${minimumEpoch}`} productId={product.id} write={write} onSaved={() => { setMinimumOpen(false) }} />}

@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
+import { UserRoundPlus } from 'lucide-react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ApiErrorState, isUuid, roleLabels, useRuntime, useWorkspace } from '../access'
 import type { Branch } from '../access'
@@ -86,7 +87,7 @@ export function GmailDesignationsPanel({ branches, open, onClose, filter }: { br
   </>
   return <section className="operation-body" aria-label="Pendientes de primer ingreso">
     {!open && feedback}
-    <Modal open={open} title="Añadir empleado" description="El empleado ingresará con el Gmail que registres aquí."
+    <Modal open={open} icon={UserRoundPlus} title="Añadir empleado" description="El empleado ingresará con el Gmail que registres aquí."
       onClose={onClose} onRecoveryClose={onClose} busy={busy} recovery={Boolean(target)} wide
       cancelLabel="Cancelar"
       footer={<Button type="submit" form={formId} disabled={unavailable} pending={busy}>Añadir empleado</Button>}>

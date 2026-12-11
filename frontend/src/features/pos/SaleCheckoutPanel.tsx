@@ -6,7 +6,8 @@ import { Notice } from '../../shared/ui/Notice'
 import { Panel } from '../../shared/ui/Panel'
 import { TextField } from '../../shared/ui/TextField'
 import { Modal } from '../../shared/ui/Modal'
-import { FormFooter } from '../../shared/ui/FormLayout'
+import { FormFooter, FormSection, ReadOnlyFields } from '../../shared/ui/FormLayout'
+import { Banknote, Receipt } from 'lucide-react'
 import { decimalLabel } from '../../shared/api/decimal'
 import type { DraftController } from './useSaleDraft'
 import { useSaleCheckout } from './useSaleCheckout'
@@ -49,7 +50,7 @@ export function SaleCheckoutPanel({ draft, canStartPayment = true }: { draft: Dr
         {draft.server?.status === 'confirmed' && !ticketChanged && <VoidSaleForm draft={draft} checkout={checkout} />}
       </>}
     </div>
-    <Modal open={opened && !terminal} title="Revisar y cobrar venta" description="Confirma únicamente los importes que realmente recibiste." onClose={() => { setOpened(false); setPaymentFormActive(false) }} onRecoveryClose={() => setOpened(false)} busy={checkout.busy} recovery={draft.checkoutPending}>
+    <Modal open={opened && !terminal} icon={Banknote} dockedActions title="Revisar y cobrar venta" onClose={() => { setOpened(false); setPaymentFormActive(false) }} onRecoveryClose={() => setOpened(false)} busy={checkout.busy} recovery={draft.checkoutPending}>
       <div className="pos-section-body">
         {checkout.error != null && <ApiErrorState error={checkout.error} title="Revisa el resultado antes de repetir" />}
         {checkout.notice && <p role="status">{checkout.notice}</p>}
@@ -67,13 +68,13 @@ function VoidSaleForm({ draft, checkout }: { draft: DraftController; checkout: R
   if (access.role !== 'owner' && !draft.seller) return null
   return <div className="no-print"><Button variant="quiet" disabled={checkout.busy || draft.checkoutPending || checkout.denied} onClick={() => setOpened(true)}>Anular esta venta</Button>
     {draft.checkoutPending && !opened && <Button data-recovery-focus variant="secondary" disabled={checkout.busy} onClick={() => setOpened(true)}>Revisar anulación pendiente sin reenviar</Button>}
-    <Modal open={opened} title="Anular venta confirmada" busy={checkout.busy} recovery={draft.checkoutPending} onClose={() => { setOpened(false); setReason('') }} onRecoveryClose={() => setOpened(false)}>
+    <Modal open={opened} icon={Receipt} dockedActions title="Anular venta confirmada" busy={checkout.busy} recovery={draft.checkoutPending} onClose={() => { setOpened(false); setReason('') }} onRecoveryClose={() => setOpened(false)}>
     {checkout.error != null && <ApiErrorState error={checkout.error} />}
     {draft.checkoutPending && <><Notice tone="warning">Anulación pendiente. Consulta la misma venta antes de otra operación.</Notice><Button disabled={checkout.busy} onClick={() => void checkout.consult()}>Consultar resultado de la venta</Button></>}
     <form className="operation-body" aria-label="Anulación de venta" onSubmit={event => event.preventDefault()}>
     <TextField label="Motivo de anulación" value={reason} maxLength={512} disabled={checkout.busy || draft.checkoutPending} onChange={event => setReason(event.target.value)} />
     <p>Venta por S/ {decimalLabel(draft.server!.totalAmount, 2)}. Se registrarán reversiones de pagos y stock; no se borra la venta. La caja original debe seguir abierta y disponer del efectivo necesario para la devolución.</p>
-    <FormFooter><Button type="button" variant="danger" disabled={!reason.trim() || reason.trim().length > 512 || checkout.busy || draft.checkoutPending || checkout.denied} onClick={() => void checkout.voidSale(reason)}>Confirmar anulación</Button></FormFooter>
+    <FormFooter docked><Button type="button" variant="danger" disabled={!reason.trim() || reason.trim().length > 512 || checkout.busy || draft.checkoutPending || checkout.denied} onClick={() => void checkout.voidSale(reason)}>Confirmar anulación</Button></FormFooter>
   </form></Modal></div>
 }
 function PaymentForm({ draft, checkout }: { draft: DraftController; checkout: ReturnType<typeof useSaleCheckout> }) {
@@ -81,13 +82,15 @@ function PaymentForm({ draft, checkout }: { draft: DraftController; checkout: Re
   const sale = draft.server!
   const validation = paymentInputs(fields, sale.totalAmount)
   const disabled = !draft.canCheckout || checkout.busy || checkout.denied
-  return <form aria-label="Pagos de la venta" onSubmit={event => event.preventDefault()}>
-    <p><strong>Total a cobrar: S/ {decimalLabel(sale.totalAmount, 2)}</strong></p>
-    <p>Deja vacíos los medios que no uses. Efectivo es el importe aplicado a la venta, sin incluir vuelto. Yape y Plin no requieren número de operación.</p>
+  return <form className="task-form" aria-label="Pagos de la venta" onSubmit={event => event.preventDefault()}>
+    <ReadOnlyFields columns={2} entries={[[ 'Total a cobrar', `S/ ${decimalLabel(sale.totalAmount, 2)}` ],
+      [ 'Suma de pagos', <span aria-live="polite">S/ {decimalLabel(validation.sum, 2)}</span> ]]} />
+    <FormSection title="Medios de pago" columns={2}>
     {paymentMethods.map(({ method, label }) => <MoneyField key={method} label={`${label} (S/)`} maxLength={32}
       disabled={disabled} value={fields[method]} onChange={event => setFields({ ...fields, [method]: event.target.value })} />)}
-    <p aria-live="polite">Suma de pagos: S/ {decimalLabel(validation.sum, 2)}. {validation.error}</p>
-    <p>Confirma solo los pagos recibidos. Al cobrar se registran los pagos y se descuenta el stock.</p>
-    <FormFooter><Button type="button" pending={checkout.busy} disabled={disabled || Boolean(validation.error)} onClick={() => { if (!disabled && !validation.error) void checkout.confirm(validation.payments) }}>Confirmar venta y registrar pagos</Button></FormFooter>
+    </FormSection>
+    <p className="form-support">Registra los pagos recibidos. El efectivo excluye el vuelto. Al cobrar se descuenta el stock.</p>
+    {validation.error && <p className="field-error" role="status">{validation.error}</p>}
+    <FormFooter docked><Button type="button" pending={checkout.busy} disabled={disabled || Boolean(validation.error)} onClick={() => { if (!disabled && !validation.error) void checkout.confirm(validation.payments) }}>Confirmar venta y registrar pagos</Button></FormFooter>
   </form>
 }

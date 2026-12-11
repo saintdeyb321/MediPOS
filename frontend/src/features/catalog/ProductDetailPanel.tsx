@@ -1,11 +1,10 @@
 import { MoneyField, QuantityField } from '../../shared/ui/NumericFields'
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
 import { Button } from '../../shared/ui/Button'
 import { TextField } from '../../shared/ui/TextField'
-import { Notice } from '../../shared/ui/Notice'
-import { FormFooter } from '../../shared/ui/FormLayout'
+import { FormFooter, FormGrid, FormSection, ReadOnlyFields } from '../../shared/ui/FormLayout'
 import { ApiErrorState, useRuntime, useWorkspace } from '../access'
 import { scopedKey } from '../../shared/api/contracts'
 import { ApiError } from '../../shared/api/http'
@@ -25,11 +24,13 @@ export function ProductDetailPanel({ detail, category, write, onEdit }: { detail
   const w = useWorkspace()
   const [tab, setTab] = useState<'data' | 'prices' | 'units' | 'stock'>('data')
   const p = detail.product
-  return <section aria-label="Detalle del producto">
+  return <section className="task-form" aria-label="Detalle del producto">
     {!p.globalProductId && <Button disabled={write.locked} onClick={() => onEdit('metadata')}>Corregir datos del producto local</Button>}
-    <h2>{p.name}</h2><p>Código: {p.internalCode} · {p.productType === 'medicine' ? 'Medicamento' : 'Venta general'} · {p.isActive ? 'Activo' : 'Inactivo'}</p>
+    <div className="task-identity"><h2>{p.name}</h2><p>{p.productType === 'medicine' ? 'Medicamento' : 'Venta general'} · {p.isActive ? 'Activo' : 'Inactivo'}</p></div>
     <nav className="task-tabs" aria-label="Detalle del producto">{([['data', 'Datos'], ['prices', 'Precios'], ['units', 'Presentaciones'], ['stock', 'Lotes y stock']] as const).map(([id, label]) => <Button key={id} variant="quiet" aria-pressed={tab === id} onClick={() => setTab(id)}>{label}</Button>)}</nav>
-    {tab === 'data' && <><p>Categoría: {category} · Marca/laboratorio: {p.brandOrLaboratory} · Barras: {p.barcode ?? 'No indicado'} · Origen: {p.globalProductId ? 'Vinculado desde catálogo global' : 'Local del negocio'}</p>
+    {tab === 'data' && <><ReadOnlyFields columns={2} entries={[[ 'Código interno', p.internalCode ], [ 'Categoría', category ],
+      [ 'Marca o laboratorio', p.brandOrLaboratory ], [ 'Código de barras', p.barcode ?? 'No indicado' ],
+      [ 'Origen', p.globalProductId ? 'Catálogo global' : 'Local del negocio' ]]} />
     <MedicineView value={p.medicine} /><Button variant="secondary" disabled={write.locked} onClick={() => onEdit('status')}>{p.isActive ? 'Desactivar producto' : 'Activar producto'}</Button></>}
     {tab === 'prices' && <><dl className="summary-grid"><div><dt>Minorista · unidad base</dt><dd>S/ {decimalLabel(p.retailPrice, 2)}</dd></div><div><dt>Mayorista · unidad base</dt><dd>{p.wholesalePrice ? `S/ ${decimalLabel(p.wholesalePrice, 2)}` : 'Sin configurar'}</dd></div></dl><Button disabled={write.locked} onClick={() => onEdit('prices')}>Editar precios</Button></>}
     {tab === 'units' && <>
@@ -47,22 +48,25 @@ function displayUnitPrice(kind: 'retail' | 'wholesale', unit: ProductUnit, legac
 }
 
 export function EditPrices({ detail, write }: { detail: ProductDetail; write: CatalogWrite }) {
+  const form = useId()
   const w = useWorkspace(); const { http } = useRuntime(); const p = detail.product
   const [value, setValue] = useState({ retail: decimalLabel(p.retailPrice), wholesale: p.wholesalePrice ? decimalLabel(p.wholesalePrice) : '' })
   const input = prices(value)
-  return <form aria-label="Actualizar precios" onSubmit={event => { event.preventDefault(); if (http && input && !write.locked) void write.run('prices', p.id, async signal => (await catalogApi(http).prices(w, p.id, input, signal)).id) }}>
-    <h3>Precios base del negocio</h3>
-    <PriceInputs value={value} change={setValue} disabled={write.locked} />
-    <p>Precio minorista vigente: S/ {decimalLabel(p.retailPrice)} · mayorista: {p.wholesalePrice ? `S/ ${decimalLabel(p.wholesalePrice)}` : 'Sin configurar'}. Los nuevos precios aplican a operaciones futuras.</p>
-    <FormFooter><Button type="submit" disabled={write.locked || !input}>Guardar precios</Button></FormFooter>
+  return <form id={form} className="task-form" aria-label="Actualizar precios" onSubmit={event => { event.preventDefault(); if (http && input && !write.locked) void write.run('prices', p.id, async signal => (await catalogApi(http).prices(w, p.id, input, signal)).id) }}>
+    <ReadOnlyFields columns={2} entries={[[ 'Minorista vigente', `S/ ${decimalLabel(p.retailPrice)}` ],
+      [ 'Mayorista vigente', p.wholesalePrice ? `S/ ${decimalLabel(p.wholesalePrice)}` : 'Sin configurar' ]]} />
+    <FormSection title="Nuevos precios base" columns={2}><PriceInputs value={value} change={setValue} disabled={write.locked} /></FormSection>
+    <p className="form-support">Los nuevos precios se aplican a operaciones futuras.</p>
+    <FormFooter docked><Button form={form} type="submit" disabled={write.locked || !input}>Guardar precios</Button></FormFooter>
   </form>
 }
 export function EditStatus({ detail, write }: { detail: ProductDetail; write: CatalogWrite }) {
+  const form = useId()
   const w = useWorkspace(); const { http } = useRuntime(); const p = detail.product
-  return <form aria-label="Cambiar estado" onSubmit={event => { event.preventDefault(); if (http && !write.locked) void write.run('status', p.id, async signal => (await catalogApi(http).status(w, p.id, !p.isActive, signal)).id) }}>
+  return <form id={form} aria-label="Cambiar estado" onSubmit={event => { event.preventDefault(); if (http && !write.locked) void write.run('status', p.id, async signal => (await catalogApi(http).status(w, p.id, !p.isActive, signal)).id) }}>
     <p>Desactivar retira el producto de nuevas operaciones; no elimina su historial.</p>
     <p>{p.name} · {p.isActive ? 'Actualmente activo' : 'Actualmente inactivo'}</p>
-    <FormFooter><Button type="submit" variant={p.isActive ? 'danger' : 'primary'} disabled={write.locked}>{p.isActive ? 'Desactivar producto' : 'Activar producto'}</Button></FormFooter>
+    <FormFooter docked><Button form={form} type="submit" variant={p.isActive ? 'danger' : 'primary'} disabled={write.locked}>{p.isActive ? 'Desactivar producto' : 'Activar producto'}</Button></FormFooter>
   </form>
 }
 export function UnitEditor({ detail, write }: { detail: ProductDetail; write: CatalogWrite }) {
@@ -74,8 +78,8 @@ export function UnitEditor({ detail, write }: { detail: ProductDetail; write: Ca
   // A recovery GET must not replace the user's original intent or its optimistic version.
   // The parent remounts this editor only after confirmed save/reconciliation.
   const baseline = revisionInUse ?? configuration.data
-  return <section aria-label="Configuración versionada de presentaciones"><h3>Editar presentaciones</h3>
-    <p>Las unidades existentes conservan su identidad y factor. Para otro factor agrega una presentación; para retirarla de nuevas operaciones desactívala.</p>
+  return <section aria-label="Configuración de presentaciones" className="task-form">
+    <p className="form-support">Para usar otro factor, añade una presentación. Desactiva las que deban salir de la venta.</p>
     {configuration.isPending && <p role="status">Consultando configuración vigente…</p>}
     {configuration.isError && <ApiErrorState error={configuration.error} title="No pudimos consultar la configuración de presentaciones" retry={() => void configuration.refetch()} />}
     {baseline && <UnitConfigurationForm key={baseline.version} productId={detail.product.id} configuration={baseline} write={write} onEdit={() => setRevisionInUse(baseline)} />}
@@ -83,6 +87,7 @@ export function UnitEditor({ detail, write }: { detail: ProductDetail; write: Ca
 }
 interface PriceFields { retail: string; mode: WholesalePriceMode; wholesale: string }
 function UnitConfigurationForm({ productId, configuration, write, onEdit }: { productId: string; configuration: UnitConfiguration; write: CatalogWrite; onEdit: () => void }) {
+  const form = useId()
   const w = useWorkspace(); const { http } = useRuntime()
   const [rows, setRows] = useState<UnitFields[]>(() => configuration.units.length ? configuration.units.map(unit => ({ id: unit.id, name: unit.name, conversion: decimalLabel(unit.conversionToBase), base: unit.isBaseUnit, active: unit.isActive })) : [{ name: '', conversion: '1', base: true, active: true }])
   const [originalPrices] = useState(() => Object.fromEntries(configuration.units.map(unit => [unit.id, {
@@ -111,15 +116,15 @@ function UnitConfigurationForm({ productId, configuration, write, onEdit }: { pr
     onEdit()
     setRows(rows.map((row, position) => position === index ? { ...row, ...patch } : patch.base ? { ...row, base: false } : row))
   }
-  return <form aria-label="Guardar configuración de presentaciones" onSubmit={event => { event.preventDefault(); if (http && input && pricesValid && !write.locked) void write.run('units', productId, async signal => { await catalogApi(http).configureUnits(w, productId, configuration.version, input.map((unit, index) => ({ ...unit, id: rows[index]?.id ?? null })), signal, presentationPrices); return productId }) }}>
-    <Notice tone="info">Se guarda el conjunto revisado en la versión {configuration.version}. Si cambia, revisa la versión vigente antes de volver a guardar.</Notice>
-    <fieldset disabled={write.locked}>{rows.map((row, index) => <div key={index}>
+  return <form id={form} className="task-form" aria-label="Guardar configuración de presentaciones" onSubmit={event => { event.preventDefault(); if (http && input && pricesValid && !write.locked) void write.run('units', productId, async signal => { await catalogApi(http).configureUnits(w, productId, configuration.version, input.map((unit, index) => ({ ...unit, id: rows[index]?.id ?? null })), signal, presentationPrices); return productId }) }}>
+    <fieldset className="task-fieldset task-form" disabled={write.locked}>{rows.map((row, index) => <FormSection key={index} title={`Presentación ${index + 1}`} columns={2}>
       <TextField label={`Nombre de presentación ${index + 1}`} value={row.name} required maxLength={128} onChange={event => change(index, { name: event.target.value })} />
       <QuantityField label={`Conversión a base ${index + 1}`} value={row.conversion} required maxLength={40} disabled={Boolean(row.id) || row.base} onChange={event => change(index, { conversion: event.target.value })} />
-      <label><input type="radio" name="base-unit" checked={row.base} disabled={configuration.units.length > 0} onChange={() => change(index, { base: true, conversion: '1' })} /> Unidad base {index + 1}</label>
-      <label><input type="checkbox" checked={row.active} onChange={event => change(index, { active: event.target.checked })} /> Presentación activa {index + 1}</label>
-      {configuration.presentationPricingEnabled && row.id && row.active && <fieldset>
+      <label className="form-choice"><input type="radio" name="base-unit" checked={row.base} disabled={configuration.units.length > 0} onChange={() => change(index, { base: true, conversion: '1' })} /> Unidad base {index + 1}</label>
+      <label className="form-choice"><input type="checkbox" checked={row.active} onChange={event => change(index, { active: event.target.checked })} /> Presentación activa {index + 1}</label>
+      {configuration.presentationPricingEnabled && row.id && row.active && <fieldset className="form-span">
         <legend>Precios de {row.name}</legend>
+        <FormGrid columns={3}>
         <MoneyField allowZero label={`Precio minorista por presentación ${index + 1}`}
           hint="Vacío aplica el precio base por factor." value={unitPrices[row.id]!.retail}
           onChange={event => changePrice(row.id!, { retail: event.target.value })} />
@@ -130,11 +135,11 @@ function UnitConfigurationForm({ productId, configuration, write, onEdit }: { pr
         </select></label>
         {unitPrices[row.id]!.mode === 'override' && <MoneyField allowZero label={`Precio mayorista por presentación ${index + 1}`}
           value={unitPrices[row.id]!.wholesale} onChange={event => changePrice(row.id!, { wholesale: event.target.value })} />}
-      </fieldset>}
-      <Button variant="quiet" disabled={Boolean(row.id) || row.base} onClick={() => { onEdit(); setRows(rows.filter((_, position) => position !== index)) }}>Quitar presentación nueva {index + 1}</Button>
-    </div>)}<Button variant="secondary" disabled={rows.length >= 100} onClick={() => { onEdit(); setRows([...rows, { name: '', conversion: '', base: false, active: true }]) }}>Agregar presentación</Button></fieldset>
+      </FormGrid></fieldset>}
+      {!row.id && !row.base && <Button variant="quiet" onClick={() => { onEdit(); setRows(rows.filter((_, position) => position !== index)) }}>Quitar presentación nueva {index + 1}</Button>}
+    </FormSection>)}<div><Button variant="secondary" disabled={rows.length >= 100} onClick={() => { onEdit(); setRows([...rows, { name: '', conversion: '', base: false, active: true }]) }}>Agregar presentación</Button></div></fieldset>
     {!input && <p role="status">Revisa nombres únicos, exactamente una base con factor uno y conversiones positivas de hasta doce decimales.</p>}
     {!pricesValid && <p role="status">Revisa los precios exactos de hasta cuatro decimales. Guarda los precios antes de desactivar una presentación.</p>}
-    <FormFooter><Button type="submit" disabled={write.locked || !input || !pricesValid}>Guardar presentaciones</Button></FormFooter>
+    <FormFooter docked><Button form={form} type="submit" disabled={write.locked || !input || !pricesValid}>Guardar presentaciones</Button></FormFooter>
   </form>
 }

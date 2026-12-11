@@ -16,7 +16,7 @@ import { PageControls } from '../../shared/ui/PageControls'
 import { Notice } from '../../shared/ui/Notice'
 import { Modal } from '../../shared/ui/Modal'
 import { DateText } from '../../shared/ui/DateText'
-import { FormFooter } from '../../shared/ui/FormLayout'
+import { FormFooter, FormGrid, ReadOnlyFields } from '../../shared/ui/FormLayout'
 import { licenseExpired, licenseLabel } from '../../shared/ui/licenseLabel'
 import { LoadingState } from '../../shared/ui/States'
 import { settingsApi } from './api'
@@ -157,10 +157,10 @@ export function TenantStructure({ access, session, tenantName, workspaceBase }: 
       <Button disabled={!reviewed || write.busy || write.denied} onClick={() => void write.reconcile(candidate, !workspaceBase, row => saved(row, !workspaceBase))}>Confirmar resultado revisado</Button>
     </>}
   </div></Panel>
-  const legalFields = <div className="form-section-fields">
+  const legalFields = <FormGrid>
     <TextField label="Razón social" hint="Nombre con el que estás registrado en SUNAT." required value={legalName} disabled={locked} onChange={e => setLegalName(e.target.value)} />
     <RucField label="RUC" required value={ruc} disabled={locked} onChange={e => setRuc(e.target.value)} hint="Usa el RUC de tu negocio." />
-  </div>
+  </FormGrid>
   const branchField = <TextField label="Nombre de la sucursal" placeholder={first ? 'Ej. Sede principal' : undefined} autoComplete="off" required value={name} disabled={locked || atLimit} onChange={e => setName(e.target.value)} />
   const entityPager = (offset > 0 || entities.length === 20) && <PageControls offset={offset} count={entities.length}
     busy={write.busy || legal.isFetching} change={value => { setOffset(value); setReviewed(false); setObservedRows(null); setCandidateId('') }} />
@@ -245,14 +245,14 @@ export function TenantStructure({ access, session, tenantName, workspaceBase }: 
       </div></Panel>
     </div>}
     {!first ? licensePanel : license.isError && <ApiErrorState error={license.error} retry={() => void license.refetch()} />}
-    {task && <Modal open title={task === 'legal' ? 'Registrar datos del negocio' : 'Crear sucursal'} busy={write.busy}
+    {task && <Modal open dockedActions icon={task === 'legal' ? Building2 : MapPin} title={task === 'legal' ? 'Registrar datos del negocio' : 'Crear sucursal'} busy={write.busy}
       recovery={Boolean(write.pending)} onRecoveryClose={() => setTask(null)} onClose={clearForm}>
-      <form onSubmit={e => { e.preventDefault(); submit(false, task === 'branch' && needsFiscal ? 'legal' : task) }} className="operation-body">
+      <form id="tenant-structure-task" onSubmit={e => { e.preventDefault(); submit(false, task === 'branch' && needsFiscal ? 'legal' : task) }} className="operation-body">
         {feedback}{recovery}
-        {task === 'legal' ? legalFields : <>{needsFiscal ? legalFields : selected && offset === 0 && entities.length === 1 ? <p><strong>{selected.legalName}</strong><br />RUC {selected.ruc}</p> : entitySelect}{branchField}{entityPager}</>}
-        <Button type="submit" disabled={task === 'legal' ? locked || !validLegal : !canCreate || (needsFiscal ? !validLegal : !selected) || !name.trim()}>
+        {task === 'legal' ? legalFields : <>{needsFiscal ? legalFields : selected && offset === 0 && entities.length === 1 ? <ReadOnlyFields columns={2} entries={[[ 'Razón social', selected.legalName ], [ 'RUC', selected.ruc ]]} /> : entitySelect}{branchField}{entityPager}</>}
+        <FormFooter docked><Button form="tenant-structure-task" type="submit" disabled={task === 'legal' ? locked || !validLegal : !canCreate || (needsFiscal ? !validLegal : !selected) || !name.trim()}>
           {task === 'legal' ? 'Guardar datos fiscales' : 'Crear sucursal'}
-        </Button>
+        </Button></FormFooter>
       </form>
     </Modal>}
   </div>

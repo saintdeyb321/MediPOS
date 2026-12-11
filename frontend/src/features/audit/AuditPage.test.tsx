@@ -18,7 +18,9 @@ it.each(['pharmacist', 'cashier'] as const)('denies audit to %s without requesti
 it('shows actor/action/entity/correlation and only the presence of internal snapshots', async () => {
   const fake = managementServer(); mountTransfers(fake, <AuditPage />); const detail = await auditDetail()
   expect(detail.getByText('unit.action')).toBeInTheDocument(); expect(detail.getByText('unit-correlation')).toBeInTheDocument(); expect(detail.getByText(workspace.session.userId)).toBeInTheDocument()
-  expect(detail.getByText('Estado anterior: No registrado. Estado posterior: Registrado.')).toBeInTheDocument(); expect(screen.queryByText('CONFIDENTIAL-UNIT-PAYLOAD')).not.toBeInTheDocument(); expect(fake.writes()).toHaveLength(0)
+  expect(detail.getByText('Estado anterior').nextElementSibling).toHaveTextContent('No registrado')
+  expect(detail.getByText('Estado posterior').nextElementSibling).toHaveTextContent('Registrado')
+  expect(screen.queryByText('CONFIDENTIAL-UNIT-PAYLOAD')).not.toBeInTheDocument(); expect(fake.writes()).toHaveLength(0)
 })
 it('validates the 31-day limit and sends explicit Lima filters as an exclusive UTC interval', async () => {
   expect(validPeriod({ fromUtc: '2026-10-01T00:00:00Z', toUtc: '2026-11-01T00:00:00Z', entityId: '', offset: 0 })).toBe(true)

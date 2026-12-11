@@ -7,7 +7,7 @@ import { InventoryPage } from './InventoryPage'
 async function openAdjustment() {
   fireEvent.click(screen.getByRole('button', { name: 'Lotes' }))
   fireEvent.click(await screen.findByRole('button', { name: 'Ajustar lote BATCH-UNIT' }))
-  return within(screen.getByRole('form', { name: 'Ajustar lote' }))
+  return within(screen.getByRole('dialog', { name: 'Ajustar lote' }))
 }
 async function pickProduct() {
   const input = screen.getByRole('combobox', { name: 'Buscar producto' })
@@ -15,7 +15,7 @@ async function pickProduct() {
   await screen.findByRole('option', { name: /Producto sintético unitario/ })
   fireEvent.keyDown(input, { key: 'ArrowDown' }); fireEvent.keyDown(input, { key: 'Enter' })
   fireEvent.click(await screen.findByRole('button', { name: 'Configurar mínimo' }))
-  return screen.findByRole('form', { name: 'Configurar stock mínimo' })
+  return screen.findByRole('dialog', { name: 'Configurar mínimo de stock' })
 }
 it('reads stock, lots and their dates without translating an error into empty inventory', async () => {
   const fake = operationServer(); mountOperation(fake, <InventoryPage />)
@@ -139,7 +139,7 @@ it('keeps an uncertain adjustment blocked after refreshing unchanged or changed 
 })
 it('sets exact minimum only as Owner, labels its absent GET truthfully, and filters with the selected product ID', async () => {
   const fake = operationServer(); mountOperation(fake, <InventoryPage />); const form = within(await pickProduct())
-  expect(form.getByText(/La API no ofrece lectura del mínimo actual/)).toBeInTheDocument()
+  expect(form.getByText(/El mínimo vigente no aparece en esta consulta/)).toBeInTheDocument()
   fireEvent.change(form.getByRole('textbox', { name: 'Mínimo de stock base' }), { target: { value: '1,000000000001' } }); fireEvent.click(form.getByRole('button', { name: 'Guardar mínimo' }))
   await screen.findByRole('heading', { name: 'Mínimo guardado por el servidor' })
   expect(fake.writes()[0]?.[1]?.body).toBe('{"minimumStockBase":1.000000000001}')

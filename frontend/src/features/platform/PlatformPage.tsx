@@ -8,6 +8,7 @@ import { Notice } from '../../shared/ui/Notice'
 import { PageHeader } from '../../shared/ui/PageHeader'
 import { Modal } from '../../shared/ui/Modal'
 import { DateText } from '../../shared/ui/DateText'
+import { FormFooter, FormGrid, ReadOnlyFields } from '../../shared/ui/FormLayout'
 import { licensePlanMonths } from './api'
 import type { LicenseAction, LicenseChangeInput, PlanMonths } from './api'
 import { usePlatformAdmission } from './usePlatformAdmission'
@@ -123,41 +124,44 @@ function PlatformConsole({ http, userId, expiresAt, serverTime, admitted }: { ht
     {!current && <Notice>Selecciona un área desde el menú de plataforma.</Notice>}
     <PlatformTenantDetails p={p} open={detailOpen} close={p.closeDetails} manage={manage} />
 
-    <Modal open={open && task === 'create'} title="Nueva botica" cancelLabel="Cancelar" onClose={dismissCreate} onRecoveryClose={() => setTaskHidden(true)} busy={p.busy} recovery={Boolean(p.creationKey)}
+    <Modal open={open && task === 'create'} icon={Building2} title="Nueva botica" cancelLabel="Cancelar" onClose={dismissCreate} onRecoveryClose={() => setTaskHidden(true)} busy={p.busy} recovery={Boolean(p.creationKey)}
       footer={<Button type="submit" form="platform-create-tenant" disabled={p.locked}>Crear botica y asignación pendiente</Button>}>
       {relevantError}<PlatformRecovery p={p} kind="creation" recovered={created} />
       <NewTenantForm id="platform-create-tenant" key={createEpoch} locked={p.locked} create={async input => { const saved = await p.create(input); if (saved) created(); return saved }} />
     </Modal>
-    <Modal open={open && task === 'category'} title="Crear categoría global" cancelLabel="Cancelar" onClose={categoryRecovered} onRecoveryClose={() => setTaskHidden(true)} busy={p.busy} recovery={Boolean(p.categoryPending)}>
+    <Modal open={open && task === 'category'} size="sm" icon={Layers3} dockedActions title="Crear categoría global" onClose={categoryRecovered} onRecoveryClose={() => setTaskHidden(true)} busy={p.busy} recovery={Boolean(p.categoryPending)}>
       {relevantError}<PlatformRecovery p={p} kind="category" recovered={categoryRecovered} />
-      <form className="operation-body" onSubmit={event => { event.preventDefault(); if (canCreateCategory) { void p.createCategory(categoryName.trim()).then(saved => { if (saved) categoryRecovered() }) } }}>
+      <form id="platform-create-category" className="operation-body" onSubmit={event => { event.preventDefault(); if (canCreateCategory) { void p.createCategory(categoryName.trim()).then(saved => { if (saved) categoryRecovered() }) } }}>
         <TextField label="Nombre de la categoría global" value={categoryName} maxLength={128} disabled={p.locked} onChange={event => setCategoryName(event.target.value)} />
         {duplicate && <p>Esa categoría ya existe.</p>}
-        <Button type="submit" disabled={!canCreateCategory}>Crear categoría</Button>
+        <FormFooter docked><Button form="platform-create-category" type="submit" disabled={!canCreateCategory}>Crear categoría</Button></FormFooter>
       </form>
     </Modal>
-    <Modal open={open && task === 'owner'} title={pendingOwner ? 'Propietario pendiente' : 'Designar primer propietario'} cancelLabel="Cancelar" onClose={operationRecovered} onRecoveryClose={() => setTaskHidden(true)} busy={p.busy} recovery={Boolean(p.pending)}>
+    <Modal open={open && task === 'owner'} icon={UserRoundCheck} dockedActions title={pendingOwner ? 'Propietario pendiente' : 'Designar primer propietario'} onClose={operationRecovered} onRecoveryClose={() => setTaskHidden(true)} busy={p.busy} recovery={Boolean(p.pending)}>
       {relevantError}<PlatformRecovery p={p} kind="operation" recovered={operationRecovered} />
       <PlatformReadError error={p.detail.error} failedAt={p.detail.errorUpdatedAt} fetching={p.detail.isFetching} retry={admitted ? () => void p.detail.refetch() : undefined} />
       <PlatformReadError error={p.initialOwner.error} failedAt={p.initialOwner.errorUpdatedAt} fetching={p.initialOwner.isFetching} retry={admitted && p.detail.isSuccess ? () => void p.initialOwner.refetch() : undefined} />
-      {p.initialOwner.isSuccess && <form className="operation-body" onSubmit={event => { event.preventDefault(); if (canEditOwner && changedAddress && !revoking) { void p.changeOwner(ownerEmail.trim()).then(saved => { if (saved) operationRecovered() }) } }}>
+      {p.initialOwner.isSuccess && <form id="platform-manage-owner" className="operation-body" onSubmit={event => { event.preventDefault(); if (canEditOwner && changedAddress && !revoking) { void p.changeOwner(ownerEmail.trim()).then(saved => { if (saved) operationRecovered() }) } }}>
         {revoking && pendingOwner ? <><Notice tone="warning">Revocarás el acceso pendiente de {owner.email} a {p.data?.tenant.tradingName ?? 'esta botica'}.</Notice>
-          <div className="form-footer"><Button variant="secondary" onClick={() => setRevoking(false)}>Volver a editar</Button><Button variant="danger" disabled={!canEditOwner} onClick={() => void p.changeOwner(null).then(saved => { if (saved) operationRecovered() })}>Confirmar revocación</Button></div></> :
+          <FormFooter docked><Button variant="secondary" onClick={() => setRevoking(false)}>Volver a editar</Button><Button variant="danger" disabled={!canEditOwner} onClick={() => void p.changeOwner(null).then(saved => { if (saved) operationRecovered() })}>Confirmar revocación</Button></FormFooter></> :
           <><EmailField label={pendingOwner ? 'Gmail del propietario pendiente' : 'Gmail del propietario'} value={ownerEmail} maxLength={320} disabled={!canEditOwner} onChange={event => setOwnerEmail(event.target.value)} />
             <p>{pendingOwner ? 'La corrección o revocación está disponible hasta que el propietario reclame la asignación.' : 'El propietario reclamará esta nueva designación al ingresar con su Gmail verificado.'}</p>
-            <div className="form-footer"><Button type="submit" disabled={!canEditOwner || !changedAddress}>{pendingOwner ? 'Guardar Gmail pendiente' : 'Registrar designación'}</Button>{pendingOwner && <Button variant="secondary" disabled={!canEditOwner} onClick={() => setRevoking(true)}>Revocar asignación pendiente</Button>}</div></>}
+            {pendingOwner && <div><Button variant="quiet" disabled={!canEditOwner} onClick={() => setRevoking(true)}>Revocar asignación pendiente</Button></div>}
+            <FormFooter docked><Button form="platform-manage-owner" type="submit" disabled={!canEditOwner || !changedAddress}>{pendingOwner ? 'Guardar Gmail pendiente' : 'Registrar designación'}</Button></FormFooter></>}
       </form>}
     </Modal>
-    <Modal open={open && task === 'license'} title="Gestionar licencia" cancelLabel="Cancelar" onClose={operationRecovered} onRecoveryClose={() => setTaskHidden(true)} busy={p.busy} recovery={Boolean(p.pending)}>
+    <Modal open={open && task === 'license'} icon={KeyRound} dockedActions title="Gestionar licencia" onClose={operationRecovered} onRecoveryClose={() => setTaskHidden(true)} busy={p.busy} recovery={Boolean(p.pending)}>
       {relevantError}<PlatformRecovery p={p} kind="operation" recovered={operationRecovered} />
       <PlatformReadError error={p.detail.error} failedAt={p.detail.errorUpdatedAt} fetching={p.detail.isFetching} retry={admitted ? () => void p.detail.refetch() : undefined} />
-      {p.data && actions && <form className="operation-body" onSubmit={event => {
+      {p.data && actions && <form id="platform-manage-license" className="operation-body" onSubmit={event => {
         event.preventDefault()
         if (!canChange || !p.data) return
         const input: LicenseChangeInput = action === 'renew' && termMonths ? { termMonths, expectedExpiresAt: p.data.license.expiresAt } : action === 'reactivate' ? { status } : {}
         void p.change(action, input).then(saved => { if (saved) operationRecovered() })
       }}>
-        <div><h3>{p.data.tenant.tradingName}</h3><p>Licencia {platformLicenseLabel(p.data.license.status, p.data.license.validity, p.data.license.expiresAt, serverTime)} · vence <DateText value={p.data.license.expiresAt} /></p></div>
+        <ReadOnlyFields entries={[[ 'Botica', p.data.tenant.tradingName ], [ 'Licencia', platformLicenseLabel(p.data.license.status, p.data.license.validity, p.data.license.expiresAt, serverTime) ],
+          [ 'Vencimiento', <DateText value={p.data.license.expiresAt} /> ]]} />
+        <FormGrid>
         <SelectField label="Operación de licencia" value={action} disabled={p.locked} onChange={event => setAction(event.target.value as LicenseAction)}>
           <option value="renew" disabled={!actions.renew}>Renovar</option><option value="suspend" disabled={!actions.suspend}>Suspender</option><option value="reactivate" disabled={!actions.reactivate}>Reactivar</option>
         </SelectField>
@@ -169,8 +173,9 @@ function PlatformConsole({ http, userId, expiresAt, serverTime, admitted }: { ht
           {licensePlanMonths.map(months => <option key={months} value={months}>{months} {months === 1 ? 'mes' : 'meses'}</option>)}
         </SelectField>}
         {action === 'reactivate' && <SelectField label="Estado al reactivar" value={status} disabled={p.locked} onChange={event => setStatus(event.target.value as typeof status)}><option value="trial">Prueba gratuita</option><option value="active">Activa</option><option value="grace">Periodo de gracia</option></SelectField>}
+        </FormGrid>
         {action === 'suspend' && <Notice tone="warning">Suspender {p.data.tenant.tradingName} restringe sus operaciones comerciales.</Notice>}
-        <Button type="submit" disabled={!canChange}>{action === 'suspend' ? 'Suspender licencia' : action === 'renew' ? 'Renovar licencia' : 'Reactivar licencia'}</Button>
+        <FormFooter docked><Button form="platform-manage-license" type="submit" disabled={!canChange}>{action === 'suspend' ? 'Suspender licencia' : action === 'renew' ? 'Renovar licencia' : 'Reactivar licencia'}</Button></FormFooter>
       </form>}
     </Modal>
   </div>

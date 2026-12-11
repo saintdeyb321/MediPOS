@@ -1,10 +1,10 @@
 import { DecimalField, QuantityField } from '../../shared/ui/NumericFields'
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { ProductLabel } from '../catalog'
 import { useWorkspace } from '../access'
 import { Button } from '../../shared/ui/Button'
 import { TextField } from '../../shared/ui/TextField'
-import { FormFooter } from '../../shared/ui/FormLayout'
+import { FormFooter, FormSection, ReadOnlyFields } from '../../shared/ui/FormLayout'
 import { add, compare, decimalInput, decimalLabel, isSystemDecimal, maximumQuantity, systemDecimalInput, zero } from '../../shared/api/decimal'
 import type { LotStock } from './api'
 import type { InventoryWrite } from './useInventoryWrite'
@@ -15,27 +15,30 @@ export function AdjustmentForm({ lot, write, onSaved }: { lot: LotStock; write: 
   const delta = systemDecimalInput(quantity, false, true)
   const after = delta ? add(lot.quantityAvailableBase, delta) : null
   const valid = after && isSystemDecimal(after) && compare(after, zero) >= 0 && Boolean(reason.trim()) && reason.trim().length <= 512
-  return <form aria-label="Ajustar lote" onSubmit={event => event.preventDefault()}>
-    <h2>Ajuste auditado de lote</h2><p><ProductLabel id={lot.businessProductId} /> · Lote {lot.batchNumber ?? 'Sin número'} · Vencimiento {lot.expirationDate ?? 'No informado'}</p>
-    <p>Saldo consultado: {decimalLabel(lot.quantityAvailableBase)} unidades base. El servidor vuelve a bloquear y validar el saldo al aplicar el movimiento.</p>
-    <fieldset disabled={write.locked}><legend>Movimiento con motivo obligatorio</legend>
+  return <form className="task-form" aria-label="Ajustar lote" onSubmit={event => event.preventDefault()}>
+    <ReadOnlyFields entries={[[ 'Producto', <ProductLabel id={lot.businessProductId} /> ], [ 'Lote', lot.batchNumber ?? 'Sin número' ],
+      [ 'Vencimiento', lot.expirationDate ?? 'No informado' ], [ 'Saldo consultado', `${decimalLabel(lot.quantityAvailableBase)} unidades base` ]]} />
+    <fieldset className="task-fieldset" disabled={write.locked}><FormSection title="Movimiento" columns={2}>
       <DecimalField signed label="Variación en unidades base (+ entrada, - salida)" value={quantity} maxLength={90} onChange={event => { setQuantity(event.target.value) }} />
       <TextField label="Motivo del ajuste" value={reason} maxLength={512} required onChange={event => { setReason(event.target.value) }} />
-      {valid && after ? <p>Saldo estimado después del ajuste: {decimalLabel(after)}. Se verificará con la respuesta real.</p> : <p>Indica una variación distinta de cero, exactamente representable y un motivo; no puede dejar saldo negativo.</p>}
-      <p>Registrar aplica este movimiento al lote de {branch.name} y deja un registro auditado.</p>
-      <FormFooter><Button disabled={!valid} pending={write.busy} onClick={() => { if (valid && delta && !write.locked) void write.adjust(lot.inventoryLotId, delta, reason.trim()).then(saved => { if (saved) { setQuantity(''); setReason(''); onSaved() } }) }}>Registrar ajuste una vez</Button></FormFooter>
-    </fieldset>
+    </FormSection></fieldset>
+    {valid && after ? <ReadOnlyFields columns={1} entries={[[ 'Saldo estimado después del ajuste', decimalLabel(after) ]]} />
+      : <p className="form-support">Ingresa una variación distinta de cero que mantenga el saldo en cero o más.</p>}
+    <p className="form-support">El movimiento quedará registrado en {branch.name}.</p>
+    <FormFooter docked><Button disabled={!valid || write.locked} pending={write.busy} onClick={() => { if (valid && delta && !write.locked) void write.adjust(lot.inventoryLotId, delta, reason.trim()).then(saved => { if (saved) { setQuantity(''); setReason(''); onSaved() } }) }}>Registrar ajuste una vez</Button></FormFooter>
   </form>
 }
 export function MinimumForm({ productId, write, onSaved }: { productId: string; write: InventoryWrite; onSaved?: () => void }) {
+  const form = useId()
   const { branch } = useWorkspace()
   const [text, setText] = useState('')
   const minimum = decimalInput(text, maximumQuantity, 12, true)
-  return <form aria-label="Configurar stock mínimo" onSubmit={event => { event.preventDefault(); if (minimum && !write.locked) void write.minimum(productId, minimum).then(saved => { if (saved) { setText(''); onSaved?.() } }) }}><h2>Stock mínimo · propietario</h2>
-    <p><ProductLabel id={productId} />. La API no ofrece lectura del mínimo actual en este módulo; el campo vacío no significa cero. Guardar establece el valor introducido para {branch.name}.</p>
-    <fieldset disabled={write.locked}><legend>Nuevo mínimo en unidades base</legend>
+  return <form id={form} className="task-form" aria-label="Configurar stock mínimo" onSubmit={event => { event.preventDefault(); if (minimum && !write.locked) void write.minimum(productId, minimum).then(saved => { if (saved) { setText(''); onSaved?.() } }) }}>
+    <ReadOnlyFields columns={2} entries={[[ 'Producto', <ProductLabel id={productId} /> ], [ 'Sucursal', branch.name ]]} />
+    <p className="form-support">Ingresa el nuevo valor. El mínimo vigente no aparece en esta consulta.</p>
+    <fieldset className="task-fieldset" disabled={write.locked}>
       <QuantityField allowZero label="Mínimo de stock base" value={text} maxLength={60} onChange={event => { setText(event.target.value) }} />
-        <FormFooter><Button type="submit" disabled={!minimum} pending={write.busy}>Guardar mínimo</Button></FormFooter>
     </fieldset>
+    <FormFooter docked><Button form={form} type="submit" disabled={!minimum || write.locked} pending={write.busy}>Guardar mínimo</Button></FormFooter>
   </form>
 }

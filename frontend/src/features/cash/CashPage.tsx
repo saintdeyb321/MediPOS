@@ -52,6 +52,7 @@ export function CashManagement({ cash, embedded = false, blocked = false }: { ca
     setAmount(''); setManaging(false); setViewingHistory(readOnly); setClosing(true); void close.consult(id)
   }
   const valid = decimalInput(amount, maximumMoney, 4, true)
+  const showingCloseResult = close.status?.status === 'closed'
   const canClose = !viewingHistory && !close.denied && close.status?.status === 'open' && (w.access.role === 'owner' || close.status.membershipId === w.access.membershipId)
   const closeAction = <Button variant="secondary" disabled={!cash.session || close.busy || close.pending || blocked}
     onClick={() => { if (cash.session) pick(cash.session.cashSessionId) }}>Preparar cierre de mi caja</Button>
@@ -67,18 +68,18 @@ export function CashManagement({ cash, embedded = false, blocked = false }: { ca
       {close.id && <Button data-recovery-focus variant="quiet" disabled={close.busy} onClick={() => { setClosing(true); void close.consult() }}>Consultar cierre guardado</Button>}
       {close.busy && <p role="status">Consultando caja…</p>}
     </div></Panel>}
-      <Modal open={closing} title={viewingHistory ? 'Consultar arqueo' : 'Cerrar y cuadrar caja'} onClose={() => { setClosing(false); setAmount('') }} onRecoveryClose={() => setClosing(false)} busy={close.busy} recovery={close.pending}>
+      <Modal open={closing} icon={Banknote} dockedActions={!viewingHistory && !showingCloseResult} cancelLabel={viewingHistory || showingCloseResult ? 'Cerrar' : 'Cancelar'} title={viewingHistory ? 'Consultar arqueo' : showingCloseResult ? 'Resultado del arqueo' : 'Cerrar y cuadrar caja'} onClose={() => { setClosing(false); setAmount('') }} onRecoveryClose={() => setClosing(false)} busy={close.busy} recovery={close.pending}>
         <div className="pos-section-body">
         {close.error != null && <ApiErrorState error={close.error} title="Revisa el resultado del cierre" />}
         {close.pending && <><Notice tone="warning">Cierre pendiente de verificar. No se enviará otra solicitud.</Notice><Button disabled={close.busy} onClick={() => void close.consult()}>Consultar esta misma caja</Button></>}
       {canClose && !close.pending && <form aria-label="Cierre de caja" onSubmit={event => event.preventDefault()}>
-        <p className="data-caption">Cuenta el efectivo físico. El servidor informa el efectivo esperado y la diferencia al cerrar. Yape, Plin y tarjetas se registran aparte.</p>
+        <p className="data-caption">Cuenta solo el efectivo físico. El arqueo mostrará el importe esperado y la diferencia.</p>
         <MoneyField allowZero label="Efectivo físico contado (S/)" value={amount} maxLength={32} required disabled={close.busy || blocked} onChange={event => setAmount(event.target.value)} />
-        <FormFooter><Button pending={close.busy} disabled={!valid || blocked} onClick={() => {
+        <FormFooter docked><Button pending={close.busy} disabled={!valid || blocked} onClick={() => {
           if (canClose && close.status && valid && !blocked) void close.close(close.status.cashSessionId, amount)
         }}>Confirmar cierre de caja</Button></FormFooter>
       </form>}
-      {close.status?.status === 'closed' && <p role="status">Caja cerrada en el servidor. Consultar su arqueo no repite el cierre.</p>}
+      {showingCloseResult && !close.receipt && <p role="status">Caja cerrada en el servidor. Consulta su arqueo.</p>}
       {close.status?.status === 'open' && <CashAge key={close.status.cashSessionId} openedAt={close.status.openedAt} />}
       {close.receipt && <section aria-label="Arqueo registrado">
         <h3>Arqueo registrado · {close.receipt.employeeBranch.displayName}</h3>

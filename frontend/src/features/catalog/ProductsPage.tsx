@@ -26,7 +26,7 @@ import { catalogApi } from './api'
 import { useCategories } from './useCategories'
 import type { CatalogProductFilters, GlobalProduct, ProductDetail } from './api'
 import { useCatalogWrite } from './useCatalogWrite'
-import { CreateProductForm } from './CreateProductForm'
+import { AdoptProductForm, CreateProductForm } from './CreateProductForm'
 import { MedicineView } from './ProductFields'
 import { EditPrices, EditStatus, ProductDetailPanel, UnitEditor } from './ProductDetailPanel'
 import type { ProductTask } from './ProductDetailPanel'
@@ -142,9 +142,11 @@ function CatalogWorkspace() {
     {recoverySurface === 'page' && recovery}
     {write.pending && recoverySurface === 'page' && <Button data-recovery-focus variant="secondary" disabled={write.busy} onClick={() => { if (task) setTaskOpen(true); else setCreateOpen(true) }}>Revisar solicitud pendiente sin reenviar</Button>}
     {categories.isError && <ApiErrorState error={categories.error} title="No pudimos consultar las categorías" retry={() => void categories.refetch()} />}
-    <Modal open={createOpen} wide title={global ? 'Añadir referencia a mi botica' : 'Nuevo producto'} description="Registra sus datos, revisa los precios y configura las presentaciones después de guardar." onClose={closeCreate} onRecoveryClose={() => setCreateOpen(false)} busy={write.busy} recovery={write.pending}>
+    <Modal open={createOpen} size="lg" icon={global?.medicine ? Pill : Package} dockedActions title={global ? 'Añadir producto a mi botica' : 'Nuevo producto'} onClose={closeCreate} onRecoveryClose={() => setCreateOpen(false)} busy={write.busy} recovery={write.pending}>
       <div className="catalog-body">{write.error != null && <ApiErrorState error={write.error} />}{recoverySurface === 'create' && recovery}
-        {categories.isPending ? <p>Consultando categorías…</p> : categories.data && !categories.isError && <CreateProductForm key={`${global?.id ?? 'local'}/${formEpoch}`} categories={categories.data} global={global} write={write} />}
+        {categories.isPending ? <p>Consultando categorías…</p> : categories.data && !categories.isError && (global
+          ? <AdoptProductForm key={`${global.id}/${formEpoch}`} product={global} category={categories.data.find(row => row.id === global.categoryId)?.name} write={write} />
+          : <CreateProductForm key={formEpoch} categories={categories.data} write={write} />)}
         {categories.isError && <ApiErrorState error={categories.error} retry={() => void categories.refetch()} />}
         {write.notice && selected && <Button disabled={write.locked} onClick={() => { closeCreate(); edit('units') }}>Configurar presentaciones del producto guardado</Button>}
       </div>
@@ -214,7 +216,7 @@ function CatalogWorkspace() {
       {detail.isError && <ApiErrorState error={detail.error} title="No pudimos consultar este producto" retry={() => void detail.refetch()} />}
       {detail.data && !detail.isError && <ProductDetailPanel key={detail.data.product.id} detail={detail.data} category={categoryName(detail.data.product.categoryId)} write={write} onEdit={edit} />}
     </Drawer>
-    <Modal open={taskOpen && task !== null} wide={task === 'units'} title={task === 'metadata' ? 'Corregir datos locales' : task === 'prices' ? 'Editar precios' : task === 'units' ? 'Configurar presentaciones' : 'Cambiar estado del producto'} onClose={() => { setTaskOpen(false); setTask(null) }} onRecoveryClose={() => setTaskOpen(false)} busy={write.busy} recovery={write.pending}>
+    <Modal open={taskOpen && task !== null} dockedActions size={task === 'status' ? 'sm' : task === 'prices' ? 'md' : 'lg'} title={task === 'metadata' ? 'Corregir datos locales' : task === 'prices' ? 'Editar precios' : task === 'units' ? 'Configurar presentaciones' : 'Cambiar estado del producto'} onClose={() => { setTaskOpen(false); setTask(null) }} onRecoveryClose={() => setTaskOpen(false)} busy={write.busy} recovery={write.pending}>
       <div className="catalog-body">
         {write.error != null && <ApiErrorState error={write.error} />}{recoverySurface === 'task' && recovery}{write.notice && <p role="status">{write.notice}</p>}
         {taskDetail && <>

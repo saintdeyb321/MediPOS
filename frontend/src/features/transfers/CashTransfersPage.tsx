@@ -17,6 +17,8 @@ import { EmptyState } from '../../shared/ui/States'
 import { DataSection } from '../../shared/ui/DataSection'
 import { FilterBar } from '../../shared/ui/PageToolbar'
 import { EditorLayout } from '../../shared/ui/EditorLayout'
+import { FormFooter, FormGrid } from '../../shared/ui/FormLayout'
+import { SelectField } from '../../shared/ui/TextField'
 import { useNavigationProtection } from '../../shared/ui/NavigationProtection'
 import { equalId } from './api'
 import { cashSettled, cashTransfersApi } from './cashApi'
@@ -98,13 +100,16 @@ function CashTransfersWorkspace() {
       {t.status === 'received' ? <p>Recepción UTC: {t.receivedAt} · {t.receivedByActorId && equalId(t.receivedByActorId, w.session.userId) ? 'Tu usuario' : 'Otro operador registrado'}. Estado terminal; no se reenvía.</p> : <fieldset disabled={tracked.locked || !canReceive}><legend>Recepción completa en la caja elegida</legend><p>Recibe físicamente S/ {decimalLabel(t.amount)} de {label(t.sourceBranchId)} en {cashLabel ?? 'la caja destino que selecciones'} de {w.branch.name}. La recepción es por el importe completo.</p><Button onClick={() => { if (api && cash.session && canReceive) void tracked.run('receive', signal => api.receive(w, t.id, cash.session!.cashSessionId, signal)) }}>Confirmar recepción de sencillo</Button>
         {!canReceive && <p>Selecciona una caja abierta autorizada en la sucursal destino. Si estás en otra sede, cambia de sucursal y recupera esta transferencia; no se presume autorización remota.</p>}</fieldset>}
     </div></Panel>}
-    <Panel hidden={!dispatchOpen || Boolean(t)}><div className="operation-body"><h2>Despachar sencillo desde {w.branch.name}</h2><fieldset disabled={tracked.locked || !api || !complete}><legend>Destino e importe</legend><label htmlFor="new-cash-transfer-destination">Sucursal destino de sencillo</label><select id="new-cash-transfer-destination" value={destination} onChange={event => { setDestination(event.target.value) }}><option value="">Seleccionar otra sucursal consultable</option>{complete && branches.data.filter(row => !equalId(row.id, w.branchId)).map(row => <option key={row.id} value={row.id}>{row.name}</option>)}</select>
+    <Panel hidden={!dispatchOpen || Boolean(t)}><div className="operation-body"><h2>Despachar sencillo desde {w.branch.name}</h2><fieldset className="task-fieldset" disabled={tracked.locked || !api || !complete}><legend className="sr-only">Destino e importe</legend><FormGrid><SelectField id="new-cash-transfer-destination" label="Sucursal destino de sencillo" value={destination} onChange={event => { setDestination(event.target.value) }}><option value="">Seleccionar otra sucursal consultable</option>{complete && branches.data.filter(row => !equalId(row.id, w.branchId)).map(row => <option key={row.id} value={row.id}>{row.name}</option>)}</SelectField>
       <MoneyField label="Importe de sencillo PEN" value={amountText} maxLength={60} onChange={event => { setAmountText(event.target.value) }} hint="El saldo se verifica al confirmar el envío." />
-      {canDispatch && amount && <p>Entrega S/ {decimalLabel(amount)} de {cashLabel ?? 'la caja seleccionada'} de {w.branch.name} a {label(destination)}. El efectivo quedará en tránsito hasta su recepción.</p>}<Button disabled={!canDispatch} onClick={() => { if (api && amount && cash.session && canDispatch) void tracked.run('create', (signal, requestId) => api.dispatch(w, cash.session!.cashSessionId, destination, amount, requestId, signal)) }}>Confirmar despacho de sencillo</Button>
+      </FormGrid>
+      {canDispatch && amount && <p>Entrega S/ {decimalLabel(amount)} de {cashLabel ?? 'la caja seleccionada'} de {w.branch.name} a {label(destination)}. El efectivo quedará en tránsito hasta su recepción.</p>}
       {!canDispatch && !tracked.locked && <p>Selecciona una caja abierta de esta sede, otra sucursal como destino e ingresa un importe positivo con hasta cuatro decimales.</p>}</fieldset>
-      {!tracked.pending && <Button variant="quiet" disabled={tracked.busy} onClick={() => {
+      <FormFooter>{!tracked.pending && <Button variant="secondary" disabled={tracked.busy} onClick={() => {
         setDispatchOpen(false); setAmountText(''); setDestination(''); cash.setId(''); setDirectory(true)
       }}>Cancelar despacho</Button>}
+      <Button disabled={!canDispatch} onClick={() => { if (api && amount && cash.session && canDispatch) void tracked.run('create', (signal, requestId) => api.dispatch(w, cash.session!.cashSessionId, destination, amount, requestId, signal)) }}>Confirmar despacho de sencillo</Button>
+      </FormFooter>
     </div></Panel>
     {t && <Button variant="secondary" disabled={tracked.locked} onClick={() => { tracked.startNew(); setDispatchOpen(true); setAmountText(''); setDestination(''); cash.setId('') }}>Preparar otro despacho de sencillo</Button>}
       </EditorLayout>

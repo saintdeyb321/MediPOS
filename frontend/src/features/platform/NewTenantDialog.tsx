@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react'
 import { SelectField, TextField } from '../../shared/ui/TextField'
 import { EmailField } from '../../shared/ui/IdentityFields'
 import { isEmail } from '../../shared/ui/identityInput'
-import { InlineHelp } from '../../shared/ui/FormLayout'
+import { FormGrid, InlineHelp } from '../../shared/ui/FormLayout'
 import { licensePlanMonths } from './api'
 import type { PlanMonths, TenantCreationInput } from './api'
 
@@ -26,8 +26,8 @@ export function NewTenantForm({ id, locked, create }: { id: string; locked: bool
     void create({ tradingName: name.trim(), ownerEmail: email.trim(), maxBranches: branches, termMonths })
   }
   return <form id={id} ref={form} noValidate className="operation-body" onSubmit={event => { event.preventDefault(); save() }}>
-    <fieldset disabled={locked}>
-      <div className="form-section-fields">
+    <fieldset className="task-fieldset" disabled={locked}>
+      <FormGrid>
         <TextField label="Nombre comercial" required value={name} maxLength={256} error={attempt && !validName ? 'Escribe el nombre de la botica.' : undefined} onChange={e => setName(e.target.value)} />
         <EmailField label="Gmail del propietario" required value={email} maxLength={320} autoComplete="off" error={attempt && !email.trim() ? 'Escribe el correo del propietario.' : undefined} onChange={e => setEmail(e.target.value)} />
         <SelectField label="Máximo de sucursales" value={branches} onChange={e => setBranches(Number(e.target.value))}>
@@ -40,7 +40,7 @@ export function NewTenantForm({ id, locked, create }: { id: string; locked: bool
           <option value={0}>Prueba gratuita · 7 días</option>
           {licensePlanMonths.map(months => <option key={months} value={months}>{months} {months === 1 ? 'mes' : 'meses'}</option>)}
         </SelectField>
-      </div>
+      </FormGrid>
     </fieldset>
     <InlineHelp title="¿Cómo recibe acceso el propietario?">Podrá reclamar la botica al ingresar en MediPOS con el correo de Google indicado.</InlineHelp>
   </form>

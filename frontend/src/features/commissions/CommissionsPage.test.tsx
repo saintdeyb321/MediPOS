@@ -9,7 +9,7 @@ async function saveRule() {
   const area = within(screen.getByRole('region', { name: 'Nueva regla de comisión' })); fireEvent.change(area.getByRole('searchbox', { name: /Buscar producto/ }), { target: { value: 'sintético' } })
   fireEvent.click(await area.findByRole('button', { name: 'Consultar ' + detail.product.name })); fireEvent.click(await area.findByRole('button', { name: 'Usar producto consultado' }))
   fireEvent.change(area.getByRole('textbox', { name: 'Comisión fija PEN por unidad base' }), { target: { value: '1.0001' } }); fireEvent.click(area.getAllByText('Entrada UTC avanzada y precisión exacta')[0]!); fireEvent.change(area.getByRole('textbox', { name: 'Vigente desde: instante UTC exacto' }), { target: { value: rule.validFrom } })
-  const button = area.getByRole('button', { name: 'Confirmar nueva regla de comisión' }); fireEvent.click(button); fireEvent.click(button)
+  const button = screen.getByRole('button', { name: 'Confirmar nueva regla de comisión' }); fireEvent.click(button); fireEvent.click(button)
 }
 it('does not create settings on read, then enables once after explicit review and reconsults', async () => {
   const fake = commissionServer(); mountTransfers(fake, <CommissionsPage />); await screen.findByText(/Sin configurar · Comisiones deshabilitadas/); expect(fake.writes()).toHaveLength(0)
