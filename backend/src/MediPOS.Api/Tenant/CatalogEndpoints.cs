@@ -21,6 +21,10 @@ public static partial class TenantEndpoints
         tenants.MapGet("/branches/{branchId}/operational-categories", async (HttpContext c, OperationalCatalogQueries queries) =>
             TenantHttp.Response(await queries.CategoriesAsync(TenantHttp.Tenant(c), TenantHttp.Branch(c), TenantHttp.Offset(c), TenantHttp.Limit(c), c.RequestAborted)))
             .WithName("tenant.operational_categories.list").WithQuery<TenantOpenApi.Page>();
+        tenants.MapGet("/branches/{branchId}/pos-products", async (HttpContext c, OperationalCatalogQueries queries) =>
+            TenantHttp.Response(await queries.ReadPosAsync(TenantHttp.Tenant(c), TenantHttp.Branch(c), TenantHttp.OptionalId(c, "categoryId"),
+                TenantHttp.OptionalId(c, "productId"), TenantHttp.Offset(c), TenantHttp.Limit(c), c.RequestAborted)))
+            .Produces<IReadOnlyList<PosProductMatch>>().WithName("tenant.pos_products.list").WithQuery<PosCatalogFilter>();
         tenants.MapPut("/products/{productId}/local-data", async (HttpContext c, UpdateLocalProductHandler handler) =>
         {
             var input = await TenantHttp.Read<LocalDataRequest>(c);
@@ -101,6 +105,7 @@ public static partial class TenantEndpoints
 
     public sealed record GlobalCatalogFilter(string? Q, int Offset = 0, int Limit = 50);
     public sealed record OperationalCatalogFilter(string? Q, Guid? CategoryId, int Offset = 0, int Limit = 50);
+    public sealed record PosCatalogFilter(Guid? CategoryId, Guid? ProductId, int Offset = 0, int Limit = 50);
     public sealed record LocalDataRequest([property: JsonRequired] string ExpectedRevision, [property: JsonRequired] string Name,
         [property: JsonRequired] Guid CategoryId, [property: JsonRequired] string BrandOrLaboratory, string? Barcode = null, MedicineInput? Medicine = null);
     public sealed record LocalProductRequest([property: JsonRequired] string InternalCode, [property: JsonRequired] ProductType ProductType,

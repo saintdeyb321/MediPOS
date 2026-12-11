@@ -67,12 +67,12 @@ public sealed partial class CashPilotTests
 
         await GoToAsync(page, workspace + "/ventas");
         await page.GetByRole(AriaRole.Searchbox).FillAsync("POS-B02");
-        await Expect(Button(page, "Elegir presentación")).ToBeVisibleAsync();
-        await Button(page, "Elegir presentación").PressAsync("Enter");
+        await Expect(Button(page, "Agregar " + PosProduct)).ToBeVisibleAsync();
+        await Button(page, "Agregar " + PosProduct).PressAsync("Enter");
         var chooser = page.GetByRole(AriaRole.Dialog, new() { Name = "Agregar al ticket" });
         await chooser.GetByRole(AriaRole.Combobox, new() { NameRegex = new("Presentación de") }).SelectOptionAsync(pack.ToString("D"));
         await chooser.GetByRole(AriaRole.Textbox, new() { NameRegex = new("Cantidad a agregar") }).FillAsync("1");
-        await chooser.GetByRole(AriaRole.Button, new() { Name = "Seleccionar " + PosProduct, Exact = true }).TapAsync();
+        await chooser.GetByRole(AriaRole.Button, new() { Name = "Agregar al ticket: " + PosProduct, Exact = true }).TapAsync();
         var created = await page.RunAndWaitForResponseAsync(() => Button(page, "Cobrar").TapAsync(),
             response => response.Request.Method == "POST" && new Uri(response.Url).AbsolutePath == api + "/sales");
         Assert.Equal(201, created.Status);

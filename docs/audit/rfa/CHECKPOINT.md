@@ -1,4 +1,13 @@
-## Ejecución activa · Composición visual Blue Studio
+## Refinamiento visual Blue Studio
+
+- Base auditada `683e542658322f87910e2a10e8cbf3c8f4f6e958`, árbol limpio al iniciar. El corte anterior dejó `index-DEKMYeYV.js` en DEV.
+- Los diálogos reúnen secciones blancas sobre fondo azul grisáceo y un pie centrado, con la acción principal antes de Cancelar. Escritorio usa una sola campana flotante. Los anchos compactos conservan menú, botica y sucursal.
+- POS usa tarjetas compartidas con stock vendible por sucursal y selector con revalidación. Se comprobó lectura agrupada, cálculo exacto, retorno de foco y venta en PostgreSQL aislado.
+- L1 PASS. Compilaciones .NET, TypeScript y Vite, ESLint y 119 casos Vitest focales. Playwright PASS en adopción, recorrido por cuatro roles y editores secundarios. El bundle final pasó la selección fraccionaria del POS.
+- DEV 7243 con API PID 6564, readiness 200 y bundle `index-DMUuejpF.js` bajo `/sw.js` con caché `medipos-shell-0e2eae1a0effacaeeaad`. Los 38 archivos cotejados coinciden. PostgreSQL TLS VerifyFull 5434 conserva las 50 migraciones, RLS y los conteos comerciales.
+- F02 real y F04–F05 permanecen suspendidos. [Validación y capturas](VALIDATION.md#refinamiento-visual-blue-studio). Producción NO-GO.
+
+## Composición visual Blue Studio
 
 - Base auditada `ed2976d7f62c3180b03836cd991184ded020fdd3`, árbol limpio. El paquete anterior usa `index-CNAeKa_U.js`.
 - La composición comparte cabecera, pie fijo, rejillas y fichas. Adopción simple y alta local en una vista. La verificación de fuente permanece en el alta clínica.

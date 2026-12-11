@@ -89,10 +89,12 @@ export function Modal({ open, title, description, children, footer, dockedAction
     </div>
     {(footer || dockedActions || cancelLabel || busy || recovery) && <footer className="task-dialog-footer">
       {(busy || recovery) && <p className="task-dialog-lock" role="status">{busy ? 'Petición en curso. Espera a que termine antes de salir.' : onRecoveryClose ? 'Resultado pendiente de conciliación. Volver a la página conserva la operación y no permite repetirla.' : 'Resultado pendiente de conciliación. Consulta la operación original antes de continuar.'}</p>}
-      {recovery && onRecoveryClose && <Button variant="secondary" disabled={busy} onClick={requestClose}>Volver a la página</Button>}
-      {cancelLabel && !recovery && <Button variant="secondary" disabled={blocked} onClick={requestClose}>{cancelLabel}</Button>}
-      {footer}
-      {dockedActions && <div className="task-dialog-actions" ref={setActions} />}
+      <div className="form-actions">
+        {footer}
+        {dockedActions && <div className="task-dialog-actions" ref={setActions} />}
+        {recovery && onRecoveryClose && <Button variant="secondary" disabled={busy} onClick={requestClose}>Volver a la página</Button>}
+        {cancelLabel && !recovery && <Button variant="secondary" disabled={blocked} onClick={requestClose}>{cancelLabel}</Button>}
+      </div>
     </footer>}
   </Dialog>
 }

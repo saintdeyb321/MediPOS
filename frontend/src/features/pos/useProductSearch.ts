@@ -6,7 +6,7 @@ import { scopedKey } from '../../shared/api/contracts'
 
 export function useProductSearch(input: string) {
   const { http } = useRuntime()
-  const { tenantId, branchId } = useWorkspace()
+  const w = useWorkspace()
   const text = input.trim()
   const [debounced, setDebounced] = useState('')
   useEffect(() => {
@@ -16,10 +16,10 @@ export function useProductSearch(input: string) {
   const ready = Boolean(http) && text.length > 0 && text === debounced
   const query = useQuery({
     // Change the observer immediately while typing, aborting its previous request.
-    queryKey: scopedKey({ tenantId, branchId }, 'product-search', text),
+    queryKey: scopedKey(w, 'product-search', w.session.userId, w.access.membershipId, 'search', text),
     queryFn: ({ signal }) => {
       if (!http) throw new Error('Real HTTP client required')
-      return catalogApi(http).search({ tenantId, branchId }, text, 20, signal)
+      return catalogApi(http).search(w, text, 20, signal)
     },
     enabled: ready,
     staleTime: 0,

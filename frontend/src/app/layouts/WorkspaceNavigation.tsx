@@ -13,7 +13,12 @@ export function WorkspaceNavigation({ workspace: w, activeSection = '', collapse
     <>
       <div className="sidebar-brand"><Link to={w.base} aria-label="MediPOS, inicio" onClick={onNavigate}><Brand /></Link></div>
       <div className="sidebar-tenant"><Store size={20} aria-hidden="true" /><div><strong>{w.tenantName}</strong></div></div>
-      <Link className="sidebar-branch" to={`/boticas/${w.tenantId}/sucursales?elegir=1`} aria-label="Cambiar sucursal" onClick={onNavigate}><MapPin size={18} aria-hidden="true" /><span><small>Sede actual</small><strong>{w.branch.name}</strong></span><ChevronDown size={16} aria-hidden="true" /></Link>
+      <Link className="sidebar-branch" to={`/boticas/${w.tenantId}/sucursales?elegir=1`} aria-label="Cambiar sucursal"
+        title={collapsed ? `${w.tenantName} · ${w.branch.name}` : undefined} aria-description={collapsed ? `${w.tenantName}, ${w.branch.name}` : undefined} onClick={onNavigate}>
+        <MapPin size={18} aria-hidden="true" /><span><small>Sede actual</small><strong>{w.branch.name}</strong></span>
+        {collapsed && <small className="rail-location" aria-hidden="true">{w.branch.name}</small>}
+        <ChevronDown size={16} aria-hidden="true" />
+      </Link>
       <nav aria-label="Navegación principal" className="sidebar-links">
         {(['operation', 'management', 'more'] as const).map(section => {
           const items = links.filter(item => section === 'more' ? item.id === 'sincronizacion' : item.section === section && item.id !== 'sincronizacion')

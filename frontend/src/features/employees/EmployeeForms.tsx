@@ -2,7 +2,8 @@ import { useId, useLayoutEffect, useRef, useState } from 'react'
 import type { Branch } from '../access'
 import { Button } from '../../shared/ui/Button'
 import { SelectField, TextField } from '../../shared/ui/TextField'
-import { FormFooter, FormGrid } from '../../shared/ui/FormLayout'
+import { FormFooter, FormSection, ReadOnlyFields } from '../../shared/ui/FormLayout'
+import { Notice } from '../../shared/ui/Notice'
 import type { Employee, WorkerProfile } from './api'
 import { canDeactivate, sameId } from './api'
 import { groupWindows, readSchedule } from './schedule'
@@ -19,13 +20,13 @@ export function EmployeeProfileForm({ employee, write, reactivate, onSaved }: { 
   const changed = reactivate || profile.givenNames !== employee.givenNames || profile.familyNames !== employee.familyNames || role !== employee.role
   const canSave = changed && profile.givenNames && profile.familyNames && !write.locked
   return <form id={form} className="task-form" onSubmit={event => { event.preventDefault(); if (canSave) void write.profile(employee, profile).then(saved => { if (saved) onSaved() }) }}>
-    <fieldset className="task-fieldset" disabled={write.locked}><FormGrid>
+    <fieldset className="task-fieldset" disabled={write.locked}><FormSection title="Datos del integrante" columns={2}>
       <TextField label="Nombres" required maxLength={100} value={givenNames} onChange={event => setGivenNames(event.target.value)} />
       <TextField label="Apellidos" required maxLength={100} value={familyNames} onChange={event => setFamilyNames(event.target.value)} />
       <SelectField label="Rol" value={role} onChange={event => setRole(event.target.value === 'pharmacist' ? 'pharmacist' : 'cashier')}>
         <option value="cashier">Cajero</option><option value="pharmacist">Químico Farmacéutico</option>
       </SelectField>
-    </FormGrid></fieldset>
+    </FormSection></fieldset>
     {reactivate && <p>Se restablecerá el acceso con las sucursales y horarios guardados.</p>}
     <FormFooter docked><Button form={form} type="submit" disabled={!canSave} pending={write.busy}>{reactivate ? 'Confirmar reactivación' : 'Guardar perfil'}</Button></FormFooter>
   </form>
@@ -39,10 +40,10 @@ export function EmployeeBranchesForm({ employee, branches, complete, write, onSa
   const disabled = write.locked || !employee.isActive || !complete || unresolved
   return <form id={form} className="task-form" aria-label="Asignar sucursales" onSubmit={event => { event.preventDefault(); if (!disabled && changed) void write.branches(employee, ids, branches.map(row => row.id)).then(saved => { if (saved) onSaved?.() }) }}>
     {(!complete || unresolved) && <p role="alert">No se pudo cargar la lista completa de sucursales. Reintenta antes de guardar.</p>}
-    <fieldset className="task-fieldset" disabled={disabled}><legend className="sr-only">Sucursales de esta botica</legend><FormGrid>
+    <fieldset className="task-fieldset" disabled={disabled}><FormSection title="Sucursales de esta botica" columns={2}>
       {!branches.length && <p>No hay sucursales consultables.</p>}
       {branches.map(branch => <label className="form-choice" key={branch.id}><input type="checkbox" checked={ids.some(id => sameId(id, branch.id))} onChange={event => { setIds(current => event.target.checked ? [...current, branch.id] : current.filter(id => !sameId(id, branch.id))) }} /> {branch.name}</label>)}
-    </FormGrid></fieldset>
+    </FormSection></fieldset>
       <p>{employee.displayName} · {ids.length} {ids.length === 1 ? 'sucursal seleccionada' : 'sucursales seleccionadas'}.{!ids.length && employee.role !== 'owner' ? ' Sin asignación, el trabajador perderá el acceso a estas sucursales.' : ''}</p>
       <FormFooter docked><Button form={form} type="submit" disabled={disabled || !changed} pending={write.busy}>Guardar sucursales</Button></FormFooter>
   </form>
@@ -74,8 +75,11 @@ export function EmployeeScheduleForm({ employee, write, onSaved }: { employee: E
 export function EmployeeDeactivation({ employee, write, onSaved }: { employee: Employee; write: EmployeeWrite; onSaved?: () => void }) {
   const form = useId()
   if (!employee.isActive) return <p>Esta membresía está inactiva y conserva su historial.</p>
-  return <form id={form} aria-label="Desactivar empleado" onSubmit={event => { event.preventDefault(); if (!write.locked && canDeactivate(employee)) void write.deactivate(employee).then(saved => { if (saved) onSaved?.() }) }}>
-    <p>Empleado: {employee.displayName}. El empleado perderá el acceso operativo. Su historial quedará disponible.</p>
+  return <form id={form} className="task-form" aria-label="Desactivar empleado" onSubmit={event => { event.preventDefault(); if (!write.locked && canDeactivate(employee)) void write.deactivate(employee).then(saved => { if (saved) onSaved?.() }) }}>
+    <FormSection title="Acceso operativo">
+      <ReadOnlyFields columns={1} entries={[[ 'Empleado', employee.displayName ]]} />
+      <Notice tone="warning">El empleado perderá el acceso operativo. Su historial quedará disponible.</Notice>
+    </FormSection>
     <FormFooter docked><Button form={form} type="submit" variant="danger" disabled={write.locked || !canDeactivate(employee)} pending={write.busy}>Desactivar empleado una vez</Button></FormFooter>
   </form>
 }

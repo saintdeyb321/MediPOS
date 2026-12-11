@@ -36,9 +36,9 @@ export function MinimumForm({ productId, write, onSaved }: { productId: string; 
   return <form id={form} className="task-form" aria-label="Configurar stock mínimo" onSubmit={event => { event.preventDefault(); if (minimum && !write.locked) void write.minimum(productId, minimum).then(saved => { if (saved) { setText(''); onSaved?.() } }) }}>
     <ReadOnlyFields columns={2} entries={[[ 'Producto', <ProductLabel id={productId} /> ], [ 'Sucursal', branch.name ]]} />
     <p className="form-support">Ingresa el nuevo valor. El mínimo vigente no aparece en esta consulta.</p>
-    <fieldset className="task-fieldset" disabled={write.locked}>
+    <fieldset className="task-fieldset" disabled={write.locked}><FormSection title="Límite de reposición">
       <QuantityField allowZero label="Mínimo de stock base" value={text} maxLength={60} onChange={event => { setText(event.target.value) }} />
-    </fieldset>
+    </FormSection></fieldset>
     <FormFooter docked><Button form={form} type="submit" disabled={!minimum || write.locked} pending={write.busy}>Guardar mínimo</Button></FormFooter>
   </form>
 }

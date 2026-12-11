@@ -13,6 +13,7 @@ it('separates structured local matches from other-branch stock and offers no rem
   const equivalent = { ...direct, businessProductId: id(81), name: 'Otro producto estructurado', quantityAvailableBase: n('3') }
   fake.fetcher.mockImplementation(async (path, init) => {
     if (String(path).includes('/operational-')) return json([])
+    if (String(path).includes('/pos-products?')) return json(String(path).includes('productId=') ? [equivalent] : [direct, equivalent])
     if (String(path).includes('/products/search?')) return json({ directMatches: [direct], equivalentInBranch: [{ product: equivalent, forDirectProducts: [id(10)], description: 'Coincidencia de composición y forma documentada' }], otherBranchAvailability: [{ branchId: id(90), branchName: 'Otra sede unitaria', businessProductId: id(10), quantityAvailableBase: n('10') }] })
     return normal(path, init)
   })
@@ -20,20 +21,25 @@ it('separates structured local matches from other-branch stock and offers no rem
   fireEvent.change(screen.getByRole('searchbox', { name: 'Buscar producto' }), { target: { value: 'paracetamol' } })
   const remote = await screen.findByRole('region', { name: 'Disponibilidad en otras sucursales' })
   expect(within(remote).queryByRole('button')).not.toBeInTheDocument(); expect(remote).toHaveTextContent('Otra sede unitaria')
-  fireEvent.click(screen.getByRole('button', { name: 'Elegir presentación de Otro producto estructurado' }))
-  fireEvent.click(screen.getByRole('button', { name: 'Seleccionar Otro producto estructurado' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Agregar Otro producto estructurado' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Agregar al ticket: Otro producto estructurado' }))
   expect(select).toHaveBeenCalledTimes(1); expect(select.mock.calls[0]?.[0].product.businessProductId).toBe(id(81))
   expect(fake.writes()).toHaveLength(0)
 })
 it('selects wholesale explicitly and preserves its exact configured base price in the cart', async () => {
   const fake = operationServer(); const normal = fake.fetcher.getMockImplementation()!
   const product = { ...detail.product, businessProductId: id(10), quantityAvailableBase: n('20'), units: detail.units, wholesalePrice: n('0.1234') }
-  fake.fetcher.mockImplementation(async (path, init) => String(path).includes('/operational-') ? json([]) : String(path).includes('/products/search?') ? json({ directMatches: [product], equivalentInBranch: [], otherBranchAvailability: [] }) : normal(path, init))
+  fake.fetcher.mockImplementation(async (path, init) => {
+    if (String(path).includes('/operational-')) return json([])
+    if (String(path).includes('/pos-products?')) return json([product])
+    if (String(path).includes('/products/search?')) return json({ directMatches: [product], equivalentInBranch: [], otherBranchAvailability: [] })
+    return normal(path, init)
+  })
   const select = vi.fn(); mountOperation(fake, <ProductSearchPanel onSelect={select} />)
   fireEvent.change(screen.getByRole('searchbox', { name: 'Buscar producto' }), { target: { value: 'unidad' } })
-  fireEvent.click(await screen.findByRole('button', { name: 'Elegir presentación' }))
-  fireEvent.change(screen.getByRole('combobox', { name: 'Tipo de precio' }), { target: { value: 'wholesale' } })
-  fireEvent.click(screen.getByRole('button', { name: 'Seleccionar Producto sintético unitario' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Agregar ' + product.name }))
+  fireEvent.change(await screen.findByRole('combobox', { name: 'Tipo de precio' }), { target: { value: 'wholesale' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Agregar al ticket: ' + product.name }))
   const lines = addSelection([], select.mock.calls[0]![0]); expect(lines[0]?.priceKind).toBe('wholesale'); expect(lines[0]?.basePrice.literal).toBe('0.1234')
   expect(fake.writes()).toHaveLength(0)
 })

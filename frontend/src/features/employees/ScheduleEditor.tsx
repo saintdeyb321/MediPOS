@@ -1,5 +1,6 @@
 import { useId } from 'react'
 import { Button } from '../../shared/ui/Button'
+import { FormSection } from '../../shared/ui/FormLayout'
 import { TimePicker } from '../../shared/ui/TemporalFields'
 import { TextField } from '../../shared/ui/TextField'
 import { dayLabels, days, newShift, readSchedule } from './schedule'
@@ -18,8 +19,7 @@ export function ScheduleEditor({ shifts, onChange, showErrors, maximumWindows, a
     onChange(shifts.map(shift => shift.id === shiftId ? { ...shift, ...values } : shift))
   }
   return (
-      <fieldset className="employee-onboarding-section task-fieldset">
-        <legend className="form-section-heading">Horario de trabajo · Lima</legend>
+      <FormSection title="Horario de trabajo · Lima">
         {!shifts.length && <p>Sin horario, el trabajador no puede operar.</p>}
         <div className="employee-onboarding-shifts">
           {shifts.map((shift, index) => {
@@ -74,6 +74,6 @@ export function ScheduleEditor({ shifts, onChange, showErrors, maximumWindows, a
           const shiftId = Math.max(-1, ...shifts.map(shift => shift.id)) + 1
           onChange([...shifts, newShift(shiftId)])
         }}>{shifts.length ? 'Añadir otro horario' : 'Añadir horario'}</Button>
-      </fieldset>
+      </FormSection>
   )
 }

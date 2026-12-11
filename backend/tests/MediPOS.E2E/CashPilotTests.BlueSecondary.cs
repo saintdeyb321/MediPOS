@@ -1,6 +1,15 @@
+using MediPOS.Application.Modules.Catalog;
+using MediPOS.Application.Modules.Catalog.CreateCategory;
+using MediPOS.Application.Modules.Catalog.CreateLocalBusinessProduct;
+using MediPOS.Application.Modules.Catalog.ReplaceProductUnits;
+using MediPOS.Domain.Modules.Catalog;
 using MediPOS.Domain.Modules.IdentityAccess;
+using MediPOS.IntegrationTests.Modules.IdentityAccess;
+using MediPOS.IntegrationTests.Modules.SalesPos;
 using MediPOS.IntegrationTests.Modules.TenancyLicensing;
+using MediPOS.Tests.Fixtures;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Playwright;
 using static Microsoft.Playwright.Assertions;
 
@@ -12,6 +21,36 @@ public sealed partial class CashPilotTests
     {
         var (owner, destination, _) = await SeedAsync(database);
         var (cashier, product, pack, _) = await SeedPosAsync(database, owner);
+        const string medicineName = "Medicamento de prueba Blue";
+        const string noStockName = "Producto sin existencias Blue";
+        const string noUnitName = "Producto sin presentación Blue";
+        const string lowStockName = "Producto con stock fraccionario Blue";
+        if (includeMaintenance)
+        {
+            await using var seed = IdentityAccessTestSetup.CreateServices(database, TimeProvider.System);
+            await using var scope = seed.CreateAsyncScope();
+            var services = scope.ServiceProvider;
+            var category = await services.GetRequiredService<CreateCategoryHandler>().HandleAsync(new("Productos Blue"), Token);
+            var create = services.GetRequiredService<CreateLocalBusinessProductHandler>();
+            var units = services.GetRequiredService<VersionedProductUnitsFixture>();
+            var medicine = await create.HandleAsync(new(owner.TenantId, "BLUE-M", ProductType.Medicine, medicineName,
+                category.Id, "Laboratorio Blue", null, new MedicineInput([new("Ingrediente sintético", "1 mg")], "Tableta", "Oral", "RS-BLUE"),
+                2m, null, owner.ActorId), Token);
+            var tablet = Assert.Single(await units.HandleAsync(new(owner.TenantId, medicine.Id, [new("Tableta", 1m, true)], owner.ActorId), Token));
+            await SaleCheckoutTestData.ReceiveAsync(services, owner, medicine.Id, tablet.Id,
+                [(7m, DateOnly.FromDateTime(DateTime.UtcNow).AddDays(90))]);
+            await SaleCheckoutTestData.ReceiveAsync(services, destination, medicine.Id, tablet.Id,
+                [(19m, DateOnly.FromDateTime(DateTime.UtcNow).AddDays(90))]);
+            var noStock = await create.HandleAsync(new(owner.TenantId, "BLUE-Z", ProductType.Retail, noStockName,
+                category.Id, "Marca Blue", null, null, 1m, null, owner.ActorId), Token);
+            await units.HandleAsync(new(owner.TenantId, noStock.Id, [new("Unidad", 1m, true)], owner.ActorId), Token);
+            await create.HandleAsync(new(owner.TenantId, "BLUE-N", ProductType.Retail, noUnitName,
+                category.Id, "Marca Blue", null, null, 1m, null, owner.ActorId), Token);
+            var lowStock = await create.HandleAsync(new(owner.TenantId, "BLUE-L", ProductType.Retail, lowStockName,
+                category.Id, "Marca Blue", null, null, 1m, null, owner.ActorId), Token);
+            var baseUnit = Assert.Single(await units.HandleAsync(new(owner.TenantId, lowStock.Id, [new("Unidad", 1m, true)], owner.ActorId), Token));
+            await SaleCheckoutTestData.ReceiveAsync(services, owner, lowStock.Id, baseUnit.Id, [(0.5m, null)]);
+        }
         var admin = User.Create("blue-secondary", "blue-secondary@example.test", "Administración de prueba", DateTimeOffset.UtcNow, true);
         string workerName;
         await using (var seed = database.CreateConstraintContext())
@@ -33,7 +72,15 @@ public sealed partial class CashPilotTests
         {
             var dialog = page.GetByRole(AriaRole.Dialog, new() { Name = title, Exact = true });
             await Expect(dialog).ToBeVisibleAsync();
-            await Expect(dialog.Locator("footer").GetByRole(AriaRole.Button, new() { Name = action, Exact = true })).ToBeInViewportAsync();
+            var footer = dialog.Locator(":scope > footer");
+            var primary = footer.GetByRole(AriaRole.Button, new() { Name = action, Exact = true });
+            await Expect(primary).ToBeInViewportAsync();
+            var cancel = footer.GetByRole(AriaRole.Button, new() { Name = "Cancelar", Exact = true });
+            if (await cancel.CountAsync() > 0)
+            {
+                await Expect(cancel).ToHaveCountAsync(1);
+                Assert.True(await footer.EvaluateAsync<bool>("(el, action) => { const buttons = [...el.querySelectorAll('button')]; const p = buttons.find(b => (b.getAttribute('aria-label') ?? b.textContent.trim()) === action); const c = buttons.find(b => b.textContent.trim() === 'Cancelar'); return p && c && buttons.indexOf(p) < buttons.indexOf(c); }", action));
+            }
             var metrics = await dialog.Locator(".task-dialog-body")
                 .EvaluateAsync<int[]>("el => [el.scrollHeight - el.clientHeight, el.scrollWidth - el.clientWidth]");
             Assert.True(metrics[1] <= 1);
@@ -152,12 +199,91 @@ public sealed partial class CashPilotTests
         await SignInPersonalOwnerAsync(host, database, pointOfSale, cashier.UserId);
         await GoToAsync(pointOfSale, workspace + "/caja");
         var cash = await OpenFromUiAsync(pointOfSale, cashier, "100");
+        var browseRequests = 0;
+        var selectionRequests = 0;
+        var searchRequests = 0;
+        pointOfSale.Request += (_, request) =>
+        {
+            if (request.Url.Contains("/pos-products?", StringComparison.Ordinal))
+            {
+                if (request.Url.Contains("productId=", StringComparison.Ordinal)) Interlocked.Increment(ref selectionRequests);
+                else Interlocked.Increment(ref browseRequests);
+            }
+            if (request.Url.Contains("/products/search?", StringComparison.Ordinal)) Interlocked.Increment(ref searchRequests);
+        };
+        if (includeMaintenance) await pointOfSale.SetViewportSizeAsync(1366, 768);
         await GoToAsync(pointOfSale, workspace + "/ventas");
+        if (includeMaintenance)
+        {
+            var cards = pointOfSale.Locator(".pos-product-card");
+            await Expect(cards).ToHaveCountAsync(5);
+            var medicine = cards.Filter(new() { HasText = medicineName });
+            await Expect(medicine).ToContainTextAsync("INGREDIENTE SINTETICO • 1 MG • Tableta");
+            await Expect(medicine).ToContainTextAsync("Laboratorio Blue");
+            await Expect(medicine).ToContainTextAsync("Stock vendible: 7 base");
+            await Expect(cards.Filter(new() { HasText = noStockName })).ToContainTextAsync("Sin stock");
+            await Expect(cards.Filter(new() { HasText = noUnitName })).ToContainTextAsync("Sin presentación activa");
+            await Expect(cards.Filter(new() { HasText = lowStockName })).ToContainTextAsync("Stock insuficiente para la presentación");
+            Assert.Equal(1, Volatile.Read(ref browseRequests));
+            var bell = pointOfSale.GetByRole(AriaRole.Button, new() { NameRegex = new("^Notificaciones recientes") });
+            await Expect(bell).ToHaveCountAsync(1);
+            Assert.Equal(0, (await pointOfSale.Locator(".workspace-header").BoundingBoxAsync())!.Height);
+            var content = (await pointOfSale.Locator(".pos-heading").BoundingBoxAsync())!;
+            Assert.True((await bell.BoundingBoxAsync())!.X >= content.X + content.Width);
+            await bell.ClickAsync();
+            await Expect(pointOfSale.GetByRole(AriaRole.Link, new() { Name = "Ver notificaciones" })).ToBeFocusedAsync();
+            await pointOfSale.Keyboard.PressAsync("Escape");
+            await Expect(bell).ToBeFocusedAsync();
+            await Button(pointOfSale, "Contraer navegación").ClickAsync();
+            await Expect(pointOfSale.Locator(".rail-location")).ToBeVisibleAsync();
+            await Button(pointOfSale, "Expandir navegación").ClickAsync();
+            await CaptureAsync(pointOfSale, "refine-pos-catalogo-escritorio");
+            var cardAction = Button(pointOfSale, "Agregar " + medicineName);
+            await cardAction.ClickAsync();
+            var selection = await VerifyAsync(pointOfSale, "Agregar al ticket", "Agregar al ticket: " + medicineName);
+            Assert.Equal(1, Volatile.Read(ref selectionRequests));
+            Assert.Equal(0, Volatile.Read(ref searchRequests));
+            Assert.True(await selection.EvaluateAsync<bool>("el => { const body = el.querySelector('.task-dialog-body'); const section = body.querySelector('.form-section'); const heading = section.querySelector('.form-section-heading'); const color = x => getComputedStyle(x).backgroundColor; return color(body) !== color(section) && color(heading) !== color(section); }"));
+            var footer = selection.Locator(":scope > footer");
+            var submit = footer.GetByRole(AriaRole.Button, new() { Name = "Agregar al ticket: " + medicineName, Exact = true });
+            var cancel = footer.GetByRole(AriaRole.Button, new() { Name = "Cancelar", Exact = true });
+            var left = (await submit.BoundingBoxAsync())!;
+            var right = (await cancel.BoundingBoxAsync())!;
+            var frame = (await footer.BoundingBoxAsync())!;
+            Assert.True(left.X + left.Width < right.X && Math.Abs((left.X + right.X + right.Width) / 2 - (frame.X + frame.Width / 2)) <= 2);
+            await selection.GetByRole(AriaRole.Button, new() { Name = "Aumentar cantidad" }).ClickAsync();
+            await Expect(selection.GetByText("S/ 4.00", new() { Exact = true })).ToBeVisibleAsync();
+            await selection.GetByRole(AriaRole.Button, new() { Name = "Reducir cantidad" }).ClickAsync();
+            await Expect(selection.GetByRole(AriaRole.Textbox, new() { NameRegex = new("^Cantidad a agregar") })).ToHaveValueAsync("1");
+            await submit.FocusAsync();
+            await pointOfSale.Keyboard.PressAsync("Tab");
+            await Expect(cancel).ToBeFocusedAsync();
+            await CaptureAsync(pointOfSale, "refine-pos-modal-escritorio");
+            await DismissAsync(pointOfSale, selection);
+            await Expect(cardAction).ToBeFocusedAsync();
+            await Button(pointOfSale, "Agregar " + lowStockName).ClickAsync();
+            var fractional = await VerifyAsync(pointOfSale, "Agregar al ticket", "Agregar al ticket: " + lowStockName);
+            var addFraction = Button(pointOfSale, "Agregar al ticket: " + lowStockName);
+            await Expect(addFraction).ToBeDisabledAsync();
+            await fractional.GetByRole(AriaRole.Textbox, new() { NameRegex = new("^Cantidad a agregar") }).FillAsync("0,5");
+            await Expect(fractional.GetByText("Disponible", new() { Exact = true })).ToBeVisibleAsync();
+            await Expect(fractional.GetByText("S/ 0.50", new() { Exact = true })).ToBeVisibleAsync();
+            await Expect(addFraction).ToBeEnabledAsync();
+            await DismissAsync(pointOfSale, fractional);
+            await pointOfSale.SetViewportSizeAsync(768, 1024);
+            await Expect(Button(pointOfSale, "Abrir navegación")).ToBeVisibleAsync();
+            Assert.True(await pointOfSale.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"));
+            await CaptureAsync(pointOfSale, "refine-pos-catalogo-tablet");
+            await pointOfSale.SetViewportSizeAsync(390, 844);
+            await pointOfSale.GetByRole(AriaRole.Searchbox).FillAsync(medicineName);
+            await Expect(pointOfSale.Locator(".product-results .pos-product-card").Filter(new() { HasText = medicineName })).ToContainTextAsync("Stock vendible: 7 base");
+            await CaptureAsync(pointOfSale, "refine-pos-busqueda-movil");
+        }
         await pointOfSale.GetByRole(AriaRole.Searchbox).FillAsync("POS-B02");
-        await Button(pointOfSale, "Elegir presentación").ClickAsync();
-        var chooser = await VerifyAsync(pointOfSale, "Agregar al ticket", "Seleccionar " + PosProduct, "blue-pos-presentacion-movil");
+        await Button(pointOfSale, "Agregar " + PosProduct).ClickAsync();
+        var chooser = await VerifyAsync(pointOfSale, "Agregar al ticket", "Agregar al ticket: " + PosProduct, "blue-pos-presentacion-movil");
         await chooser.GetByRole(AriaRole.Combobox, new() { NameRegex = new("Presentación de") }).SelectOptionAsync(pack.ToString("D"));
-        await Button(pointOfSale, "Seleccionar " + PosProduct).ClickAsync();
+        await Button(pointOfSale, "Agregar al ticket: " + PosProduct).ClickAsync();
         await Button(pointOfSale, "Cobrar").ClickAsync();
         await VerifyAsync(pointOfSale, "Revisar y cobrar venta", "Confirmar venta y registrar pagos", "blue-pos-pagos-movil");
         await pointOfSale.GetByLabel("Efectivo (S/)").FillAsync("21.25");

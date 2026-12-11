@@ -71,9 +71,12 @@ function VoidSaleForm({ draft, checkout }: { draft: DraftController; checkout: R
     <Modal open={opened} icon={Receipt} dockedActions title="Anular venta confirmada" busy={checkout.busy} recovery={draft.checkoutPending} onClose={() => { setOpened(false); setReason('') }} onRecoveryClose={() => setOpened(false)}>
     {checkout.error != null && <ApiErrorState error={checkout.error} />}
     {draft.checkoutPending && <><Notice tone="warning">Anulación pendiente. Consulta la misma venta antes de otra operación.</Notice><Button disabled={checkout.busy} onClick={() => void checkout.consult()}>Consultar resultado de la venta</Button></>}
-    <form className="operation-body" aria-label="Anulación de venta" onSubmit={event => event.preventDefault()}>
-    <TextField label="Motivo de anulación" value={reason} maxLength={512} disabled={checkout.busy || draft.checkoutPending} onChange={event => setReason(event.target.value)} />
-    <p>Venta por S/ {decimalLabel(draft.server!.totalAmount, 2)}. Se registrarán reversiones de pagos y stock; no se borra la venta. La caja original debe seguir abierta y disponer del efectivo necesario para la devolución.</p>
+    <form className="task-form" aria-label="Anulación de venta" onSubmit={event => event.preventDefault()}>
+    <FormSection title="Anulación">
+      <ReadOnlyFields columns={1} entries={[[ 'Importe de la venta', `S/ ${decimalLabel(draft.server!.totalAmount, 2)}` ]]} />
+      <TextField label="Motivo de anulación" value={reason} maxLength={512} disabled={checkout.busy || draft.checkoutPending} onChange={event => setReason(event.target.value)} />
+    </FormSection>
+    <Notice tone="warning">La anulación registra reversiones de pagos y stock y conserva la venta en el historial. La caja original debe seguir abierta y disponer del efectivo de la devolución.</Notice>
     <FormFooter docked><Button type="button" variant="danger" disabled={!reason.trim() || reason.trim().length > 512 || checkout.busy || draft.checkoutPending || checkout.denied} onClick={() => void checkout.voidSale(reason)}>Confirmar anulación</Button></FormFooter>
   </form></Modal></div>
 }
@@ -83,8 +86,10 @@ function PaymentForm({ draft, checkout }: { draft: DraftController; checkout: Re
   const validation = paymentInputs(fields, sale.totalAmount)
   const disabled = !draft.canCheckout || checkout.busy || checkout.denied
   return <form className="task-form" aria-label="Pagos de la venta" onSubmit={event => event.preventDefault()}>
-    <ReadOnlyFields columns={2} entries={[[ 'Total a cobrar', `S/ ${decimalLabel(sale.totalAmount, 2)}` ],
-      [ 'Suma de pagos', <span aria-live="polite">S/ {decimalLabel(validation.sum, 2)}</span> ]]} />
+    <FormSection title="Resumen del cobro">
+      <ReadOnlyFields columns={2} entries={[[ 'Total a cobrar', `S/ ${decimalLabel(sale.totalAmount, 2)}` ],
+        [ 'Suma de pagos', <span aria-live="polite">S/ {decimalLabel(validation.sum, 2)}</span> ]]} />
+    </FormSection>
     <FormSection title="Medios de pago" columns={2}>
     {paymentMethods.map(({ method, label }) => <MoneyField key={method} label={`${label} (S/)`} maxLength={32}
       disabled={disabled} value={fields[method]} onChange={event => setFields({ ...fields, [method]: event.target.value })} />)}

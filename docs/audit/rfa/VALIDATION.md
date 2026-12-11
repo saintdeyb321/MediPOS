@@ -1,5 +1,24 @@
 # RFA2 · Validación conductual y persistencia
 
+## Refinamiento visual Blue Studio
+
+Base auditada `683e542658322f87910e2a10e8cbf3c8f4f6e958`. Las primitivas compartidas usan cabecera azul, cuerpo azul grisáceo, secciones blancas y un pie separado del scroll. Playwright comprobó la acción principal primero en el DOM, la posición centrada con Cancelar a la derecha, Tab desde la acción a Cancelar y retorno de foco con Escape. Se conservan los bloqueos por escritura y la recuperación de operaciones inciertas.
+
+| Superficie | Verificación focal |
+|---|---|
+| POS | Catálogo y búsqueda con la misma tarjeta. Chrome en 1366×768, 768×1024 y 390×844. La proyección consultó cinco productos con datos PostgreSQL, incluidos medicamento documentado con 7 unidades en la sede y 19 en otra, stock cero, falta de presentación y stock fraccionario insuficiente. Una petición por página y una por selección. La consulta reúne cuatro lecturas de datos por lote de IDs. |
+| Selección y Caja | Selector abierto en un clic, incremento y decremento, subtotal exacto y vista completa en escritorio. Al ingresar 0,5 con stock fraccionario, la disponibilidad se actualizó, el subtotal fue S/ 0,50 y la acción quedó habilitada. Playwright confirmó una venta y un arqueo en PostgreSQL aislado. Se comprobaron pie visible y ancho en cobro y anulación móvil. Vitest cubrió foco de escáner, disponibilidad no confirmada ante error de consulta, selección exacta y recuperación. |
+| Personal y Productos | Alta Gmail visible, campos nativos de horario, perfil, sucursales, estado y presentaciones. Adopción sin scroll de cuerpo a 1366×768, 1920×1080 y 768×1024, con envío sintético HTTP 201. A 390 y 320 px el pie se mantiene visible mientras se desplaza el cuerpo. |
+| Inventario, compras y transferencias | Ajuste, mínimo y apertura, registro de proveedor y validación RUC, preparación y despacho de mercadería, recepción por lote y sencillo. Inventario y proveedor en tablet. |
+| Plataforma y demás vistas | Plataforma, selectores y módulos comerciales recorridos por ruta. Comisiones, alta fiscal, licencia y editor oficial con comprobaciones visuales. El editor oficial usó una fuente sintética de solo lectura. |
+| Navegación | Escritorio sin fila de cabecera. Una sola campana con contador y bandeja, retorno de foco con Escape y sucursal visible en el lateral contraído. Tablet y móvil conservan el acceso al menú y el contexto. |
+
+**L1 y L2.** Compilación .NET, TypeScript, Vite, ESLint focal y 119 casos Vitest. Playwright con API HTTPS, PostgreSQL 18 efímero y sesiones sintéticas. Adopción y recorrido de rutas pasaron con el paquete anterior al ajuste de la etiqueta fraccionaria. El caso de editores secundarios y POS pasó con el bundle final. Las comprobaciones de Cajero y Químico Farmacéutico del recorrido usaron un host efímero aparte tras alcanzar el límite de autenticación del host principal. [Adopción](../../../backend/obj/run77-refine/blue-layout-final.xml) · [POS y editores secundarios](../../../backend/obj/run77-refine/blue-secondary-final.xml) · [Recorrido de rutas](../../../backend/obj/run77-refine/blue-studio-final.xml).
+
+**DEV.** API en 7243, PID 6564 y readiness 200. El chequeo inicial devolvió HTTP 403 al omitir Origin y activó la recuperación del paquete anterior. La sonda corregida de mismo origen recibió HTTP 401 para el nuevo endpoint sin sesión. Los 34 assets y cuatro archivos de entrada coincidieron por SHA-256. Chrome registró el Service Worker y cargó `index-DMUuejpF.js` bajo `/sw.js` con caché `medipos-shell-0e2eae1a0effacaeeaad`. El ajuste fraccionario se publicó manteniendo la API activa. PostgreSQL `7715467208234314412`, puerto 5434, TLS VerifyFull, 50 migraciones y FORCE RLS en las cinco tablas verificadas. Las lecturas anterior y posterior coinciden. Se conservan dos boticas visibles, 6.437 referencias y perfiles DIGEMID, y en RUN-77 una licencia, una entidad fiscal, dos sucursales, dos productos, dos presentaciones y un Owner. La designación revocada sigue sin membresía. F02 real y F04–F05 permanecen suspendidos. Producción NO-GO.
+
+[Catálogo POS](../../../backend/obj/run77-refine/refine-pos-catalogo-escritorio.png) · [Agregar al ticket](../../../backend/obj/run77-refine/refine-pos-modal-escritorio.png) · [Búsqueda móvil](../../../backend/obj/run77-refine/refine-pos-busqueda-movil.png) · [Añadir empleado](../../../backend/obj/run77-refine/blue-personal-movil.png).
+
 ## Composición visual Blue Studio
 
 Base auditada `ed2976d7f62c3180b03836cd991184ded020fdd3`. Playwright midió el paquete anterior `index-CNAeKa_U.js` con la misma ficha sintética que el candidato. A 1366×768, la pantalla de datos de adopción medía 822 px de cuerpo para 596 px visibles. Exigía 226 px de desplazamiento y dos activaciones de acción tras ingresar los precios. La revisión separada medía 473 px. Capturas y traza en `backend/obj/run77-layout/adopcion-antes.*`.

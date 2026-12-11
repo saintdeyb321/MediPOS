@@ -24,7 +24,7 @@ const product: ProductMatch = {
   ],
 }
 const result = (matches: ProductMatch[] = []): ProductSearch => ({ directMatches: matches, equivalentInBranch: [], otherBranchAvailability: [] })
-const json = (data: ProductSearch) => new Response(stringifyExactJson(data), { headers: { 'Content-Type': 'application/json' } })
+const json = (data: ProductSearch | ProductMatch[]) => new Response(stringifyExactJson(data), { headers: { 'Content-Type': 'application/json' } })
 function workspace(branch = branchId): Workspace {
   return { tenantId, branchId: branch, tenantName: 'Contrato unitario', base: `/boticas/${tenantId}/sucursales/${branch}`,
     branch: { id: branch, tenantId, legalEntityId: tenantId, name: 'Sucursal de contrato', isMainHub: false, createdAt: '2026-10-15T00:00:00Z' },
@@ -32,9 +32,10 @@ function workspace(branch = branchId): Workspace {
     access: { userId: '019a0162-0000-7000-8000-000000000001', tenantId, branchId: branch, membershipId: tenantId, role: 'owner',
       membershipIsActive: true, branchAssigned: true, withinSchedule: true, licenseStatus: 'trial', licenseStartsAt: null, licenseExpiresAt: null, evaluatedAtUtc: '2026-10-15T00:00:00Z' } }
 }
-function mount(fetcher: typeof fetch) {
+function mount(fetcher: typeof fetch, readPos: (path: string) => Response = path => json(path.includes('productId=') ? [product] : [])) {
   const transport: typeof fetch = (input, init) => {
-    if (/\/operational-(products|categories)\?/.test(String(input))) {
+    if (String(input).includes('/pos-products?')) return Promise.resolve(readPos(String(input)))
+    if (String(input).includes('/operational-categories?')) {
       expect(init?.method).toBe('GET')
       return Promise.resolve(new Response('[]', { headers: { 'Content-Type': 'application/json' } }))
     }
@@ -48,7 +49,8 @@ function mount(fetcher: typeof fetch) {
 }
 const search = (text: string) => fireEvent.change(screen.getByRole('searchbox', { name: 'Buscar producto' }), { target: { value: text } })
 async function presentation() {
-  fireEvent.click(await screen.findByRole('button', { name: 'Elegir presentación' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Agregar ' + product.name }))
+  await screen.findByRole('button', { name: 'Agregar al ticket: ' + product.name })
   return within(screen.getByRole('dialog', { name: 'Agregar al ticket' }))
 }
 afterEach(() => vi.useRealTimers())
@@ -77,10 +79,10 @@ describe('real-client POS search component', () => {
     field.focus()
     search(product.barcode!)
     fireEvent.keyDown(field, { key: 'Enter' })
-    const choice = await screen.findByRole('button', { name: 'Elegir presentación' })
+    const choice = await screen.findByRole('button', { name: 'Agregar ' + product.name })
     await waitFor(() => expect(choice).toHaveFocus())
     fireEvent.click(choice)
-    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Agregar al ticket' })).getByRole('button', { name: 'Seleccionar ' + product.name }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Agregar al ticket: ' + product.name }))
     await waitFor(() => expect(field).toHaveFocus())
     expect(field).toHaveValue(product.barcode)
     expect((field as HTMLInputElement).selectionStart).toBe(0)
@@ -96,20 +98,20 @@ describe('real-client POS search component', () => {
     search('sin coincidencia')
     expect(screen.getByRole('status')).toHaveTextContent('Buscando productos')
     expect(await screen.findByRole('heading', { name: 'Sin coincidencias en esta sucursal' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /^Seleccionar / })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Agregar al ticket:/ })).not.toBeInTheDocument()
   })
   it('emits an exact selection without writes; subsequent searching does not clear it', async () => {
     const fetcher = vi.fn<typeof fetch>().mockImplementation(async () => json(result([product])))
     const view = mount(fetcher); search('TEST')
     const choice = await presentation()
-    const select = choice.getByRole('button', { name: `Seleccionar ${product.name}` })
-    expect(choice.getByText('S/ 99999999999999.9999')).toBeInTheDocument()
-    expect(choice.getByText('5', { selector: 'dd' })).toBeInTheDocument()
+    const select = choice.getByRole('button', { name: `Agregar al ticket: ${product.name}` })
+    expect(choice.getAllByText('S/ 99999999999999.9999')).toHaveLength(3)
+    expect(choice.getByText('Stock vendible: 5 base')).toBeInTheDocument()
     expect(choice.queryByText('5.0000')).not.toBeInTheDocument()
     const units = choice.getByRole('combobox', { name: /Presentación de/ })
     fireEvent.change(units, { target: { value: product.units[1]!.id } })
     expect(select).toBeDisabled()
-    expect(select).toHaveAccessibleDescription(/No hay stock vendible suficiente/)
+    expect(choice.getByText('La cantidad supera el stock vendible para esta presentación.')).toBeInTheDocument()
     fireEvent.change(units, { target: { value: product.units[0]!.id } })
     fireEvent.click(select)
     expect(view.selected).toHaveBeenCalledExactlyOnceWith({ product, unit: product.units[0], quantity: new JsonNumber('1'), priceKind: 'retail' })
@@ -117,14 +119,47 @@ describe('real-client POS search component', () => {
     search('otra consulta')
     expect(view.selected).toHaveBeenCalledOnce()
   })
-  it('does not offer zero-stock or inactive presentations as available', async () => {
-    const fetcher = vi.fn<typeof fetch>().mockImplementation(async () => json(result([{ ...product, quantityAvailableBase: new JsonNumber('0'), units: product.units.map(unit => ({ ...unit, isActive: false })) }])))
-    mount(fetcher); search('TEST')
+  it.each([
+    ['Sin stock', product.units],
+    ['Sin presentación activa', []],
+  ] as const)('shows %s after fresh availability and blocks selection', async (label, units) => {
+    const fetcher = vi.fn<typeof fetch>().mockImplementation(async () => json(result([product])))
+    mount(fetcher, () => json([{ ...product, quantityAvailableBase: new JsonNumber('0'), units: [...units] }]))
+    search('TEST')
     const choice = await presentation()
-    expect(choice.getByRole('button', { name: `Seleccionar ${product.name}` })).toBeDisabled()
-    expect(choice.getByText('Sin presentación vendible')).toBeInTheDocument()
-    expect(choice.queryByText('Stock disponible')).not.toBeInTheDocument()
-    expect(choice.getByRole('combobox', { name: /Presentación de/ })).toBeDisabled()
+    expect(choice.getByRole('button', { name: `Agregar al ticket: ${product.name}` })).toBeDisabled()
+    expect(choice.getByText(label)).toBeInTheDocument()
+    expect(choice.queryByText('Disponible')).not.toBeInTheDocument()
+  })
+  it('shows fractional stock as available once the operator enters a quantity that fits', async () => {
+    const fetcher = vi.fn<typeof fetch>().mockImplementation(async () => json(result([product])))
+    const fractional = { ...product, quantityAvailableBase: new JsonNumber('0.5'), retailPrice: new JsonNumber('2') }
+    mount(fetcher, () => json([fractional]))
+    search('TEST')
+    const choice = await presentation()
+    const add = choice.getByRole('button', { name: 'Agregar al ticket: ' + product.name })
+    expect(add).toBeDisabled()
+    expect(choice.getByText('Stock insuficiente para la presentación')).toBeVisible()
+    fireEvent.change(choice.getByRole('textbox', { name: /^Cantidad a agregar/ }), { target: { value: '0,5' } })
+    expect(choice.getByText('Disponible')).toBeVisible()
+    expect(choice.getByText('S/ 1.00')).toBeVisible()
+    expect(add).toBeEnabled()
+  })
+  it('browses once and checks availability on selection without searching by SKU', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+    const readPos = vi.fn((path: string) => path.includes('productId=')
+      ? new Response('{"code":"server.failure"}', { status: 500, headers: { 'Content-Type': 'application/problem+json' } })
+      : json([product, { ...product, businessProductId: otherBranchId, name: 'Segundo producto' }]))
+    mount(fetcher, readPos)
+    expect(await screen.findByRole('button', { name: 'Agregar Segundo producto' })).toBeVisible()
+    expect(readPos).toHaveBeenCalledOnce()
+    fireEvent.click(screen.getByRole('button', { name: 'Agregar ' + product.name }))
+    const chooser = within(screen.getByRole('dialog', { name: 'Agregar al ticket' }))
+    expect(await chooser.findByText('Disponibilidad no confirmada')).toBeInTheDocument()
+    expect(chooser.queryByText('Stock vendible: 0 base')).not.toBeInTheDocument()
+    expect(chooser.queryByRole('button', { name: /^Agregar al ticket:/ })).not.toBeInTheDocument()
+    expect(fetcher).not.toHaveBeenCalled()
+    expect(readPos).toHaveBeenCalledTimes(2)
   })
   it('shows sanitized denial, without an empty-success state or automatic retries', async () => {
     const fetcher = vi.fn<typeof fetch>().mockImplementation(async () => new Response(JSON.stringify({ code: 'access.license_denied', detail: 'PRIVATE detail' }), { status: 403, headers: { 'Content-Type': 'application/problem+json' } }))

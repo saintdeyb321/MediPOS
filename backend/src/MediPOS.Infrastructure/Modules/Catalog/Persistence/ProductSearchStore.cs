@@ -3,13 +3,11 @@ using System.Diagnostics;
 using System.Text;
 using MediPOS.Application.Errors;
 using MediPOS.Application.Modules.Catalog;
-using MediPOS.Application.Modules.Catalog.ReplaceProductUnits;
 using MediPOS.Application.Modules.Catalog.SearchProducts;
 using MediPOS.Domain.Modules.Catalog;
 using MediPOS.Domain.Modules.TenancyLicensing;
 using MediPOS.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage;
 using Npgsql;
 using NpgsqlTypes;
 
@@ -34,12 +32,7 @@ internal sealed class ProductSearchStore(MediPosDbContext context, PresentationP
         await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, cancellationToken).ConfigureAwait(false);
         // Set READ ONLY before any query/snapshot, including the EF per-command tenant reassertion.
         // Connection interception already established this selected tenant on pool checkout.
-        await using (var readOnly = context.Database.GetDbConnection().CreateCommand())
-        {
-            readOnly.Transaction = transaction.GetDbTransaction();
-            readOnly.CommandText = "SET TRANSACTION READ ONLY";
-            await readOnly.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
-        }
+        await PosProductProjection.SetReadOnlyAsync(context, transaction, cancellationToken).ConfigureAwait(false);
         // LOCAL thresholds make pg_trgm deterministic even on a reused connection with altered session settings.
         await context.Database.ExecuteSqlRawAsync("""
             SET LOCAL pg_trgm.similarity_threshold = 0.3;
@@ -101,23 +94,14 @@ internal sealed class ProductSearchStore(MediPosDbContext context, PresentationP
         }
         var productIds = direct.Concat(equivalents).Select(value => value.BusinessProductId).Distinct().ToArray();
         using var presentations = Activities.StartActivity("search.presentations");
-        var units = await context.ProductUnits.AsNoTracking().Where(value => productIds.Contains(value.BusinessProductId) && value.IsActive)
-            .OrderByDescending(value => value.IsBaseUnit).ThenBy(value => value.Name).ThenBy(value => value.Id)
-            .ToListAsync(cancellationToken).ConfigureAwait(false);
-        var versions = pricing?.Enabled == true
-            ? await context.BusinessProducts.AsNoTracking().Where(product => productIds.Contains(product.Id))
-                .Select(product => new { product.Id, Version = EF.Property<uint>(product, "Version") })
-                .ToDictionaryAsync(product => product.Id, product => product.Version, cancellationToken).ConfigureAwait(false)
-            : [];
-        var options = units.GroupBy(value => value.BusinessProductId).ToDictionary(group => group.Key,
-            group => (IReadOnlyList<ProductUnitDetails>)group.Select(unit => versions.TryGetValue(group.Key, out var version)
-                ? ProductUnitDetails.From(unit) with { PresentationPrice = PresentationPriceView.From(unit, version) }
-                : ProductUnitDetails.From(unit)).ToArray());
-        ProductSearchCandidate AddUnits(ProductSearchCandidate candidate) => candidate with
-        { Units = options.TryGetValue(candidate.BusinessProductId, out var values) ? values : [] };
+        var attributes = await PosProductProjection.ReadAttributesAsync(context, productIds, pricing?.Enabled == true, cancellationToken);
+        ProductSearchCandidate AddAttributes(ProductSearchCandidate candidate) =>
+            attributes.TryGetValue(candidate.BusinessProductId, out var value)
+                ? candidate with { Units = value.Units, Medicine = value.Medicine }
+                : candidate;
         presentations?.Stop();
         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
-        return new(direct.Select(AddUnits).ToArray(), equivalents.Select(AddUnits).ToArray(), other);
+        return new(direct.Select(AddAttributes).ToArray(), equivalents.Select(AddAttributes).ToArray(), other);
     }
 
     private static ProductSearchCandidate ToCandidate(SearchRow row) => new(row.TenantId, row.BusinessProductId, row.Name,
@@ -141,7 +125,7 @@ internal sealed class ProductSearchStore(MediPosDbContext context, PresentationP
         public decimal QuantityAvailableBase { get; set; }
     }
 
-    private const string DirectSql = """
+    private const string DirectSql = $$"""
         WITH matches AS (
             SELECT p.id, p.tenant_id, p.name, p.product_type, p.brand_or_laboratory, p.internal_code, p.barcode,
                 p.retail_price, p.wholesale_price, p.is_active, p.medicine_equivalence_key, p.search_name,
@@ -185,19 +169,19 @@ internal sealed class ProductSearchStore(MediPosDbContext context, PresentationP
         LEFT JOIN LATERAL (
             SELECT SUM(lot.quantity_available_base) AS quantity FROM inventory_lots AS lot
             WHERE lot.tenant_id = @tenant AND lot.branch_id = @branch AND lot.business_product_id = p.id
-                AND lot.quantity_available_base > 0 AND (p.product_type = 'retail' OR lot.expiration_date >= @today)
+                AND {{PosProductProjection.EligibleLotSql}}
         ) AS stock ON true
         ORDER BY p.priority, p.score DESC, p.search_name COLLATE "C", p.id
         """;
 
-    private const string EquivalentSql = """
+    private const string EquivalentSql = $$"""
         WITH available AS MATERIALIZED (
             SELECT p.*, stock.quantity
             FROM business_products AS p
             JOIN LATERAL (
                 SELECT SUM(lot.quantity_available_base) AS quantity FROM inventory_lots AS lot
                 WHERE lot.tenant_id = @tenant AND lot.branch_id = @branch AND lot.business_product_id = p.id
-                    AND lot.quantity_available_base > 0 AND lot.expiration_date >= @today
+                    AND {{PosProductProjection.EligibleLotSql}}
             ) AS stock ON stock.quantity > 0
             WHERE p.tenant_id = @tenant AND p.is_active AND p.product_type = 'medicine'
                 AND p.medicine_equivalence_key = ANY(@keys) AND NOT (p.id = ANY(@direct_ids))

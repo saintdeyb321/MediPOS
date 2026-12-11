@@ -5,6 +5,12 @@ export { decimalLabel } from '../../shared/api/decimal'
 
 export interface ProductSelection { product: ProductMatch; unit: ProductUnit; quantity?: JsonNumber; priceKind?: 'retail' | 'wholesale' }
 
+export function stockState(product: ProductMatch) {
+  if (!product.units.some(unit => unit.isActive)) return 'Sin presentación activa'
+  if (compare(product.quantityAvailableBase, zero) <= 0) return 'Sin stock'
+  return product.units.some(unit => canSelectUnit(product, unit)) ? 'Disponible' : 'Stock insuficiente para la presentación'
+}
+
 // Only exact decimal coefficients are compared; prices/quantities never pass through Number.
 export function canSelectUnit(product: ProductMatch, unit: ProductUnit): boolean {
   if (!unit.isActive || !product.units.some(candidate => candidate.id === unit.id)) return false

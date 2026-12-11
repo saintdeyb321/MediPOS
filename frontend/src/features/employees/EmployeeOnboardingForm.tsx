@@ -4,7 +4,7 @@ import type { Branch } from '../access'
 import { roleLabels } from '../access'
 import { SelectField, TextField } from '../../shared/ui/TextField'
 import { EmailField } from '../../shared/ui/IdentityFields'
-import { FormGrid } from '../../shared/ui/FormLayout'
+import { FormSection } from '../../shared/ui/FormLayout'
 import { isGmail } from '../../shared/ui/identityInput'
 import { newShift, readSchedule } from './schedule'
 import { ScheduleEditor } from './ScheduleEditor'
@@ -54,17 +54,12 @@ export function EmployeeOnboardingForm({ id, branches, branchId, disabled, onSub
 
   return <form id={id} ref={form} className="employee-onboarding" noValidate onSubmit={submit}>
     <fieldset className="employee-onboarding-fields task-fieldset" disabled={disabled}>
-      <fieldset className="employee-onboarding-section task-fieldset">
-        <legend className="form-section-heading">Datos personales</legend>
-        <FormGrid columns={3}>
+      <FormSection title="Datos personales" columns={3}>
           <TextField label="Nombres" required maxLength={100} autoComplete="off" value={name} error={errorText(nameError)} onChange={event => setName(event.target.value)} />
           <TextField label="Apellidos" required maxLength={100} autoComplete="off" value={surname} error={errorText(surnameError)} onChange={event => setSurname(event.target.value)} />
           <EmailField label="Gmail del integrante" gmail required autoComplete="off" value={email} error={errorText(emailError)} onChange={event => setEmail(event.target.value)} placeholder="nombre@gmail.com" />
-        </FormGrid>
-      </fieldset>
-      <fieldset className="employee-onboarding-section task-fieldset">
-        <legend className="form-section-heading">Acceso y permisos</legend>
-        <FormGrid>
+      </FormSection>
+      <FormSection title="Acceso y permisos" columns={2}>
         <SelectField label="Rol" value={role} onChange={event => setRole(event.target.value === 'pharmacist' ? 'pharmacist' : 'cashier')}>
           <option value="cashier">{roleLabels.cashier}</option>
           <option value="pharmacist">{roleLabels.pharmacist}</option>
@@ -83,8 +78,7 @@ export function EmployeeOnboardingForm({ id, branches, branchId, disabled, onSub
         </div>
         {errorText(branchError) && <p className="field-error" id={`${id}-branches`} role="alert">{branchError}</p>}
         </div>
-        </FormGrid>
-      </fieldset>
+      </FormSection>
       <ScheduleEditor shifts={shifts} onChange={setShifts} showErrors={showErrors} maximumWindows={50} />
     </fieldset>
   </form>

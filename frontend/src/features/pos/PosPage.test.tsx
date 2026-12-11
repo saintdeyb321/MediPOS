@@ -58,6 +58,7 @@ function server() {
     if (path === '/auth/csrf') return json({ requestToken: 'unit-test-csrf' })
     if (method === 'GET' && path.includes('/operations/')) return json({ requestId: path.split('/').at(-1), kind: 'sale-draft', resultJson: stringifyExactJson(emptySale()) })
     if (path.includes('/products/search?')) return json({ directMatches: [product], equivalentInBranch: [], otherBranchAvailability: [] })
+    if (path.includes('/pos-products?')) return json([product])
     if (path.endsWith('/cash-sessions/current')) return json({ session: state.cash })
     if (method === 'POST' && path.endsWith('/cash-sessions')) {
       if (state.storeOpen) state.cash = cash
@@ -200,6 +201,10 @@ it('keeps three direct cart lines across uncached AppRoutes, hides them until ac
   }))
   const fallback = fake.fetcher.getMockImplementation()!
   fake.fetcher.mockImplementation((path, init) => {
+    if (String(path).includes('/pos-products?')) {
+      const id = new URL(String(path), 'https://unit.test').searchParams.get('productId')
+      return Promise.resolve(json(id ? items.filter(item => item.businessProductId === id) : items))
+    }
     if (String(path).includes('/products/search?')) {
       const term = new URL(String(path), 'https://unit.test').searchParams.get('q')?.toLowerCase()
       return Promise.resolve(json({ directMatches: items.filter(item => item.name.toLowerCase() === term), equivalentInBranch: [], otherBranchAvailability: [] }))
@@ -331,11 +336,11 @@ async function select(quantity = '2', unitId?: string, selected = product) {
   const search = screen.getByRole('searchbox')
   fireEvent.change(search, { target: { value: selected === product ? 'producto' : selected.name } })
   fireEvent.keyDown(search, { key: 'Enter' })
-  const presentation = await screen.findByRole('button', { name: 'Elegir presentación' })
+  const presentation = await screen.findByRole('button', { name: `Agregar ${selected.name}` })
   await waitFor(() => expect(presentation).toBeEnabled())
   fireEvent.click(presentation)
   const choice = within(await screen.findByRole('dialog', { name: 'Agregar al ticket' }))
-  const button = choice.getByRole('button', { name: `Seleccionar ${selected.name}` })
+  const button = await choice.findByRole('button', { name: `Agregar al ticket: ${selected.name}` })
   if (unitId) fireEvent.change(choice.getByRole('combobox', { name: /Presentación de/ }), { target: { value: unitId } })
   fireEvent.change(choice.getByRole('textbox', { name: /Cantidad a agregar/ }), { target: { value: quantity } })
   fireEvent.click(button)
@@ -397,6 +402,10 @@ async function createDraft() {
   fireEvent.click(button)
   fireEvent.click(button)
   await screen.findByRole('form', { name: 'Pagos de la venta' })
+}
+async function expectPaymentTotal(amount: string) {
+  const payment = within(await screen.findByRole('form', { name: 'Pagos de la venta' }))
+  expect(payment.getByText('Total a cobrar').nextElementSibling).toHaveTextContent(`S/ ${amount}`)
 }
 async function preparePayment(fake: ReturnType<typeof server>) {
   fake.state.sale = withLines()
@@ -622,7 +631,7 @@ describe('POS local cart, cash and persisted draft', () => {
     fireEvent.change(search, { target: { value: '7500000000010' } })
     const operator = userEvent.setup()
     await operator.keyboard('{Enter}')
-    const choose = await screen.findByRole('button', { name: 'Elegir presentación' })
+    const choose = await screen.findByRole('button', { name: 'Agregar ' + product.name })
     await waitFor(() => expect(choose).toHaveFocus())
     expect(screen.queryByRole('dialog', { name: 'Agregar al ticket' })).not.toBeInTheDocument()
     await operator.keyboard('{Enter}')
@@ -750,7 +759,7 @@ describe('POS local cart, cash and persisted draft', () => {
     expect(fake.writes()).toHaveLength(2)
     expect(fake.writes()[1]?.[1]?.body).toContain('"expectedVersion":1')
     expect(fake.writes()[1]?.[1]?.body).toContain('"quantity":2')
-    expect(screen.getByText('Total a cobrar: S/ 0.20')).toBeInTheDocument()
+    await expectPaymentTotal('0.20')
     const search = screen.getByTestId('location').textContent!; expect(search).toContain('sale=' + saleId)
     view.unmount(); mount(fake, search)
     await screen.findByText(/Venta recuperada del servidor/)
@@ -778,8 +787,7 @@ describe('POS local cart, cash and persisted draft', () => {
     const fake = server(); const view = mount(fake); await select('2')
     await select('1', product.units[1]!.id)
     await createDraft()
-    fireEvent.click(screen.getByRole('button', { name: 'Cobrar' }))
-    await screen.findByText('Total a cobrar: S/ 1.20')
+    await expectPaymentTotal('1.20')
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('sale=' + saleId))
     const search = screen.getByTestId('location').textContent!
     view.unmount(); mount(fake, search)
@@ -792,7 +800,7 @@ describe('POS local cart, cash and persisted draft', () => {
     fireEvent.click(cart.getByRole('button', { name: /Quitar.*Caja de 10/ }))
     expect(fake.writes()).toHaveLength(2)
     fireEvent.click(screen.getByRole('button', { name: 'Cobrar' }))
-    await screen.findByText('Total a cobrar: S/ 0.20')
+    await expectPaymentTotal('0.20')
     expect(fake.writes()).toHaveLength(3)
     expect(fake.writes()[2]?.[1]?.body).toContain('"expectedVersion":2')
     expect(fake.state.sale?.lines).toHaveLength(1)
@@ -866,7 +874,7 @@ describe('POS local cart, cash and persisted draft', () => {
     expect(screen.getByRole('button', { name: 'Cobrar' })).toBeDisabled()
     const search = screen.getByTestId('location').textContent!; view.unmount(); mount(fake, search)
     expect(screen.getByRole('searchbox')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: `Seleccionar ${product.name}` })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: `Agregar al ticket: ${product.name}` })).not.toBeInTheDocument()
     expect(await screen.findByRole('button', { name: 'Cobrar' })).toBeDisabled()
     expect(fake.writes()).toHaveLength(1)
     expect(fake.state.sale?.saleId).toBe(saleId)

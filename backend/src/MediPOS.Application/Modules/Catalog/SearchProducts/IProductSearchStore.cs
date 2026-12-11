@@ -16,7 +16,8 @@ public interface IProductSearchStore
 // Only bounded candidates reach Application; PostgreSQL performs the primary ranking/filtering.
 public sealed record ProductSearchCandidate(Guid TenantId, Guid BusinessProductId, string Name, ProductType ProductType,
     string BrandOrLaboratory, string InternalCode, string? Barcode, decimal RetailPrice, decimal? WholesalePrice,
-    bool IsActive, string? EquivalenceKey, decimal QuantityAvailableBase, IReadOnlyList<ProductUnitDetails> Units);
+    bool IsActive, string? EquivalenceKey, decimal QuantityAvailableBase, IReadOnlyList<ProductUnitDetails> Units,
+    PosMedicineSummary? Medicine = null);
 
 public sealed record OtherBranchCandidate(Guid TenantId, Guid BranchId, string BranchName, Guid BusinessProductId,
     bool IsProductActive, decimal QuantityAvailableBase);
@@ -26,7 +27,13 @@ public sealed record ProductSearchSnapshot(IReadOnlyList<ProductSearchCandidate>
 
 public sealed record PosProductMatch(Guid BusinessProductId, string Name, ProductType ProductType, string BrandOrLaboratory,
     string InternalCode, string? Barcode, decimal RetailPrice, decimal? WholesalePrice,
-    decimal QuantityAvailableBase, IReadOnlyList<ProductUnitDetails> Units);
+    decimal QuantityAvailableBase, IReadOnlyList<ProductUnitDetails> Units, PosMedicineSummary? Medicine = null);
+
+public sealed record PosMedicineSummary(IReadOnlyList<string> ActiveIngredients, string NormalizedStrength, string DosageForm)
+{
+    public static PosMedicineSummary? From(MedicineData? medicine) => medicine is null
+        ? null : new(medicine.ActiveIngredients, medicine.NormalizedStrength, medicine.DosageForm);
+}
 
 public sealed record EquivalentInBranchMatch(PosProductMatch Product, IReadOnlyList<Guid> ForDirectProducts, string Description);
 public sealed record OtherBranchAvailability(Guid BranchId, string BranchName, Guid BusinessProductId, decimal QuantityAvailableBase);

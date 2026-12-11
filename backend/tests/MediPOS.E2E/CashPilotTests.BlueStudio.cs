@@ -96,6 +96,8 @@ public sealed partial class CashPilotTests
         }
         await submit.FocusAsync();
         await page.Keyboard.PressAsync("Tab");
+        await Expect(dialog.GetByRole(AriaRole.Button, new() { Name = "Cancelar", Exact = true })).ToBeFocusedAsync();
+        await page.Keyboard.PressAsync("Tab");
         await Expect(dialog.GetByRole(AriaRole.Button, new() { Name = "Cerrar Añadir producto a mi botica", Exact = true })).ToBeFocusedAsync();
         await page.Keyboard.PressAsync("Escape");
         await Expect(Button(page, "Añadir Referencia RFA a mi botica")).ToBeFocusedAsync();
@@ -145,9 +147,9 @@ public sealed partial class CashPilotTests
             if (!string.IsNullOrWhiteSpace(evidence))
                 await page.ScreenshotAsync(new() { Path = Path.Combine(evidence, name + ".png"), Animations = ScreenshotAnimations.Disabled });
         }
-        async Task OpenAsync(IPage page, string path)
+        async Task OpenAsync(IPage page, string path, string? origin = null)
         {
-            await GoToAsync(page, host.Origin + path);
+            await GoToAsync(page, (origin ?? host.Origin) + path);
             var heading = page.GetByRole(AriaRole.Heading, new() { Level = 1 });
             await Expect(heading.First).ToBeVisibleAsync();
             Assert.Equal(path.Split('?')[0], new Uri(page.Url).AbsolutePath);
@@ -233,6 +235,10 @@ public sealed partial class CashPilotTests
         await employee.GetByLabel("Hora de inicio", new() { Exact = true }).ScrollIntoViewIfNeededAsync();
         await CaptureAsync(commercial, "blue-personal-movil");
 
+        // Role checks use a separate ephemeral host so the navigation sweep does not
+        // consume the workers’ shared loopback authentication quota.
+        await using var rolesHost = new BrowserHost();
+        await rolesHost.StartAsync(database, build, Token, access: true);
         foreach (var role in new[] { TenantRole.Cashier, TenantRole.Pharmacist })
         {
             await using var scope = services.CreateAsyncScope();
@@ -241,10 +247,10 @@ public sealed partial class CashPilotTests
                 .HandleAsync(new(worker.TenantId, worker.MembershipId, [worker.BranchId], worker.ActorId), Token);
             var hours = Enum.GetValues<DayOfWeek>().Select(day => new WorkWindow(day, TimeOnly.MinValue, new(23, 59, 59))).ToArray();
             await scope.ServiceProvider.GetRequiredService<ReplaceWorkScheduleHandler>().HandleAsync(new(worker.TenantId, worker.MembershipId, hours, worker.ActorId), Token);
-            await using var workerContext = await host.NewBrowserContextAsync();
+            await using var workerContext = await rolesHost.NewBrowserContextAsync();
             var operational = await NewScreenAsync(workerContext);
-            await SignInPersonalOwnerAsync(host, database, operational, worker.UserId);
-            await OpenAsync(operational, Workspace(worker) + (role == TenantRole.Cashier ? "/ventas" : "/inventario"));
+            await SignInPersonalOwnerAsync(rolesHost, database, operational, worker.UserId);
+            await OpenAsync(operational, Workspace(worker) + (role == TenantRole.Cashier ? "/ventas" : "/inventario"), rolesHost.Origin);
         }
         Assert.Equal(0, writes);
     }

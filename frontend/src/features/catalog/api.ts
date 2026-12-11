@@ -13,10 +13,13 @@ export const productUnit = object<ProductUnit>({ id: uuid, name: text, conversio
 export interface ProductMatch {
   businessProductId: string; name: string; productType: 'medicine' | 'retail'; brandOrLaboratory: string
   internalCode: string; barcode: string | null; retailPrice: JsonNumber; wholesalePrice: JsonNumber | null
-  quantityAvailableBase: JsonNumber; units: ProductUnit[]
+  quantityAvailableBase: JsonNumber; units: ProductUnit[]; medicine?: PosMedicineSummary | null
 }
+export interface PosMedicineSummary { activeIngredients: string[]; normalizedStrength: string; dosageForm: string }
+const posMedicine = nullable(object<PosMedicineSummary>({ activeIngredients: array(text), normalizedStrength: text, dosageForm: text }))
 const product = object<ProductMatch>({ businessProductId: uuid, name: text, productType: oneOf('medicine', 'retail'), brandOrLaboratory: text,
-  internalCode: text, barcode: nullable(text), retailPrice: decimal, wholesalePrice: nullable(decimal), quantityAvailableBase: decimal, units: array(productUnit) })
+  internalCode: text, barcode: nullable(text), retailPrice: decimal, wholesalePrice: nullable(decimal), quantityAvailableBase: decimal,
+  units: array(productUnit), medicine: value => value === undefined ? undefined : posMedicine(value) })
 export interface ProductSearch {
   directMatches: ProductMatch[]
   equivalentInBranch: { product: ProductMatch; forDirectProducts: string[]; description: string }[]
@@ -70,11 +73,29 @@ function scopedProduct(data: unknown, scope: BranchScope, id?: string) {
 }
 export function catalogApi(http: HttpClient) {
   const root = (scope: BranchScope) => `/api/tenants/${uuid(scope.tenantId)}`
+  async function readPos(scope: BranchScope, query: URLSearchParams, limit: number, signal?: AbortSignal) {
+    const rows = array(product)(await http.request(`${branchPath(scope)}/pos-products?${query}`, { signal, exactNumbers: true }))
+    if (rows.length > limit || new Set(rows.map(row => row.businessProductId.toLowerCase())).size !== rows.length)
+      throw new ApiError(0, 'client.unexpected_response')
+    return rows
+  }
   async function write(scope: BranchScope, path: string, body: unknown, method: 'POST' | 'PUT', signal?: AbortSignal, id?: string, intention?: OperationIntention) {
     const data = await http.request(root(scope) + path, { method, body, signal, exactNumbers: true, intention })
     try { return scopedProduct(data, scope, id) } catch { throw new ApiError(0, 'client.outcome_unknown', undefined, true) }
   }
   return {
+    posProducts(scope: BranchScope, categoryId: string, offset = 0, limit = 50, signal?: AbortSignal) {
+      const query = page(offset, limit)
+      if (categoryId) query.set('categoryId', uuid(categoryId))
+      return readPos(scope, query, limit, signal)
+    },
+    async posProduct(scope: BranchScope, id: string, signal?: AbortSignal) {
+      const query = page(0, 1)
+      query.set('productId', uuid(id))
+      const [row] = await readPos(scope, query, 1, signal)
+      if (row && row.businessProductId.toLowerCase() !== id.toLowerCase()) throw new ApiError(0, 'client.unexpected_response')
+      return row ?? null
+    },
     async operationalList(scope: BranchScope, queryText: string, categoryId: string, offset = 0, limit = 50, signal?: AbortSignal) {
       const query = page(offset, limit); if (queryText.trim()) query.set('q', queryText.trim()); if (categoryId) query.set('categoryId', uuid(categoryId))
       const rows = array(businessProduct)(await http.request(`${branchPath(scope)}/operational-products?${query}`, { signal, exactNumbers: true }))

@@ -49,5 +49,5 @@ public static class SearchProductsComposition
         !string.IsNullOrEmpty(first.EquivalenceKey) && string.Equals(first.EquivalenceKey, second.EquivalenceKey, StringComparison.Ordinal);
     private static PosProductMatch ToMatch(ProductSearchCandidate value) => new(value.BusinessProductId, value.Name, value.ProductType,
         value.BrandOrLaboratory, value.InternalCode, value.Barcode, value.RetailPrice, value.WholesalePrice, value.QuantityAvailableBase,
-        value.Units.Where(unit => unit.IsActive).DistinctBy(unit => unit.Id).ToArray());
+        value.Units.Where(unit => unit.IsActive).DistinctBy(unit => unit.Id).ToArray(), value.Medicine);
 }

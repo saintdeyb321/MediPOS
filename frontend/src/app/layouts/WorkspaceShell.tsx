@@ -73,7 +73,7 @@ export function WorkspaceShell({ workspace }: { workspace: Workspace }) {
         <WorkspaceNavigation workspace={workspace} activeSection={activeSection} onNavigate={closeMenu} />
       </Dialog>
       <div className="workspace">
-        <WorkspaceHeader workspace={workspace} sidebarShowsContext={!collapsed} openMenu={() => mobile.current?.showModal()} />
+        <WorkspaceHeader workspace={workspace} openMenu={() => mobile.current?.showModal()} />
         <WorkspaceOutboxSync /><main ref={content} id="contenido" tabIndex={-1} className="workspace-main">{submodule && <Breadcrumbs items={crumbs.slice(1)} />}<Outlet /></main>
         {relative !== 'ventas' && <footer className="workspace-footer"><span>MediPOS · Perú</span></footer>}
       </div>

@@ -390,10 +390,10 @@ public sealed partial class CashPilotTests
     private static async Task AddOnlinePackAsync(IPage page, Guid pack)
     {
         await page.GetByRole(AriaRole.Searchbox).FillAsync("POS-B02");
-        await Button(page, "Elegir presentación").ClickAsync();
+        await Button(page, "Agregar " + PosProduct).ClickAsync();
         var chooser = page.GetByRole(AriaRole.Dialog, new() { Name = "Agregar al ticket" });
         await chooser.GetByRole(AriaRole.Combobox, new() { Name = "Presentación de " + PosProduct, Exact = true }).SelectOptionAsync(pack.ToString("D"));
-        await chooser.GetByRole(AriaRole.Button, new() { Name = "Seleccionar " + PosProduct, Exact = true }).ClickAsync();
+        await chooser.GetByRole(AriaRole.Button, new() { Name = "Agregar al ticket: " + PosProduct, Exact = true }).ClickAsync();
     }
 
     private static async Task AddLineAsync(IPage page, string quantity, int version = 2)

@@ -12,7 +12,7 @@ import { isRuc } from '../../shared/ui/identityInput'
 import { Button } from '../../shared/ui/Button'
 import { PageControls } from '../../shared/ui/PageControls'
 import { Modal } from '../../shared/ui/Modal'
-import { FormFooter, FormGrid } from '../../shared/ui/FormLayout'
+import { FormFooter, FormSection } from '../../shared/ui/FormLayout'
 import { purchasingApi } from './api'
 import type { Supplier } from './api'
 
@@ -78,11 +78,11 @@ export function SuppliersPanel({ selected, select, disabled, onBusyChange, recei
     <Modal open={createOpen} icon={Truck} dockedActions title="Nuevo proveedor" busy={busy} recovery={pending} onRecoveryClose={() => setCreateOpen(false)} onClose={() => { setCreateOpen(false); setName(''); setRuc(''); setContact('') }}>
       {error != null && <ApiErrorState error={error} title="No pudimos crear el proveedor" />}
       {pending && <><p role="alert">El alta sigue pendiente. No repitas el envío; compara los datos con el directorio antes de conciliar con soporte.</p>{directory}</>}
-    {w.access.role === 'owner' && <form id={form} className="operation-body" aria-label="Crear proveedor" onSubmit={event => { event.preventDefault(); void create() }}><fieldset className="task-fieldset" disabled={disabled || busy || pending || denied || !http}><FormGrid>
+    {w.access.role === 'owner' && <form id={form} className="task-form" aria-label="Crear proveedor" onSubmit={event => { event.preventDefault(); void create() }}><fieldset className="task-fieldset" disabled={disabled || busy || pending || denied || !http}><FormSection title="Datos del proveedor" columns={2}>
       <div className="form-span"><TextField label="Nombre del proveedor" required value={name} maxLength={256} onChange={event => setName(event.target.value)} /></div>
       <RucField label="RUC del proveedor (opcional)" value={ruc} maxLength={32} onChange={event => setRuc(event.target.value)} />
       <TextField label="Contacto (opcional)" value={contact} maxLength={512} onChange={event => setContact(event.target.value)} />
-    </FormGrid></fieldset>
+    </FormSection></fieldset>
       <FormFooter docked><Button form={form} type="submit" disabled={disabled || pending || denied || !http || !name.trim() || Boolean(ruc.trim() && !isRuc(ruc))} pending={busy}>Crear proveedor una vez</Button></FormFooter>
     </form>}
     </Modal>

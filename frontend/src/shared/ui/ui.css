@@ -139,7 +139,7 @@
 .task-dialog-heading .icon-button:hover:not(:disabled) { background: var(--primary-hover); }
 .task-dialog-heading .icon-button:focus-visible { outline-color: var(--on-primary); }
 .task-dialog-heading .icon-button:disabled { opacity: .65; }
-.task-dialog-body { padding: var(--dialog-padding); overflow: auto; overscroll-behavior: contain; min-height: 0; }
+.task-dialog-body { padding: var(--dialog-padding); overflow: auto; overscroll-behavior: contain; min-height: 0; background: var(--surface-muted); }
 .task-dialog-body > * + *, .task-dialog-content > * + * { margin-top: var(--space-4); }
 .task-dialog-body .operation-body { padding: 0; }
 .task-dialog-content fieldset { margin: 0; min-inline-size: 0; }
@@ -150,12 +150,16 @@
 .task-dialog-body .catalog-body { padding: 0; }
 .page-heading > div > p { max-width: 70ch; }
 .page-heading .button { white-space: normal; }
-.task-dialog-footer { flex-shrink: 0; border-top: 1px solid var(--border); padding: var(--space-3) var(--dialog-padding); display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: var(--space-3); background: var(--section-fill); }
+.task-dialog-footer { flex-shrink: 0; border-top: 1px solid var(--border); padding: var(--space-3) var(--dialog-padding); display: grid; gap: var(--space-2); background: var(--surface); }
 .task-dialog-actions { display: contents; }
+.form-actions { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: var(--space-3); }
+.form-actions > .button { max-inline-size: 100%; white-space: normal; }
 .task-dialog-lock { width: 100%; font-size: var(--text-sm); color: var(--warning); }
 .task-drawer { inset: 0 0 0 auto; margin: 0; height: 100dvh; max-height: 100dvh; width: min(var(--drawer-width), 100vw); border-radius: var(--radius-lg) 0 0 var(--radius-lg); border-block: 0; border-right: 0; }
-.form-section + .form-section { margin-top: var(--space-4); }
-.form-section-heading { margin-bottom: var(--space-3); padding: var(--space-2) var(--space-3); background: var(--primary-soft); color: var(--text); border-radius: var(--radius-sm); }
+.form-section { min-inline-size: 0; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); }
+.form-section + .form-section { margin-top: var(--space-3); }
+.form-section-heading { padding: var(--space-2) var(--space-3); background: var(--primary-soft); color: var(--text); border-radius: var(--radius-sm); }
+.form-section > .form-grid-frame { padding: var(--space-3); }
 .form-section-heading h3 { font-size: var(--text-md); }
 .form-section-heading p { color: var(--text-muted); font-size: var(--text-sm); margin-top: var(--space-1); }
 .form-section-fields { display: grid; gap: var(--space-4); }
@@ -166,7 +170,7 @@
   align-items: start;
   gap: var(--space-3);
 }
-@container form-grid (min-width: 24rem) {
+@container form-grid (min-width: 23rem) {
   .form-grid:not([data-layout="sections"]):is([data-columns="2"], [data-columns="3"]) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @container form-grid (min-width: 37rem) {
@@ -190,7 +194,7 @@
 .task-identity p, .form-support { color: var(--text-muted); font-size: var(--text-sm); overflow-wrap: anywhere; }
 .task-fieldset { padding: 0; border: 0; margin: 0; min-inline-size: 0; }
 .form-choice { display: flex; align-items: center; gap: var(--space-2); min-height: var(--control-height); }
-.form-footer { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: var(--space-3); padding-top: var(--space-4); border-top: 1px solid var(--border); margin-top: var(--space-6); }
+.form-footer { padding-top: var(--space-4); border-top: 1px solid var(--border); margin-top: var(--space-6); }
 .task-dialog-body .form-footer { padding-block: var(--space-3) 0; }
 .task-dialog-body :focus { scroll-margin-block: var(--space-3); }
 .inline-help { color: var(--text-muted); font-size: var(--text-sm); }
@@ -296,7 +300,6 @@
   .metric-card dt { flex-direction: column; align-items: flex-start; gap: var(--space-2); }
   .chart-card { padding: var(--space-4); }
   .steps li { flex-basis: 40%; }
-  .task-dialog-footer .button { flex: 1; }
 }
 
 /* Compact working defaults apply after the earlier presentation variants. */

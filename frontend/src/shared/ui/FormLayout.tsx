@@ -27,7 +27,7 @@ export function FormSection({ title, description, columns = 1, children }: { tit
 export function FormFooter({ children, docked = false }: { children: ReactNode; docked?: boolean }) {
   const target = useContext(DialogActions)
   if (docked && target !== undefined) return target && createPortal(children, target)
-  return <div className="form-footer">{children}</div>
+  return <div className="form-footer form-actions">{children}</div>
 }
 
 export function InlineHelp({ title = 'Más información', children }: { title?: string; children: ReactNode }) {
