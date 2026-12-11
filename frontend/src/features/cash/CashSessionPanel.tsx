@@ -3,7 +3,7 @@ import type { ReactNode } from 'react'
 import { ApiErrorState } from '../access'
 import { Badge } from '../../shared/ui/Badge'
 import { Button } from '../../shared/ui/Button'
-import { TextField } from '../../shared/ui/TextField'
+import { MoneyField } from '../../shared/ui/NumericFields'
 import { Notice } from '../../shared/ui/Notice'
 import { Modal } from '../../shared/ui/Modal'
 import { FormFooter } from '../../shared/ui/FormLayout'
@@ -38,7 +38,7 @@ export function CashSessionPanel({ cash, compact = false, blocked = false, actio
         {cash.error != null && <ApiErrorState error={cash.error} />}
         {cash.uncertain && <><Notice tone="warning">Apertura pendiente de verificar. No la repitas aunque no aparezca todavía una caja abierta.</Notice><Button disabled={cash.pending || cash.query.isFetching} onClick={() => void cash.refresh()}>Consultar resultado de apertura</Button></>}
         <form onSubmit={event => { event.preventDefault(); if (!blocked) void cash.open(amount) }}>
-            <TextField label="Monto inicial de caja (S/)" inputMode="decimal" value={amount} maxLength={32} required
+            <MoneyField allowZero label="Monto inicial de caja (S/)" value={amount} maxLength={32} required
               hint="Efectivo físico inicial, no pagos electrónicos."
               error={amount && !valid ? 'Escribe un importe no negativo válido.' : undefined} onChange={event => setAmount(event.target.value)} disabled={cash.pending || cash.uncertain || blocked} />
             <FormFooter><Button type="submit" pending={cash.pending} disabled={!valid || cash.query.isFetching || cash.uncertain || blocked}>Confirmar apertura</Button></FormFooter>

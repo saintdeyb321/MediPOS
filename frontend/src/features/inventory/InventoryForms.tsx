@@ -1,3 +1,4 @@
+import { DecimalField, QuantityField } from '../../shared/ui/NumericFields'
 import { useState } from 'react'
 import { ProductLabel } from '../catalog'
 import { useWorkspace } from '../access'
@@ -18,7 +19,7 @@ export function AdjustmentForm({ lot, write, onSaved }: { lot: LotStock; write: 
     <h2>Ajuste auditado de lote</h2><p><ProductLabel id={lot.businessProductId} /> · Lote {lot.batchNumber ?? 'Sin número'} · Vencimiento {lot.expirationDate ?? 'No informado'}</p>
     <p>Saldo consultado: {decimalLabel(lot.quantityAvailableBase)} unidades base. El servidor vuelve a bloquear y validar el saldo al aplicar el movimiento.</p>
     <fieldset disabled={write.locked}><legend>Movimiento con motivo obligatorio</legend>
-      <TextField label="Variación en unidades base (+ entrada, - salida)" inputMode="text" value={quantity} maxLength={90} onChange={event => { setQuantity(event.target.value) }} />
+      <DecimalField signed label="Variación en unidades base (+ entrada, - salida)" value={quantity} maxLength={90} onChange={event => { setQuantity(event.target.value) }} />
       <TextField label="Motivo del ajuste" value={reason} maxLength={512} required onChange={event => { setReason(event.target.value) }} />
       {valid && after ? <p>Saldo estimado después del ajuste: {decimalLabel(after)}. Se verificará con la respuesta real.</p> : <p>Indica una variación distinta de cero, exactamente representable y un motivo; no puede dejar saldo negativo.</p>}
       <p>Registrar aplica este movimiento al lote de {branch.name} y deja un registro auditado.</p>
@@ -33,7 +34,7 @@ export function MinimumForm({ productId, write, onSaved }: { productId: string; 
   return <form aria-label="Configurar stock mínimo" onSubmit={event => { event.preventDefault(); if (minimum && !write.locked) void write.minimum(productId, minimum).then(saved => { if (saved) { setText(''); onSaved?.() } }) }}><h2>Stock mínimo · propietario</h2>
     <p><ProductLabel id={productId} />. La API no ofrece lectura del mínimo actual en este módulo; el campo vacío no significa cero. Guardar establece el valor introducido para {branch.name}.</p>
     <fieldset disabled={write.locked}><legend>Nuevo mínimo en unidades base</legend>
-      <TextField label="Mínimo de stock base" inputMode="decimal" value={text} maxLength={60} onChange={event => { setText(event.target.value) }} />
+      <QuantityField allowZero label="Mínimo de stock base" value={text} maxLength={60} onChange={event => { setText(event.target.value) }} />
         <FormFooter><Button type="submit" disabled={!minimum} pending={write.busy}>Guardar mínimo</Button></FormFooter>
     </fieldset>
   </form>

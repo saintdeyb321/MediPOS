@@ -27,7 +27,7 @@ function EmployeeSelector({ selected, change }: { selected: string; change: (val
   const query = useQuery({ queryKey: scopedKey(w, 'report-employees', w.session.userId, w.access.membershipId, offset), queryFn: ({ signal }) => { if (!http) throw new ApiError(0, 'client.https_required'); return employeesApi(http).list(w, offset, 20, signal) }, enabled: Boolean(http), retry: false, staleTime: 0, refetchOnWindowFocus: false })
   return <section aria-label="Filtro de vendedor"><label htmlFor="report-employee">Empleado/vendedor opcional</label><select id="report-employee" value={selected} disabled={query.isError || query.isFetching} onChange={event => change(event.target.value)}><option value="">Todos los vendedores autorizados</option>{selected && !query.data?.some(row => row.membershipId === selected) && <option value={selected}>Empleado consultado en otra página</option>}{!query.isError && query.data?.map(row => <option key={row.membershipId} value={row.membershipId}>{row.displayName}{row.isActive ? '' : ' · inactivo'}</option>)}</select>
     {query.isError && <ApiErrorState error={query.error} title="No pudimos consultar vendedores" retry={() => void query.refetch()} />}<PageControls offset={offset} count={query.isError ? undefined : query.data?.length} busy={query.isFetching} change={setOffset} />
-    <p>Solo identidades del directorio oficial. No se incorporan empleados ni se solicitan correos/UUID libres.</p></section>
+    <p>Selecciona un empleado del directorio.</p></section>
 }
 function CategorySelector({ selected, change }: { selected: string; change: (value: string) => void }) {
   const w = useWorkspace(); const { http } = useRuntime(); const [offset, setOffset] = useState(0)

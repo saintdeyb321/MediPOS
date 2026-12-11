@@ -66,7 +66,7 @@ it('recovers the original designation by GET after losing the POST response and 
   fireEvent.change(dialog.getByLabelText('Apellidos'), { target: { value: 'Simulada' } })
   fireEvent.click(dialog.getByRole('checkbox', { name: 'Lunes' }))
   fireEvent.change(screen.getByLabelText('Hora de inicio'), { target: { value: '22:00' } })
-  fireEvent.change(screen.getByLabelText('Hora de fin'), { target: { value: '2:00' } })
+  fireEvent.change(screen.getByLabelText('Hora de fin'), { target: { value: '02:00' } })
   expect(dialog.getByText('El turno termina al día siguiente.')).toBeVisible()
   fireEvent.click(dialog.getByRole('button', { name: 'Añadir empleado' }))
   await screen.findByText('No pudimos completar la operación')
@@ -86,7 +86,7 @@ it('recovers the original designation by GET after losing the POST response and 
   await waitFor(() => expect(screen.queryByRole('button', { name: 'Consultar operación original' })).not.toBeInTheDocument())
 })
 
-it('explains incomplete fields and saves a same-day schedule in one submit with 8:00', async () => {
+it('explains incomplete fields and saves a same-day schedule in one submit from the native clock', async () => {
   const fake = employeeServer()
   const base = fake.fetcher.getMockImplementation()!
   let issued: Record<string, unknown> | undefined
@@ -116,7 +116,7 @@ it('explains incomplete fields and saves a same-day schedule in one submit with 
   fireEvent.change(dialog.getByLabelText('Apellidos'), { target: { value: 'Simulada' } })
   fireEvent.change(dialog.getByLabelText('Gmail del integrante'), { target: { value: 'prueba@gmail.com' } })
   fireEvent.click(dialog.getByRole('button', { name: 'Todos' }))
-  fireEvent.change(dialog.getByLabelText('Hora de inicio'), { target: { value: '8:00' } })
+  fireEvent.change(dialog.getByLabelText('Hora de inicio'), { target: { value: '08:00' } })
   fireEvent.change(dialog.getByLabelText('Hora de fin'), { target: { value: '23:59' } })
   expect(dialog.queryByText('El turno termina al día siguiente.')).not.toBeInTheDocument()
   fireEvent.click(submit)

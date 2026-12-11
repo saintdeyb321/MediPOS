@@ -112,6 +112,10 @@ Plataforma: usar el agregado autorizado para métricas globales y señalar su in
 
 Formularios: no limpiar inputs cuando una consulta de fondo cambia; no remontar una tarea al animar. Estados técnicos (UUID, trace, scope, idempotency) solo en ayuda/soporte pertinente. Texto de recuperación conserva significado y acción segura; no esconder restricciones del producto.
 
+Usar calendario nativo para fechas y rangos, y reloj nativo para turnos. Personal comparte el editor de días y horas entre alta y mantenimiento. Cada franja informa duración y cruce de medianoche, y conserva la precisión almacenada hasta que se edite. El alta agrupa información personal, acceso y horario, con una sola acción en el pie del modal.
+
+Los campos de importe, cantidad y porcentaje validan con el mismo contrato decimal del envío y conservan la entrada exacta. El editor muestra formato, escala o signo fuera de rango junto al control. Los cupos pequeños y acotados se eligen de una lista. RUC, correo y códigos de barras se editan como identificadores. Las altas fiscales comprueban once dígitos y las lecturas mantienen el historial existente.
+
 ### D1.5 Movimiento y microinteracciones
 
 CSS nativo y React existentes. Transiciones selectivas `background-color,color,border-color,box-shadow,opacity,transform` 120–180ms; no `transition: all`. Hover de tarjeta accionable hasta 1px y sombra suave, press breve `scale(.99)` solo si no afecta foco/lectura. Entrada de modal/drawer 180–220ms opacity/translate 4–8px, sin retrasar showModal ni interacción. Expansión de menú estable; carga skeleton suave, sin shimmer agresivo. Evitar animar listas completas al refetch, importes de caja, totales POS, texto de error o cada cambio de búsqueda. No animar layout principal continuamente ni usar remount para animación. Desactivar movimientos no esenciales con `prefers-reduced-motion: reduce`, mantener indicación de carga textual. Sin nueva dependencia de animación, sin CDN. Probar teclado y rendimiento en equipo modesto. No bloquear submit por animación.

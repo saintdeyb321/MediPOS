@@ -4,7 +4,7 @@ import { requireReconciledOutbox } from '../offline'
 import { useState } from 'react'
 import { ApiErrorState, useRuntime, useWorkspace } from '../access'
 import { Button } from '../../shared/ui/Button'
-import { TextField } from '../../shared/ui/TextField'
+import { MoneyField } from '../../shared/ui/NumericFields'
 import { FormFooter } from '../../shared/ui/FormLayout'
 import { useNavigationProtection } from '../../shared/ui/NavigationProtection'
 import { decimalLabel } from '../../shared/api/decimal'
@@ -48,7 +48,7 @@ export function DirectPaymentPanel({ direct, lines, cashId, cashVerified, open }
       ? <Button onClick={() => void direct.open(open)}>Ver venta confirmada y ticket</Button>
       : <p>Abre el POS sin parámetros en otra pestaña para ver esta venta confirmada. Conserva esta dirección para retomar la operación anterior.</p>)}
     {!direct.pending && lines.length > 0 && cashId && <fieldset disabled={direct.busy}><legend>Pagos por S/ {decimalLabel(total, 2)}</legend>
-        <div className="direct-payment-fields">{paymentMethods.map(({ method, label }) => <TextField key={method} label={label + ' (S/)'} inputMode="decimal" maxLength={32} readOnly={!canPay}
+        <div className="direct-payment-fields">{paymentMethods.map(({ method, label }) => <MoneyField key={method} label={label + ' (S/)'} maxLength={32} readOnly={!canPay}
           value={fields[method]} onChange={event => setFields({ ...fields, [method]: event.target.value })} />)}</div>
         {!cashVerified && <p role="status">Verificando tu caja antes de confirmar el cobro.</p>}
         {validation.error && <p>{validation.error}</p>}

@@ -32,11 +32,12 @@ public sealed partial class CashPilotTests
         await Expect(create).ToBeDisabledAsync();
         await page.GetByLabel("Nombre comercial", new() { Exact = true }).FillAsync("Botica RFA aislada");
         await page.GetByLabel("Gmail del propietario", new() { Exact = true }).FillAsync("invalido");
-        await page.GetByLabel("Máximo de sucursales", new() { Exact = true }).FillAsync("6");
+        var branches = page.GetByLabel("Máximo de sucursales", new() { Exact = true });
+        await Expect(branches.Locator("option[value='6']")).ToHaveCountAsync(0);
         await Expect(create).ToBeDisabledAsync();
         const string ownerEmail = "owner-rfa@gmail.com";
         await page.GetByLabel("Gmail del propietario", new() { Exact = true }).FillAsync(ownerEmail);
-        await page.GetByLabel("Máximo de sucursales", new() { Exact = true }).FillAsync("2");
+        await branches.SelectOptionAsync("2");
         string? requestKey = null;
         JsonElement payload = default;
         page.Request += (_, request) =>

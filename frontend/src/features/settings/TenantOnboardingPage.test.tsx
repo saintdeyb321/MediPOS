@@ -61,7 +61,7 @@ function fixture() {
 async function first(useLegal = true) {
   if (useLegal) {
     fireEvent.change(await screen.findByRole('textbox', { name: 'Razón social' }), { target: { value: 'Synthetic QA entity' } })
-    fireEvent.change(screen.getByRole('textbox', { name: 'RUC' }), { target: { value: 'QA-NO-FISCAL' } })
+    fireEvent.change(screen.getByRole('textbox', { name: 'RUC' }), { target: { value: '00987654321' } })
   }
   fireEvent.change(await screen.findByRole('textbox', { name: 'Nombre de la sucursal' }), { target: { value: 'Synthetic QA first branch' } })
   const submit = screen.getByRole('button', { name: 'Crear sucursal y comenzar' })
@@ -113,7 +113,7 @@ it('keeps the confirmed entity after rejection and reload, then only posts the c
   view.unmount()
   fake.state.branchFailure = 0
   fake.mount()
-  expect(await screen.findByText(/RUC QA-NO-FISCAL/)).toBeInTheDocument()
+  expect(await screen.findByText(/RUC 00987654321/)).toBeInTheDocument()
   await first(false)
   await screen.findByRole('heading', { name: 'Inicio de la sede' })
   expect(fake.writes().map(([route]) => route)).toEqual([path + '/legal-entities', path + '/branches', path + '/branches'])

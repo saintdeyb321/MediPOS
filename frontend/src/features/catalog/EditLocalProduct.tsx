@@ -1,3 +1,4 @@
+import { BarcodeField } from '../../shared/ui/IdentityFields'
 import { useState } from 'react'
 import { useRuntime, useWorkspace } from '../access'
 import { catalogApi } from './api'
@@ -21,7 +22,7 @@ export function EditLocalProduct({ detail, categories, write }: { detail: Produc
     <fieldset disabled={write.locked || Boolean(p.globalProductId)} onChange={() => setReviewed(false)}><legend>Datos vigentes</legend>
       <TextField label="Nombre del producto" value={name} maxLength={256} onChange={e => setName(e.target.value)} />
       <TextField label="Marca o laboratorio documentado" value={brand} maxLength={200} onChange={e => setBrand(e.target.value)} />
-      <TextField label="Código de barras" value={barcode} maxLength={128} onChange={e => setBarcode(e.target.value)} />
+      <BarcodeField label="Código de barras" value={barcode} maxLength={128} onChange={e => setBarcode(e.target.value)} />
       <label>Categoría<select aria-label="Categoría del producto local" value={categoryId} onChange={e => setCategory(e.target.value)}>{categories.filter(c => c.isActive).map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
       {p.productType === 'medicine' && <MedicineFieldsForm value={medicine} change={setMedicine} disabled={write.locked} />}
     </fieldset>

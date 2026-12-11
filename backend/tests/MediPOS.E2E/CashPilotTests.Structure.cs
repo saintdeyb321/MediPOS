@@ -17,6 +17,9 @@ public sealed partial class CashPilotTests
         await ownerPage.GetByLabel("Razón social", new() { Exact = true }).FillAsync("Entidad sintética RFA");
         await ownerPage.GetByLabel("RUC", new() { Exact = true }).FillAsync("123");
         await ownerPage.GetByLabel("Nombre de la sucursal", new() { Exact = true }).FillAsync("Principal RFA");
+        await Expect(start).ToBeDisabledAsync();
+        await Expect(ownerPage.GetByText("Ingresa los 11 dígitos del RUC.", new() { Exact = true })).ToBeVisibleAsync();
+        await ownerPage.GetByLabel("RUC", new() { Exact = true }).FillAsync("00123456789");
         var branchResponse = await ResponseAsync(ownerPage, api + "/branches", start.ClickAsync);
         Assert.Equal(201, branchResponse.Status);
         var first = (await branchResponse.JsonAsync())!.Value.GetProperty("id").GetGuid();

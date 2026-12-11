@@ -1,3 +1,4 @@
+import { MoneyField } from '../../shared/ui/NumericFields'
 import { TextField } from '../../shared/ui/TextField'
 import { Button } from '../../shared/ui/Button'
 import type { Medicine } from './api'
@@ -5,8 +6,8 @@ import type { MedicineFields, PriceFields } from './forms'
 
 export function PriceInputs({ value, change, disabled }: { value: PriceFields; change: (value: PriceFields) => void; disabled: boolean }) {
   return <>
-    <TextField label="Precio minorista por unidad base (S/)" value={value.retail} inputMode="decimal" maxLength={32} required disabled={disabled} onChange={event => change({ ...value, retail: event.target.value })} />
-    <TextField label="Precio mayorista por unidad base (S/, opcional)" value={value.wholesale} inputMode="decimal" maxLength={32} disabled={disabled} onChange={event => change({ ...value, wholesale: event.target.value })} />
+    <MoneyField allowZero label="Precio minorista por unidad base (S/)" value={value.retail} maxLength={32} required disabled={disabled} onChange={event => change({ ...value, retail: event.target.value })} />
+    <MoneyField allowZero label="Precio mayorista por unidad base (S/, opcional)" value={value.wholesale} maxLength={32} disabled={disabled} onChange={event => change({ ...value, wholesale: event.target.value })} />
     <p>Importes desde cero, hasta cuatro decimales. Vacío elimina el precio mayorista; no se redondean importes.</p>
   </>
 }

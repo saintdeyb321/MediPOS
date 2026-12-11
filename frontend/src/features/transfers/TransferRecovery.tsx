@@ -12,7 +12,7 @@ export function TransferRecovery({ id, pending, unidentified, keyedCreation, bus
     {pending && !unidentified && !keyedCreation && <Button disabled={busy || !id} onClick={() => { setReviewed(false); void consult() }}>Consultar la misma transferencia</Button>}
     {(!pending || unidentified) && <><TextField label="Identificador de transferencia existente" value={target} onChange={event => setTarget(event.target.value.trim())} maxLength={36} autoComplete="off" />
       <Button disabled={busy || !isUuid(target)} onClick={() => { setReviewed(false); void consult(target) }}>Consultar identificador existente</Button></>}
-    {unidentified && <><p>Se perdió el resultado de una creación sin identificador confirmado. Consulta el listado y el detalle; coincidencias de productos, importe o fechas no son una clave de idempotencia. Si no puedes identificar inequívocamente la operación original y su finalización, mantén el bloqueo y concilia con Owner.</p>
+    {unidentified && <><p>No pudimos confirmar el envío. Consulta el listado y abre la operación original. Si no puedes identificarla con certeza, pide al propietario que la revise antes de repetir el envío.</p>
       {observed && <><label><input type="checkbox" checked={reviewed} onChange={event => setReviewed(event.target.checked)} /> Verifiqué inequívocamente la operación original y su finalización, sin otra creación en curso. No basta una coincidencia del listado.</label>
         <Button disabled={busy || !reviewed} onClick={() => { acknowledge(); setReviewed(false) }}>Continuar tras conciliación de creación</Button></>}
     </>}

@@ -86,7 +86,7 @@ function EmployeesWorkspace() {
     {!http && <Notice tone="warning">Esta pantalla requiere conexión HTTPS real.</Notice>}
     {write.error != null && <ApiErrorState error={write.error} title="No pudimos completar el cambio de acceso" />}
     {write.notice && <p role="status">{write.notice}</p>}
-    {write.pending && <Panel><div className="operation-body"><h2>Cambio pendiente de conciliación</h2><p>No repitas el POST/PUT. Consulta el empleado original en su página. Una lectura temprana, incluso coincidente, no demuestra que una asignación u horario terminó ni que hubo rollback.</p>
+    {write.pending && <Panel><div className="operation-body"><h2>Cambio pendiente de conciliación</h2><p>Consulta el cambio original antes de intentar otro. Que los datos coincidan no basta para confirmar que terminó.</p>
       <Button variant="secondary" disabled={write.busy} onClick={() => { setReviewed(false); void write.consult() }}>Consultar empleado de la operación</Button>
       {task && !taskOpen && <Button data-recovery-focus variant="secondary" disabled={write.busy} onClick={() => setTaskOpen(true)}>Revisar solicitud pendiente sin reenviar</Button>}
       {write.observed && <><p>Estado consultado: {write.observed.displayName} · {roleLabels[write.observed.role]} · {write.observed.isActive ? 'Activo' : 'Inactivo'}. Revisa sucursales y ventanas completas en el detalle.</p>

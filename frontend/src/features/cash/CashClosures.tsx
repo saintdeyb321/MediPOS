@@ -9,7 +9,7 @@ import { Button } from '../../shared/ui/Button'
 import { DataSection } from '../../shared/ui/DataSection'
 import { DateText } from '../../shared/ui/DateText'
 import { PageControls } from '../../shared/ui/PageControls'
-import { TextField } from '../../shared/ui/TextField'
+import { DateRangePicker } from '../../shared/ui/TemporalFields'
 import { cashApi } from './api'
 
 function defaultPeriod() {
@@ -42,13 +42,14 @@ export function CashClosures({ blocked, select, tabs }: { blocked: boolean; sele
       if (period.from === draft.from && period.to === draft.to && offset === 0) void history.refetch()
       else { setOffset(0); setPeriod(draft) }
     }}>
-      <TextField label="Desde (Lima)" type="date" value={draft.from} required disabled={blocked} onChange={event => setDraft({ ...draft, from: event.target.value })} />
-      <TextField label="Hasta (Lima)" type="date" value={draft.to} required disabled={blocked} onChange={event => setDraft({ ...draft, to: event.target.value })} />
+      <DateRangePicker fromLabel="Desde (Lima)" toLabel="Hasta (Lima)" from={draft.from} to={draft.to}
+        required disabled={blocked} error={invalid ? 'Selecciona un intervalo de hasta 90 días calendario.' : undefined}
+        changeFrom={from => { setInvalid(false); setDraft({ ...draft, from }) }}
+        changeTo={to => { setInvalid(false); setDraft({ ...draft, to }) }} />
       <Button disabled={blocked || !http} type="submit">Consultar cierres</Button>
     </form>}
     footer={<PageControls offset={offset} busy={blocked || history.isFetching} size={50} count={page?.hasMore ? 50 : 0} change={setOffset} />}>
     <h2 className="sr-only">Cierres de caja</h2>
-    {invalid && <p role="alert">Selecciona un intervalo de hasta 90 días calendario.</p>}
     {!http && <p>La consulta de cierres requiere conexión con MediPOS.</p>}
     {history.isFetching && <p role="status">Consultando cierres…</p>}
     {history.isError && <ApiErrorState error={history.error} title="No pudimos consultar los cierres" retry={blocked ? undefined : () => void history.refetch()} />}

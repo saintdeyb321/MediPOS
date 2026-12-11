@@ -1,3 +1,4 @@
+import { DateTimePicker } from '../../shared/ui/TemporalFields'
 import { useState } from 'react'
 import { DataTable } from '../../shared/ui/DataTable'
 import { useQuery } from '@tanstack/react-query'
@@ -71,8 +72,8 @@ function AuditWorkspace() {
     <DataSection className="audit-directory" toolbar={
       <form className="data-filter-form" onSubmit={event => { event.preventDefault(); consult() }}>
         <div className="audit-filter-fields">
-          <TextField label="Desde (Lima)" type="datetime-local" required value={draft.from} onChange={event => setDraft({ ...draft, from: event.target.value })} />
-          <TextField label="Hasta (Lima, exclusivo)" type="datetime-local" required value={draft.to} onChange={event => setDraft({ ...draft, to: event.target.value })} />
+          <DateTimePicker label="Desde (Lima)" required value={draft.from} onChange={event => setDraft({ ...draft, from: event.target.value })} />
+          <DateTimePicker label="Hasta (Lima, exclusivo)" required value={draft.to} onChange={event => setDraft({ ...draft, to: event.target.value })} />
           <Button type="submit" disabled={!http || !validPeriod(filters) || query.isFetching}>Consultar historial</Button>
         </div>
         <details className="advanced-fields"><summary>Filtrar una entidad con su identificador</summary><TextField label="Identificador de entidad (opcional)" value={draft.entityId} onChange={event => setDraft({ ...draft, entityId: event.target.value })} /></details>

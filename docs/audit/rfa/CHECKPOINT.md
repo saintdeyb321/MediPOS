@@ -1,4 +1,13 @@
-## Ejecución activa · RUN-77 F01–F03
+## Ejecución activa · Consolidación Blue Studio
+
+- Base `edecc89`, árbol limpio al inicio. Se suspende la aceptación real de Kevin y F04–F05. El registro de la designación y los datos comerciales se preservan.
+- Inventario ligero desde router, `shared/ui` y consumidores. Inicio por editores de horario y controles especializados. Cobertura de navegación, formularios y validación por familias.
+- Horarios compartidos, selectores nativos y controles exactos de dinero, cantidad y porcentaje migrados. RUC de once dígitos en altas fiscales y de proveedor, correos y códigos de barras tratados como identificadores. Superadmin edita componentes documentados en filas.
+- TypeScript, ESLint, Vite y 281 pruebas Vitest focales PASS acumuladas. Playwright 1/1 con cuatro roles aislados sobre el paquete final y tres capturas. Quedan editores secundarios y recuperación con incidencias para la aceptación funcional.
+- DEV 7243 con API PID 18628, readiness 200 y 33 assets cotejados. El navegador confirmó `index-CNAeKa_U.js` al recargar. Playwright verificó la caché activa `medipos-shell-b92571f7990c24e9d922` y el control de la página por `/sw.js`. [Validación](VALIDATION.md#consolidación-blue-studio).
+- La designación de Kevin figura revocada y sin membresía en ambas lecturas de PostgreSQL. DEV permanece en 50 migraciones y conserva 6.437 referencias y perfiles, 2 boticas visibles y, en RUN-77, 1 licencia, 1 entidad fiscal, 2 sucursales, 2 productos y 2 presentaciones. Producción NO-GO.
+
+## RUN-77 F01–F03
 
 - Base de las pruebas aisladas `67e1309` + código RUN-77 `29fcca7b…ee389`. Al reanudar, HEAD `df5e7f01d4254634d4e6fdce34736c0b43e90689`, con 28/28 archivos iguales al manifiesto del código instalado.
 - F01 DEV PASS para reclamo y separación de plataforma. F02 DEV PASS para estructura/cupo e invitación emitida, con personal pendiente. F03 DEV PASS para adopción mínima/completa, presentaciones y aislamiento comprobados.

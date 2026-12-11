@@ -1,3 +1,4 @@
+import { EmailField } from '../../shared/ui/IdentityFields'
 import { useState } from 'react'
 import { Link, Navigate, useSearchParams } from 'react-router'
 import { Building2, KeyRound, Layers3, ShieldCheck, UserRoundCheck } from 'lucide-react'
@@ -122,9 +123,10 @@ function PlatformConsole({ http, userId, expiresAt, serverTime, admitted }: { ht
     {!current && <Notice>Selecciona un área desde el menú de plataforma.</Notice>}
     <PlatformTenantDetails p={p} open={detailOpen} close={p.closeDetails} manage={manage} />
 
-    <Modal open={open && task === 'create'} title="Nueva botica" cancelLabel="Cancelar" onClose={dismissCreate} onRecoveryClose={() => setTaskHidden(true)} busy={p.busy} recovery={Boolean(p.creationKey)}>
+    <Modal open={open && task === 'create'} title="Nueva botica" cancelLabel="Cancelar" onClose={dismissCreate} onRecoveryClose={() => setTaskHidden(true)} busy={p.busy} recovery={Boolean(p.creationKey)}
+      footer={<Button type="submit" form="platform-create-tenant" disabled={p.locked}>Crear botica y asignación pendiente</Button>}>
       {relevantError}<PlatformRecovery p={p} kind="creation" recovered={created} />
-      <NewTenantForm key={createEpoch} locked={p.locked} create={async input => { const saved = await p.create(input); if (saved) created(); return saved }} />
+      <NewTenantForm id="platform-create-tenant" key={createEpoch} locked={p.locked} create={async input => { const saved = await p.create(input); if (saved) created(); return saved }} />
     </Modal>
     <Modal open={open && task === 'category'} title="Crear categoría global" cancelLabel="Cancelar" onClose={categoryRecovered} onRecoveryClose={() => setTaskHidden(true)} busy={p.busy} recovery={Boolean(p.categoryPending)}>
       {relevantError}<PlatformRecovery p={p} kind="category" recovered={categoryRecovered} />
@@ -141,7 +143,7 @@ function PlatformConsole({ http, userId, expiresAt, serverTime, admitted }: { ht
       {p.initialOwner.isSuccess && <form className="operation-body" onSubmit={event => { event.preventDefault(); if (canEditOwner && changedAddress && !revoking) { void p.changeOwner(ownerEmail.trim()).then(saved => { if (saved) operationRecovered() }) } }}>
         {revoking && pendingOwner ? <><Notice tone="warning">Revocarás el acceso pendiente de {owner.email} a {p.data?.tenant.tradingName ?? 'esta botica'}.</Notice>
           <div className="form-footer"><Button variant="secondary" onClick={() => setRevoking(false)}>Volver a editar</Button><Button variant="danger" disabled={!canEditOwner} onClick={() => void p.changeOwner(null).then(saved => { if (saved) operationRecovered() })}>Confirmar revocación</Button></div></> :
-          <><TextField label={pendingOwner ? 'Gmail del propietario pendiente' : 'Gmail del propietario'} type="email" value={ownerEmail} maxLength={320} disabled={!canEditOwner} onChange={event => setOwnerEmail(event.target.value)} />
+          <><EmailField label={pendingOwner ? 'Gmail del propietario pendiente' : 'Gmail del propietario'} value={ownerEmail} maxLength={320} disabled={!canEditOwner} onChange={event => setOwnerEmail(event.target.value)} />
             <p>{pendingOwner ? 'La corrección o revocación está disponible hasta que el propietario reclame la asignación.' : 'El propietario reclamará esta nueva designación al ingresar con su Gmail verificado.'}</p>
             <div className="form-footer"><Button type="submit" disabled={!canEditOwner || !changedAddress}>{pendingOwner ? 'Guardar Gmail pendiente' : 'Registrar designación'}</Button>{pendingOwner && <Button variant="secondary" disabled={!canEditOwner} onClick={() => setRevoking(true)}>Revocar asignación pendiente</Button>}</div></>}
       </form>}

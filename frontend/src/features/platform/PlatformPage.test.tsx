@@ -125,7 +125,7 @@ it('creates with Gmail/CSRF/idempotency, closes the confirmed wizard and resets 
 })
 it('retains the original creation and form after a lost response/404, then reconciles with GET only', async () => {
   const fake = fixture(); fake.state.lost = true; fake.state.invisible = true; mount(fake); const dialog = await create()
-  const recovery = await within(dialog).findByRole('button', { name: 'Consultar constancia original sin repetir POST' })
+  const recovery = await within(dialog).findByRole('button', { name: 'Consultar constancia original' })
   const address = screen.getByTestId('location').textContent
   expect(within(dialog).getByLabelText('Nombre comercial')).toHaveValue('Synthetic new botica')
   fireEvent.click(recovery)
@@ -135,18 +135,18 @@ it('retains the original creation and form after a lost response/404, then recon
   fireEvent.click(within(dialog).getByRole('button', { name: 'Volver a la página' }))
   expect(screen.queryByRole('dialog', { name: 'Nueva botica' })).not.toBeInTheDocument()
   fake.state.invisible = false
-  fireEvent.click(screen.getByRole('button', { name: 'Consultar constancia original sin repetir POST' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Consultar constancia original' }))
   await screen.findByRole('dialog', { name: 'Ficha de botica' }); expect(fake.writes()).toHaveLength(1)
 })
 it('recovers the original creation after reload without any POST', async () => {
   const fake = fixture(); fake.state.receipt = true; fake.state.invitation = pending(); mount(fake, '?creationKey=' + id(8) + '&platformPending=create')
-  fireEvent.click(await screen.findByRole('button', { name: 'Consultar constancia original sin repetir POST' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Consultar constancia original' }))
   await screen.findByRole('dialog', { name: 'Ficha de botica' }); expect(fake.writes()).toHaveLength(0)
   await waitFor(() => expect(screen.getByTestId('location')).not.toHaveTextContent('creationKey'))
 })
 it.each(['create', 'recover'])('closes a receipt-confirmed %s even if the subsequent directory refresh fails', async operation => {
   const fake = fixture(); fake.state.afterReceiptListFailure = 503
-  if (operation === 'recover') { fake.state.receipt = true; fake.state.invitation = pending(); mount(fake, '?creationKey=' + id(8) + '&platformPending=create'); fireEvent.click(await screen.findByRole('button', { name: 'Consultar constancia original sin repetir POST' })) }
+  if (operation === 'recover') { fake.state.receipt = true; fake.state.invitation = pending(); mount(fake, '?creationKey=' + id(8) + '&platformPending=create'); fireEvent.click(await screen.findByRole('button', { name: 'Consultar constancia original' })) }
   else { mount(fake); await create() }
   await screen.findAllByText(/La constancia confirmó el alta|Resultado original recuperado/)
   await screen.findByText(/No pudimos cargar la información/)

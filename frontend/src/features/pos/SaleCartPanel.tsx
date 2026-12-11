@@ -3,7 +3,7 @@ import { Panel } from '../../shared/ui/Panel'
 import { Badge } from '../../shared/ui/Badge'
 import { CheckoutSummary } from './CheckoutSummary'
 import { Button } from '../../shared/ui/Button'
-import { TextField } from '../../shared/ui/TextField'
+import { QuantityField } from '../../shared/ui/NumericFields'
 import { Notice } from '../../shared/ui/Notice'
 import { decimalLabel } from '../../shared/api/decimal'
 import type { JsonNumber } from '../../shared/api/exactJson'
@@ -19,7 +19,7 @@ function CartItem({ line, disabled, change, remove }: { line: CartLine; disabled
       <select aria-label={`Presentación de ${line.name}`} value={line.unitId} disabled={disabled} onChange={event => change(changeCartUnit(line, event.target.value))}>
         {line.units.filter(item => item.isActive).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
       </select></label></div>
-    <TextField label="Cantidad" aria-label={`Cantidad en carrito de ${line.name}, ${unit?.name ?? 'presentación'}`} inputMode="decimal" value={line.quantity}
+    <QuantityField label="Cantidad" aria-label={`Cantidad en carrito de ${line.name}, ${unit?.name ?? 'presentación'}`} value={line.quantity}
       maxLength={32} disabled={disabled} onChange={event => change({ ...line, quantity: event.target.value })}
       error={line.priceUnavailable ? 'Esta presentación no tiene el precio elegido.' : !amounts ? 'Revisa la cantidad y su conversión exacta.' : undefined} /></div>
     <p className="cart-item-subtotal">Subtotal estimado <strong>{amounts ? `S/ ${decimalLabel(amounts.total, 2)}` : '—'}</strong></p>

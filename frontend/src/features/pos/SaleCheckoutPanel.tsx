@@ -1,3 +1,4 @@
+import { MoneyField } from '../../shared/ui/NumericFields'
 import { useEffect, useRef, useState } from 'react'
 import { ApiErrorState, useWorkspace } from '../access'
 import { Button } from '../../shared/ui/Button'
@@ -83,7 +84,7 @@ function PaymentForm({ draft, checkout }: { draft: DraftController; checkout: Re
   return <form aria-label="Pagos de la venta" onSubmit={event => event.preventDefault()}>
     <p><strong>Total a cobrar: S/ {decimalLabel(sale.totalAmount, 2)}</strong></p>
     <p>Deja vacíos los medios que no uses. Efectivo es el importe aplicado a la venta, sin incluir vuelto. Yape y Plin no requieren número de operación.</p>
-    {paymentMethods.map(({ method, label }) => <TextField key={method} label={`${label} (S/)`} inputMode="decimal" maxLength={32}
+    {paymentMethods.map(({ method, label }) => <MoneyField key={method} label={`${label} (S/)`} maxLength={32}
       disabled={disabled} value={fields[method]} onChange={event => setFields({ ...fields, [method]: event.target.value })} />)}
     <p aria-live="polite">Suma de pagos: S/ {decimalLabel(validation.sum, 2)}. {validation.error}</p>
     <p>Confirma solo los pagos recibidos. Al cobrar se registran los pagos y se descuenta el stock.</p>

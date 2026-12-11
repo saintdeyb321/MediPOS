@@ -28,14 +28,14 @@ it('shows server-observed expiration and disables new fiscal records and branche
   expect(fake.writes()).toHaveLength(0)
 })
 async function openLegal() { const open = await screen.findByRole('button', { name: 'Registrar otros datos fiscales' }); await waitFor(() => expect(open).toBeEnabled()); fireEvent.click(open) }
-async function prepareLegal() { fireEvent.change(screen.getByRole('textbox', { name: 'Razón social' }), { target: { value: 'Nueva entidad unitaria' } }); fireEvent.change(screen.getByRole('textbox', { name: 'RUC' }), { target: { value: 'UNIT-LEGAL-ONLY' } }) }
+async function prepareLegal() { fireEvent.change(screen.getByRole('textbox', { name: 'Razón social' }), { target: { value: 'Nueva entidad unitaria' } }); fireEvent.change(screen.getByRole('textbox', { name: 'RUC' }), { target: { value: '00123456789' } }) }
 it('sends only backend fields once and uses a valid response to close without redundant reads', async () => {
   const fake = managementServer(); mountTransfers(fake, <SettingsPage />); await screen.findByText('Prueba gratuita'); await openLegal(); const button = screen.getByRole('button', { name: 'Guardar datos fiscales' }); expect(button).toBeDisabled()
   const before = fake.fetcher.mock.calls.length
   await prepareLegal(); fireEvent.click(button); fireEvent.click(button)
   await screen.findByText('Datos guardados.'); expect(fake.writes()).toHaveLength(1)
   expect(await screen.findByText('Nueva entidad unitaria')).toBeInTheDocument()
-  expect(fake.writes()[0]![1]!.body).toBe('{"legalName":"Nueva entidad unitaria","ruc":"UNIT-LEGAL-ONLY"}')
+  expect(fake.writes()[0]![1]!.body).toBe('{"legalName":"Nueva entidad unitaria","ruc":"00123456789"}')
   expect(screen.queryByRole('dialog', { name: 'Registrar datos del negocio' })).not.toBeInTheDocument()
   expect(screen.queryByRole('checkbox', { name: /Verifiqué que este es el registro/ })).not.toBeInTheDocument()
   const flow = fake.fetcher.mock.calls.slice(before).filter(([path]) => String(path).startsWith('/api/'))
@@ -65,7 +65,7 @@ it('uses the same form to create fiscal data and a branch from management', asyn
   expect(screen.queryByRole('dialog', { name: 'Crear sucursal' })).not.toBeInTheDocument()
   const writes = fake.writes().map(([path, init]) => [String(path).split('/').at(-1), JSON.parse(String(init?.body))])
   expect(writes).toEqual([
-    ['legal-entities', { legalName: 'Nueva entidad unitaria', ruc: 'UNIT-LEGAL-ONLY' }],
+    ['legal-entities', { legalName: 'Nueva entidad unitaria', ruc: '00123456789' }],
     ['branches', { legalEntityId: fake.management.legal[0]!.id, name: 'Primera sede unitaria' }],
   ])
   expect(await screen.findByText('Primera sede unitaria')).toBeInTheDocument()
@@ -73,7 +73,7 @@ it('uses the same form to create fiscal data and a branch from management', asyn
 it('keeps unknown legal creation blocked, permits reread/reconciliation and never assumes name is idempotency', async () => {
   const fake = managementServer(); fake.management.lose = 'create'; mountTransfers(fake, <SettingsPage />); await screen.findByText('Prueba gratuita'); await openLegal(); await prepareLegal(); fireEvent.click(screen.getByRole('button', { name: 'Guardar datos fiscales' }))
   const dialog = within(screen.getByRole('dialog', { name: 'Registrar datos del negocio' }))
-  await dialog.findByRole('heading', { name: 'No pudimos confirmar si se guardó' }); const lookup = dialog.getByRole('button', { name: 'Consultar resultado' }); await waitFor(() => expect(lookup).toBeEnabled()); fireEvent.click(lookup); await within(await screen.findByRole('combobox', { name: 'Registro que quieres verificar' })).findByRole('option', { name: 'Nueva entidad unitaria · UNIT-LEGAL-ONLY' }); expect(screen.getByRole('button', { name: 'Guardar datos fiscales' })).toBeDisabled()
+  await dialog.findByRole('heading', { name: 'No pudimos confirmar si se guardó' }); const lookup = dialog.getByRole('button', { name: 'Consultar resultado' }); await waitFor(() => expect(lookup).toBeEnabled()); fireEvent.click(lookup); await within(await screen.findByRole('combobox', { name: 'Registro que quieres verificar' })).findByRole('option', { name: 'Nueva entidad unitaria · 00123456789' }); expect(screen.getByRole('button', { name: 'Guardar datos fiscales' })).toBeDisabled()
   fireEvent.change(screen.getByRole('combobox', { name: 'Registro que quieres verificar' }), { target: { value: id(540) } }); expect(within(await screen.findByRole('dialog', { name: 'Registrar datos del negocio' })).getByRole('button', { name: 'Confirmar resultado revisado' })).toBeDisabled(); fireEvent.click(screen.getByRole('checkbox', { name: /Verifiqué que este es el registro/ })); fireEvent.click(within(await screen.findByRole('dialog', { name: 'Registrar datos del negocio' })).getByRole('button', { name: 'Confirmar resultado revisado' })); await waitFor(() => expect(screen.getByTestId('location')).not.toHaveTextContent('settingsPending')); expect(fake.writes()).toHaveLength(1)
 })
 it.each([400, 403, 409, 429, 503])('preserves HTTP %i without automatic configuration retry', async status => {

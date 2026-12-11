@@ -14,7 +14,7 @@ const pendingActions = new Map([
 export function PlatformRecovery({ p, kind, recovered }: { p: PlatformConsoleState; kind: 'creation' | 'operation' | 'category'; recovered?: () => void }) {
   const [confirmed, setConfirmed] = useState(false)
   if (kind === 'creation') return p.creationKey && <Notice tone="warning">Alta pendiente de conciliación. No crees otra botica ni cambies la clave. Una lectura vacía no demuestra rollback.
-    <Button disabled={p.busy || p.cooldown > 0 || p.denied || !p.admitted} onClick={() => void p.reconcileCreation().then(saved => { if (saved) recovered?.() })}>Consultar constancia original sin repetir POST</Button>
+    <Button disabled={p.busy || p.cooldown > 0 || p.denied || !p.admitted} onClick={() => void p.reconcileCreation().then(saved => { if (saved) recovered?.() })}>Consultar constancia original</Button>
   </Notice>
   if (kind === 'operation') return p.pending && !p.creationKey && <Notice tone="warning">{pendingActions.get(p.pending) ?? 'Operación administrativa'} pendiente de conciliación.
     <Button disabled={p.busy || p.cooldown > 0 || p.denied || !p.admitted} onClick={() => { setConfirmed(false); void p.refresh() }}>{p.pendingLicense ? 'Reconsultar licencia' : 'Reconsultar licencia y propietario'}</Button>

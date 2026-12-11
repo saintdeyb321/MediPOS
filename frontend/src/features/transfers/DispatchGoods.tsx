@@ -8,7 +8,7 @@ import { ApiError } from '../../shared/api/http'
 import { scopedKey } from '../../shared/api/contracts'
 import { compare, decimalInput, decimalLabel, maximumQuantity, zero } from '../../shared/api/decimal'
 import { Button } from '../../shared/ui/Button'
-import { TextField } from '../../shared/ui/TextField'
+import { QuantityField } from '../../shared/ui/NumericFields'
 import { PageControls } from '../../shared/ui/PageControls'
 import type { DispatchSelection, Transfer } from './api'
 import { equalId } from './api'
@@ -36,7 +36,7 @@ export function DispatchGoods({ transfer, disabled, dispatch }: { transfer: Tran
       {lots.data && !lots.isError && <DataTable label="Lotes de origen" footer={!lots.data.length && <p>No hay lotes en esta página. No es evidencia de stock en otra página.</p>}><caption>Lotes del producto en la sucursal origen</caption><thead><tr><th>Lote</th><th>Vencimiento</th><th>Disponible base</th><th>Selección</th></tr></thead><tbody>{lots.data.filter(row => line && equalId(row.businessProductId, line.businessProductId)).map(row => <tr key={row.inventoryLotId}><td>{row.batchNumber ?? 'Sin número'}</td><td>{row.expirationDate ?? 'No informado'}</td><td>{decimalLabel(row.quantityAvailableBase)}</td><td><Button variant="quiet" disabled={compare(row.quantityAvailableBase, zero) <= 0} onClick={() => { setLotId(row.inventoryLotId); setText('') }}>Elegir lote {row.batchNumber ?? 'sin número'}</Button></td></tr>)}</tbody></DataTable>}
       <PageControls offset={offset} count={lots.isError ? undefined : lots.data?.length} busy={lots.isFetching} change={value => { setOffset(value); setLotId('') }} />
       {lot && <p>Lote elegido: {lot.batchNumber ?? 'Sin número'} · Disponible {decimalLabel(lot.quantityAvailableBase)} base</p>}
-      <TextField label="Cantidad base del lote" inputMode="decimal" value={text} maxLength={60} onChange={event => setText(event.target.value)} />
+      <QuantityField label="Cantidad base del lote" value={text} maxLength={60} onChange={event => setText(event.target.value)} />
       <Button disabled={!canAdd || lots.isFetching} onClick={() => { if (canAdd && line && lot && quantity) { setRows(current => [...current, { lot, input: { transferLineId: line.id, inventoryLotId: lot.inventoryLotId, quantityBase: quantity } }]); setText(''); setLotId('') } }}>Agregar asignación de lote</Button>
       <ul>{rows.map((row, index) => <li key={row.input.transferLineId + '/' + row.input.inventoryLotId}>Línea {transfer.lines.findIndex(line => equalId(line.id, row.input.transferLineId)) + 1} · Lote {row.lot.batchNumber ?? 'Sin número'} · {row.lot.expirationDate ?? 'Sin vencimiento'} · {decimalLabel(row.input.quantityBase)} base <Button variant="quiet" onClick={() => { setRows(current => current.filter((_, position) => position !== index)) }}>Quitar asignación {index + 1}</Button></li>)}</ul>
       {!valid && <p>Falta cubrir exactamente todas las líneas, o una asignación supera la disponibilidad agregada del lote. Máximo 1000 asignaciones distintas línea/lote.</p>}

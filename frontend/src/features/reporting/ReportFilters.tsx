@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { Branch } from '../access'
-import { SelectField, TextField } from '../../shared/ui/TextField'
+import { SelectField } from '../../shared/ui/TextField'
+import { DateRangePicker } from '../../shared/ui/TemporalFields'
 import { dimensions, periodKinds, sorts } from './contracts'
 import type { Dimension, PeriodKind, ReportKind, SalesSort } from './contracts'
 import { allowedSort, reportLabels, usesDates, validFilters } from './filters'
@@ -16,7 +17,9 @@ export function ReportFilters({ value: f, branches, activeBranch, complete, disa
   return <section aria-label="Filtros de reportes"><fieldset disabled={disabled}><legend className="sr-only">Consulta y alcance</legend>
     <div className="report-filter-fields"><SelectField id="report-kind" label="Reporte" value={f.kind} onChange={event => change({ kind: event.target.value as ReportKind, offset: 0 })}>{Object.entries(reportLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</SelectField><SelectField id="report-branch" label="Sucursal del reporte" value={f.branchId} onChange={event => change({ branchId: event.target.value })}><option value="" disabled={!complete}>Todas las sucursales autorizadas</option>{options.map(branch => <option key={branch.id} value={branch.id} disabled={!complete && branch.id !== activeBranch.id}>{branch.name}</option>)}</SelectField>
     {['dashboard', 'sales', 'product-rotation'].includes(f.kind) && <SelectField id="report-period" label="Periodo Lima" value={f.period} onChange={event => change({ period: event.target.value as PeriodKind })}>{periodKinds.map(period => <option key={period} value={period}>{periodLabels[period]}</option>)}</SelectField>}
-    {usesDates(f) && <><TextField type="date" label={f.kind === 'expirations' ? 'Vencimiento desde' : 'Desde (Lima)'} value={f.from} onChange={event => change({ from: event.target.value })} /><TextField type="date" label={f.kind === 'expirations' ? 'Vencimiento hasta' : 'Hasta (Lima)'} value={f.to} onChange={event => change({ to: event.target.value })} /></>}
+    {usesDates(f) && <DateRangePicker fromLabel={f.kind === 'expirations' ? 'Vencimiento desde' : 'Desde (Lima)'}
+      toLabel={f.kind === 'expirations' ? 'Vencimiento hasta' : 'Hasta (Lima)'} from={f.from} to={f.to}
+      changeFrom={from => change({ from })} changeTo={to => change({ to })} />}
     </div>{['sales', 'stock-risk', 'product-rotation', 'commissions'].includes(f.kind) && <details className="inline-help" open={additionalOpen} onToggle={event => setAdditionalOpen(event.currentTarget.open)}><summary>Filtros adicionales y agrupación</summary><div className="form-section-fields">
     {f.kind === 'sales' && <><SelectField id="report-dimension" label="Agrupar ventas por" value={f.dimension} onChange={event => change({ dimension: event.target.value as Dimension, sort: 'sales_amount_desc' })}>{dimensions.map(dimension => <option key={dimension} value={dimension}>{dimensionLabels[dimension]}</option>)}</SelectField><SelectField id="report-sort" label="Orden de ventas" value={f.sort} onChange={event => change({ sort: event.target.value as SalesSort })}>{sorts.filter(sort => allowedSort(f.dimension, sort)).map(sort => <option key={sort} value={sort}>{sortLabels[sort]}</option>)}</SelectField></>}
     {f.kind === 'stock-risk' && <label><input type="checkbox" checked={f.criticalOnly} onChange={event => change({ criticalOnly: event.target.checked })} /> Solo críticos con mínimo configurado</label>}

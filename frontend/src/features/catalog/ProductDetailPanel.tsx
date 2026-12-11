@@ -1,3 +1,4 @@
+import { MoneyField, QuantityField } from '../../shared/ui/NumericFields'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
@@ -114,12 +115,12 @@ function UnitConfigurationForm({ productId, configuration, write, onEdit }: { pr
     <Notice tone="info">Se guarda el conjunto revisado en la versión {configuration.version}. Si cambia, revisa la versión vigente antes de volver a guardar.</Notice>
     <fieldset disabled={write.locked}>{rows.map((row, index) => <div key={index}>
       <TextField label={`Nombre de presentación ${index + 1}`} value={row.name} required maxLength={128} onChange={event => change(index, { name: event.target.value })} />
-      <TextField label={`Conversión a base ${index + 1}`} value={row.conversion} inputMode="decimal" required maxLength={40} disabled={Boolean(row.id) || row.base} onChange={event => change(index, { conversion: event.target.value })} />
+      <QuantityField label={`Conversión a base ${index + 1}`} value={row.conversion} required maxLength={40} disabled={Boolean(row.id) || row.base} onChange={event => change(index, { conversion: event.target.value })} />
       <label><input type="radio" name="base-unit" checked={row.base} disabled={configuration.units.length > 0} onChange={() => change(index, { base: true, conversion: '1' })} /> Unidad base {index + 1}</label>
       <label><input type="checkbox" checked={row.active} onChange={event => change(index, { active: event.target.checked })} /> Presentación activa {index + 1}</label>
       {configuration.presentationPricingEnabled && row.id && row.active && <fieldset>
         <legend>Precios de {row.name}</legend>
-        <TextField label={`Precio minorista por presentación ${index + 1}`} inputMode="decimal"
+        <MoneyField allowZero label={`Precio minorista por presentación ${index + 1}`}
           hint="Vacío aplica el precio base por factor." value={unitPrices[row.id]!.retail}
           onChange={event => changePrice(row.id!, { retail: event.target.value })} />
         <label>Precio mayorista<select aria-label={`Modalidad mayorista ${index + 1}`} value={unitPrices[row.id]!.mode}
@@ -127,7 +128,7 @@ function UnitConfigurationForm({ productId, configuration, write, onEdit }: { pr
           <option value="legacy">Usar precio base</option><option value="override">Precio por presentación</option>
           <option value="unavailable">Mayorista no disponible</option>
         </select></label>
-        {unitPrices[row.id]!.mode === 'override' && <TextField label={`Precio mayorista por presentación ${index + 1}`} inputMode="decimal"
+        {unitPrices[row.id]!.mode === 'override' && <MoneyField allowZero label={`Precio mayorista por presentación ${index + 1}`}
           value={unitPrices[row.id]!.wholesale} onChange={event => changePrice(row.id!, { wholesale: event.target.value })} />}
       </fieldset>}
       <Button variant="quiet" disabled={Boolean(row.id) || row.base} onClick={() => { onEdit(); setRows(rows.filter((_, position) => position !== index)) }}>Quitar presentación nueva {index + 1}</Button>

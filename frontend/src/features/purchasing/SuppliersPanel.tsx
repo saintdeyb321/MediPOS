@@ -6,6 +6,8 @@ import { scopedKey } from '../../shared/api/contracts'
 import { ApiError } from '../../shared/api/http'
 import { Panel } from '../../shared/ui/Panel'
 import { TextField } from '../../shared/ui/TextField'
+import { RucField } from '../../shared/ui/IdentityFields'
+import { isRuc } from '../../shared/ui/identityInput'
 import { Button } from '../../shared/ui/Button'
 import { PageControls } from '../../shared/ui/PageControls'
 import { Modal } from '../../shared/ui/Modal'
@@ -34,7 +36,8 @@ export function SuppliersPanel({ selected, select, disabled, onBusyChange, recei
     void client.invalidateQueries({ queryKey: suppliersKey })
   }
   async function create() {
-    if (!http || running.current || pending || disabled || denied || w.access.role !== 'owner' || !name.trim() || name.trim().length > 256) return
+    if (!http || running.current || pending || disabled || denied || w.access.role !== 'owner' ||
+      !name.trim() || name.trim().length > 256 || (ruc.trim() && !isRuc(ruc))) return
     running.current = true; setBusy(true); onBusyChange(true); setError(null); setCreated(null); const requestId = crypto.randomUUID(); mark(true, requestId); controller.current = new AbortController()
     try {
       const result = await purchasingApi(http).createSupplier(w, { name: name.trim(), ruc: ruc.trim() || null, contact: contact.trim() || null }, controller.current.signal, { id: requestId, branchId: w.branchId })
@@ -65,9 +68,9 @@ export function SuppliersPanel({ selected, select, disabled, onBusyChange, recei
     <dl className="data-summary"><div><dt>Proveedor seleccionado</dt><dd>{selected?.name ?? 'Sin proveedor'}</dd></div></dl>
     <div hidden={!directoryOpen && !pending}>{directory}<Button variant="quiet" disabled={disabled || busy} onClick={() => select(null)}>Continuar sin proveedor</Button></div>
     {error != null && <ApiErrorState error={error} title="No pudimos crear el proveedor" />}
-    {created && <p role="status">Proveedor creado mediante la API: {created.name}. La lista puede requerir otra página.</p>}
-    {pending && <section aria-label="Recuperar alta de proveedor">{!isUuid(params.get('supplierPending') ?? '') && <p role="alert">Solicitud anterior sin intención consultable: requiere conciliación del registro original con soporte, sin otra alta.</p>}<Button disabled={busy || !isUuid(params.get('supplierPending') ?? '')} onClick={() => void reconcile()}>Consultar constancia original del proveedor</Button><p role="alert">Alta de proveedor pendiente de conciliación. No repitas el POST: revisa las páginas y compara nombre, RUC, contacto y fecha con la solicitud original; una ausencia en esta página no demuestra que falló. Se requiere conciliación operacional antes de otra alta.</p>
-      {name ? <p>Solicitud original: {name} · RUC {ruc || 'No informado'} · Contacto {contact || 'No informado'}.</p> : <p>El marcador se conserva al recargar; recupera los datos originales antes de conciliar. Esta API no ofrece una constancia de creación consultable.</p>}
+    {created && <p role="status">Proveedor creado: {created.name}.</p>}
+    {pending && <section aria-label="Recuperar alta de proveedor">{!isUuid(params.get('supplierPending') ?? '') && <p role="alert">Solicitud anterior sin intención consultable: requiere conciliación del registro original con soporte, sin otra alta.</p>}<Button disabled={busy || !isUuid(params.get('supplierPending') ?? '')} onClick={() => void reconcile()}>Consultar constancia original del proveedor</Button><p role="alert">Revisa el proveedor original antes de volver a enviar. Busca por nombre y compara RUC, contacto y fecha. Si no aparece en esta página, consulta el resto del directorio.</p>
+      {name ? <p>Solicitud original: {name} · RUC {ruc || 'No informado'} · Contacto {contact || 'No informado'}.</p> : <p>Recupera los datos del proveedor original para revisar si se guardó.</p>}
       <Button data-recovery-focus variant="secondary" disabled={busy} onClick={() => { setDirectoryOpen(true); setCreateOpen(true) }}>Revisar alta pendiente sin reenviar</Button>
     </section>}
     <Modal open={createOpen} title="Nuevo proveedor" description="RUC y contacto son opcionales. No uses datos fiscales inventados." busy={busy} recovery={pending} onRecoveryClose={() => setCreateOpen(false)} onClose={() => { setCreateOpen(false); setName(''); setRuc(''); setContact('') }}>
@@ -75,9 +78,9 @@ export function SuppliersPanel({ selected, select, disabled, onBusyChange, recei
       {pending && <><p role="alert">El alta sigue pendiente. No repitas el envío; compara los datos con el directorio antes de conciliar con soporte.</p>{directory}</>}
     {w.access.role === 'owner' && <form className="operation-body" aria-label="Crear proveedor" onSubmit={event => { event.preventDefault(); void create() }}><fieldset disabled={disabled || busy || pending || denied || !http}><legend>Datos del proveedor</legend>
       <TextField label="Nombre del proveedor" required value={name} maxLength={256} onChange={event => setName(event.target.value)} />
-      <TextField label="RUC del proveedor (opcional)" value={ruc} maxLength={32} onChange={event => setRuc(event.target.value)} />
+      <RucField label="RUC del proveedor (opcional)" value={ruc} maxLength={32} onChange={event => setRuc(event.target.value)} />
       <TextField label="Contacto (opcional)" value={contact} maxLength={512} onChange={event => setContact(event.target.value)} />
-      <FormFooter><Button type="submit" disabled={!name.trim()} pending={busy}>Crear proveedor una vez</Button></FormFooter>
+      <FormFooter><Button type="submit" disabled={!name.trim() || Boolean(ruc.trim() && !isRuc(ruc))} pending={busy}>Crear proveedor una vez</Button></FormFooter>
     </fieldset></form>}
     </Modal>
   </div></Panel>

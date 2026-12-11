@@ -39,5 +39,5 @@ export function WorkspaceOutboxSync() {
     return () => { abort.abort(); clearInterval(timer); window.removeEventListener('online', sync); unsubscribe() }
   }, [http, service, client, tenantId, branchId, userId, membershipId, key])
   const { pending, conflict, failed } = state
-  return state.key === key && (pending || conflict || failed) ? <aside className="notice warning" role="status">{pending} eventos locales por verificar.{conflict > 0 && ' Hay eventos con conflicto o rechazo por revisar.'}{failed && ' No se confirmó la sincronización; se conservan los UUID.'} <Link to={w.base + '/sincronizacion'}>Revisar cola y conflictos</Link></aside> : null
+  return state.key === key && (pending || conflict || failed) ? <aside className="notice warning" role="status">{pending} eventos locales por verificar.{conflict > 0 && ' Hay eventos con conflicto o rechazo por revisar.'}{failed && ' La sincronización sigue pendiente. Tus registros se conservaron.'} <Link to={w.base + '/sincronizacion'}>Revisar cola y conflictos</Link></aside> : null
 }

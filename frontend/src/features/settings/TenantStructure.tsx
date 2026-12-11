@@ -8,6 +8,8 @@ import { ApiError } from '../../shared/api/http'
 import { Badge } from '../../shared/ui/Badge'
 import { Button } from '../../shared/ui/Button'
 import { TextField } from '../../shared/ui/TextField'
+import { RucField } from '../../shared/ui/IdentityFields'
+import { isRuc } from '../../shared/ui/identityInput'
 import { Panel } from '../../shared/ui/Panel'
 import { PageHeader } from '../../shared/ui/PageHeader'
 import { PageControls } from '../../shared/ui/PageControls'
@@ -64,7 +66,7 @@ export function TenantStructure({ access, session, tenantName, workspaceBase }: 
   const createsLegal = first && !write.entityId && (newEntity || legal.isSuccess && offset === 0 && !entities.length && !selected)
   const needsFiscal = legal.isSuccess && offset === 0 && !entities.length && !selected
   const canCreate = !locked && !atLimit && branches.isSuccess && legal.isSuccess && !legal.isFetching && !branches.isFetching
-  const validLegal = Boolean(legalName.trim() && ruc.trim())
+  const validLegal = Boolean(legalName.trim() && isRuc(ruc))
   const entering = useQuery({
     queryKey: [...keys, 'new-branch-access', entry?.id],
     queryFn: ({ signal }) => service.access(tenantId, entry!.id, signal),
@@ -157,7 +159,7 @@ export function TenantStructure({ access, session, tenantName, workspaceBase }: 
   </div></Panel>
   const legalFields = <div className="form-section-fields">
     <TextField label="Razón social" hint="Nombre con el que estás registrado en SUNAT." required value={legalName} disabled={locked} onChange={e => setLegalName(e.target.value)} />
-    <TextField label="RUC" required value={ruc} disabled={locked} onChange={e => setRuc(e.target.value)} hint="Usa el RUC de tu negocio." />
+    <RucField label="RUC" required value={ruc} disabled={locked} onChange={e => setRuc(e.target.value)} hint="Usa el RUC de tu negocio." />
   </div>
   const branchField = <TextField label="Nombre de la sucursal" placeholder={first ? 'Ej. Sede principal' : undefined} autoComplete="off" required value={name} disabled={locked || atLimit} onChange={e => setName(e.target.value)} />
   const entityPager = (offset > 0 || entities.length === 20) && <PageControls offset={offset} count={entities.length}

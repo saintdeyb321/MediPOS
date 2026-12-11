@@ -1,3 +1,4 @@
+import { BarcodeField } from '../../shared/ui/IdentityFields'
 import { useState } from 'react'
 import { TextField } from '../../shared/ui/TextField'
 import { Button } from '../../shared/ui/Button'
@@ -45,7 +46,7 @@ export function CreateProductForm({ categories, global, write }: { categories: C
         <TextField label="Nombre del producto" value={name} maxLength={256} required onChange={event => setName(event.target.value)} />
       </>}
       {global && <><p>Categoría: {categories.find(row => row.id === global.categoryId)?.name ?? 'No disponible'} · {global.brandOrLaboratory}</p><MedicineView value={global.medicine} /><p>El código interno se asigna al guardar. Se copiarán los atributos publicados al negocio. Vincular no crea stock físico.</p>
-        <TextField label="Código de barras (opcional)" value={barcode} maxLength={128} onChange={event => setBarcode(event.target.value)} />
+        <BarcodeField label="Código de barras (opcional)" value={barcode} maxLength={128} onChange={event => setBarcode(event.target.value)} />
       </>}
       </div>
       <div hidden={Boolean(global) || step !== 1} className="form-section-fields">
@@ -53,7 +54,7 @@ export function CreateProductForm({ categories, global, write }: { categories: C
         <label>Categoría <select aria-label="Categoría" value={categoryId} required onChange={event => setCategory(event.target.value)}><option value="">Selecciona una categoría existente</option>{categories.filter(row => row.isActive).map(row => <option key={row.id} value={row.id}>{row.name}</option>)}</select></label>
         {!categories.length && <p>No hay categorías disponibles. Su creación requiere administración independiente; esta pantalla no concede ese permiso.</p>}
         <TextField label="Marca o laboratorio documentado" value={brand} maxLength={200} required onChange={event => setBrand(event.target.value)} hint="Puede ser una marca verificable. No atribuyas el titular del registro como fabricante sin respaldo." />
-        <TextField label="Código de barras (opcional)" value={barcode} maxLength={128} onChange={event => setBarcode(event.target.value)} />
+        <BarcodeField label="Código de barras (opcional)" value={barcode} maxLength={128} onChange={event => setBarcode(event.target.value)} />
         {type === 'medicine' && <MedicineFieldsForm value={medicine} change={setMedicine} disabled={write.locked} />}
       </>}
       </div>

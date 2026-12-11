@@ -310,7 +310,7 @@ it('creates suppliers with optional RUC/contact only for Owner and paginates sup
   fireEvent.click(screen.getByRole('button', { name: 'Nuevo proveedor' }))
   const form = within(screen.getByRole('form', { name: 'Crear proveedor' }))
   fireEvent.change(form.getByRole('textbox', { name: 'Nombre del proveedor' }), { target: { value: 'Proveedor sin RUC unitario' } }); fireEvent.click(form.getByRole('button', { name: 'Crear proveedor una vez' }))
-  await screen.findByText(/Proveedor creado mediante la API/)
+  await screen.findByText(/Proveedor creado:/)
   expect(fake.writes()[0]?.[1]?.body).toBe('{"name":"Proveedor sin RUC unitario","ruc":null,"contact":null}')
 })
 it('allows Pharmacist purchasing but no supplier administration, and rejects Cashier before any query', async () => {

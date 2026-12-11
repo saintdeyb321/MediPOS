@@ -1,3 +1,5 @@
+import { DatePicker } from '../../shared/ui/TemporalFields'
+import { MoneyField, QuantityField } from '../../shared/ui/NumericFields'
 import { DataTable } from '../../shared/ui/DataTable'
 import { useId, useState } from 'react'
 import { ProductLookup } from '../catalog'
@@ -26,11 +28,11 @@ export function ReceiptEditor({ disabled, replacing, save, direct }: { disabled:
         {unversioned && <p role="alert">Consulta nuevamente el producto para verificar su revisión.</p>}
         {!units.length && <p role="alert">Sin presentaciones activas. Owner debe configurar o activar una presentación desde Productos antes de recibir este producto.</p>}
         <label htmlFor={selectId}>Presentación de compra</label><select id={selectId} value={unitId} onChange={event => setUnitId(event.target.value)}><option value="">Elige una presentación</option>{units.map(row => <option key={row.id} value={row.id}>{row.name} · {decimalLabel(row.conversionToBase)} unidades base</option>)}</select>
-        <TextField label="Cantidad de presentaciones" inputMode="decimal" value={quantity} maxLength={90} onChange={event => setQuantity(event.target.value)} />
-        <TextField label="Costo por presentación (S/)" hint="Costo de la presentación elegida, no precio de venta ni costo por unidad base si eliges caja." inputMode="decimal" value={cost} maxLength={90} onChange={event => setCost(event.target.value)} />
+        <QuantityField exact label="Cantidad de presentaciones" value={quantity} maxLength={90} onChange={event => setQuantity(event.target.value)} />
+        <MoneyField allowZero exact label="Costo por presentación (S/)" hint="Costo de la presentación elegida, no precio de venta ni costo por unidad base si eliges caja." value={cost} maxLength={90} onChange={event => setCost(event.target.value)} />
         <TextField label="Número de lote" hint="Copia el lote del producto recibido; no lo sustituyas por la referencia de compra." value={batch} maxLength={128} onChange={event => setBatch(event.target.value)} />
-        <TextField label="Vencimiento del lote" type="date" value={expiration} onChange={event => setExpiration(event.target.value)} />
-        {candidate ? <p>Cantidad base exacta: {decimalLabel(candidate.baseQuantity)}</p> : <p>Completa presentación, cantidad positiva, costo no negativo exacto y datos del lote. Sin conversiones ni redondeos silenciosos.</p>}
+        <DatePicker label="Vencimiento del lote" value={expiration} onChange={event => setExpiration(event.target.value)} />
+        {candidate ? <p>Cantidad base exacta: {decimalLabel(candidate.baseQuantity)}</p> : <p>Completa la presentación, la cantidad, el costo y los datos del lote que correspondan.</p>}
         <Button disabled={!candidate} onClick={() => { if (candidate) { setLines(current => [...current, candidate]); setQuantity(''); setCost(''); setBatch(''); setExpiration('') } }}>Agregar línea a la recepción</Button>
       </div>}
     </fieldset>

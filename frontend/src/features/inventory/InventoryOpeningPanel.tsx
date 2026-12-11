@@ -1,3 +1,5 @@
+import { DatePicker } from '../../shared/ui/TemporalFields'
+import { MoneyField, QuantityField } from '../../shared/ui/NumericFields'
 import { useEffect, useRef, useState } from 'react'
 import { DataTable } from '../../shared/ui/DataTable'
 import { useQueryClient } from '@tanstack/react-query'
@@ -115,10 +117,10 @@ export function InventoryOpeningPanel({ blocked }: { blocked: boolean }) {
       }}>
         <fieldset disabled={disabled}><legend>Fila de apertura</legend>
           <TextField label="Código del producto" value={manual.productCode} maxLength={64} required onChange={event => setManual({ ...manual, productCode: event.target.value })} />
-          <TextField label="Cantidad inicial en unidades base" inputMode="decimal" value={manual.quantity} maxLength={40} required onChange={event => setManual({ ...manual, quantity: event.target.value })} />
-          <TextField label="Costo por unidad base" inputMode="decimal" value={manual.cost} maxLength={24} required onChange={event => setManual({ ...manual, cost: event.target.value })} />
+          <QuantityField label="Cantidad inicial en unidades base" value={manual.quantity} maxLength={40} required onChange={event => setManual({ ...manual, quantity: event.target.value })} />
+          <MoneyField allowZero label="Costo por unidad base" value={manual.cost} maxLength={24} required onChange={event => setManual({ ...manual, cost: event.target.value })} />
           <TextField label="Lote de apertura" value={manual.batch} maxLength={128} onChange={event => setManual({ ...manual, batch: event.target.value })} />
-          <TextField label="Vencimiento del lote de apertura" type="date" min="0001-01-02" max="9999-12-30" value={manual.expiration} onChange={event => setManual({ ...manual, expiration: event.target.value })} />
+          <DatePicker label="Vencimiento del lote de apertura" min="0001-01-02" max="9999-12-30" value={manual.expiration} onChange={event => setManual({ ...manual, expiration: event.target.value })} />
           <Button type="submit" disabled={!countReady}>Agregar al conteo</Button>
         </fieldset>
       </form>

@@ -35,3 +35,56 @@ export function validSchedule(windows: readonly WorkWindow[]): boolean {
   return true // Empty is representable; it does not grant permanent operational access.
 }
 export const windowLabel = (window: WorkWindow) => `${dayLabels[window.dayOfWeek]} ${window.startTime}–${window.endTime}${window.endsNextDay ? ' del día siguiente' : ''}`
+
+export type Shift = { id: number; days: Weekday[]; from: string; to: string }
+
+export function newShift(id = 0): Shift {
+  return { id, days: [], from: '', to: '' }
+}
+
+export function groupWindows(windows: readonly WorkWindow[]): Shift[] {
+  const byTime = new Map<string, Shift>()
+  for (const window of windows) {
+    const key = window.startTime + '/' + window.endTime
+    const existing = byTime.get(key)
+    if (existing) existing.days.push(window.dayOfWeek)
+    else byTime.set(key, { id: byTime.size, days: [window.dayOfWeek], from: window.startTime, to: window.endTime })
+  }
+  return [...byTime.values()]
+}
+
+function shiftDuration(start: string, end: string, overnight: boolean) {
+  const seconds = (time: string) => Number(time.slice(0, 2)) * 3600 + Number(time.slice(3, 5)) * 60 + Number(time.slice(6))
+  const minutes = Math.floor((seconds(end) - seconds(start) + (overnight ? 86_400 : 0)) / 60)
+  if (!minutes) return 'menos de 1 min'
+  const hours = Math.floor(minutes / 60)
+  const remainder = minutes % 60
+  return [hours ? hours + ' h' : '', remainder ? remainder + ' min' : ''].filter(Boolean).join(' ')
+}
+
+function readShift(shift: Shift) {
+  const startTime = timeInput(shift.from)
+  const endTime = timeInput(shift.to)
+  const endsNextDay = Boolean(startTime && endTime && endTime < startTime)
+  const validTimes = startTime && endTime && startTime !== endTime
+  const windows: WorkWindow[] = validTimes
+    ? shift.days.map(dayOfWeek => ({ dayOfWeek, startTime, endTime, endsNextDay }))
+    : []
+  return {
+    windows, endsNextDay,
+    duration: validTimes ? shiftDuration(startTime, endTime, endsNextDay) : '',
+    daysError: shift.days.length ? undefined : 'Selecciona al menos un día.',
+    startError: startTime ? undefined : 'Selecciona la hora de inicio.',
+    endError: !endTime ? 'Selecciona la hora de fin.'
+      : endTime === startTime ? 'La hora de fin debe ser distinta del inicio.' : undefined,
+  }
+}
+
+export function readSchedule(shifts: readonly Shift[], maximumWindows?: number) {
+  const rows = shifts.map(readShift)
+  const windows = rows.flatMap(row => row.windows)
+  const error = maximumWindows !== undefined && windows.length > maximumWindows
+    ? 'El horario admite hasta ' + maximumWindows + ' ventanas.'
+    : !validSchedule(windows) ? 'Hay días y horas repetidos entre los horarios.' : undefined
+  return { rows, windows, error, valid: !error && !rows.some(row => row.daysError || row.startError || row.endError) }
+}

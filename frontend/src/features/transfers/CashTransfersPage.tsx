@@ -7,7 +7,7 @@ import { ApiError } from '../../shared/api/http'
 import { scopedKey } from '../../shared/api/contracts'
 import { decimalInput, decimalLabel, maximumMoney } from '../../shared/api/decimal'
 import { Button } from '../../shared/ui/Button'
-import { TextField } from '../../shared/ui/TextField'
+import { MoneyField } from '../../shared/ui/NumericFields'
 import { PageHeader } from '../../shared/ui/PageHeader'
 import { Notice } from '../../shared/ui/Notice'
 import { Panel } from '../../shared/ui/Panel'
@@ -99,7 +99,7 @@ function CashTransfersWorkspace() {
         {!canReceive && <p>Selecciona una caja abierta autorizada en la sucursal destino. Si estás en otra sede, cambia de sucursal y recupera esta transferencia; no se presume autorización remota.</p>}</fieldset>}
     </div></Panel>}
     <Panel hidden={!dispatchOpen || Boolean(t)}><div className="operation-body"><h2>Despachar sencillo desde {w.branch.name}</h2><fieldset disabled={tracked.locked || !api || !complete}><legend>Destino e importe</legend><label htmlFor="new-cash-transfer-destination">Sucursal destino de sencillo</label><select id="new-cash-transfer-destination" value={destination} onChange={event => { setDestination(event.target.value) }}><option value="">Seleccionar otra sucursal consultable</option>{complete && branches.data.filter(row => !equalId(row.id, w.branchId)).map(row => <option key={row.id} value={row.id}>{row.name}</option>)}</select>
-      <TextField label="Importe de sencillo PEN" inputMode="decimal" value={amountText} maxLength={60} onChange={event => { setAmountText(event.target.value) }} hint="El saldo se verifica al confirmar el envío." />
+      <MoneyField label="Importe de sencillo PEN" value={amountText} maxLength={60} onChange={event => { setAmountText(event.target.value) }} hint="El saldo se verifica al confirmar el envío." />
       {canDispatch && amount && <p>Entrega S/ {decimalLabel(amount)} de {cashLabel ?? 'la caja seleccionada'} de {w.branch.name} a {label(destination)}. El efectivo quedará en tránsito hasta su recepción.</p>}<Button disabled={!canDispatch} onClick={() => { if (api && amount && cash.session && canDispatch) void tracked.run('create', (signal, requestId) => api.dispatch(w, cash.session!.cashSessionId, destination, amount, requestId, signal)) }}>Confirmar despacho de sencillo</Button>
       {!canDispatch && !tracked.locked && <p>Selecciona una caja abierta de esta sede, otra sucursal como destino e ingresa un importe positivo con hasta cuatro decimales.</p>}</fieldset>
       {!tracked.pending && <Button variant="quiet" disabled={tracked.busy} onClick={() => {

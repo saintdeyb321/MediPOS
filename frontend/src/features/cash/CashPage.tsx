@@ -7,7 +7,7 @@ import { ApiErrorState, useRuntime, useWorkspace } from '../access'
 import { PageHeader } from '../../shared/ui/PageHeader'
 import { Panel } from '../../shared/ui/Panel'
 import { Button } from '../../shared/ui/Button'
-import { TextField } from '../../shared/ui/TextField'
+import { MoneyField } from '../../shared/ui/NumericFields'
 import { Notice } from '../../shared/ui/Notice'
 import { Drawer, Modal } from '../../shared/ui/Modal'
 import { FormFooter } from '../../shared/ui/FormLayout'
@@ -73,7 +73,7 @@ export function CashManagement({ cash, embedded = false, blocked = false }: { ca
         {close.pending && <><Notice tone="warning">Cierre pendiente de verificar. No se enviará otra solicitud.</Notice><Button disabled={close.busy} onClick={() => void close.consult()}>Consultar esta misma caja</Button></>}
       {canClose && !close.pending && <form aria-label="Cierre de caja" onSubmit={event => event.preventDefault()}>
         <p className="data-caption">Cuenta el efectivo físico. El servidor informa el efectivo esperado y la diferencia al cerrar. Yape, Plin y tarjetas se registran aparte.</p>
-        <TextField label="Efectivo físico contado (S/)" value={amount} inputMode="decimal" maxLength={32} required disabled={close.busy || blocked} onChange={event => setAmount(event.target.value)} />
+        <MoneyField allowZero label="Efectivo físico contado (S/)" value={amount} maxLength={32} required disabled={close.busy || blocked} onChange={event => setAmount(event.target.value)} />
         <FormFooter><Button pending={close.busy} disabled={!valid || blocked} onClick={() => {
           if (canClose && close.status && valid && !blocked) void close.close(close.status.cashSessionId, amount)
         }}>Confirmar cierre de caja</Button></FormFooter>

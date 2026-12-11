@@ -9,7 +9,7 @@ import { Button } from '../../shared/ui/Button'
 import { Badge } from '../../shared/ui/Badge'
 import { canSelectQuantity, canSelectUnit, decimalLabel } from './productSelection'
 import { decimalInput, maximumQuantity } from '../../shared/api/decimal'
-import { TextField } from '../../shared/ui/TextField'
+import { QuantityField } from '../../shared/ui/NumericFields'
 import type { ProductSelection } from './productSelection'
 import { useProductSearch } from './useProductSearch'
 import { PosCatalogBrowser } from './PosCatalogBrowser'
@@ -47,7 +47,7 @@ function ProductChoice({ product, onSelect, disabled }: { product: ProductMatch;
             {units.map(item => <option key={item.id} value={item.id}>{item.name} · {decimalLabel(item.conversionToBase)} unidades base</option>)}
           </select>
         </div>
-        <TextField label={`Cantidad a agregar de ${product.name}`} value={quantityText} inputMode="decimal" maxLength={32} disabled={disabled}
+        <QuantityField label={`Cantidad a agregar de ${product.name}`} value={quantityText} maxLength={32} disabled={disabled}
           onChange={event => setQuantityText(event.target.value)} error={!quantity ? 'Cantidad positiva, hasta 12 decimales.' : undefined} />
         <Button disabled={disabled || !selectable} aria-describedby={!selectable ? `${id}-availability` : undefined} onClick={() => { if (unit && quantity && selectable) onSelect({ product, unit, quantity, priceKind }) }} aria-label={`Seleccionar ${product.name}`}><Plus size={18} aria-hidden="true" />Agregar</Button>
       </div>

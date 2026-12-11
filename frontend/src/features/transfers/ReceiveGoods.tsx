@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { decimalInput, decimalLabel, maximumQuantity } from '../../shared/api/decimal'
-import { TextField } from '../../shared/ui/TextField'
+import { QuantityField } from '../../shared/ui/NumericFields'
 import { Button } from '../../shared/ui/Button'
 import type { ReceiptSelection, Transfer } from './api'
 import { difference, total, validReceipt } from './model'
@@ -13,7 +13,7 @@ export function ReceiveGoods({ transfer, disabled, receive }: { transfer: Transf
   return <section aria-label="Recibir mercadería"><h3>Recepción en {transfer.destinationBranchName}</h3><p>Indica lo recibido físicamente en cada asignación, incluido cero. El faltante queda registrado; no se compensa ni se repone automáticamente.</p>
     <fieldset disabled={disabled}><legend>Cantidades recibidas por lote despachado</legend>
       {transfer.allocations.map((allocation, index) => <div key={allocation.id}><p>Asignación {index + 1} · Lote {allocation.batchNumber ?? 'Sin número'} · Vencimiento {allocation.expirationDate ?? 'No informado'} · Despachado {decimalLabel(allocation.dispatchedQuantityBase)} base</p>
-        <TextField label={`Recibido base de asignación ${index + 1}`} inputMode="decimal" maxLength={60} value={inputs[allocation.id] ?? ''} onChange={event => { setInputs(current => ({ ...current, [allocation.id]: event.target.value })) }} />
+        <QuantityField allowZero label={`Recibido base de asignación ${index + 1}`} maxLength={60} value={inputs[allocation.id] ?? ''} onChange={event => { setInputs(current => ({ ...current, [allocation.id]: event.target.value })) }} />
       </div>)}
       {valid ? transfer.lines.map((line, index) => {
         const allocations = transfer.allocations.filter(row => equalId(row.transferLineId, line.id))

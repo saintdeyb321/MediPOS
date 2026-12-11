@@ -1,5 +1,19 @@
 # RFA2 · Validación conductual y persistencia
 
+## Consolidación Blue Studio
+
+Base `edecc89d346a474307ade1c0de0f718bcdf5c0b0` más cambios locales. Inventario por router, controles editables, diálogos y consumidores de `shared/ui`. Se conservaron las primitivas de composición. Los controles especializados cubren horarios, fechas y rangos, importes, cantidades, porcentajes, RUC, correo y códigos de barras. El cupo de 1 a 5 sucursales pasa a selector. El contacto de proveedor sigue aceptando texto libre por contrato.
+
+Personal comparte el editor de horario entre alta y edición. Los turnos ordinarios usan hora nativa y muestran duración y cruce de medianoche. Los horarios históricos conservan segundos y fracciones al editar. Nueva botica usa un solo pie de diálogo y lleva el foco al primer dato inválido. El rechazo local de RUC no numérico se verifica en Compras. Quedan pendientes la validación fiscal del RUC y el rechazo equivalente en la API.
+
+Build TypeScript, Vite y .NET, ESLint y diff-check PASS. Vitest focal acumulado 281/281 tras corregir aserciones de copia obsoleta y repetir en serie los casos afectados por esperas. Once casos de creación de plataforma se revalidaron tras unificar el pie del diálogo.
+
+Playwright aislado 1/1 en 81,9 s sobre HTTPS, PostgreSQL y autenticación sintética. Verifica selectores, vistas comerciales, plataforma, acceso inicial de Cajero y Químico, diálogo de nueva botica, proveedor y alta de Personal. El navegador no efectuó escrituras comerciales ni de plataforma. Los escenarios unitarios prueban los payloads afectados. Reporte `backend/obj/run77-blue/blue-final.xml` y capturas `blue-plataforma-escritorio.png`, `blue-inventario-tablet.png` y `blue-personal-movil.png` en esa carpeta. Los editores secundarios y la recuperación con incidencias reales conservan cobertura parcial. La aceptación de operaciones completas queda fuera de este recorrido.
+
+Instalado en DEV HTTPS 7243. API PID 18628, readiness 200. El SHA-256 del manifiesto Playwright del paquete es `17d17533a9fa973601f8af3266f609205c8cc3371166c2403897f2510662bd27`. Los 33 assets y los cuatro archivos de entrada coinciden por SHA-256 con los servidos. El navegador DEV cargó `index-CNAeKa_U.js` tras recargar. Playwright con Chrome verificó que `/sw.js` controla la página y que la caché activa es `medipos-shell-b92571f7990c24e9d922`. Resultado en `backend/obj/run77-blue/dev-browser-worker.log`.
+
+PostgreSQL DEV `7715467208234314412`, puerto 5434, VerifyFull/TLS 1.3 y 50 migraciones. Se conservaron 2 boticas visibles, 6.437 referencias y perfiles, y en RUN-77 1 licencia, 1 entidad fiscal, 2 sucursales, 2 productos y 2 presentaciones. La designación de Kevin ya estaba revocada y sin membresía antes de la consolidación. La lectura posterior confirmó el mismo estado. Reclamo Google real de F02 y F04–F05 suspendidos. Producción NO-GO.
+
 ## RUN-76 · Reparación del transporte XLSX y conciliación
 
 Base `67e13091089cb3e84af8cca6eab007b7a957db38`. El trace `0e82ade2d45667c79af5889b1453e1af` registra `BadHttpRequestException` y HTTP 500 (`server.unexpected`) en 24,57 ms. No incluye SQLSTATE. Se verificó que el middleware fija 4 KiB para `/platform` y el XLSX verificado mide 1.137.511 bytes. Tras arrancar el PostgreSQL DEV existente y verificar su identidad física, `psql` en solo lectura por TLS confirmó que la versión `dev-ref-20261203-77c28f67` tiene 0 lotes y 0 filas. No existe lease o `failure_code` de esa versión.

@@ -1,5 +1,6 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Button } from '../../shared/ui/Button'
+import { FormSection } from '../../shared/ui/FormLayout'
 import { SelectField, TextField } from '../../shared/ui/TextField'
 import type { OfficialCandidate, OfficialReview } from './officialCatalogApi'
 
@@ -8,21 +9,22 @@ type Props = { candidate: OfficialCandidate; categories: readonly { id: string; 
 
 export function OfficialCatalogReview({ candidate, categories, busy, review }: Props) {
   const [proposal, setProposal] = useState(candidate.proposal)
-  const [components, setComponents] = useState(() => proposal.components.map(value => value.ingredient + ' | ' + value.strength).join('\n'))
+  const [components, setComponents] = useState(() => proposal.components.map((value, id) => ({ ...value, id })))
+  const nextComponent = useRef(components.length)
   const [reason, setReason] = useState('')
   const [action, setAction] = useState<OfficialReview['action']>('save_correction')
   const [resolution, setResolution] = useState('unresolved')
   const exactMatches = candidate.duplicateEvidence.filter(item => item.kind === 'exact')
   const corrected = action === 'save_correction'
-  const knownComponent = components.trim().split('\n').map(line => line.split('|').map(field => field.trim()))
-  const validComponents = proposal.productType !== 'medicine' || knownComponent.length <= 32 &&
-    knownComponent.every(fields => fields.length === 2 && fields[0] && fields[1])
+  const knownComponent = components.map(row => ({ ingredient: row.ingredient.trim(), strength: row.strength.trim() }))
+  const validComponents = proposal.productType !== 'medicine' || knownComponent.length > 0 && knownComponent.length <= 32 &&
+    knownComponent.every(row => row.ingredient && row.strength)
   return <form aria-label="Revisión de registro oficial" onSubmit={event => {
     event.preventDefault()
     if (busy || !reason.trim() || corrected && !validComponents) return
     const report: OfficialReview = { expectedVersion: candidate.version, action, reason: reason.trim() }
     if (corrected) report.correctedProposal = { ...proposal, components: proposal.productType === 'medicine'
-      ? knownComponent.map(fields => ({ ingredient: fields[0]!, strength: fields[1]! })) : [] }
+      ? knownComponent : [] }
     if (action === 'approve') {
       report.duplicateResolution = resolution === 'unresolved' || resolution === 'distinct' ? resolution : 'link_existing'
       if (report.duplicateResolution === 'link_existing') report.existingGlobalProductId = resolution
@@ -46,13 +48,33 @@ export function OfficialCatalogReview({ candidate, categories, busy, review }: P
             <TextField label="Registro documentado" value={proposal.registration ?? ''} onChange={e => setProposal({ ...proposal, registration: e.target.value || null })} maxLength={128} />
             <TextField label="Forma farmacéutica" value={proposal.dosageForm} onChange={e => setProposal({ ...proposal, dosageForm: e.target.value })} required maxLength={128} />
             <TextField label="Vía documentada" value={proposal.route ?? ''} onChange={e => setProposal({ ...proposal, route: e.target.value || null })} maxLength={128} />
-            <label>Principios activos y concentraciones documentados<textarea required aria-describedby="official-components-help" value={components} onChange={e => setComponents(e.target.value)} maxLength={11000} /></label>
-            <p id="official-components-help">Un ingrediente por línea, seguido de «|» y su concentración.</p>
           </>}
           <SelectField label="Categoría" value={proposal.categoryId ?? ''} required onChange={e => setProposal({ ...proposal, categoryId: e.target.value || null })}>
             <option value="">Seleccionar</option>{categories.filter(item => item.isActive).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
           </SelectField>
         </div>
+        {proposal.productType === 'medicine' && <FormSection title="Principios activos">
+          {components.map((component, index) => <fieldset key={component.id}>
+            <legend>Principio activo {index + 1}</legend>
+            <div className="form-section-fields">
+              <TextField label="Ingrediente documentado" required maxLength={200} value={component.ingredient} onChange={event => {
+                const ingredient = event.target.value
+                setComponents(current => current.map(row => row.id === component.id ? { ...row, ingredient } : row))
+              }} />
+              <TextField label="Concentración documentada" required maxLength={128} value={component.strength} onChange={event => {
+                const strength = event.target.value
+                setComponents(current => current.map(row => row.id === component.id ? { ...row, strength } : row))
+              }} />
+            </div>
+            <Button variant="quiet" aria-label={`Quitar principio activo ${index + 1}`}
+              onClick={() => setComponents(current => current.filter(row => row.id !== component.id))}>Quitar</Button>
+          </fieldset>)}
+          {!components.length && <p>Agrega al menos un principio activo documentado.</p>}
+          <Button variant="secondary" disabled={components.length >= 32} onClick={() => {
+            const id = nextComponent.current++
+            setComponents(current => [...current, { id, ingredient: '', strength: '' }])
+          }}>Añadir principio activo</Button>
+        </FormSection>}
         <label><input type="checkbox" checked={proposal.identityVerified} onChange={e => setProposal({ ...proposal, identityVerified: e.target.checked })} /> Verifiqué la identidad en la fuente aprobada.</label>
         {proposal.productType === 'medicine' && <label><input type="checkbox" checked={proposal.clinicalDataVerified} onChange={e => setProposal({ ...proposal, clinicalDataVerified: e.target.checked })} /> Verifiqué los datos farmacéuticos en la documentación.</label>}
       </>}
