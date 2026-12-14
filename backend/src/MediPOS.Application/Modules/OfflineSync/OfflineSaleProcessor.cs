@@ -93,8 +93,8 @@ public sealed class OfflineSaleProcessor(ResolveAccessContextHandler resolver, I
             var price = SalePrice.Resolve(product, kind, presented ? unit.SalePrices() : null);
             if (price is null || price.Value.Amount != input.UnitPriceSnapshot || price.Value.PerPresentation != (review is not null))
                 throw SyncAccess.Error("sync.sale_unit_or_price_changed");
-            try { result.Add(PresentationSaleReview.Create(draft, product, unit, input.Quantity, kind, presented, state?.Version ?? 0, review)); }
-            catch (ApplicationErrorException error) when (error.Error == CatalogErrors.ConcurrentChange || error.Error == SalesPosErrors.WholesaleUnavailable)
+            try { result.Add(PresentationSaleReview.Create(draft, product, unit, input.Quantity, kind, presented, state?.Version ?? 0, review, payload.UsesCommercialCents())); }
+            catch (ApplicationErrorException error) when (error.Error == CatalogErrors.ConcurrentChange || error.Error == SalesPosErrors.WholesaleUnavailable || error.Error == SalesPosErrors.LegacyPricePrecision)
             { throw SyncAccess.Error("sync.sale_unit_or_price_changed"); }
             catch (Exception error) when (error is ArgumentException or ArithmeticException) { throw SyncAccess.Error("sync.sale_inconsistent_payload"); }
         }

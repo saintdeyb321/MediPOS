@@ -42,12 +42,20 @@ function SessionBoundary({ runtime, children }: { runtime: Runtime; children: Re
       if (!event.isTrusted || document.visibilityState !== 'visible') return
       const session = queryClient.getQueryData<Session | null>(['session'])
       if (!session?.activityExpiresAtUtc) return
-      const sessionKey = session.userId + '/' + session.expiresAtUtc
+      let activityPath = '/auth/activity'
+      if (session.commercialOwnerActivity) {
+        const match = /^\/boticas\/([^/]+)\/(?:configuracion$|sucursales\/([^/]+))/.exec(window.location.pathname)
+        if (!match?.[1]) return
+        const scope = new URLSearchParams({ tenantId: match[1] })
+        if (match[2]) scope.set('branchId', match[2])
+        activityPath += '?' + scope
+      }
+      const sessionKey = session.userId + '/' + session.expiresAtUtc + activityPath
       const now = performance.now()
       if (sessionKey === lastSessionKey && now - lastSignalAt < 60_000) return
       lastSessionKey = sessionKey
       lastSignalAt = now
-      void http.request('/auth/activity', { method: 'POST', signal: controller.signal }).catch(() => {})
+      void http.request(activityPath, { method: 'POST', signal: controller.signal }).catch(() => {})
     }
     window.addEventListener('pointerdown', signalActivity, { passive: true })
     window.addEventListener('keydown', signalActivity)
@@ -61,7 +69,7 @@ function SessionBoundary({ runtime, children }: { runtime: Runtime; children: Re
 }
 export function RuntimeProvider({ runtime, children }: { runtime: Runtime; children: ReactNode }) {
   const client = useMemo(() => new QueryClient({ defaultOptions: {
-    queries: { retry: false, gcTime: 60_000, refetchOnWindowFocus: 'always' }, mutations: { retry: false },
+    queries: { retry: false, gcTime: 60_000, refetchOnWindowFocus: true }, mutations: { retry: false },
   } }), [])
   useEffect(() => () => { void client.cancelQueries(); client.clear() }, [client])
   useEffect(() => subscribeToGlobalCatalog(client), [client])

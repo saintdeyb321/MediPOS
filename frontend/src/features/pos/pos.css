@@ -129,6 +129,11 @@
   list-style: none;
 }
 .pos-product-card {
+  width: 100%;
+  height: 100%;
+  color: inherit;
+  font: inherit;
+  text-align: start;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -139,9 +144,11 @@
   background: var(--surface);
   overflow-wrap: anywhere;
 }
+.pos-product-card:hover:not(:disabled) { border-color: var(--primary); background: var(--primary-soft); }
+.pos-product-card:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 .pos-product-identity { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: var(--space-2); overflow-wrap: anywhere; }
-.pos-product-identity h3 { font-size: var(--text-base); }
-.pos-product-identity p { color: var(--text-muted); font-size: var(--text-sm); }
+.pos-product-identity strong { font-size: var(--text-base); }
+.pos-product-meta { display: block; color: var(--text-muted); font-size: var(--text-sm); }
 .pos-product-icon { display: grid; place-items: center; width: 1.875rem; height: 1.875rem; border-radius: var(--radius-sm); background: var(--primary-soft); color: var(--primary); }
 .pos-product-stock, .pos-product-action { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .pos-product-stock { font-size: var(--text-sm); }

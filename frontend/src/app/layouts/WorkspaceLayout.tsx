@@ -1,26 +1,29 @@
 import { useEffect, useState } from 'react'
-import { useLocation } from 'react-router'
-import { OfflinePosFallback, OfflineReadView, lockOfflineAuthority, offlineReadGrant, offlineReadModule } from '../../features/offline'
+import type { ReactNode } from 'react'
+import { Navigate, Outlet, useLocation } from 'react-router'
+import { OfflinePosFallback, OfflineReadView, WorkspaceOutboxSync, lockOfflineAuthority, offlineReadGrant, offlineReadModule } from '../../features/offline'
 import type { OfflineReadGrant, OfflineReadModule } from '../../features/offline'
 import { isTransportLoss, posOfflineEnabled } from '../../shared/api/posOffline'
 import { VolatileCartContext, emptyCart } from '../../features/pos'
 import { ShieldCheck } from 'lucide-react'
-import { WorkspaceContext, useOperationalWorkspace, accessMessage, ApiErrorState, verifiedAccess } from '../../features/access'
-import type { Session, Workspace } from '../../features/access'
+import { WorkspaceContext, useLicenseBoundary, useOperationalWorkspace, accessMessage, ApiErrorState, OutsideSchedule, restrictedLicense, verifiedAccess } from '../../features/access'
+import type { Branch, Session, Workspace } from '../../features/access'
 import { ApiError } from '../../shared/api/http'
 import { BackLink } from '../../shared/ui/BackLink'
 import { LoadingState } from '../../shared/ui/States'
 import { Button } from '../../shared/ui/Button'
 import { Panel } from '../../shared/ui/Panel'
+import { LicenseBlocked } from '../../features/tenants'
 import { SelectionLayout } from './SelectionLayout'
 import { WorkspaceShell } from './WorkspaceShell'
+import { availableNavigation } from '../navigation'
 
 export function WorkspaceLayout() {
   const state = useOperationalWorkspace()
-  const { tenantId, branchId, valid, session } = state
+  const { tenantId, valid, session } = state
   if (valid && session.data) {
     // The server's absolute deadline belongs to the login. Trusted activity only changes the idle deadline.
-    const key = [session.data.userId, session.data.expiresAtUtc, tenantId, branchId].join('/')
+    const key = [session.data.userId, session.data.expiresAtUtc, tenantId].join('/')
     return <WorkspaceForSession key={key} state={state} identity={session.data} />
   }
   if (valid) return <LoadingState label="Verificando acceso a la sucursal…" />
@@ -33,22 +36,27 @@ export function WorkspaceLayout() {
 }
 
 function WorkspaceForSession({ state, identity }: { state: ReturnType<typeof useOperationalWorkspace>; identity: Session }) {
-  const { tenantId, branchId, tenants, branches, access, session } = state
+  const { tenantId, branchId, branches, access, session } = state
   const location = useLocation()
   const readModule = offlineReadModule(location.pathname, location.search)
   const [grants, setGrants] = useState<Partial<Record<OfflineReadModule, OfflineReadGrant>>>({})
   const memory = useState(emptyCart)
   const [admittedScope, setAdmittedScope] = useState<string | null>(null)
+  const [lastFrame, setLastFrame] = useState<{ workspace: Workspace; branches: Branch[] } | null>(null)
   const branch = branches.isSuccess ? branches.data.find(b => b.id === branchId) : undefined
   const context = verifiedAccess(access.data, identity, tenantId, branchId)
+  const license = restrictedLicense(access.data, context)
+  const deadlineReached = useLicenseBoundary(context?.licenseDeadline, access.refetch)
+  const shiftBoundary = useLicenseBoundary(context?.scheduleDeadline, access.refetch)
   const denial = [session.error, access.error, branches.error].find(error =>
     error instanceof ApiError && (error.status === 401 || error.status === 403))
   const denied = Boolean(denial)
-  const revoked = denied || access.isSuccess && (!access.data.isAllowed || !context) ||
-    branches.isSuccess && !branch || admittedScope !== null && context && admittedScope !== [context.membershipId, context.role].join('/')
+  const revoked = denied || Boolean(license) || deadlineReached || shiftBoundary || access.isSuccess && (!access.data.isAllowed || !context) ||
+    branches.isSuccess && !branch || lastFrame?.workspace.branchId === branchId && admittedScope !== null && context &&
+      admittedScope !== [branchId, context.membershipId, context.role].join('/')
   useEffect(() => { if (posOfflineEnabled() && revoked) lockOfflineAuthority() }, [revoked])
-  const scope = denied ? null : access.isSuccess && !access.isFetching && branches.isSuccess && session.isSuccess
-    ? context && access.data.isAllowed && branch ? [context.membershipId, context.role].join('/') : null
+  const scope = revoked ? null : access.isSuccess && !access.isFetching && branches.isSuccess && session.isSuccess
+    ? context && access.data.isAllowed && branch ? [branchId, context.membershipId, context.role].join('/') : null
     : undefined
   if ((revoked || (scope !== undefined && scope !== admittedScope)) && Object.keys(grants).length) setGrants({})
   else if (readModule && scope !== undefined && scope !== null && scope === admittedScope && context && !revoked) {
@@ -66,21 +74,30 @@ function WorkspaceForSession({ state, identity }: { state: ReturnType<typeof use
   // A known denial or a protocol/HTTP error takes precedence over any transport failure.
   const errors = [access.error, branches.error, session.error].filter(error => error != null)
   const error = denial ?? errors.find(error => !isTransportLoss(error)) ?? errors[0]
+  if (license) return <SelectionLayout><LicenseBlocked key={license.state} tenantId={tenantId} license={license} tradingName={context?.tradingName} /></SelectionLayout>
+  if (context && access.data?.code === 'access.schedule_denied') return <SelectionLayout><OutsideSchedule context={context} branchName={branch?.name} /></SelectionLayout>
+  if (deadlineReached && !access.isError) return <LoadingState label="Verificando la vigencia de tu licencia…" />
+  if (shiftBoundary && !access.isError) return <LoadingState label="Verificando el horario de trabajo…" />
   const grant = readModule && grants[readModule]
-  if (readModule && grant && !revoked && isTransportLoss(error)) return <OfflineReadView key={readModule} module={readModule} grant={grant}
+  if (readModule && grant && grant.scope.branchId === branchId && !revoked && isTransportLoss(error)) return <OfflineReadView key={readModule} module={readModule} grant={grant}
     retry={() => { void session.refetch(); void access.refetch(); void branches.refetch() }} />
   if (posOfflineEnabled() && !revoked && isTransportLoss(error)) return <OfflinePosFallback
     error={error} userId={identity.userId} membershipId={context?.membershipId}
     retry={() => { void session.refetch(); void access.refetch(); void branches.refetch() }}
     fallback={<SelectionLayout>{back}<ApiErrorState error={error} /></SelectionLayout>} />
-  if (access.isPending || branches.isPending || session.isPending || (admittedScope === null && access.isFetching)) return <LoadingState label="Verificando acceso a la sucursal…" />
+  const frame = (workspace: Workspace, options: Branch[], ready: boolean, children: ReactNode) =>
+    <WorkspaceContext.Provider value={workspace}><WorkspaceShell workspace={workspace} branches={options} ready={ready}>{children}</WorkspaceShell></WorkspaceContext.Provider>
+  if (access.isPending || branches.isPending || session.isPending || (admittedScope === null && access.isFetching)) {
+    const loading = <LoadingState label="Verificando acceso a la sucursal…" />
+    return lastFrame ? frame(lastFrame.workspace, lastFrame.branches, false, loading) : loading
+  }
   if (access.isError || branches.isError || session.isError) return (
     <SelectionLayout>
       {back}
       <ApiErrorState error={error} retry={() => { void access.refetch(); void branches.refetch(); void session.refetch() }} />
     </SelectionLayout>
   )
-  if (!access.data.isAllowed || !context || !branch) return (
+  if (!access.data.isAllowed || !context || !branch || !branches.data) return (
     <SelectionLayout>
       {back}
       <Panel className="state-block" role="alert">
@@ -91,10 +108,16 @@ function WorkspaceForSession({ state, identity }: { state: ReturnType<typeof use
       </Panel>
     </SelectionLayout>
   )
-  const tenant = tenants.data?.pages.flatMap(page => page.items).find(t => t.tenantId === tenantId)
   const workspace: Workspace = {
-    tenantId, branchId, tenantName: tenant?.tradingName ?? 'Botica seleccionada',
+    tenantId, branchId, tenantName: context.tradingName ?? lastFrame?.workspace.tenantName ?? 'Botica seleccionada',
     branch, access: context, session: identity, base: `/boticas/${tenantId}/sucursales/${branchId}`,
   }
-  return <WorkspaceContext.Provider value={workspace}><VolatileCartContext.Provider value={memory}><WorkspaceShell workspace={workspace} /></VolatileCartContext.Provider></WorkspaceContext.Provider>
+  const options = branches.data
+  if (lastFrame?.workspace.branchId !== branchId || lastFrame.branches !== options || lastFrame.workspace.access.role !== context.role)
+    setLastFrame({ workspace, branches: options })
+  const module = location.pathname.slice(workspace.base.length).split('/')[1] ?? ''
+  const main = ({ auditoria: 'reportes', importacion: 'productos' } as Record<string, string>)[module] ?? module
+  const redirect = location.state?.branchSwitch === true && !availableNavigation(context.role).some(item => item.id === main)
+  return frame(workspace, options, true, redirect ? <Navigate to={workspace.base} replace /> :
+    <VolatileCartContext.Provider key={`${branchId}/${context.membershipId}`} value={memory}><WorkspaceOutboxSync /><Outlet /></VolatileCartContext.Provider>)
 }

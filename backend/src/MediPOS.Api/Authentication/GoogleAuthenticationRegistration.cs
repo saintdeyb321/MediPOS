@@ -1,4 +1,6 @@
 using MediPOS.Api.Errors;
+using MediPOS.Application.Modules.IdentityAccess.OperationalAccess;
+using MediPOS.Domain.Modules.IdentityAccess;
 using MediPOS.Infrastructure;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authentication;
@@ -215,8 +217,9 @@ public static class GoogleAuthenticationRegistration
         {
             var session = await context.AuthenticateAsync(SessionScheme);
             var now = clock.GetUtcNow();
+            var displayName = session.Properties?.GetString(ServerSessionTicketStore.DisplayNameProperty);
             return Results.Json(new SessionDetails(user.UserId, session.Properties?.ExpiresUtc, now,
-                store.PrivilegedExpiry(context), settings.PreauthorizedEmployeeInvitations));
+                store.PrivilegedExpiry(context), settings.PreauthorizedEmployeeInvitations, displayName, store.IsCommercialOwner(context)));
         })
             .RequireAuthorization().WithName("medipos.auth.me");
         if (extendedPrivilegedSessions)
@@ -228,7 +231,7 @@ public static class GoogleAuthenticationRegistration
                 { await AuthProblem.WriteAsync(context, 403, "auth.origin_denied"); return; }
                 if (!await ValidCsrf(context, csrf)) return;
                 if (user.UserId is not { } userId || store.PrivilegedExpiry(context) is null ||
-                    !await PrivilegedSessionAccess.AllowsAsync(context, userId, context.RequestAborted))
+                    !await AllowsActivityAsync(context, userId, store.IsCommercialOwner(context)))
                 { await AuthProblem.WriteAsync(context, 403, "auth.activity_denied"); return; }
                 if (!store.RegisterActivity(context, userId))
                 { await AuthProblem.WriteAsync(context, 401, "auth.session_required"); return; }
@@ -244,7 +247,26 @@ public static class GoogleAuthenticationRegistration
     }
     private sealed record SessionDetails(Guid? UserId, DateTimeOffset? ExpiresAtUtc, DateTimeOffset ServerTimeUtc,
         [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] DateTimeOffset? ActivityExpiresAtUtc,
-        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] bool PreauthorizedEmployeeInvitations);
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] bool PreauthorizedEmployeeInvitations,
+        string? DisplayName, bool CommercialOwnerActivity);
+
+    private static async Task<bool> AllowsActivityAsync(HttpContext context, Guid userId, bool commercialOwner)
+    {
+        if (!commercialOwner) return await PrivilegedSessionAccess.AllowsAsync(context, userId, context.RequestAborted);
+        if (context.Request.Query["tenantId"] is not { Count: 1 } tenantValue ||
+            !Guid.TryParseExact(tenantValue[0], "D", out var tenantId) || tenantId == Guid.Empty) return false;
+        var branchValue = context.Request.Query["branchId"];
+        Guid? branch = null;
+        if (branchValue.Count > 0)
+        {
+            if (branchValue.Count != 1 || !Guid.TryParseExact(branchValue[0], "D", out var id) || id == Guid.Empty) return false;
+            branch = id;
+        }
+        var clock = context.RequestServices.GetRequiredService<TimeProvider>();
+        var resolver = context.RequestServices.GetRequiredService<ResolveAccessContextHandler>();
+        var access = await resolver.HandleAsync(tenantId, branch, clock.GetUtcNow(), context.RequestAborted);
+        return access.IsAllowed && access.Context is { Role: TenantRole.Owner } current && current.UserId == userId;
+    }
 
     private static async Task<bool> ValidCsrf(HttpContext context, IAntiforgery csrf)
     {

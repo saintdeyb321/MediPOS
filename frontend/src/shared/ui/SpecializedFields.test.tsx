@@ -9,12 +9,17 @@ it('reports exact numeric limits without truncating valid amounts or removing a 
   const { rerender } = render(<><MoneyField label="Importe" value="99999999999999,9999" />
     <NumericControls /></>)
   expect(screen.getByLabelText('Importe')).toHaveValue('99999999999999,9999')
+  expect(screen.getByLabelText('Importe')).toHaveAttribute('aria-invalid', 'true')
   expect(screen.getByLabelText('Variación')).not.toHaveAttribute('aria-invalid')
   expect(screen.getByLabelText('Cantidad')).toHaveAttribute('aria-invalid', 'true')
   expect(screen.getByLabelText('Porcentaje')).toHaveAttribute('aria-invalid', 'true')
   for (const invalid of ['1e3', 'Infinity', 'NaN', '0,00001', '-1']) {
     rerender(<><MoneyField label="Importe" value={invalid} /><NumericControls /></>)
     expect(screen.getByLabelText('Importe')).toHaveAttribute('aria-invalid', 'true')
+  }
+  for (const valid of ['6', '6.5', '6.50', '6,50']) {
+    rerender(<MoneyField label="Importe" value={valid} />)
+    expect(screen.getByLabelText('Importe')).not.toHaveAttribute('aria-invalid')
   }
 })
 

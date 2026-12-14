@@ -1,6 +1,6 @@
 import type { ProductUnit } from '../catalog'
 import { JsonNumber } from '../../shared/api/exactJson'
-import { add, compare, decimalInput, decimalLabel, fits, maximumMoney, maximumQuantity, pricedLine, zero } from '../../shared/api/decimal'
+import { add, commercialLine, compare, decimalInput, decimalLabel, isCommercialMoney, maximumQuantity, zero } from '../../shared/api/decimal'
 import { priceFor } from '../../shared/api/presentationPricing'
 import type { PriceReview } from '../../shared/api/presentationPricing'
 import type { ProductSelection } from './productSelection'
@@ -15,7 +15,7 @@ export const quantityValue = (line: CartLine) => decimalInput(line.quantity, max
 export function lineAmounts(line: CartLine) {
   const quantity = quantityValue(line); const unit = line.units.find(item => item.id === line.unitId && item.isActive)
   if (!quantity || !unit || line.priceUnavailable) return null
-  return pricedLine(quantity, unit.conversionToBase, line.presentationPrice?.amount ?? line.basePrice, Boolean(line.presentationPrice))
+  return commercialLine(quantity, unit.conversionToBase, line.presentationPrice?.amount ?? line.basePrice, Boolean(line.presentationPrice))
 }
 export function cartError(lines: CartLine[]): string | null {
   if (lines.length > 200) return 'El borrador admite hasta 200 líneas.'
@@ -23,6 +23,7 @@ export function cartError(lines: CartLine[]): string | null {
   const used = new Map<string, JsonNumber>(); const stock = new Map<string, JsonNumber>()
   let total = zero
   for (const line of lines) {
+    if (!isCommercialMoney(line.presentationPrice?.amount ?? line.basePrice)) return 'Pide al propietario que revise el precio en Productos. Quita la línea y vuelve a agregarla con el precio vigente.'
     const amounts = lineAmounts(line)
     if (!amounts) return 'Revisa cantidades, presentaciones e importes: deben ser positivos y representables exactamente.'
     used.set(line.productId, add(used.get(line.productId) ?? zero, amounts.base))
@@ -30,7 +31,7 @@ export function cartError(lines: CartLine[]): string | null {
     total = add(total, amounts.total)
   }
   for (const [id, available] of stock) if (compare(used.get(id)!, available) > 0) return 'La cantidad acumulada de un producto supera el stock consultado en unidades base.'
-  return fits(total, maximumMoney, 4, true) ? null : 'El total supera el importe admitido.'
+  return isCommercialMoney(total) ? null : 'El total supera el importe admitido.'
 }
 export function addSelection(lines: CartLine[], selection: ProductSelection): CartLine[] {
   const { product, unit } = selection

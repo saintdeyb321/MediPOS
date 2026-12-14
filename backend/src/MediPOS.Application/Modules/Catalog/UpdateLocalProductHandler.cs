@@ -23,8 +23,9 @@ public sealed class UpdateLocalProductHandler(IBusinessProductStore store, IGlob
         if (product.TenantId != command.TenantId) throw new ApplicationErrorException(ApplicationErrors.TenantScopeConflict);
         if (product.GlobalProductId is not null) throw new ApplicationErrorException(new("catalog.global_reference_locked", ErrorCategory.Conflict, "Global reference identity is not editable here."));
         if (!string.Equals(store.ReadLockedVersion(product).ToString(CultureInfo.InvariantCulture), command.ExpectedRevision, StringComparison.Ordinal)) throw new ApplicationErrorException(CatalogErrors.ConcurrentChange);
-        var category = await global.FindCategoryAsync(command.CategoryId, token);
-        if (category?.IsActive != true) throw new ApplicationErrorException(CatalogErrors.CategoryNotFound);
+        var category = await global.FindCommercialCategoryAsync(command.TenantId, command.CategoryId, token);
+        if (category is null || !category.IsActive && command.CategoryId != product.CategoryId)
+            throw new ApplicationErrorException(CatalogErrors.CategoryNotFound);
         var before = JsonSerializer.Serialize(BusinessProductDetails.From(product));
         try { product.CorrectLocalData(command.Name, command.CategoryId, command.BrandOrLaboratory, command.Barcode, command.Medicine?.ToData()); }
         catch (ArgumentException) { throw new ApplicationErrorException(ApplicationErrors.InvalidRequest); }

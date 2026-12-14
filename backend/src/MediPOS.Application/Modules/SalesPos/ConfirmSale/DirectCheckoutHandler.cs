@@ -25,6 +25,7 @@ public sealed class DirectCheckoutHandler(IRecoverableOperations receipts, Resol
         ConfirmSaleHandler.ValidatePayments(input.Payments);
         return RecoverablePosting.ExecuteAsync(receipts, tenantId, branchId, requestId, ReceiptKind, input, async ct =>
         {
+            ConfirmSaleHandler.RequireCentPayments(input.Payments);
             var now = clock.GetUtcNow();
             var access = await SaleDraftAccess.ResolveAsync(resolver, tenantId, branchId, now, ct).ConfigureAwait(false);
             var cash = await SaleDraftAccess.RequireOpenCashAsync(sessions, access, input.ExpectedCashSessionId, ct).ConfigureAwait(false);
@@ -48,10 +49,8 @@ public sealed class DirectCheckoutHandler(IRecoverableOperations receipts, Resol
                         SaleLine line;
                         try
                         {
-                            line = pricing?.Enabled == true || row.Line.PresentationPrice is not null
-                                ? PresentationSaleReview.Create(draft, product, unit, row.Line.Quantity, row.Line.PriceKind,
-                                    pricing?.Enabled == true, state.Version, row.Line.PresentationPrice)
-                                : SaleLine.Create(draft, product, unit, row.Line.Quantity, row.Line.PriceKind);
+                            line = PresentationSaleReview.Create(draft, product, unit, row.Line.Quantity, row.Line.PriceKind,
+                                pricing?.Enabled == true, state.Version, row.Line.PresentationPrice);
                         }
                         catch (Exception error) when (error is ArgumentException or ArithmeticException)
                         { throw new ApplicationErrorException(SalesPosErrors.InvalidLine); }

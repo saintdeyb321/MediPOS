@@ -9,7 +9,7 @@ import { ApiError, HttpClient } from '../../shared/api/http'
 import { createMediPosService, WorkspaceContext } from '../access'
 import { OfflinePosFallback } from './IntegratedPos'
 import { offlinePosPath, useAutomaticPosPreparation } from './integratedPosControls'
-import { offlineStorage } from './storage'
+import { authorizeOfflineWrites, offlineStorage } from './storage'
 import { id, item, lease } from './offline.test.support'
 import { queuePosOfflineSale } from './workflow'
 import * as workflow from './workflow'
@@ -45,7 +45,8 @@ it('admits only the bare canonical POS on proven transport loss and with both fl
 
 it('loads POS on the original route, stores only a confirmed intent, and recovers the same event after F5', async () => {
   const l = lease()
-  await offlineStorage.prepare(l, [item()], true)
+  await offlineStorage.prepare(l, [item(undefined, '0.01')], true)
+  authorizeOfflineWrites(l, performance.now() + 60_000)
   const app = runtime()
   const mount = (url = path + '/ventas') => render(<RuntimeProvider runtime={app}>
     <MemoryRouter initialEntries={[url]}><AppRoutes /></MemoryRouter>
@@ -56,14 +57,14 @@ it('loads POS on the original route, stores only a confirmed intent, and recover
   }
   const first = mount()
   await screen.findByRole('heading', { name: 'Punto de venta sin conexión' })
-  add(await screen.findByRole('textbox', { name: 'Buscar en catálogo descargado' }))
+  add(await screen.findByRole('searchbox', { name: 'Buscar en catálogo descargado' }))
   expect(await offlineStorage.outbox(l)).toHaveLength(0)
   first.unmount()
   const second = mount()
-  const search = await screen.findByRole('textbox', { name: 'Buscar en catálogo descargado' })
+  const search = await screen.findByRole('searchbox', { name: 'Buscar en catálogo descargado' })
   expect(screen.queryByRole('textbox', { name: 'Cantidad 1' })).toBeNull()
   add(search)
-  fireEvent.change(screen.getByRole('textbox', { name: 'Importe declarado, sin procesamiento externo' }), { target: { value: '0.0001' } })
+  fireEvent.change(screen.getByRole('textbox', { name: 'Importe declarado, sin procesamiento externo' }), { target: { value: '0.01' } })
   fireEvent.click(screen.getByRole('checkbox', { name: /autorizo guardar este evento/ }))
   const send = screen.getByRole('button', { name: 'Guardar una vez en outbox local' })
   fireEvent.click(send); fireEvent.click(send)
@@ -89,7 +90,7 @@ it('keeps a single main landmark when the POS falls back inside the workspace', 
       <OfflinePosFallback embedded error={new ApiError(0, 'client.network_error')} retry={() => {}} fallback={null} />
     </main></MemoryRouter>
   </RuntimeProvider>)
-  await screen.findByRole('textbox', { name: 'Buscar en catálogo descargado' })
+  await screen.findByRole('searchbox', { name: 'Buscar en catálogo descargado' })
   expect(screen.getAllByRole('main')).toHaveLength(1)
   expect(screen.getAllByRole('heading', { level: 1, name: 'Punto de venta sin conexión' })).toHaveLength(1)
   expect(screen.getByText(/Red detectada/)).toBeInTheDocument()

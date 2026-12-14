@@ -1,20 +1,20 @@
-import { ArrowUpRight, LayoutDashboard } from 'lucide-react'
-import type { LucideIcon } from 'lucide-react'
+import { LayoutDashboard } from 'lucide-react'
 import type { ReactNode } from 'react'
-import { Link } from 'react-router'
-import { useWorkspace } from '../access'
+import { ApiErrorState, useWorkspace } from '../access'
+import { useCashSession } from '../cash'
 import { PageHeader } from '../../shared/ui/PageHeader'
-import type { Availability } from '../../shared/ui/availability'
+import { Notice } from '../../shared/ui/Notice'
 import './dashboard.css'
 
-export interface DashboardShortcut { id: string; label: string; description: string; icon: LucideIcon; availability: Availability }
-
-export function DashboardPage({ shortcuts, metrics }: { shortcuts: DashboardShortcut[]; metrics?: ReactNode }) {
+export function DashboardPage({ metrics }: { metrics?: ReactNode }) {
   const w = useWorkspace()
   return <section className="home-compact"><div className="home-welcome"><PageHeader icon={LayoutDashboard} title="Inicio" eyebrow="" /></div>
-    {metrics}
-    <nav className="home-actions" aria-label="Tareas frecuentes">{shortcuts.map(item => <Link key={item.id} to={`${w.base}/${item.id}`} className={`home-action${item.id === 'ventas' ? ' home-action-primary' : ''}`}>
-      <item.icon size={22} aria-hidden="true" /><strong>{item.label}</strong><ArrowUpRight size={17} aria-hidden="true" />
-    </Link>)}</nav>
+    {w.access.role === 'owner' ? metrics : <BranchCashStatus />}
   </section>
+}
+
+function BranchCashStatus() {
+  const cash = useCashSession()
+  if (cash.query.isError) return <ApiErrorState error={cash.query.error} retry={() => void cash.query.refetch()} title="No pudimos consultar tu caja" />
+  return <Notice>{cash.query.isPending ? 'Consultando tu caja…' : cash.session ? 'Tu caja está abierta.' : 'Tu caja está cerrada.'}</Notice>
 }

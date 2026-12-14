@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
+import type { ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link, Navigate, useLocation } from 'react-router'
+import { Link, Navigate, useLocation, useSearchParams } from 'react-router'
 import { ArrowRight, Building2, MapPin, Settings2 } from 'lucide-react'
 import { accessMessage, ApiErrorState, branchDirectoryKey, useBranchDirectory, useRuntime, verifiedAccess } from '../access'
 import type { AccessContext, Session } from '../access'
@@ -19,15 +20,31 @@ import { DateText } from '../../shared/ui/DateText'
 import { FormFooter, FormGrid, ReadOnlyFields } from '../../shared/ui/FormLayout'
 import { licenseExpired, licenseLabel } from '../../shared/ui/licenseLabel'
 import { LoadingState } from '../../shared/ui/States'
+import { SectionTabs } from '../../shared/ui/SectionTabs'
+import { useNavigationProtection } from '../../shared/ui/NavigationProtection'
 import { settingsApi } from './api'
 import type { BranchDetails, LegalEntity } from './api'
 import { useSettingsCreation } from './useSettingsCreation'
 import type { StructureRecord } from './useSettingsCreation'
 import './structure.css'
 
-export function TenantStructure({ access, session, tenantName, workspaceBase }: { access: AccessContext; session: Session; tenantName?: string; workspaceBase?: string }) {
+const settingsSections = [{ id: 'fiscal', label: 'Datos fiscales' }, { id: 'sucursales', label: 'Sucursales' }, { id: 'plan', label: 'Plan y licencia' }] as const
+function validRuc(value: string) {
+  const ruc = value.trim()
+  if (!isRuc(ruc) || /^0+$/.test(ruc)) return false
+  const total = [5, 4, 3, 2, 7, 6, 5, 4, 3, 2].reduce((sum, weight, index) => sum + weight * Number(ruc[index]), 0)
+  return (11 - total % 11) % 10 === Number(ruc[10])
+}
+
+export function TenantStructure({ access, session, tenantName, workspaceBase, planActions }: {
+  access: AccessContext; session: Session; tenantName?: string; workspaceBase?: string; planActions?: ReactNode
+}) {
   const { tenantId, membershipId } = access
   const { hash } = useLocation()
+  const [params, setParams] = useSearchParams()
+  const requestedSection = params.get('seccion') ?? hash.slice(1)
+  const section = requestedSection === 'sucursales' || requestedSection === 'plan' || requestedSection === 'fiscal'
+    ? requestedSection : workspaceBase ? 'fiscal' : 'sucursales'
   const { http, service } = useRuntime()
   const scope = { tenantId }
   const root = `/boticas/${tenantId}/sucursales`
@@ -46,6 +63,11 @@ export function TenantStructure({ access, session, tenantName, workspaceBase }: 
   const [reviewed, setReviewed] = useState(false)
   const [observedRows, setObservedRows] = useState<StructureRecord[] | null>(null)
   const [candidateId, setCandidateId] = useState('')
+  const [maintenance, setMaintenance] = useState<{ kind: 'legal'; row: LegalEntity; name: string } | { kind: 'hub'; id: string; name: string } | null>(null)
+  const [maintenanceError, setMaintenanceError] = useState<unknown>(null)
+  const [maintenanceBusy, setMaintenanceBusy] = useState(false)
+  const [maintenanceUnknown, setMaintenanceUnknown] = useState(false)
+  useNavigationProtection({ busy: maintenanceBusy, pending: maintenanceUnknown })
   const api = http ? settingsApi(http) : null
 
   const branches = useBranchDirectory(api ? tenantId : '', session)
@@ -59,14 +81,14 @@ export function TenantStructure({ access, session, tenantName, workspaceBase }: 
   const expired = license.isSuccess && licenseExpired(license.data.expiresAt, access.evaluatedAtUtc)
   const canUseLicense = license.isSuccess && !expired && ['trial', 'active', 'grace'].includes(license.data.status)
   const atLimit = license.isSuccess && branchRows.length >= license.data.maxBranches
-  const locked = write.locked || Boolean(entry) || !canUseLicense || access.role !== 'owner' || !access.membershipIsActive
+  const locked = write.locked || Boolean(entry) || maintenanceBusy || maintenanceUnknown || !canUseLicense || access.role !== 'owner' || !access.membershipIsActive
   const entities = legal.data ?? []
   const selected = entities.find(item => item.id === write.entityId) ?? chosen ??
     (legal.isSuccess && offset === 0 && entities.length === 1 ? entities[0] : undefined)
   const createsLegal = first && !write.entityId && (newEntity || legal.isSuccess && offset === 0 && !entities.length && !selected)
   const needsFiscal = legal.isSuccess && offset === 0 && !entities.length && !selected
   const canCreate = !locked && !atLimit && branches.isSuccess && legal.isSuccess && !legal.isFetching && !branches.isFetching
-  const validLegal = Boolean(legalName.trim() && isRuc(ruc))
+  const validLegal = Boolean(legalName.trim() && validRuc(ruc))
   const entering = useQuery({
     queryKey: [...keys, 'new-branch-access', entry?.id],
     queryFn: ({ signal }) => service.access(tenantId, entry!.id, signal),
@@ -76,13 +98,28 @@ export function TenantStructure({ access, session, tenantName, workspaceBase }: 
   const entered = entry && verifiedAccess(entering.data, session, tenantId, entry.id)
 
   const showManagement = !first && Boolean(workspaceBase || branches.isSuccess)
-  useEffect(() => {
-    if (showManagement && ['#negocio', '#sucursales', '#plan'].includes(hash)) {
-      const section = document.getElementById(hash.slice(1))
-      section?.focus({ preventScroll: true })
-      section?.scrollIntoView?.({ block: 'start' })
-    }
-  }, [hash, showManagement])
+
+  function closeMaintenance() { setMaintenance(null); setMaintenanceError(null) }
+  async function saveMaintenance(verify = false) {
+    if (!api || !maintenance || maintenanceBusy || !verify && locked) return
+    setMaintenanceBusy(true); setMaintenanceError(null); setNotice('')
+    const legalUpdate = maintenance.kind === 'legal'
+    try {
+      if (verify) {
+        const observed = legalUpdate
+          ? (await legal.refetch()).data?.find(row => row.id === maintenance.row.id && row.legalName === maintenance.name.trim() && row.ruc === maintenance.row.ruc)
+          : (await branches.refetch()).data?.find(row => row.id === maintenance.id && row.isMainHub)
+        if (!observed) { setNotice('La consulta todavía no confirma el cambio solicitado.'); return }
+      } else if (legalUpdate) await api.correctLegal(scope, maintenance.row, maintenance.name.trim())
+      else await api.mainHub(scope, maintenance.id)
+      setMaintenanceUnknown(false); closeMaintenance()
+      setNotice(legalUpdate ? 'Razón social actualizada.' : 'Sede principal actualizada.')
+      await client.invalidateQueries({ queryKey: legalUpdate ? [...keys, 'legal'] : branchKey })
+    } catch (error) {
+      setMaintenanceError(error)
+      if (error instanceof ApiError && error.outcomeUnknown) setMaintenanceUnknown(true)
+    } finally { setMaintenanceBusy(false) }
+  }
 
   function clearForm() { setLegalName(''); setRuc(''); setName(''); setChosen(null); setNewEntity(false); setTask(null) }
   async function saved(row: StructureRecord, continueWithBranch: boolean, enterAfter = continueWithBranch) {
@@ -159,7 +196,8 @@ export function TenantStructure({ access, session, tenantName, workspaceBase }: 
   </div></Panel>
   const legalFields = <FormGrid>
     <TextField label="Razón social" hint="Nombre con el que estás registrado en SUNAT." required value={legalName} disabled={locked} onChange={e => setLegalName(e.target.value)} />
-    <RucField label="RUC" required value={ruc} disabled={locked} onChange={e => setRuc(e.target.value)} hint="Usa el RUC de tu negocio." />
+    <RucField label="RUC" required value={ruc} disabled={locked} onChange={e => setRuc(e.target.value)}
+      error={isRuc(ruc) && !validRuc(ruc) ? 'Verifica el dígito de control del RUC.' : undefined} />
   </FormGrid>
   const branchField = <TextField label="Nombre de la sucursal" placeholder={first ? 'Ej. Sede principal' : undefined} autoComplete="off" required value={name} disabled={locked || atLimit} onChange={e => setName(e.target.value)} />
   const entityPager = (offset > 0 || entities.length === 20) && <PageControls offset={offset} count={entities.length}
@@ -173,8 +211,7 @@ export function TenantStructure({ access, session, tenantName, workspaceBase }: 
     </select>
   </label>
   const feedback = write.error != null && <ApiErrorState title="No pudimos completar el alta" error={write.error} />
-  const licensePanel = <Panel id="plan" tabIndex={-1}><div className="operation-body">
-    <h2>Plan y licencia</h2>
+  const licensePanel = <div className="operation-body">
     {license.isPending && api && <p role="status">Consultando licencia…</p>}
     {license.isError && <ApiErrorState error={license.error} retry={() => void license.refetch()} />}
     {license.data && <dl className="summary-grid">
@@ -184,14 +221,14 @@ export function TenantStructure({ access, session, tenantName, workspaceBase }: 
       <div><dt>Cupo</dt><dd>Hasta {license.data.maxBranches} sucursales</dd></div>
     </dl>}
     <p className="structure-note">Para cambiar el plan o renovar, contacta con soporte de MediPOS.</p>
-  </div></Panel>
+    {planActions}
+  </div>
 
   if (entry && entering.isSuccess && entering.data.isAllowed && entered?.role === 'owner' && entered.membershipId === membershipId && !write.busy && !write.pending && !write.recoveryInAddress)
     return <Navigate to={`${root}/${entry.id}`} replace />
 
   return <div className={first ? 'operations structure structure-onboarding' : 'operations structure'}>
     <PageHeader icon={Settings2} eyebrow={first ? tenantName ?? '' : ''} title={first ? 'Configura tu botica' : workspaceBase ? 'Configuración' : 'Negocio y sucursales'} description={first ? 'Completa los datos del negocio y de tu primer local.' : undefined} />
-    {showManagement && <nav className="structure-links" aria-label="Secciones de configuración"><a href="#negocio">Mi negocio</a><a href="#sucursales">Sucursales</a><a href="#plan">Plan y licencia</a>{workspaceBase && <><Link to={workspaceBase + '/auditoria'}>Auditoría</Link><Link to={workspaceBase + '/importacion'}>Importar Excel</Link></>}</nav>}
     {!api && <Notice tone="warning">Se requiere conexión HTTPS real.</Notice>}
     {(notice || first && write.entityId) && <p role="status" className="notice info">{notice || 'Datos del negocio guardados. Falta crear tu sucursal.'}</p>}
     {entry && <Notice>{entering.isPending || entering.isFetching ? 'Verificando acceso a la sucursal registrada…' :
@@ -205,9 +242,9 @@ export function TenantStructure({ access, session, tenantName, workspaceBase }: 
     {!task && <>{feedback}{recovery}</>}
     {api && branches.isPending && <LoadingState label="Consultando sucursales…" />}
     {branches.isError && <ApiErrorState error={branches.error} retry={() => void branches.refetch()} />}
-    {legal.isError && <ApiErrorState error={legal.error} retry={() => void legal.refetch()} />}
+    {(first || section !== 'plan') && legal.isError && <ApiErrorState error={legal.error} retry={() => void legal.refetch()} />}
     {expired && <Notice tone="warning">La licencia venció. Puedes consultar la configuración, pero las altas requieren una licencia vigente.</Notice>}
-    {atLimit && <Notice tone="warning">Límite de sucursales de la licencia alcanzado.</Notice>}
+    {(first || section === 'sucursales') && atLimit && <Notice tone="warning">Límite de sucursales de la licencia alcanzado.</Notice>}
     {first && <Panel><form className="operation-body structure-first" onSubmit={e => { e.preventDefault(); submit(true, createsLegal ? 'legal' : 'branch') }}>
       <div className="structure-first-fields">
         <fieldset><legend>Datos fiscales de tu negocio</legend>
@@ -224,27 +261,35 @@ export function TenantStructure({ access, session, tenantName, workspaceBase }: 
         </Button>
       </FormFooter>
     </form></Panel>}
-    {showManagement && <div className="structure-directories">
-      <Panel id="negocio" tabIndex={-1}><div className="operation-body">
-        <div className="structure-heading"><h2>Mi negocio</h2><Button variant="secondary" disabled={locked || !legal.isSuccess} onClick={() => setTask('legal')}>{entities.length ? 'Registrar otros datos fiscales' : 'Registrar datos del negocio'}</Button></div>
+    {showManagement && <Panel className="operation-body"><SectionTabs label="Secciones de configuración" items={settingsSections} value={section} change={next => setParams(current => {
+      const value = new URLSearchParams(current); value.set('seccion', next); return value
+    })}>
+      {section === 'fiscal' && <div className="operation-body">
+        <div className="structure-heading"><Button variant="secondary" disabled={locked || !legal.isSuccess} onClick={() => setTask('legal')}>{entities.length ? 'Registrar otros datos fiscales' : 'Registrar datos del negocio'}</Button></div>
         {legal.isFetching && <p role="status">Cargando datos fiscales…</p>}
         {legal.isSuccess && !entities.length && <p>{offset ? 'Esta página está vacía.' : 'Aún no has registrado los datos fiscales de tu negocio.'}</p>}
-        <ul className="structure-records">{entities.map(row => <li key={row.id}><Building2 aria-hidden="true" size={22} /><div><strong>{row.legalName}</strong><p>{row.ruc}</p></div></li>)}</ul>
+        <ul className="structure-records">{entities.map(row => <li key={row.id}><Building2 aria-hidden="true" size={22} /><div><strong>{row.legalName}</strong><p>RUC {row.ruc}</p></div>
+          <Button variant="quiet" disabled={locked} onClick={() => setMaintenance({ kind: 'legal', row, name: row.legalName })}>Corregir razón social</Button>
+        </li>)}</ul>
         {entityPager}
-      </div></Panel>
-      <Panel id="sucursales" tabIndex={-1}><div className="operation-body">
-        <div className="structure-heading"><h2>Sucursales</h2>{!atLimit && <Button disabled={!canCreate} onClick={() => setTask('branch')}>Nueva sucursal</Button>}</div>
+      </div>}
+      {section === 'sucursales' && <div className="operation-body">
+        <div className="structure-heading">{!atLimit && <Button disabled={!canCreate} onClick={() => setTask('branch')}>Nueva sucursal</Button>}</div>
         {license.data && branches.isSuccess && branchRows.length < 100 && <p className="structure-note">{branchRows.length} de {license.data.maxBranches} sucursales</p>}
         {branches.isSuccess && !branchRows.length && <p>Crea una sucursal para comenzar a trabajar.</p>}
         <ul className="structure-records">{branchRows.map(row => <li key={row.id}><MapPin aria-hidden="true" size={22} /><div>
           <strong>{row.name}</strong>{row.isMainHub && <Badge tone="info">Sede principal</Badge>}
           <p>{entities.find(item => item.id === row.legalEntityId)?.legalName ?? 'Datos fiscales vinculados'}</p>
-          {workspaceBase === `${root}/${row.id}` ? <Badge>Sede actual</Badge> : <Link to={`${root}/${row.id}`}>Entrar</Link>}
-        </div></li>)}</ul>
+          <Badge tone="success">Activa</Badge>
+          {workspaceBase === `${root}/${row.id}` && <Badge>Sede actual</Badge>}
+        </div>{!workspaceBase && !locked && <Link className="button secondary" to={`${root}/${row.id}`}>Entrar</Link>}
+          {!row.isMainHub && <Button variant="quiet" disabled={locked} onClick={() => setMaintenance({ kind: 'hub', id: row.id, name: row.name })}>Designar como principal</Button>}
+        </li>)}</ul>
         {branchRows.length >= 100 && <p>Se muestran hasta 100 sucursales.</p>}
-      </div></Panel>
-    </div>}
-    {!first ? licensePanel : license.isError && <ApiErrorState error={license.error} retry={() => void license.refetch()} />}
+      </div>}
+      {section === 'plan' && licensePanel}
+    </SectionTabs></Panel>}
+    {first && license.isError && <ApiErrorState error={license.error} retry={() => void license.refetch()} />}
     {task && <Modal open dockedActions icon={task === 'legal' ? Building2 : MapPin} title={task === 'legal' ? 'Registrar datos del negocio' : 'Crear sucursal'} busy={write.busy}
       recovery={Boolean(write.pending)} onRecoveryClose={() => setTask(null)} onClose={clearForm}>
       <form id="tenant-structure-task" onSubmit={e => { e.preventDefault(); submit(false, task === 'branch' && needsFiscal ? 'legal' : task) }} className="operation-body">
@@ -252,6 +297,23 @@ export function TenantStructure({ access, session, tenantName, workspaceBase }: 
         {task === 'legal' ? legalFields : <>{needsFiscal ? legalFields : selected && offset === 0 && entities.length === 1 ? <ReadOnlyFields columns={2} entries={[[ 'Razón social', selected.legalName ], [ 'RUC', selected.ruc ]]} /> : entitySelect}{branchField}{entityPager}</>}
         <FormFooter docked><Button form="tenant-structure-task" type="submit" disabled={task === 'legal' ? locked || !validLegal : !canCreate || (needsFiscal ? !validLegal : !selected) || !name.trim()}>
           {task === 'legal' ? 'Guardar datos fiscales' : 'Crear sucursal'}
+        </Button></FormFooter>
+      </form>
+    </Modal>}
+    {maintenance && <Modal open dockedActions icon={maintenance.kind === 'legal' ? Building2 : MapPin}
+      title={maintenance.kind === 'legal' ? 'Corregir razón social' : 'Designar sede principal'} onClose={closeMaintenance}
+      busy={maintenanceBusy} recovery={maintenanceUnknown}>
+      <form id="tenant-maintenance" className="operation-body" onSubmit={event => { event.preventDefault(); void saveMaintenance(maintenanceUnknown) }}>
+        {maintenance.kind === 'legal' ? <>
+          <ReadOnlyFields entries={[[ 'RUC', maintenance.row.ruc ]]} />
+          <TextField label="Razón social" required maxLength={200} value={maintenance.name} disabled={maintenanceBusy || maintenanceUnknown}
+            onChange={event => setMaintenance({ ...maintenance, name: event.target.value })} />
+        </> : <p>La sucursal <strong>{maintenance.name}</strong> quedará como sede principal de la botica.</p>}
+        {maintenanceError != null && <ApiErrorState error={maintenanceError} />}
+        {maintenanceUnknown && notice && <p role="status">{notice}</p>}
+        <FormFooter docked><Button type="submit" form="tenant-maintenance" pending={maintenanceBusy}
+          disabled={maintenanceBusy || !maintenanceUnknown && (locked || maintenance.kind === 'legal' && (!maintenance.name.trim() || maintenance.name.trim() === maintenance.row.legalName))}>
+          {maintenanceUnknown ? 'Consultar resultado' : maintenance.kind === 'legal' ? 'Guardar corrección' : 'Confirmar sede principal'}
         </Button></FormFooter>
       </form>
     </Modal>}

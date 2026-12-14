@@ -14,6 +14,28 @@ namespace MediPOS.UnitTests.Modules.OfflineSync;
 
 public sealed class OfflineSaleTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task QueuedLegacyAndCentSalesKeepTheirOriginalAccounting(bool commercialCents)
+    {
+        var setup = new OfflineSaleTestSetup();
+        var total = commercialCents ? .26m : .265m;
+        var payload = setup.Payload with
+        {
+            Lines = [new(setup.Product.Id, setup.Unit.Id, .1325m, 1m, 2m, "retail")],
+            TotalAmountSnapshot = total,
+            Payments = [new("cash", total)],
+            MonetaryPolicy = commercialCents ? "pen-cents" : null,
+        };
+        var envelope = setup.Envelope(payload);
+        Assert.Equal("accepted", Assert.Single((await setup.Execute(envelope)).Results).Status);
+        Assert.Equal(total, Assert.Single(setup.Data.Sales).TotalAmount);
+        Assert.Equal(total, Assert.Single(setup.Data.Payments).Amount);
+        Assert.True(Assert.Single((await setup.Execute(envelope)).Results).IsReplay);
+        Assert.Single(setup.Data.Sales);
+    }
+
     [Fact]
     public async Task PendingSalePostsExactlyOnceAndReplaysTheSameReceiptSaleAndFinancialHistory()
     {

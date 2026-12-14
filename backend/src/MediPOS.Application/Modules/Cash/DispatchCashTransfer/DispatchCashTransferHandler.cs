@@ -1,6 +1,7 @@
 using MediPOS.Application.Errors;
 using MediPOS.Application.Modules.IdentityAccess.OperationalAccess;
 using MediPOS.Domain.Modules.Cash;
+using MediPOS.SharedKernel;
 
 namespace MediPOS.Application.Modules.Cash.DispatchCashTransfer;
 
@@ -13,7 +14,8 @@ public sealed class DispatchCashTransferHandler(ResolveAccessContextHandler reso
     {
         ArgumentNullException.ThrowIfNull(command);
         if (command.SourceCashSessionId == Guid.Empty || command.DestinationBranchId == Guid.Empty) throw new ApplicationErrorException(ApplicationErrors.InvalidRequest);
-        if (!CashTransfer.IsValidAmount(command.Amount)) throw new ApplicationErrorException(CashTransferErrors.InvalidAmount);
+        if (!CashTransfer.IsValidAmount(command.Amount) || !ExactMoney.IsCentAmount(command.Amount))
+            throw new ApplicationErrorException(CashTransferErrors.InvalidAmount);
         var access = await CashTransferAccess.ResolveAsync(resolver, command.TenantId, command.SourceBranchId, clock.GetUtcNow(), CashTransferErrors.ForbiddenSource, cancellationToken).ConfigureAwait(false);
         await using var scope = await transactions.BeginDispatchAsync(access.TenantId, command.SourceBranchId, command.SourceCashSessionId, command.DestinationBranchId, cancellationToken).ConfigureAwait(false);
         access = await CashTransferAccess.ResolveAsync(resolver, command.TenantId, command.SourceBranchId, clock.GetUtcNow(), CashTransferErrors.ForbiddenSource, cancellationToken).ConfigureAwait(false);

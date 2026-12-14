@@ -14,6 +14,9 @@ public static class SalesPosErrors
     public static readonly ApplicationError ReversalAlreadyExists = new("sale.reversal_already_exists", ErrorCategory.Conflict, "An original sale effect has already been reversed.");
     public static readonly ApplicationError InvalidVoidReason = new("sale.invalid_void_reason", ErrorCategory.Validation, "A nonblank void reason of at most 512 characters is required.");
     public static readonly ApplicationError InvalidPayments = new("sale.invalid_payments", ErrorCategory.Validation, "Positive, exactly representable payments with valid methods are required.");
+    public static readonly ApplicationError PaymentPrecision = new("sale.payment_precision", ErrorCategory.Validation, "New PEN payments support up to two decimal places.");
+    public static readonly ApplicationError LegacyPricePrecision = new("sale.legacy_price_precision", ErrorCategory.Conflict, "An Owner must review this price and save it in cents before a new sale.");
+    public static readonly ApplicationError LegacyDraftPrecision = new("sale.legacy_draft_precision", ErrorCategory.Conflict, "Review current catalog prices and save the draft lines again before checkout.");
     public static readonly ApplicationError DuplicatePaymentMethod = new("sale.duplicate_payment_method", ErrorCategory.Validation, "Each payment method may occur only once.");
     public static readonly ApplicationError PaymentTotalMismatch = new("sale.payment_total_mismatch", ErrorCategory.Validation, "Payments must equal the sale total exactly.");
     public static readonly ApplicationError InconsistentDraft = new("sale.inconsistent_draft", ErrorCategory.Conflict, "Draft quantities, snapshots or totals are inconsistent.");

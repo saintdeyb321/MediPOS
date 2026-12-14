@@ -173,7 +173,8 @@ public sealed partial class TenantHttpTestState
         if (type == typeof(IMyTenantDirectoryReader))
         {
             Assert.Equal(User.Id, (Guid)a[0]!);
-            return Task.FromResult(new MyTenantPage(Member?.IsActive == true ? [new(TenantId, "Synthetic Botica", Member.Role)] : [], null));
+            return Task.FromResult(new MyTenantPage(Member?.IsActive == true
+                ? [new(TenantId, "Synthetic Botica", Member.Role, LicenseAccessSummary.From(License.Status, License.StartsAt, License.ExpiresAt, DateTimeOffset.UtcNow))] : [], null));
         }
         if (type == typeof(ITenantLicenseProvisioning)) return Task.FromResult<ITenantLicenseProvisioningScope?>(new LicenseScope(this));
         if (type == typeof(IBranchesStore))

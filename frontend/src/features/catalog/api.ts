@@ -31,7 +31,7 @@ export const productSearch = object<ProductSearch>({ directMatches: array(produc
 
 export interface MedicineInput { components: { ingredient: string; strengthNormalized: string }[]; dosageForm: string; route: string | null; sanitaryRegistration: string | null }
 export interface Medicine extends MedicineInput { activeIngredients: string[]; normalizedStrength: string }
-export interface Category { id: string; name: string; isActive: boolean; createdAt: string }
+export interface Category { id: string; name: string; isActive: boolean; createdAt: string; tenantId?: string | null }
 export interface GlobalProduct { id: string; productType: 'medicine' | 'retail'; name: string; categoryId: string; brandOrLaboratory: string; barcode: string | null; medicine: Medicine | null; digemidCode?: string }
 export interface BusinessProduct extends GlobalProduct { tenantId: string; globalProductId: string | null; internalCode: string; retailPrice: JsonNumber; wholesalePrice: JsonNumber | null; isActive: boolean; createdAt: string }
 export interface ProductDetail { product: BusinessProduct; units: ProductUnit[]; revision: string }
@@ -49,7 +49,8 @@ const globalShape = { id: uuid, productType: oneOf('medicine', 'retail'), name: 
 export const businessProduct = object<BusinessProduct>({ ...globalShape, tenantId: uuid, globalProductId: nullable(uuid), internalCode: text,
   retailPrice: decimal, wholesalePrice: nullable(decimal), isActive: boolean, createdAt: utc })
 const detail = object<ProductDetail>({ product: businessProduct, units: array(productUnit), revision: text })
-const category = object<Category>({ id: uuid, name: text, isActive: boolean, createdAt: utc })
+const category = object<Category>({ id: uuid, name: text, isActive: boolean, createdAt: utc,
+  tenantId: value => value === undefined ? undefined : nullable(uuid)(value) })
 export const parseGlobalCatalog = array(object<GlobalProduct>({ ...globalShape, digemidCode: value => value === undefined ? undefined : text(value) }))
 export type CatalogProductFilters = { text: string; categoryId: string; status: 'all' | 'active' | 'inactive' }
 
@@ -103,7 +104,9 @@ export function catalogApi(http: HttpClient) {
       return rows.map(row => scopedProduct(row, scope))
     },
     async operationalCategories(scope: BranchScope, offset = 0, limit = 100, signal?: AbortSignal) {
-      return array(category)(await http.request(`${branchPath(scope)}/operational-categories?${page(offset, limit)}`, { signal }))
+      const rows = array(category)(await http.request(`${branchPath(scope)}/operational-categories?${page(offset, limit)}`, { signal }))
+      if (rows.some(row => row.tenantId && row.tenantId !== scope.tenantId)) throw new ApiError(0, 'client.unexpected_response')
+      return rows
     },
     async list(scope: BranchScope, offset = 0, limit = 50, signal?: AbortSignal, filters?: CatalogProductFilters) {
       const query = page(offset, limit)
@@ -113,8 +116,23 @@ export function catalogApi(http: HttpClient) {
       const data = array(businessProduct)(await http.request(`${root(scope)}/products?${query}`, { signal, exactNumbers: true }))
       return data.map(item => scopedProduct(item, scope))
     },
-    async categories(scope: BranchScope, offset = 0, limit = 100, signal?: AbortSignal) {
-      return array(category)(await http.request(`${root(scope)}/categories?${page(offset, limit)}`, { signal, exactNumbers: true }))
+    async categories(scope: BranchScope, offset = 0, limit = 100, signal?: AbortSignal, directory?: { search: string; includeInactive: boolean }) {
+      const query = page(offset, limit)
+      if (directory?.search) query.set('q', directory.search)
+      if (directory?.includeInactive) query.set('estado', 'todos')
+      const rows = array(category)(await http.request(`${root(scope)}/categories?${query}`, { signal, exactNumbers: true }))
+      if (rows.some(row => row.tenantId && row.tenantId !== scope.tenantId)) throw new ApiError(0, 'client.unexpected_response')
+      return rows
+    },
+    async saveCategory(scope: BranchScope, name: string, isActive: boolean, observed?: Category) {
+      const path = root(scope) + '/categories' + (observed ? '/' + uuid(observed.id) : '')
+      const body = observed ? { name, isActive, expected: { name: observed.name, isActive: observed.isActive } } : { name }
+      const data = await http.request(path, { method: observed ? 'PUT' : 'POST', body })
+      try {
+        const row = category(data)
+        if (row.tenantId !== scope.tenantId || row.name !== name || row.isActive !== isActive || observed && row.id !== observed.id) throw new Error()
+        return row
+      } catch { throw new ApiError(0, 'client.outcome_unknown', undefined, true) }
     },
     async global(scope: BranchScope, offset = 0, limit = 50, signal?: AbortSignal, search = '') {
       return parseGlobalCatalog(await http.request(`${root(scope)}/global-products?${globalCatalogQuery(offset, limit, search)}`, { signal, exactNumbers: true }))

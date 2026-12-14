@@ -5,7 +5,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ApiErrorState, useRuntime, useWorkspace } from '../access'
 import { ApiError } from '../../shared/api/http'
 import { scopedKey } from '../../shared/api/contracts'
-import { decimalInput, decimalLabel, maximumMoney } from '../../shared/api/decimal'
+import { commercialMoneyInput, decimalLabel } from '../../shared/api/decimal'
 import { Button } from '../../shared/ui/Button'
 import { MoneyField } from '../../shared/ui/NumericFields'
 import { PageHeader } from '../../shared/ui/PageHeader'
@@ -64,7 +64,7 @@ function CashTransfersWorkspace() {
   const pending = useQuery({ queryKey: scopedKey(w, 'cash-transfers', w.session.userId, w.access.membershipId, filter, offset), queryFn: ({ signal }) => { if (!api) throw new ApiError(0, 'client.https_required'); return api.pending(w, w.access.role === 'owner' ? filter || undefined : w.branchId, offset, signal) }, enabled: Boolean(api && (!editor || tracked.unidentified)), retry: false, staleTime: 0, refetchOnWindowFocus: false })
   const complete = branches.isSuccess && !branches.isError && branches.data.length < 100
   const label = (id: string) => branches.data?.find(row => equalId(row.id, id))?.name ?? 'Sucursal no disponible en el directorio'
-  const amount = decimalInput(amountText, maximumMoney, 4)
+  const amount = commercialMoneyInput(amountText)
   const canDispatch = Boolean(!tracked.locked && !tracked.record && api && complete && branches.data.some(row => equalId(row.id, destination) && !equalId(row.id, w.branchId)) && cash.session && amount)
   const canReceive = Boolean(receiveHere && cash.session && !equalId(cash.session.cashSessionId, t.sourceCashSessionId))
   const cashLabel = cash.choices.data?.find(row => equalId(row.id, cash.session?.cashSessionId ?? ''))?.label
@@ -104,7 +104,7 @@ function CashTransfersWorkspace() {
       <MoneyField label="Importe de sencillo PEN" value={amountText} maxLength={60} onChange={event => { setAmountText(event.target.value) }} hint="El saldo se verifica al confirmar el envío." />
       </FormGrid>
       {canDispatch && amount && <p>Entrega S/ {decimalLabel(amount)} de {cashLabel ?? 'la caja seleccionada'} de {w.branch.name} a {label(destination)}. El efectivo quedará en tránsito hasta su recepción.</p>}
-      {!canDispatch && !tracked.locked && <p>Selecciona una caja abierta de esta sede, otra sucursal como destino e ingresa un importe positivo con hasta cuatro decimales.</p>}</fieldset>
+      {!canDispatch && !tracked.locked && <p>Selecciona una caja abierta de esta sede, otra sucursal como destino e ingresa un importe positivo con hasta dos decimales.</p>}</fieldset>
       <FormFooter>{!tracked.pending && <Button variant="secondary" disabled={tracked.busy} onClick={() => {
         setDispatchOpen(false); setAmountText(''); setDestination(''); cash.setId(''); setDirectory(true)
       }}>Cancelar despacho</Button>}

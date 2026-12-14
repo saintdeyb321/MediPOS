@@ -1,3 +1,32 @@
+## Auditoría Owner · Bloque 1
+
+- Base local `27c2c04a4e05c2ce948fdd3b5fa759809a1533de` con cambios PEN y vigencia preservados. GitNexus permanece 88 commits atrás.
+- Referencia MigPOS `a1f0675c09f383cfed71fda80ad16ae4f14892d5`, cinco archivos UX consultados.
+- Navegación SPA, admisión por horario, Configuración por pestañas, Personal unificado y categorías privadas instalados en [DEV](https://localhost:7243/).
+- PostgreSQL DEV 5434 por VerifyFull confirma 51 migraciones. Copia física anterior verificada por SHA-256 en 1.789 archivos. Se conservan dos boticas, las 6.437 referencias DIGEMID y los conteos operativos observados de RUN-77.
+- Chrome confirma `index-CVr1uuu-.js`, 34 archivos cotejados y SW `medipos-shell-26e2d4be832bdbfdd268`. Readiness 200 y directorio anónimo 401.
+- L2 PASS en Chrome con PostgreSQL efímero. Cambio de sede SPA, Configuración, alias de Reportes, Personal con revocación de sesión, horario y categorías aisladas.
+- La designación Gmail original de Kevin figura revocada en la consulta DEV. No hubo escrituras comerciales de prueba en DEV. El primer ingreso Google de F02 queda abierto. El reinicio de la API requiere autenticar de nuevo al Owner para su checklist manual.
+- [Resultados y alcance](VALIDATION.md#auditoría-owner--bloque-1). Producción NO-GO.
+
+## Acceso por vigencia de licencia
+
+- Base `27c2c04a4e05c2ce948fdd3b5fa759809a1533de` con cambios locales de continuidad PEN preservados.
+- El directorio proyecta vigencia y fechas por página. El aviso rojo permite operar hasta el límite exacto y el modal cubre selector, sucursales, configuración y workspace.
+- L1 95 Vitest focales, TypeScript, ESLint, Vite y .NET. L2 Playwright con PostgreSQL efímero confirmó estados mixtos, Trial vencido, POST 403, recarga, historial, otra sede, reconexión y renovación automática en la misma sesión.
+- La contingencia conserva la cola al recargar. Las ventas nuevas requieren vigencia verificada en el documento y el bloqueo conocido se aplica por botica.
+- DEV 7243 sirve `index-B2_y96AW.js`, con readiness 200, 38 hashes y Service Worker comprobados en Chrome. Los conteos de solo lectura en 5434 con VerifyFull coinciden antes y después. Se conservan 50 migraciones y 6.437 referencias DIGEMID.
+- [Evidencia](VALIDATION.md#acceso-por-vigencia-de-licencia). Captura DEV con lecturas sintéticas y aceptación comercial con reloj controlado en PostgreSQL aislado. Producción NO-GO.
+
+## Continuidad funcional y moneda PEN
+
+- Base `27c2c04a4e05c2ce948fdd3b5fa759809a1533de`, árbol limpio al iniciar. GitNexus está 88 commits atrás.
+- Regla implementada. Precios y pagos nuevos en céntimos, redondeo por línea al par, vuelto separado y diferencia de arqueo trazable. Se conservan los valores históricos.
+- Catálogo, POS, caja, sencillo y contingencia aplican el contrato. Tarjetas de POS, Productos y Personal reutilizan controles nativos. Notificaciones conserva pendiente y conciliación.
+- L1 179 Vitest y 281 .NET focales aprobados. Playwright verificó transición expresa del precio, cobro mixto, stock, ticket, reporte y arqueo sobre la misma venta en PostgreSQL aislado. El piloto de contingencia verificó replay, conflicto, revocación, cambio de versión y recuperación del cobro directo tras pérdida de respuesta. El modo `direct` independiente quedó en FAIL durante la preparación CSRF del fixture.
+- DEV HTTPS 7243 sirve `index-CAst4vz8.js`, con readiness 200, 38 archivos cotejados y documento controlado en Chrome por `/sw.js` con caché `medipos-shell-f0046ba554c7b79551e8`. Las lecturas TLS VerifyFull 5434 de antes y después son idénticas. Se conservan 50 migraciones y 6.437 referencias DIGEMID.
+- Owner tiene la decisión pendiente sobre dos precios minoristas y uno mayorista incompatibles en RUN-77. F02 real y F04–F05 siguen suspendidos. [Matriz y evidencia](VALIDATION.md#continuidad-funcional-y-precisión-pen). Producción NO-GO.
+
 ## Refinamiento visual Blue Studio
 
 - Base auditada `683e542658322f87910e2a10e8cbf3c8f4f6e958`, árbol limpio al iniciar. El corte anterior dejó `index-DEKMYeYV.js` en DEV.

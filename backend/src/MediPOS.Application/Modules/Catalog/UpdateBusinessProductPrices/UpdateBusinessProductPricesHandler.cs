@@ -1,3 +1,4 @@
+using MediPOS.SharedKernel;
 using MediPOS.Application.Errors;
 using MediPOS.Application.Modules.AuditSupport;
 using MediPOS.Application.Modules.IdentityAccess.OperationalAccess;
@@ -16,6 +17,8 @@ public sealed class UpdateBusinessProductPricesHandler(IBusinessProductStore sto
         ArgumentNullException.ThrowIfNull(command);
         AuditTrail.RequireActor(command.ActorId);
         await authorization.RequireAsync(command.TenantId, null, command.ActorId, TenantOperation.Administration, cancellationToken).ConfigureAwait(false);
+        if (!ExactMoney.IsCentAmount(command.RetailPrice) || !ExactMoney.IsCentAmount(command.WholesalePrice ?? 0))
+            throw new ApplicationErrorException(CatalogErrors.PricePrecision);
         if (command.TenantId == Guid.Empty || command.ProductId == Guid.Empty)
             throw new ApplicationErrorException(ApplicationErrors.InvalidRequest);
         await using var scope = await provisioning.BeginAsync(command.TenantId, cancellationToken).ConfigureAwait(false)

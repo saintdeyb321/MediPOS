@@ -1,3 +1,4 @@
+using MediPOS.SharedKernel;
 using MediPOS.Application.Errors;
 using MediPOS.Application.Modules.AuditSupport;
 using MediPOS.Application.Modules.IdentityAccess.OperationalAccess;
@@ -20,6 +21,8 @@ public sealed class CreateLocalBusinessProductHandler(
         ArgumentNullException.ThrowIfNull(command);
         AuditTrail.RequireActor(command.ActorId);
         await authorization.RequireAsync(command.TenantId, null, command.ActorId, TenantOperation.Administration, cancellationToken).ConfigureAwait(false);
+        if (!ExactMoney.IsCentAmount(command.RetailPrice) || !ExactMoney.IsCentAmount(command.WholesalePrice ?? 0))
+            throw new ApplicationErrorException(CatalogErrors.PricePrecision);
         if (command.TenantId == Guid.Empty)
             throw new ApplicationErrorException(ApplicationErrors.InvalidRequest);
         await using var scope = await provisioning.BeginAsync(command.TenantId, cancellationToken).ConfigureAwait(false)
@@ -38,7 +41,7 @@ public sealed class CreateLocalBusinessProductHandler(
             command.RetailPrice, command.WholesalePrice, now, command.IsActive);
         }
         catch (ArgumentException) { throw new ApplicationErrorException(ApplicationErrors.InvalidRequest); }
-        if (await globalStore.FindCategoryAsync(product.CategoryId, cancellationToken).ConfigureAwait(false) is null)
+        if (await globalStore.FindCommercialCategoryAsync(command.TenantId, product.CategoryId, cancellationToken).ConfigureAwait(false) is not { IsActive: true })
             throw new ApplicationErrorException(CatalogErrors.CategoryNotFound);
         if (await store.InternalCodeExistsAsync(command.TenantId, product.InternalCode, cancellationToken).ConfigureAwait(false))
             throw new ApplicationErrorException(CatalogErrors.InternalCodeDuplicate);

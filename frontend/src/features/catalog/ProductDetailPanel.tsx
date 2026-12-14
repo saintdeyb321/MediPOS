@@ -3,12 +3,13 @@ import { useId, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
 import { Button } from '../../shared/ui/Button'
+import { Notice } from '../../shared/ui/Notice'
 import { TextField } from '../../shared/ui/TextField'
 import { FormFooter, FormGrid, FormSection, ReadOnlyFields } from '../../shared/ui/FormLayout'
 import { ApiErrorState, useRuntime, useWorkspace } from '../access'
 import { scopedKey } from '../../shared/api/contracts'
 import { ApiError } from '../../shared/api/http'
-import { decimalInput, decimalLabel, maximumMoney, multiply } from '../../shared/api/decimal'
+import { commercialMoneyInput, decimalLabel, isCommercialMoney, multiply, roundEven2 } from '../../shared/api/decimal'
 import { catalogApi } from './api'
 import type { ProductDetail, ProductUnit, UnitConfiguration, UnitPriceChange } from './api'
 import { prices, unitInputs } from './forms'
@@ -44,7 +45,9 @@ export function ProductDetailPanel({ detail, category, write, onEdit }: { detail
 }
 function displayUnitPrice(kind: 'retail' | 'wholesale', unit: ProductUnit, legacy: JsonNumber | null) {
   const price = priceFor(kind, unit.presentationPrice, unit.conversionToBase, legacy)
-  return price ? 'S/ ' + decimalLabel(price.review ? price.amount : multiply(price.amount, unit.conversionToBase), 2) : 'No disponible'
+  if (!price) return 'No disponible'
+  if (!isCommercialMoney(price.amount)) return 'Precio por revisar'
+  return 'S/ ' + decimalLabel(price.review ? price.amount : roundEven2(multiply(price.amount, unit.conversionToBase)), 2)
 }
 
 export function EditPrices({ detail, write }: { detail: ProductDetail; write: CatalogWrite }) {
@@ -52,10 +55,12 @@ export function EditPrices({ detail, write }: { detail: ProductDetail; write: Ca
   const w = useWorkspace(); const { http } = useRuntime(); const p = detail.product
   const [value, setValue] = useState({ retail: decimalLabel(p.retailPrice), wholesale: p.wholesalePrice ? decimalLabel(p.wholesalePrice) : '' })
   const input = prices(value)
+  const requiresReview = !isCommercialMoney(p.retailPrice) || Boolean(p.wholesalePrice && !isCommercialMoney(p.wholesalePrice))
   return <form id={form} className="task-form" aria-label="Actualizar precios" onSubmit={event => { event.preventDefault(); if (http && input && !write.locked) void write.run('prices', p.id, async signal => (await catalogApi(http).prices(w, p.id, input, signal)).id) }}>
     <ReadOnlyFields columns={2} entries={[[ 'Minorista vigente', `S/ ${decimalLabel(p.retailPrice)}` ],
       [ 'Mayorista vigente', p.wholesalePrice ? `S/ ${decimalLabel(p.wholesalePrice)}` : 'Sin configurar' ]]} />
     <FormSection title="Nuevos precios base" columns={2}><PriceInputs value={value} change={setValue} disabled={write.locked} /></FormSection>
+    {requiresReview && <Notice tone="warning">El precio vigente tiene fracciones de céntimo. Elige y guarda el nuevo importe con hasta dos decimales para habilitar nuevas ventas.</Notice>}
     <p className="form-support">Los nuevos precios se aplican a operaciones futuras.</p>
     <FormFooter docked><Button form={form} type="submit" disabled={write.locked || !input}>Guardar precios</Button></FormFooter>
   </form>
@@ -103,8 +108,8 @@ function UnitConfigurationForm({ productId, configuration, write, onEdit }: { pr
     if (!row.id) continue
     const value = unitPrices[row.id]!
     if (JSON.stringify(value) === JSON.stringify(originalPrices[row.id])) continue
-    const retail = value.retail.trim() ? decimalInput(value.retail, maximumMoney, 4, true) : null
-    const wholesale = value.mode === 'override' ? decimalInput(value.wholesale, maximumMoney, 4, true) : null
+    const retail = value.retail.trim() ? commercialMoneyInput(value.retail, true) : null
+    const wholesale = value.mode === 'override' ? commercialMoneyInput(value.wholesale, true) : null
     if (!row.active || (value.retail.trim() && !retail) || (value.mode === 'override' && !wholesale)) { pricesValid = false; continue }
     presentationPrices.push({ unitId: row.id, prices: { retail, wholesaleMode: value.mode, wholesale } })
   }
@@ -139,7 +144,7 @@ function UnitConfigurationForm({ productId, configuration, write, onEdit }: { pr
       {!row.id && !row.base && <Button variant="quiet" onClick={() => { onEdit(); setRows(rows.filter((_, position) => position !== index)) }}>Quitar presentación nueva {index + 1}</Button>}
     </FormSection>)}<div><Button variant="secondary" disabled={rows.length >= 100} onClick={() => { onEdit(); setRows([...rows, { name: '', conversion: '', base: false, active: true }]) }}>Agregar presentación</Button></div></fieldset>
     {!input && <p role="status">Revisa nombres únicos, exactamente una base con factor uno y conversiones positivas de hasta doce decimales.</p>}
-    {!pricesValid && <p role="status">Revisa los precios exactos de hasta cuatro decimales. Guarda los precios antes de desactivar una presentación.</p>}
+    {!pricesValid && <p role="status">Revisa los precios vigentes y guarda importes con hasta dos decimales.</p>}
     <FormFooter docked><Button form={form} type="submit" disabled={write.locked || !input || !pricesValid}>Guardar presentaciones</Button></FormFooter>
   </form>
 }

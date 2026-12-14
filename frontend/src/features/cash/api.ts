@@ -23,12 +23,14 @@ export interface CashReconciliation {
   employeeBranch: { branchId: string; branchName: string; membershipId: string; userId: string; displayName: string }
   openingAmount: JsonNumber; paymentTotals: { cash: JsonNumber; yape: JsonNumber; plin: JsonNumber; card: JsonNumber; transfer: JsonNumber }
   netSalesAmount: JsonNumber; expectedCashAmount: JsonNumber; countedCashAmount: JsonNumber; cashDifference: JsonNumber
+  cashRoundingAdjustment?: JsonNumber
   openedAt: string; closedAt: string; closedByActorId: string; cashTransfers: { incoming: JsonNumber; outgoing: JsonNumber }
 }
 const reconciliation = object<CashReconciliation>({ cashSessionId: uuid, tenantId: uuid,
   employeeBranch: object({ branchId: uuid, branchName: text, membershipId: uuid, userId: uuid, displayName: text }),
   openingAmount: decimal, paymentTotals: object({ cash: decimal, yape: decimal, plin: decimal, card: decimal, transfer: decimal }),
   netSalesAmount: decimal, expectedCashAmount: decimal, countedCashAmount: decimal, cashDifference: decimal,
+  cashRoundingAdjustment: value => value === undefined ? undefined : decimal(value),
   openedAt: utc, closedAt: utc, closedByActorId: uuid, cashTransfers: object({ incoming: decimal, outgoing: decimal }),
 })
 export interface ActiveCash { cashSessionId: string; branchId: string; branchName: string; membershipId: string; userId: string; displayName: string; openingAmount: JsonNumber; openedAt: string; accumulatedSales: JsonNumber }

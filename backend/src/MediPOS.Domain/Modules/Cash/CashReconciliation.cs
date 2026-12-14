@@ -36,6 +36,7 @@ public sealed record CashPaymentTotals(decimal Cash, decimal Yape, decimal Plin,
 
 public static class CashReconciliation
 {
+    public static decimal ExpectedCashInCents(decimal exactBalance) => decimal.Round(exactBalance, 2, MidpointRounding.ToEven);
     public static CashPaymentTotals Calculate(CashSession session, CashPaymentLedger ledger)
     {
         ArgumentNullException.ThrowIfNull(session);

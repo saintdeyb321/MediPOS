@@ -24,7 +24,8 @@ public sealed class GetCashSessionReconciliationHandler(ResolveAccessContextHand
         try
         {
             snapshot.Session.ValidateClosed();
-            if (snapshot.Session.ExpectedCashAmount != expected) throw new ArgumentException("Stored reconciliation must match the immutable ledger.");
+            if (snapshot.Session.ExpectedCashAmount != expected && snapshot.Session.ExpectedCashAmount != CashReconciliation.ExpectedCashInCents(expected))
+                throw new ArgumentException("Stored reconciliation must match the immutable ledger or its cash settlement in cents.");
         }
         catch (ArgumentException) { throw new ApplicationErrorException(CashSessionErrors.CorruptedLedger); }
         return CashSessionReconciliationDetails.From(snapshot.Session, snapshot.Party, totals, transfers);

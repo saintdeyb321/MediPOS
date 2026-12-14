@@ -94,17 +94,17 @@ function server() {
   })
   return { state, fetcher, writes: () => fetcher.mock.calls.filter(([, init]) => init?.method === 'POST' || init?.method === 'PUT') }
 }
-it('opens the read-only category directory and filters private products on the server', async () => {
+it('opens the category card and applies the filter from the first product page', async () => {
   const fake = server()
   render(<RuntimeProvider runtime={{ service: createPreviewService('owner'), http: new HttpClient(fake.fetcher), preview: false }}>
     <MemoryRouter initialEntries={['/categorias']}><WorkspaceContext.Provider value={workspace}><Routes>
       <Route path="/categorias" element={<CategoriesPage />} /><Route path={workspace.base + '/productos'} element={<ProductsPage />} />
     </Routes></WorkspaceContext.Provider></MemoryRouter></RuntimeProvider>)
-  const category = await screen.findByRole('link', { name: 'Ver productos de Categoría unitaria' })
+  const category = await screen.findByRole('link', { name: 'Categoría unitaria' })
   expect(fake.fetcher.mock.calls.some(([path]) => String(path).includes('/products?'))).toBe(false)
   fireEvent.click(category)
   await waitFor(() => expect(fake.fetcher.mock.calls.some(([path]) =>
-    String(path).includes('/products?') && String(path).includes('categoryId=' + id('8')))).toBe(true))
+    String(path).includes('/products?') && String(path).includes('offset=0') && String(path).includes('categoryId=' + id('8')))).toBe(true))
   expect(fake.writes()).toHaveLength(0)
   expect(screen.queryByRole('button', { name: /Crear categoría/ })).not.toBeInTheDocument()
 })
@@ -138,7 +138,7 @@ async function fillLocal(type: 'retail' | 'medicine' = 'retail') {
   fireEvent.change(form.getByRole('textbox', { name: 'Nombre del producto' }), { target: { value: 'Nuevo producto unitario' } })
   fireEvent.change(form.getByRole('combobox', { name: 'Categoría' }), { target: { value: id('8') } })
   fireEvent.change(form.getByRole('textbox', { name: 'Marca o laboratorio documentado' }), { target: { value: 'Marca documentada unitaria' } })
-  if (type === 'retail') fillPrice(form, '1.2345')
+  if (type === 'retail') fillPrice(form, '1.23')
   return form
 }
 function expectNoCreationIntent(fake: ReturnType<typeof server>) {
@@ -233,14 +233,14 @@ it('aborts the previous filter and keeps administrative filters out of the globa
 
 it('creates a local general product only when saved, serializes exact prices and refreshes the selected product once', async () => {
   const fake = server(); mount(fake); const form = await fillLocal()
-  expect(form.getByRole('textbox', { name: 'Precio minorista por unidad base (S/)' })).toHaveValue('1.2345')
+  expect(form.getByRole('textbox', { name: 'Precio minorista por unidad base (S/)' })).toHaveValue('1.23')
   const button = form.getByRole('button', { name: 'Guardar producto' })
   expect(button).toBeEnabled()
   expectNoCreationIntent(fake)
   fireEvent.click(button); fireEvent.click(button)
   await screen.findAllByText(/Operación guardada y producto consultado/)
   expect(fake.writes()).toHaveLength(1)
-  expect(fake.writes()[0]?.[1]?.body).toContain('"retailPrice":1.2345')
+  expect(fake.writes()[0]?.[1]?.body).toContain('"retailPrice":1.23')
   expect(fake.writes()[0]?.[1]?.body).toContain('"medicine":null')
   expect(new Headers(fake.writes()[0]?.[1]?.headers).get('X-CSRF-TOKEN')).toBe('unit-csrf')
   expect(await form.findByRole('button', { name: 'Producto guardado' })).toBeDisabled()
@@ -253,7 +253,7 @@ it('requires structured documented medicine fields and preserves microgram/spell
   fireEvent.change(form.getByRole('textbox', { name: 'Principio activo 1' }), { target: { value: 'Ingrediente sintético de prueba' } })
   fireEvent.change(form.getByRole('textbox', { name: 'Concentración documentada 1' }), { target: { value: '25 µg' } })
   fireEvent.change(form.getByRole('textbox', { name: 'Forma farmacéutica' }), { target: { value: 'Forma de prueba' } })
-  fillPrice(form, '1.2345')
+  fillPrice(form, '1.23')
   expect(form.getByRole('button', { name: 'Guardar producto' })).toBeDisabled()
   expectNoCreationIntent(fake)
   fireEvent.click(form.getByRole('checkbox', { name: /Verifiqué los atributos del medicamento/ }))
@@ -311,7 +311,7 @@ it('recovers the automatic SKU from its original receipt after reload without an
   fireEvent.click(screen.getByRole('button', { name: 'Catálogo global' }))
   fireEvent.click(await screen.findByRole('button', { name: 'Añadir Referencia recuperable a mi botica' }))
   const form = within(screen.getByRole('dialog', { name: 'Añadir producto a mi botica' }))
-  fillPrice(form, '2.3456')
+  fillPrice(form, '2.35')
   fireEvent.click(form.getByRole('button', { name: 'Añadir producto' }))
   await screen.findByText('No pudimos completar la operación de catálogo')
   expect(fake.writes()).toHaveLength(1)
@@ -420,11 +420,11 @@ it('retains uncertain creation across reload and never resends it automatically'
 it('updates prices and status through their official endpoints, refetching actual detail', async () => {
   const fake = server(); mount(fake); await openTask('prices')
   const form = within(screen.getByRole('dialog', { name: 'Editar precios' }))
-  fireEvent.change(form.getByRole('textbox', { name: 'Precio minorista por unidad base (S/)' }), { target: { value: '2.1234' } })
+  fireEvent.change(form.getByRole('textbox', { name: 'Precio minorista por unidad base (S/)' }), { target: { value: '2.12' } })
   fireEvent.click(form.getByRole('button', { name: 'Guardar precios' }))
   await screen.findAllByText(/Operación guardada y producto consultado/)
   const prices = screen.getByRole('dialog', { name: 'Editar precios' })
-  await waitFor(() => expect(within(prices).getByRole('textbox', { name: 'Precio minorista por unidad base (S/)' })).toHaveValue('2.1234'))
+  await waitFor(() => expect(within(prices).getByRole('textbox', { name: 'Precio minorista por unidad base (S/)' })).toHaveValue('2.12'))
   fireEvent.click(await within(prices).findByRole('button', { name: 'Cerrar Editar precios' }))
   expect(screen.queryByRole('dialog', { name: 'Editar precios' })).not.toBeInTheDocument()
   await openTask('status')
@@ -487,7 +487,7 @@ it.each([false, true])('keeps presentation pricing opt-in and preserves the deci
   const form = within(await screen.findByRole('form', { name: 'Guardar configuración de presentaciones' }))
   const price = 'Precio minorista por presentación 2'
   if (enabled) {
-    fireEvent.change(form.getByRole('textbox', { name: price }), { target: { value: '12.3456' } })
+    fireEvent.change(form.getByRole('textbox', { name: price }), { target: { value: '12.35' } })
     fireEvent.change(form.getByRole('combobox', { name: 'Modalidad mayorista 2' }), { target: { value: 'unavailable' } })
   } else {
     expect(form.queryByRole('textbox', { name: price })).not.toBeInTheDocument()
@@ -498,7 +498,7 @@ it.each([false, true])('keeps presentation pricing opt-in and preserves the deci
   expect(fake.writes()).toHaveLength(1)
   const body = String(fake.writes()[0]?.[1]?.body)
   expect(body).toContain('"expectedVersion":17')
-  if (enabled) expect(body).toContain('"retail":12.3456,"wholesaleMode":"unavailable","wholesale":null')
+  if (enabled) expect(body).toContain('"retail":12.35,"wholesaleMode":"unavailable","wholesale":null')
   else expect(body).not.toContain('presentationPrices')
 })
 

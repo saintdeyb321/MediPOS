@@ -87,6 +87,7 @@ internal sealed class IdentityAccessStore(MediPosDbContext context) : IIdentityA
             .SetProperty(value => value.FamilyNames, membership.FamilyNames)
             .SetProperty(value => value.Role, membership.Role)
             .SetProperty(value => value.IsActive, membership.IsActive)
+            .SetProperty(value => value.ArchivedAt, membership.ArchivedAt)
             .SetProperty(value => value.DeactivatedAt, membership.DeactivatedAt), cancellationToken).ConfigureAwait(false);
         if (updated != 1) throw new ApplicationErrorException(ApplicationErrors.MembershipNotFound);
         context.AddAudit(audit, membership.TenantId, AuditAction.MembershipWorkerUpdated, membership.Id);

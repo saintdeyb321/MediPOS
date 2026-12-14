@@ -25,6 +25,7 @@ public sealed class UpdateWorker(IIdentityAccessStore identities, ITenantLicense
             ?? throw new ApplicationErrorException(ApplicationErrors.MembershipNotFound);
         if (employee.Role == TenantRole.Owner || employee.UserId == request.ActorId || request.Role == TenantRole.Owner)
             throw new ApplicationErrorException(new("access.role_denied", ErrorCategory.Forbidden, "Only another non-Owner worker can be managed here."));
+        if (employee.ArchivedAt.HasValue) throw new ApplicationErrorException(ApplicationErrors.MembershipNotFound);
 
         var before = Snapshot(employee);
         var previousNames = (employee.GivenNames, employee.FamilyNames);
@@ -48,13 +49,33 @@ public sealed class UpdateWorker(IIdentityAccessStore identities, ITenantLicense
         await scope.CompleteAsync(token).ConfigureAwait(false);
     }
 
+    public async Task ArchiveAsync(Guid tenantId, Guid membershipId, Guid actorId, CancellationToken token)
+    {
+        await authorizer.RequireAsync(tenantId, null, actorId, TenantOperation.Administration, token);
+        await using var scope = await provisioning.BeginAsync(tenantId, token) ?? throw new ApplicationErrorException(ApplicationErrors.LicenseNotFound);
+        await authorizer.RequireAsync(tenantId, null, actorId, TenantOperation.Administration, token);
+        var worker = await identities.FindMembershipAsync(tenantId, membershipId, token) ?? throw new ApplicationErrorException(ApplicationErrors.MembershipNotFound);
+        if (worker.Role == TenantRole.Owner || worker.UserId == actorId)
+            throw new ApplicationErrorException(new("access.role_denied", ErrorCategory.Forbidden, "Only another worker can be archived."));
+        if (!worker.ArchivedAt.HasValue)
+        {
+            var at = clock.GetUtcNow();
+            var before = Snapshot(worker);
+            worker.ArchiveWorker(at);
+            var audit = AuditTrail.Record(tenantId, actorId, AuditAction.MembershipWorkerUpdated, worker.Id, at, before, Snapshot(worker));
+            await identities.SaveWorkerAsync(worker, audit, token);
+        }
+        await authorizer.RequireAsync(tenantId, null, actorId, TenantOperation.Administration, token);
+        await scope.CompleteAsync(token);
+    }
+
     private Task<AccessContext> AuthorizeAsync(UpdateWorkerCommand request, CancellationToken token) =>
         authorizer.RequireAsync(request.TenantId, null, request.ActorId, TenantOperation.Administration, token);
 
     // Record the change and access state without putting personal names in audit exports.
     private static string Snapshot(Membership membership) => JsonSerializer.Serialize(new
     {
-        role = TenantRoleCodes.ToCode(membership.Role), membership.IsActive, membership.DeactivatedAt,
+        role = TenantRoleCodes.ToCode(membership.Role), membership.IsActive, membership.DeactivatedAt, membership.ArchivedAt,
         namesConfigured = membership.GivenNames is not null && membership.FamilyNames is not null,
     });
 }

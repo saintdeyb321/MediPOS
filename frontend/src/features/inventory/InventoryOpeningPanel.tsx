@@ -118,7 +118,7 @@ export function InventoryOpeningPanel({ blocked }: { blocked: boolean }) {
         <fieldset disabled={disabled}><legend>Fila de apertura</legend><FormGrid columns={3}>
           <TextField label="Código del producto" value={manual.productCode} maxLength={64} required onChange={event => setManual({ ...manual, productCode: event.target.value })} />
           <QuantityField label="Cantidad inicial en unidades base" value={manual.quantity} maxLength={40} required onChange={event => setManual({ ...manual, quantity: event.target.value })} />
-          <MoneyField allowZero label="Costo por unidad base" value={manual.cost} maxLength={24} required onChange={event => setManual({ ...manual, cost: event.target.value })} />
+          <MoneyField allowZero internal label="Costo por unidad base" value={manual.cost} maxLength={24} required onChange={event => setManual({ ...manual, cost: event.target.value })} />
           <TextField label="Lote de apertura" value={manual.batch} maxLength={128} onChange={event => setManual({ ...manual, batch: event.target.value })} />
           <DatePicker label="Vencimiento del lote de apertura" min="0001-01-02" max="9999-12-30" value={manual.expiration} onChange={event => setManual({ ...manual, expiration: event.target.value })} />
           <Button type="submit" disabled={!countReady}>Agregar al conteo</Button>

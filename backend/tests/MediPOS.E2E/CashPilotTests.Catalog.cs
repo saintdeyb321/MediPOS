@@ -79,7 +79,7 @@ public sealed partial class CashPilotTests
         Assert.False(await verify.BusinessProducts.IgnoreQueryFilters().AnyAsync(row => row.Id == privateProduct, Token));
         trace.Step("LOCAL_AND_LINKED");
         var local = await verify.BusinessProducts.SingleAsync(row => row.InternalCode == CatalogCode, Token);
-        Assert.Equal((product, "Corrección P5", 2.5678m, (decimal?)1.2345m, false),
+        Assert.Equal((product, "Corrección P5", 2.57m, (decimal?)1.23m, false),
             (local.Id, local.Name, local.RetailPrice, local.WholesalePrice, local.IsActive));
         Assert.Null(local.GlobalProductId);
         var linked = await verify.BusinessProducts.SingleAsync(row => row.GlobalProductId == reference, Token);
@@ -95,7 +95,7 @@ public sealed partial class CashPilotTests
         Assert.Equal((importJob, 22, 1, 21), (import.Id, import.TotalRows, import.ImportedRows, import.InvalidRows));
         Assert.Equal(22, await verify.ImportRowResults.CountAsync(Token));
         var imported = await verify.BusinessProducts.SingleAsync(row => row.InternalCode == "P5-XLSX", Token);
-        Assert.Equal(2.125m, imported.RetailPrice);
+        Assert.Equal(2.12m, imported.RetailPrice);
         Assert.True((await verify.ProductUnits.SingleAsync(row => row.BusinessProductId == imported.Id, Token)).IsBaseUnit);
         Assert.False(await verify.BusinessProducts.AnyAsync(row => row.InternalCode.StartsWith("P5-BAD"), Token));
         trace.Step("AUDIT");
@@ -236,7 +236,7 @@ public sealed partial class CashPilotTests
         await form.GetByLabel("Nombre del producto").FillAsync(CatalogCreated);
         await form.GetByLabel("Categoría").SelectOptionAsync(category.ToString("D"));
         await form.GetByLabel("Marca o laboratorio documentado").FillAsync("Marca P5");
-        await form.GetByLabel("Precio minorista por unidad base (S/)").FillAsync("1.2345");
+        await form.GetByLabel("Precio minorista por unidad base (S/)").FillAsync("1.23");
         trace.Step("REVIEW");
         var key = $"medipos-catalog-creation/{owner.UserId:D}/{owner.TenantId:D}/{owner.BranchId:D}/{owner.MembershipId:D}";
         var save = form.GetByRole(AriaRole.Button, new() { Name = "Guardar producto", Exact = true });
@@ -318,7 +318,7 @@ public sealed partial class CashPilotTests
         await PutCatalogAsync(host, browser, target + "/local-data",
             new { expectedRevision = revision, name = "Revisión obsoleta", categoryId = category, brandOrLaboratory = "Marca P5" }, 409, "catalog.concurrent_change");
         trace.Step("PRICES");
-        await PutCatalogAsync(host, browser, target + "/prices", new { retailPrice = 2.5678m, wholesalePrice = 1.2345m });
+        await PutCatalogAsync(host, browser, target + "/prices", new { retailPrice = 2.57m, wholesalePrice = 1.23m });
         var units = new[]
         {
             new { name = "Base P5", conversionToBase = 1m, isBaseUnit = true, isActive = true },
@@ -332,8 +332,8 @@ public sealed partial class CashPilotTests
         trace.Step("STATUS");
         await PutCatalogAsync(host, browser, target + "/status", new { isActive = false });
         var saved = (await GetAsync(host, browser, detailPath)).GetProperty("product");
-        Assert.Equal(2.5678m, saved.GetProperty("retailPrice").GetDecimal());
-        Assert.Equal(1.2345m, saved.GetProperty("wholesalePrice").GetDecimal());
+        Assert.Equal(2.57m, saved.GetProperty("retailPrice").GetDecimal());
+        Assert.Equal(1.23m, saved.GetProperty("wholesalePrice").GetDecimal());
         Assert.False(saved.GetProperty("isActive").GetBoolean());
 
         trace.Pass();
@@ -441,7 +441,7 @@ public sealed partial class CashPilotTests
             await Button(page, "Añadir " + ReferenceName + " a mi botica").ClickAsync();
             var link = page.GetByRole(AriaRole.Form, new() { Name = "Asociar producto global" });
             await Expect(link.GetByLabel("Código interno", new() { Exact = true })).ToHaveCountAsync(0);
-            await link.GetByLabel("Precio minorista por unidad base (S/)").FillAsync("4.1234");
+            await link.GetByLabel("Precio minorista por unidad base (S/)").FillAsync("4.12");
             var confirm = Button(page, "Añadir producto");
             await Expect(link.GetByRole(AriaRole.Heading, new() { Name = ReferenceName, Exact = true })).ToBeVisibleAsync();
             await Expect(confirm).ToBeEnabledAsync();

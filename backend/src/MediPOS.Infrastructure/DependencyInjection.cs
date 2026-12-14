@@ -177,6 +177,7 @@ public static class DependencyInjection
         services.AddScoped<MediPOS.Application.Modules.AuditSupport.IAuditHistoryReader, MediPOS.Infrastructure.Modules.AuditSupport.Persistence.AuditHistoryReader>();
         services.AddScoped<MediPOS.Application.Modules.AuditSupport.GetAuditHistoryHandler>();
         services.AddScoped<BranchDirectoryQueries>();
+        services.AddScoped<CorrectLegalEntity>();
         services.AddScoped<CreateLegalEntityHandler>();
         services.AddScoped<CreateBranchHandler>();
         services.AddScoped<SetMainHubBranchHandler>();
@@ -189,6 +190,8 @@ public static class DependencyInjection
         services.AddScoped<MediPOS.Application.Modules.IdentityAccess.Directory.IActiveOwnerDirectory, MyTenantDirectoryReader>();
         services.AddScoped<MediPOS.Application.Modules.IdentityAccess.Directory.IEmployeeDirectoryReader, EmployeeDirectoryReader>();
         services.AddScoped<MediPOS.Application.Modules.IdentityAccess.Directory.EmployeeDirectoryQueries>();
+        services.AddScoped<MediPOS.Application.Modules.IdentityAccess.Directory.IPersonnelDirectoryReader, PersonnelDirectoryReader>();
+        services.AddScoped<MediPOS.Application.Modules.IdentityAccess.Directory.PersonnelDirectoryQueries>();
         services.AddScoped<IOperationalAccessReader, OperationalAccessReader>();
         services.AddScoped<IOpenCashSessionWriter, OpenCashSessionWriter>();
         services.AddScoped<IFindOpenCashSession, CashSessionReader>();
@@ -230,6 +233,8 @@ public static class DependencyInjection
         services.AddScoped<DeactivateMembershipHandler>();
         services.AddScoped<UpdateWorker>();
         services.AddScoped<IGlobalCatalogStore, GlobalCatalogStore>();
+        services.AddScoped<ITenantCategoryStore, TenantCategoryStore>();
+        services.AddScoped<TenantCategoryMaintenance>();
         services.AddScoped<IBusinessProductStore, BusinessProductStore>();
         services.AddScoped<ICatalogDirectoryReader, CatalogDirectoryReader>();
         services.AddSingleton(new DigemidCodeSearchOptions(

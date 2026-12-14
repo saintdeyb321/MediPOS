@@ -16,7 +16,7 @@ it('shows exact server count, historical/actionable states and rereads list/coun
   const historical = screen.getByRole('heading', { name: 'Alerta histórica unitaria' }).closest('article')!
   expect(within(historical).getByText('Histórica')).toBeInTheDocument()
   fireEvent.click(screen.getAllByRole('button', { name: 'Marcar como leída' })[0]!)
-  await screen.findByText(/Lectura registrada para tu membresía/); await waitFor(() => expect(screen.getAllByRole('button', { name: 'Marcar como leída' }).every(b => b.hasAttribute('disabled'))).toBe(true))
+  await screen.findByText(/Lectura registrada para tu membresía/); await waitFor(() => expect(screen.queryByRole('button', { name: 'Marcar como leída' })).not.toBeInTheDocument())
   expect(fake.writes()).toHaveLength(1); expect(fake.fetcher.mock.calls.filter(([path]) => String(path).includes('/unread-count')).length).toBeGreaterThan(1)
 })
 it('keeps the acknowledged read and reports a failed list or count refresh separately', async () => {
@@ -76,7 +76,7 @@ it('resets an Owner all-branch filter when the same membership becomes a worker'
 it('opens a scoped header tray with explicit attention and never marks a notice as read', async () => {
   const fake = managementServer()
   fake.management.notifications = [{ ...alert, daysUntilExpiration: 0 }]
-  mountTransfers(fake, <WorkspaceHeader workspace={workspace} openMenu={() => {}} />)
+  mountTransfers(fake, <WorkspaceHeader ready workspace={workspace} openMenu={() => {}} />)
   await screen.findByLabelText('1 notificaciones no leídas en esta sucursal')
   const listCalls = () => fake.fetcher.mock.calls.filter(([path]) => String(path).includes('/notifications?'))
   expect(listCalls()).toHaveLength(0)
@@ -124,7 +124,7 @@ it('shares the authoritative current branch indicators and keeps them separate f
 
 it('opens the bell in the inbox without issuing a second branch list or counter request', async () => {
   const fake = managementServer()
-  mountTransfers(fake, <><WorkspaceHeader workspace={workspace} openMenu={() => {}} /><NotificationsPage /></>)
+  mountTransfers(fake, <><WorkspaceHeader ready workspace={workspace} openMenu={() => {}} /><NotificationsPage /></>)
   await screen.findByText('Total del filtro: 1')
   fireEvent.click(screen.getByRole('button', { name: /Notificaciones recientes/ }))
   const tray = screen.getByRole('region', { name: 'Avisos de esta sucursal' })

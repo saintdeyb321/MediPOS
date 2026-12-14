@@ -1,4 +1,4 @@
-import { QueryClient } from '@tanstack/react-query'
+import { onlineManager, QueryClient } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
 import { createMemoryRouter, RouterProvider, Outlet, useLocation } from 'react-router'
@@ -8,7 +8,6 @@ import { NavigationSafety } from '../../shared/ui/NavigationSafety'
 import { HttpClient } from '../../shared/api/http'
 import { TenantOnboardingPage } from './TenantOnboardingPage'
 import { BranchSelection } from '../branches/BranchSelection'
-import { refocus } from '../../test/refocus'
 import { id, legalEntity, managementServer, workspace, json } from '../notifications/management.test.support'
 import { installTestStructureStorage } from './recovery.test.support'
 
@@ -24,7 +23,8 @@ function fixture() {
   const fetcher = vi.fn<typeof fetch>().mockImplementation(async (route, init) => {
     const u = new URL(String(route), 'https://unit.test')
     if (u.pathname === '/auth/me') return json({ userId: state.actor })
-    if (u.pathname === '/api/me/tenants') return json({ items: [{ tenantId: workspace.tenantId, tradingName: 'Synthetic branchless botica', role: state.role }], nextAfterTenantId: null })
+    if (u.pathname === '/api/me/tenants') return json({ items: [{ tenantId: workspace.tenantId, tradingName: 'Synthetic branchless botica', role: state.role,
+      license: { state: 'current', startsAt: '2026-01-01T00:00:00Z', expiresAt: '2027-01-01T00:00:00Z', daysUntilExpiry: null } }], nextAfterTenantId: null })
     if (u.pathname.endsWith('/access')) {
       const branchId = u.searchParams.get('branchId')
       if (branchId && state.accessFailure) return json({ code: 'unit.read_failed' }, state.accessFailure)
@@ -61,7 +61,7 @@ function fixture() {
 async function first(useLegal = true) {
   if (useLegal) {
     fireEvent.change(await screen.findByRole('textbox', { name: 'Razón social' }), { target: { value: 'Synthetic QA entity' } })
-    fireEvent.change(screen.getByRole('textbox', { name: 'RUC' }), { target: { value: '00987654321' } })
+    fireEvent.change(screen.getByRole('textbox', { name: 'RUC' }), { target: { value: '20123456786' } })
   }
   fireEvent.change(await screen.findByRole('textbox', { name: 'Nombre de la sucursal' }), { target: { value: 'Synthetic QA first branch' } })
   const submit = screen.getByRole('button', { name: 'Crear sucursal y comenzar' })
@@ -113,7 +113,7 @@ it('keeps the confirmed entity after rejection and reload, then only posts the c
   view.unmount()
   fake.state.branchFailure = 0
   fake.mount()
-  expect(await screen.findByText(/RUC 00987654321/)).toBeInTheDocument()
+  expect(await screen.findByText(/RUC 20123456786/)).toBeInTheDocument()
   await first(false)
   await screen.findByRole('heading', { name: 'Inicio de la sede' })
   expect(fake.writes().map(([route]) => route)).toEqual([path + '/legal-entities', path + '/branches', path + '/branches'])
@@ -276,7 +276,7 @@ it('cancels a branch directory read started during the write before publishing t
   const before = fake.fetcher.mock.calls.length
   let finishRead!: (result: Response) => void
   fake.state.staleBranches = new Promise(resolve => { finishRead = resolve })
-  await refocus()
+  await act(async () => { onlineManager.setOnline(false); onlineManager.setOnline(true) })
   await waitFor(() => expect(fake.fetcher.mock.calls.slice(before).some(([url, init]) =>
     init?.method === 'GET' && String(url).includes('/branches?'))).toBe(true))
   const signal = fake.fetcher.mock.calls.slice(before).find(([url, init]) =>

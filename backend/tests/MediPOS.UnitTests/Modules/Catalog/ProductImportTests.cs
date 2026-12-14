@@ -81,6 +81,7 @@ public sealed class ProductImportTests
 
     [Theory]
     [InlineData("1.23456")]
+    [InlineData("0.0001")]
     [InlineData("1e-30")]
     [InlineData("1.00000000000000000000000000001")]
     [InlineData("100000000000000")]
@@ -97,8 +98,8 @@ public sealed class ProductImportTests
 
     [Theory]
     [InlineData("1.2500", "2.5E+0")]
-    [InlineData("99999999999999.9999", "0")]
-    [InlineData("0.0001", "")]
+    [InlineData("99999999999999.99", "0")]
+    [InlineData("0.01", "")]
     public async Task ExactCatalogPricesPersistIncludingMaximumAndExponent(string retail, string wholesale)
     {
         var setup = new Setup(Row(4) with { RetailPrice = retail, WholesalePrice = wholesale });

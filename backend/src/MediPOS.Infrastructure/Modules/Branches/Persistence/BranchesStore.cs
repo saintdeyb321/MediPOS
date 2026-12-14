@@ -48,6 +48,47 @@ internal sealed class BranchesStore(MediPosDbContext context) : IBranchesStore
         await context.SaveAuditedChangesAsync(cancellationToken).ConfigureAwait(false);
     }
 
+    public async Task<bool> HasFiscalHistoryAsync(Guid tenantId, Guid id, CancellationToken token)
+    {
+        context.SelectTenant(tenantId);
+        RequireProvisioningTransaction();
+        // Confirmed tickets resolve this fiscal name from the current entity. Block new
+        // references while checking and wait for any already-created draft to finish.
+        var branches = await context.Database.SqlQuery<Guid>($"""
+            SELECT id AS "Value" FROM branches WHERE tenant_id = {tenantId} AND legal_entity_id = {id} ORDER BY id FOR UPDATE
+            """).ToArrayAsync(token);
+        if (await context.ElectronicDocuments.AnyAsync(row => row.TenantId == tenantId && row.LegalEntityId == id, token)) return true;
+        if (branches.Length == 0) return false;
+        if (await HasConfirmedRowsAsync(tenantId, branches, token)) return true;
+        await context.Database.SqlQuery<Guid>($"""
+            SELECT id AS "Value" FROM sales WHERE tenant_id = {tenantId} AND branch_id = ANY({branches}) AND status = 'draft' ORDER BY id FOR UPDATE
+            """).ToArrayAsync(token);
+        await context.Database.SqlQuery<Guid>($"""
+            SELECT id AS "Value" FROM purchases WHERE tenant_id = {tenantId} AND branch_id = ANY({branches}) AND status = 'draft' ORDER BY id FOR UPDATE
+            """).ToArrayAsync(token);
+        return await HasConfirmedRowsAsync(tenantId, branches, token);
+    }
+
+    private async Task<bool> HasConfirmedRowsAsync(Guid tenantId, Guid[] branches, CancellationToken token)
+    {
+        return await context.Database.SqlQuery<bool>($"""
+            SELECT (EXISTS (SELECT 1 FROM sales WHERE tenant_id = {tenantId} AND branch_id = ANY({branches}) AND status <> 'draft')
+                 OR EXISTS (SELECT 1 FROM purchases WHERE tenant_id = {tenantId} AND branch_id = ANY({branches}) AND status <> 'draft')) AS "Value"
+            """).SingleAsync(token);
+    }
+
+    public async Task SaveLegalNameAsync(LegalEntity legalEntity, string expectedName, AuditLog audit, CancellationToken token)
+    {
+        context.SelectTenant(legalEntity.TenantId);
+        RequireProvisioningTransaction();
+        var updated = await context.LegalEntities.Where(row => row.TenantId == legalEntity.TenantId && row.Id == legalEntity.Id &&
+                row.LegalName == expectedName && row.Ruc == legalEntity.Ruc)
+            .ExecuteUpdateAsync(set => set.SetProperty(row => row.LegalName, legalEntity.LegalName), token);
+        if (updated != 1) throw new ApplicationErrorException(new("legal_entity.changed", ErrorCategory.Conflict, "Fiscal details have changed."));
+        context.AddAudit(audit, legalEntity.TenantId, AuditAction.LegalEntityCorrected, legalEntity.Id);
+        await context.SaveAuditedChangesAsync(token);
+    }
+
     public async Task AddBranchAsync(Branch branch, AuditLog audit, CancellationToken cancellationToken)
     {
         context.SelectTenant(branch.TenantId);

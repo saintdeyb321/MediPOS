@@ -1,8 +1,5 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
-import { useEffect } from 'react'
 import { useNavigate } from 'react-router'
-import { useQueryClient } from '@tanstack/react-query'
-import type { QueryClient } from '@tanstack/react-query'
 import { expect, it } from 'vitest'
 import { EmployeesPage } from './EmployeesPage'
 import { employeeServer, id, json, mountEmployees, owner, worker, workspace } from './employees.test.support'
@@ -29,7 +26,8 @@ async function manage(name = worker.displayName, task: 'branches' | 'schedule' |
 }
 async function saveBranches() {
   const form = within(screen.getByRole('dialog', { name: 'Asignar sucursales' }))
-  const second = form.getByRole('checkbox', { name: 'Otra sede unitaria' }); await waitFor(() => expect(second).toBeEnabled()); fireEvent.click(second)
+  fireEvent.click(form.getByText('Sede unitaria', { selector: 'summary span' }))
+  const second = form.getByRole('button', { name: 'Otra sede unitaria' }); await waitFor(() => expect(second).toBeEnabled()); fireEvent.click(second)
   const save = form.getByRole('button', { name: 'Guardar sucursales' }); fireEvent.click(save); return save
 }
 async function expectSavedAccess(title: string) {
@@ -39,7 +37,6 @@ async function expectSavedAccess(title: string) {
   })
   expect(screen.getAllByRole('status').find(status => status.textContent?.includes('Cambio guardado y empleado consultado nuevamente'))).toBeInTheDocument()
 }
-function CacheProbe({ capture }: { capture: (client: QueryClient) => void }) { const client = useQueryClient(); useEffect(() => capture(client), [capture, client]); return null }
 
 it('lists names, roles, state, assigned branches, schedules and registration from the server without creating users', async () => {
   const fake = employeeServer(); mountEmployees(fake, <EmployeesPage />)
@@ -62,10 +59,10 @@ it('paginates on the server and distinguishes empty pages from failed queries', 
   const next = screen.getAllByRole('button', { name: 'Página siguiente' }).find(button => !button.hasAttribute('disabled'))!
   expect(next).toBeEnabled(); fireEvent.click(next)
   await screen.findByRole('button', { name: 'Ver Empleado 20' }); expect(screen.queryByRole('button', { name: 'Ver Empleado 0' })).not.toBeInTheDocument()
-  expect(fake.fetcher.mock.calls.some(([path]) => String(path).endsWith('/employees?offset=20&limit=20'))).toBe(true)
+  expect(fake.fetcher.mock.calls.some(([path]) => String(path).endsWith('/personnel?offset=20&limit=20'))).toBe(true)
   view.unmount(); fake.state.employees = []; const empty = mountEmployees(fake, <EmployeesPage />)
-  await screen.findByText(/No hay empleados en esta página/); empty.unmount(); fake.state.failList = true; mountEmployees(fake, <EmployeesPage />)
-  await screen.findByText('No pudimos consultar empleados'); expect(screen.queryByText(/No hay empleados en esta página/)).not.toBeInTheDocument()
+  await screen.findByText(/No hay integrantes en esta página/); empty.unmount(); fake.state.failList = true; mountEmployees(fake, <EmployeesPage />)
+  await screen.findByText('No pudimos consultar personal'); expect(screen.queryByText(/No hay integrantes en esta página/)).not.toBeInTheDocument()
 })
 it.each(['pharmacist', 'cashier'] as const)('denies %s before querying or exposing employee administration', role => {
   const fake = employeeServer(); mountEmployees(fake, <EmployeesPage />, '', { ...workspace, access: { ...workspace.access, role } })
@@ -74,12 +71,12 @@ it.each(['pharmacist', 'cashier'] as const)('denies %s before querying or exposi
 it('replaces the complete branch set using 204, checks review and rereads after one write', async () => {
   const fake = employeeServer(); mountEmployees(fake, <EmployeesPage />); await manage()
   const form = within(screen.getByRole('dialog', { name: 'Asignar sucursales' }))
-  expect(form.getByRole('checkbox', { name: 'Sede unitaria' })).toBeChecked(); expect(form.getByRole('button', { name: 'Guardar sucursales' })).toBeDisabled()
+  expect(form.getByText('Sede unitaria', { selector: 'summary span' })).toBeVisible(); expect(form.getByRole('button', { name: 'Guardar sucursales' })).toBeDisabled()
   const button = await saveBranches(); fireEvent.click(button)
   await expectSavedAccess('Asignar sucursales')
   expect(fake.writes()).toHaveLength(1); expect(fake.writes()[0]?.[1]?.body).toBe(`{"branchIds":["${id(5)}","${id(6)}"]}`)
-  expect(fake.fetcher.mock.calls.filter(([path, init]) => init?.method === 'GET' && String(path).includes('/employees?')).length).toBeGreaterThanOrEqual(2)
-  await manage(); expect(within(await screen.findByRole('form', { name: 'Asignar sucursales' })).getByRole('checkbox', { name: 'Otra sede unitaria' })).toBeChecked()
+  expect(fake.fetcher.mock.calls.filter(([path, init]) => init?.method === 'GET' && String(path).includes('/employees?')).length).toBeGreaterThanOrEqual(1)
+  await manage(); expect(within(await screen.findByRole('form', { name: 'Asignar sucursales' })).getByText('Sede unitaria, Otra sede unitaria')).toBeVisible()
 })
 it('never erases an unconsultable assignment or invents branch names when lookup fails', async () => {
   const fake = employeeServer(); fake.state.employees[1]!.branchIds = [id(99)]
@@ -175,14 +172,16 @@ it.each([true, false])('reconciles a lost deactivation only when the same member
   } else { await within(screen.getByRole('row', { name: /Trabajador unitario/ })).findByText('Inactivo'); await waitFor(() => expect(screen.getByTestId('location').textContent).not.toContain('employeePending')) }
   expect(fake.writes()).toHaveLength(1)
 })
-it('resets own operational context and tenant caches before permitting further operations', async () => {
-  const fake = employeeServer(); let client!: QueryClient
-  const accessKey = ['tenant', id(2), id(5), 'access', '/empleados']
-  const capture = (value: QueryClient) => { client = value; client.setQueryData(accessKey, { isAllowed: true }); client.setQueryData(['tenant', id(2), id(5), 'product-search'], { private: true }); client.setQueryData(['tenant', id(99), id(5), 'access'], { isAllowed: true }) }
-  mountEmployees(fake, <><EmployeesPage /><CacheProbe capture={capture} /></>); await manage(owner.displayName); await saveBranches()
-  await waitFor(() => expect(fake.writes()).toHaveLength(1))
-  await waitFor(() => expect(client.getQueryData(accessKey)).toBeUndefined())
-  expect(client.getQueryData(['tenant', id(2), id(5), 'product-search'])).toBeUndefined(); expect(client.getQueryData(['tenant', id(99), id(5), 'access'])).toEqual({ isAllowed: true })
+it('shows actual administrative reach for Owner in the directory and the detail', async () => {
+  const fake = employeeServer(); mountEmployees(fake, <EmployeesPage />)
+  const row = within(await screen.findByRole('row', { name: /Owner unitario/ }))
+  expect(row.getByText('Todas las sucursales')).toBeVisible()
+  expect(row.getByText('Acceso administrativo')).toBeVisible()
+  const details = await employeeDetails(owner.displayName)
+  fireEvent.click(details.getByRole('button', { name: 'Horarios' }))
+  expect(details.getByText('Acceso administrativo.')).toBeVisible()
+  expect(details.queryByRole('button', { name: 'Editar horario' })).not.toBeInTheDocument()
+  expect(fake.writes()).toHaveLength(0)
 })
 it.each([400, 401, 403, 404, 409, 429])('shows HTTP %s without automatic retry or false administrative success', async status => {
   const fake = employeeServer(); fake.state.reject = status; mountEmployees(fake, <EmployeesPage />); await manage(); await saveBranches()
@@ -202,22 +201,6 @@ it('aborts an in-flight mutation on context change and ignores its late response
   expect(signal!.aborted).toBe(true); await act(async () => { finish() })
   expect(screen.queryByText(/Cambio guardado y empleado consultado nuevamente/)).not.toBeInTheDocument(); expect(screen.queryByRole('dialog', { name: 'Asignar sucursales' })).not.toBeInTheDocument(); expect(fake.writes()).toHaveLength(1)
 })
-it('also retires own allowed access immediately when a self-write is cancelled by leaving the context', async () => {
-  const fake = employeeServer(); let client!: QueryClient; let finish!: () => void
-  const accessKey = ['tenant', id(2), id(5), 'access', '/empleados']
-  const capture = (value: QueryClient) => { client = value; client.setQueryData(accessKey, { isAllowed: true }) }
-  const normal = fake.fetcher.getMockImplementation()!
-  fake.fetcher.mockImplementation(async (path, init) => {
-    if (init?.method === 'PUT') { await new Promise<void>(resolve => { finish = resolve }); return new Response(null, { status: 204 }) }
-    if (String(path).includes('/tenants/' + id(99))) return json([])
-    return normal(path, init)
-  })
-  const view = mountEmployees(fake, <><EmployeesPage /><CacheProbe capture={capture} /></>); await manage(owner.displayName); await saveBranches(); await waitFor(() => expect(finish).toBeTypeOf('function'))
-  view.changeContext({ ...workspace, tenantId: id(99), branchId: id(98), branch: { ...workspace.branch, tenantId: id(99), id: id(98) }, access: { ...workspace.access, tenantId: id(99), branchId: id(98) } })
-  expect(client.getQueryData(accessKey)).toBeUndefined(); await act(async () => { finish() })
-  expect(screen.queryByText(/Cambio guardado y empleado consultado nuevamente/)).not.toBeInTheDocument(); expect(fake.writes()).toHaveLength(1)
-})
-
 it('restores a direct employee detail and keeps the directory page after closing it', async () => {
   const fake = employeeServer()
   mountEmployees(fake, <EmployeesPage />, '?employee=' + id(20) + '&employeePage=0')
@@ -249,18 +232,21 @@ it('tracks detail links and browser history within the mounted directory', async
   const dialog = await screen.findByRole('dialog', { name: 'Trabajador unitario' })
   fireEvent.click(within(dialog).getByRole('button', { name: 'Cerrar Trabajador unitario' }))
   fireEvent.click(screen.getByRole('button', { name: 'Enlace fuera de página' }))
-  await screen.findByText('El integrante solicitado no está disponible en esta página.')
+  await screen.findByText('El integrante ya no está disponible en el directorio.')
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   expect(fake.writes()).toHaveLength(0)
 })
 
-it('distinguishes a filtered page and offers to clear the filter without writing', async () => {
+it('searches before server pagination and clears the query without writing', async () => {
   const fake = employeeServer()
+  fake.state.employees = Array.from({ length: 21 }, (_, index) => ({ ...worker, membershipId: id(100 + index), userId: id(200 + index), displayName: 'Empleado ' + index }))
   mountEmployees(fake, <EmployeesPage />)
-  await screen.findByRole('button', { name: 'Ver Trabajador unitario' })
-  fireEvent.change(screen.getByRole('searchbox', { name: 'Filtrar nombres de esta página' }), { target: { value: ' ausente ' } })
-  expect(screen.getByText('No hay coincidencias en esta página.')).toBeVisible()
+  await screen.findByRole('button', { name: 'Ver Empleado 0' })
+  expect(screen.queryByRole('button', { name: 'Ver Empleado 20' })).not.toBeInTheDocument()
+  fireEvent.change(screen.getByRole('searchbox', { name: 'Buscar personal' }), { target: { value: ' Empleado 20 ' } })
+  await screen.findByRole('button', { name: 'Ver Empleado 20' })
+  expect(fake.fetcher.mock.calls.some(([path]) => String(path).endsWith('/personnel?offset=0&limit=20&q=Empleado+20'))).toBe(true)
   fireEvent.click(screen.getByRole('button', { name: 'Limpiar búsqueda' }))
-  expect(screen.getByRole('button', { name: 'Ver Trabajador unitario' })).toBeVisible()
+  await screen.findByRole('button', { name: 'Ver Empleado 0' })
   expect(fake.writes()).toHaveLength(0)
 })

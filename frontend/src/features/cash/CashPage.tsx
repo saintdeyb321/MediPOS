@@ -15,7 +15,7 @@ import { DataSection } from '../../shared/ui/DataSection'
 import { PageControls } from '../../shared/ui/PageControls'
 import '../../shared/styles/operations.css'
 import { scopedKey } from '../../shared/api/contracts'
-import { decimalInput, decimalLabel, maximumMoney } from '../../shared/api/decimal'
+import { commercialMoneyInput, decimalLabel, maximumCashCount } from '../../shared/api/decimal'
 import { cashApi } from './api'
 import { useCashSession } from './useCashSession'
 import type { CashController } from './useCashSession'
@@ -51,7 +51,7 @@ export function CashManagement({ cash, embedded = false, blocked = false }: { ca
     if (directoryBlocked) return
     setAmount(''); setManaging(false); setViewingHistory(readOnly); setClosing(true); void close.consult(id)
   }
-  const valid = decimalInput(amount, maximumMoney, 4, true)
+  const valid = commercialMoneyInput(amount, true, maximumCashCount)
   const showingCloseResult = close.status?.status === 'closed'
   const canClose = !viewingHistory && !close.denied && close.status?.status === 'open' && (w.access.role === 'owner' || close.status.membershipId === w.access.membershipId)
   const closeAction = <Button variant="secondary" disabled={!cash.session || close.busy || close.pending || blocked}
@@ -74,7 +74,7 @@ export function CashManagement({ cash, embedded = false, blocked = false }: { ca
         {close.pending && <><Notice tone="warning">Cierre pendiente de verificar. No se enviará otra solicitud.</Notice><Button disabled={close.busy} onClick={() => void close.consult()}>Consultar esta misma caja</Button></>}
       {canClose && !close.pending && <form aria-label="Cierre de caja" onSubmit={event => event.preventDefault()}>
         <p className="data-caption">Cuenta solo el efectivo físico. El arqueo mostrará el importe esperado y la diferencia.</p>
-        <MoneyField allowZero label="Efectivo físico contado (S/)" value={amount} maxLength={32} required disabled={close.busy || blocked} onChange={event => setAmount(event.target.value)} />
+        <MoneyField allowZero maximum={maximumCashCount} label="Efectivo físico contado (S/)" value={amount} maxLength={32} required disabled={close.busy || blocked} onChange={event => setAmount(event.target.value)} />
         <FormFooter docked><Button pending={close.busy} disabled={!valid || blocked} onClick={() => {
           if (canClose && close.status && valid && !blocked) void close.close(close.status.cashSessionId, amount)
         }}>Confirmar cierre de caja</Button></FormFooter>
@@ -87,6 +87,8 @@ export function CashManagement({ cash, embedded = false, blocked = false }: { ca
           ['Efectivo esperado', `S/ ${decimalLabel(close.receipt.expectedCashAmount, 2)}`], ['Efectivo contado', `S/ ${decimalLabel(close.receipt.countedCashAmount, 2)}`],
         ]} />
         <CashDifference value={close.receipt.cashDifference} />
+        {close.receipt.cashRoundingAdjustment && decimalLabel(close.receipt.cashRoundingAdjustment) !== '0' &&
+          <Notice>El saldo histórico tiene fracciones de céntimo. Ajuste de redondeo del arqueo: S/ {decimalLabel(close.receipt.cashRoundingAdjustment)}.</Notice>}
         <details className="detail-disclosure"><summary>Ver pagos y movimientos del arqueo</summary>
         <BarChart title="Pagos de esta caja cerrada" description="Totales por medio de pago del arqueo consultado. No son un reporte de todas las ventas del negocio." rows={Object.entries(close.receipt.paymentTotals).map(([method, value]) => ({ key: method, label: ({ cash: 'Efectivo', yape: 'Yape', plin: 'Plin', card: 'Tarjeta', transfer: 'Transferencia' })[method] ?? method, value, formatted: `S/ ${decimalLabel(value, 2)}`, tone: 'info' }))} />
         <p>Apertura: S/ {decimalLabel(close.receipt.openingAmount, 2)} · Ventas netas: S/ {decimalLabel(close.receipt.netSalesAmount, 2)}</p>

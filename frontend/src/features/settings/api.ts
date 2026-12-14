@@ -17,6 +17,24 @@ export function settingsApi(http: HttpClient) {
   return {
     async license(w: TenantSettingsScope, signal?: AbortSignal) { const result = scoped(license(await http.request(root(w) + '/license', { signal, exactNumbers: true })), w); if (result.maxBranches < 1 || result.maxBranches > 5) throw new ApiError(0, 'client.unexpected_response'); return result },
     async legal(w: TenantSettingsScope, offset: number, signal?: AbortSignal) { const rows = array(legal)(await http.request(root(w) + '/legal-entities' + page(offset), { signal, exactNumbers: true })); if (rows.length > 20) throw new ApiError(0, 'client.unexpected_response'); return rows.map(row => scoped(row, w)) },
+    async correctLegal(w: TenantSettingsScope, previous: LegalEntity, legalName: string) {
+      const data = await http.request(root(w) + '/legal-entities/' + uuid(previous.id), {
+        method: 'PUT', body: { legalName, expectedName: previous.legalName, expectedRuc: previous.ruc }, exactNumbers: true,
+      })
+      try {
+        const row = scoped(legal(data), w)
+        if (row.id !== previous.id || row.ruc !== previous.ruc || row.legalName !== legalName) throw new Error('Invalid fiscal receipt')
+        return row
+      } catch { throw new ApiError(0, 'client.outcome_unknown', undefined, true) }
+    },
+    async mainHub(w: TenantSettingsScope, id: string) {
+      const data = await http.request(root(w) + '/branches/' + uuid(id) + '/main-hub', { method: 'POST', body: {}, exactNumbers: true })
+      try {
+        const row = scoped(branch(data), w)
+        if (row.id !== id || !row.isMainHub) throw new Error('Invalid branch receipt')
+        return row
+      } catch { throw new ApiError(0, 'client.outcome_unknown', undefined, true) }
+    },
     async branches(w: TenantSettingsScope, offset: number, signal?: AbortSignal) { const rows = array(branch)(await http.request(root(w) + '/branches' + page(offset), { signal, exactNumbers: true })); if (rows.length > 20) throw new ApiError(0, 'client.unexpected_response'); return rows.map(row => scoped(row, w)) },
     async createLegal(w: TenantSettingsScope, input: LegalInput, signal?: AbortSignal) {
       const data = await http.request(root(w) + '/legal-entities', { method: 'POST', body: input, signal, exactNumbers: true })

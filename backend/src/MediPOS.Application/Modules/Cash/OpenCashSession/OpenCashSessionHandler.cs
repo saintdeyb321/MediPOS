@@ -4,6 +4,7 @@ using MediPOS.Application.Modules.AuditSupport;
 using MediPOS.Application.Modules.IdentityAccess.OperationalAccess;
 using MediPOS.Domain.Modules.AuditSupport;
 using MediPOS.Domain.Modules.Cash;
+using MediPOS.SharedKernel;
 
 namespace MediPOS.Application.Modules.Cash.OpenCashSession;
 
@@ -26,7 +27,7 @@ public sealed class OpenCashSessionHandler(
         var now = timeProvider.GetUtcNow();
         var access = await CashOperationalAccess.ResolveAsync(accessResolver, command.TenantId, command.BranchId,
             now, cancellationToken).ConfigureAwait(false);
-        if (!CashSession.IsValidOpeningAmount(command.OpeningAmount))
+        if (!CashSession.IsValidOpeningAmount(command.OpeningAmount) || !ExactMoney.IsCentAmount(command.OpeningAmount))
             throw new ApplicationErrorException(CashSessionErrors.InvalidOpeningAmount);
         var session = CashSession.Open(access.TenantId, command.BranchId, access.MembershipId,
             command.OpeningAmount, now, access.UserId);

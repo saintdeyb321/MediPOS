@@ -146,7 +146,7 @@ function CatalogWorkspace() {
       <div className="catalog-body">{write.error != null && <ApiErrorState error={write.error} />}{recoverySurface === 'create' && recovery}
         {categories.isPending ? <p>Consultando categorías…</p> : categories.data && !categories.isError && (global
           ? <AdoptProductForm key={`${global.id}/${formEpoch}`} product={global} category={categories.data.find(row => row.id === global.categoryId)?.name} write={write} />
-          : <CreateProductForm key={formEpoch} categories={categories.data} write={write} />)}
+          : <CreateProductForm key={formEpoch} categories={categories.data.filter(row => row.isActive)} write={write} />)}
         {categories.isError && <ApiErrorState error={categories.error} retry={() => void categories.refetch()} />}
         {write.notice && selected && <Button disabled={write.locked} onClick={() => { closeCreate(); edit('units') }}>Configurar presentaciones del producto guardado</Button>}
       </div>
@@ -198,12 +198,12 @@ function CatalogWorkspace() {
       {visibleProducts && !products.isError && <>{!visibleProducts.length ? <EmptyState
         title={offset > 0 ? 'No hay productos en esta página' : filtered ? 'Sin coincidencias en mis productos' : 'Sin productos'}
         description={offset > 0 ? 'Vuelve a la página anterior.' : filtered ? 'Ajusta los filtros para buscar de nuevo.' : 'Crea un producto o añade una referencia del catálogo global.'}
-        action={!filtered && offset === 0 && <Button variant="secondary" onClick={() => setMode('global')}>Explorar catálogo global</Button>} /> : viewMode === 'grid' ? <ul className="catalog-card-grid">{visibleProducts.map(item => <li key={item.id} className="catalog-product-card">
+        action={!filtered && offset === 0 && <Button variant="secondary" onClick={() => setMode('global')}>Explorar catálogo global</Button>} /> : viewMode === 'grid' ? <ul className="catalog-card-grid">{visibleProducts.map(item => <li key={item.id} className="catalog-product-card selectable-surface">
         <div className="catalog-card-heading"><span className="module-icon">{item.productType === 'medicine' ? <Pill size={26} aria-hidden="true" /> : <Package size={26} aria-hidden="true" />}</span><Badge tone={item.isActive ? 'success' : 'neutral'}>{item.isActive ? 'Activo' : 'Inactivo'}</Badge></div>
-        <small>{categoryName(item.categoryId)}</small><h3>{item.name}</h3><p>{item.brandOrLaboratory}</p><p className="data-caption">Código {item.internalCode} · {item.productType === 'medicine' ? 'Medicamento' : 'Venta general'}</p>
-        {item.medicine && <details className="catalog-composition"><summary>Composición documentada</summary><p>{item.medicine.components.map(row => row.ingredient + ' ' + row.strengthNormalized).join(' · ')}</p></details>}
+        <small>{categoryName(item.categoryId)}</small><h3><button className="selectable-surface-action" type="button" aria-label={`Ver ${item.name}`}
+          disabled={write.busy || (write.pending && task !== null && selected !== item.id)} onClick={() => openDetail(item.id)}>{item.name}</button></h3>
+        <p>{item.brandOrLaboratory}</p><p className="data-caption">Código {item.internalCode} · {item.productType === 'medicine' ? 'Medicamento' : 'Venta general'}</p>
         <div className="catalog-card-price"><small>Minorista · unidad base</small><strong>S/ {decimalLabel(item.retailPrice, 2)}</strong><small>Mayorista: {item.wholesalePrice ? `S/ ${decimalLabel(item.wholesalePrice, 2)}` : 'Sin configurar'}</small></div>
-        <Button variant="secondary" disabled={write.busy || (write.pending && task !== null && selected !== item.id)} onClick={() => openDetail(item.id)}>Ver detalle y presentaciones</Button>
       </li>)}</ul> : <DataTable label="Lista de productos" density="compact" tableClassName="business-product-table"><thead><tr><th scope="col">Producto / código</th><th scope="col" className="catalog-extra">Categoría</th><th scope="col" className="catalog-extra">Marca / lab.</th><th scope="col" className="catalog-price" aria-label="Precio por unidad base">Precio base</th><th scope="col">Estado</th><th scope="col">Detalle</th></tr></thead><tbody>{visibleProducts.map(item => <tr key={item.id}>
         <td>{item.name}<small>{item.internalCode} · {item.productType === 'medicine' ? 'Medicamento' : 'Venta general'}</small>{item.barcode && <small>Barras: {item.barcode}</small>}</td><td className="catalog-extra">{categoryName(item.categoryId)}</td><td className="catalog-extra">{item.brandOrLaboratory}</td>
         <td className="catalog-price"><span>S/ {decimalLabel(item.retailPrice, 2)}</span>{item.wholesalePrice && <small>Mayorista S/ {decimalLabel(item.wholesalePrice, 2)}</small>}</td><td><Badge tone={item.isActive ? 'success' : 'neutral'}>{item.isActive ? 'Activo' : 'Inactivo'}</Badge></td>
@@ -220,7 +220,7 @@ function CatalogWorkspace() {
       <div className="catalog-body">
         {write.error != null && <ApiErrorState error={write.error} />}{recoverySurface === 'task' && recovery}{write.notice && <p role="status">{write.notice}</p>}
         {taskDetail && <>
-          {task === 'metadata' && <EditLocalProduct key={editEpoch} detail={taskDetail} categories={categories.data ?? []} write={write} />}
+          {task === 'metadata' && <EditLocalProduct key={editEpoch} detail={taskDetail} categories={categories.data?.filter(row => row.isActive || row.id === taskDetail.product.categoryId) ?? []} write={write} />}
           {task === 'prices' && <EditPrices key={editEpoch} detail={taskDetail} write={write} />}
           {task === 'status' && <EditStatus key={editEpoch} detail={taskDetail} write={write} />}
           {task === 'units' && <UnitEditor key={editEpoch} detail={taskDetail} write={write} />}

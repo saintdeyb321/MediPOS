@@ -14,6 +14,7 @@ using MediPOS.Domain.Modules.Catalog;
 using MediPOS.Domain.Modules.Commissions;
 using MediPOS.Domain.Modules.Inventory;
 using MediPOS.Domain.Modules.SalesPos;
+using MediPOS.SharedKernel;
 
 namespace MediPOS.Application.Modules.SalesPos.ConfirmSale;
 
@@ -32,6 +33,7 @@ public sealed class ConfirmSaleHandler(ResolveAccessContextHandler resolver, ISa
         ArgumentNullException.ThrowIfNull(command);
         if (command.SaleId == Guid.Empty || command.ExpectedVersion == 0) throw new ApplicationErrorException(ApplicationErrors.InvalidRequest);
         var inputs = ValidatePayments(command.Payments);
+        RequireCentPayments(inputs);
 
         using var accessRead = Activities.StartActivity("sale.access.initial");
         var access = await SaleDraftAccess.ResolveAsync(resolver, command.TenantId, command.BranchId, clock.GetUtcNow(), cancellationToken).ConfigureAwait(false);
@@ -80,5 +82,11 @@ public sealed class ConfirmSaleHandler(ResolveAccessContextHandler resolver, ISa
         if (inputs.Select(payment => payment.Method).Distinct().Count() != inputs.Length)
             throw new ApplicationErrorException(SalesPosErrors.DuplicatePaymentMethod);
         return inputs;
+    }
+
+    internal static void RequireCentPayments(IEnumerable<SalePaymentInput> payments)
+    {
+        if (payments.Any(payment => !ExactMoney.IsCentAmount(payment.Amount)))
+            throw new ApplicationErrorException(SalesPosErrors.PaymentPrecision);
     }
 }

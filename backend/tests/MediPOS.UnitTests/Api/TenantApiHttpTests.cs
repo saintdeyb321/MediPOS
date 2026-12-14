@@ -29,7 +29,7 @@ public sealed class TenantApiHttpTests
         Assert.True(access.RootElement.GetProperty("isAllowed").GetBoolean());
         Assert.Equal(JsonValueKind.Null, access.RootElement.GetProperty("context").GetProperty("branchId").ValueKind);
         using var license = await Json(host, "GET", root + "/license");
-        using var legal = await Json(host, "POST", root + "/legal-entities", new { legalName = "Synthetic QA entity", ruc = "QA-NO-FISCAL" }, csrf, 201);
+        using var legal = await Json(host, "POST", root + "/legal-entities", new { legalName = "Synthetic QA entity", ruc = "20123456786" }, csrf, 201);
         using var branch = await Json(host, "POST", root + "/branches", new { legalEntityId = legal.RootElement.GetProperty("id").GetGuid(), name = "Synthetic QA first branch" }, csrf, 201);
         using var directory = await Json(host, "GET", root + "/branches");
         Assert.Single(directory.RootElement.EnumerateArray());
@@ -59,7 +59,7 @@ public sealed class TenantApiHttpTests
         using (var mine = await Json(host, "GET", "/api/me/tenants"))
         { Assert.Equal(state.TenantId, mine.RootElement.GetProperty("items")[0].GetProperty("tenantId").GetGuid()); Assert.Equal("owner", mine.RootElement.GetProperty("items")[0].GetProperty("role").GetString()); }
         using var category = await Json(host, "POST", "/platform/catalog/categories", new { name = "Cuidado personal" }, csrf, 201);
-        using var legal = await Json(host, "POST", tenant + "/legal-entities", new { legalName = "Botica Prueba", ruc = "20123456789" }, csrf, 201);
+        using var legal = await Json(host, "POST", tenant + "/legal-entities", new { legalName = "Botica Prueba", ruc = "20123456786" }, csrf, 201);
         using var branch = await Json(host, "POST", tenant + "/branches", new { legalEntityId = legal.RootElement.GetProperty("id").GetGuid(), name = "Centro" }, csrf, 201);
         var branchId = branch.RootElement.GetProperty("id").GetGuid(); var operational = tenant + $"/branches/{branchId:D}";
         using var license = await Json(host, "GET", tenant + "/license"); Assert.Equal(3, license.RootElement.GetProperty("maxBranches").GetInt32());
@@ -157,7 +157,7 @@ public sealed class TenantApiHttpTests
         await using var host = await Host(state, platform: defect == "superadmin"); await PlatformLicenseHttpTests.Login(host);
         using var result = await Send(host, "GET", $"/api/tenants/{state.TenantId:D}/reports/overview?from=2026-10-14&to=2026-10-14");
         Assert.Equal(HttpStatusCode.Forbidden, result.StatusCode);
-        using var create = await Send(host, "POST", $"/api/tenants/{state.TenantId:D}/legal-entities", new { legalName = "Denied", ruc = "20123456789" }, await host.Csrf());
+        using var create = await Send(host, "POST", $"/api/tenants/{state.TenantId:D}/legal-entities", new { legalName = "Denied", ruc = "20123456786" }, await host.Csrf());
         Assert.Equal(HttpStatusCode.Forbidden, create.StatusCode); Assert.Single(state.Entities); Assert.Empty(state.Audits);
     }
 
@@ -193,7 +193,7 @@ public sealed class TenantApiHttpTests
     public async Task NativeBoundaryRejectsBeforeBusinessPersistence(string defect, int status, string code)
     {
         var state = new TenantHttpTestState(); await using var host = await Host(state); await PlatformLicenseHttpTests.Login(host);
-        using var request = Request("POST", $"/api/tenants/{state.TenantId:D}/legal-entities", new { legalName = "A", ruc = "20123456789" }, defect == "csrf-missing" ? null : defect == "csrf-invalid" ? "invalid" : await host.Csrf());
+        using var request = Request("POST", $"/api/tenants/{state.TenantId:D}/legal-entities", new { legalName = "A", ruc = "20123456786" }, defect == "csrf-missing" ? null : defect == "csrf-invalid" ? "invalid" : await host.Csrf());
         if (defect == "origin") { request.Headers.Remove("Origin"); request.Headers.Add("Origin", "https://foreign.test"); }
         if (defect == "host") request.Headers.Host = "foreign.test";
         using var response = await host.Client.SendAsync(request, Token); await Problem(response, status, code); Assert.Empty(state.Entities);

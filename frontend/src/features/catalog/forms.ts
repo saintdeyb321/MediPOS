@@ -1,11 +1,11 @@
-import { compare, decimalInput, maximumMoney, maximumQuantity } from '../../shared/api/decimal'
+import { commercialMoneyInput, compare, decimalInput, maximumQuantity } from '../../shared/api/decimal'
 import { JsonNumber } from '../../shared/api/exactJson'
 import type { MedicineInput, PricesInput, UnitInput } from './api'
 
 export interface PriceFields { retail: string; wholesale: string }
 export function prices(fields: PriceFields): PricesInput | null {
-  const retailPrice = decimalInput(fields.retail, maximumMoney, 4, true)
-  const wholesalePrice = fields.wholesale.trim() ? decimalInput(fields.wholesale, maximumMoney, 4, true) : null
+  const retailPrice = commercialMoneyInput(fields.retail, true)
+  const wholesalePrice = fields.wholesale.trim() ? commercialMoneyInput(fields.wholesale, true) : null
   return retailPrice && (!fields.wholesale.trim() || wholesalePrice) ? { retailPrice, wholesalePrice } : null
 }
 export interface MedicineFields { components: { ingredient: string; strengthNormalized: string }[]; dosageForm: string; route: string; sanitaryRegistration: string }

@@ -5,7 +5,7 @@ import { useSession, useTenantDirectory } from '../access'
 export function useTenants() {
   const session = useSession()
   const client = useQueryClient()
-  const tenants = useTenantDirectory(session.data)
+  const tenants = useTenantDirectory(session.data, true)
   useEffect(() => {
     void client.cancelQueries({ queryKey: ['tenant'] })
     client.removeQueries({ queryKey: ['tenant'] })

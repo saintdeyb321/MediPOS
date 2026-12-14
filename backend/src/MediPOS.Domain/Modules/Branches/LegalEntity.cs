@@ -12,6 +12,23 @@ public sealed class LegalEntity
     public string Ruc { get; private set; } = string.Empty;
     public DateTimeOffset CreatedAt { get; private set; }
 
+    public static bool IsValidRuc(string? value)
+    {
+        if (value?.Trim() is not { Length: 11 } ruc || !ruc.All(char.IsAsciiDigit) || ruc.All(digit => digit == '0')) return false;
+        ReadOnlySpan<int> weights = [5, 4, 3, 2, 7, 6, 5, 4, 3, 2];
+        var sum = 0;
+        for (var index = 0; index < weights.Length; index++) sum += (ruc[index] - '0') * weights[index];
+        return (11 - sum % 11) % 10 == ruc[^1] - '0';
+    }
+
+    public void CorrectName(string name)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        name = name.Trim();
+        if (name.Length > 256 || name.Any(char.IsControl)) throw new ArgumentException("Invalid legal name.", nameof(name));
+        LegalName = name;
+    }
+
     public static LegalEntity Create(Guid tenantId, string legalName, string ruc, DateTimeOffset createdAt)
     {
         if (tenantId == Guid.Empty)

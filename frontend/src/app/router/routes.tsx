@@ -1,4 +1,4 @@
-import { Link, Route, Routes } from 'react-router'
+import { Link, Navigate, Route, Routes } from 'react-router'
 import { SessionGate, LoginPage } from '../../features/auth'
 import { TenantSelection } from '../../features/tenants'
 import { BranchSelection } from '../../features/branches'
@@ -13,7 +13,6 @@ import { WorkspaceLayout } from '../layouts/WorkspaceLayout'
 import { SelectionLayout } from '../layouts/SelectionLayout'
 import { PlatformLayout } from '../layouts/PlatformLayout'
 import { EntryRouter } from './EntryRouter'
-import { availableNavigation } from '../navigation'
 import { ModulePage } from './ModulePage'
 import { RouteChunk } from './RouteChunk'
 import { lazyRoute } from './lazyRoute'
@@ -29,13 +28,14 @@ const ReportsPage = lazyRoute(() => import('../../features/reporting/ReportsPage
 const CommissionsPage = lazyRoute(() => import('../../features/commissions').then(module => ({ default: module.CommissionsPage })))
 const NotificationsPage = lazyRoute(() => import('../../features/notifications/NotificationsPage').then(module => ({ default: module.NotificationsPage })))
 const PlatformPage = lazyRoute(() => import('../../features/platform/PlatformPage').then(module => ({ default: module.PlatformPage })))
-const AuditPage = lazyRoute(() => import('../../features/audit').then(module => ({ default: module.AuditPage })))
 const ImportPage = lazyRoute(() => import('../../features/product-import').then(module => ({ default: module.ImportPage })))
 
 function DashboardRoute() {
-  const { access } = useWorkspace()
-  const shortcuts = availableNavigation(access.role).filter(item => ['ventas', 'productos', 'compras', 'inventario'].includes(item.id))
-  return <DashboardPage shortcuts={shortcuts} metrics={<OwnerDashboard />} />
+  return <DashboardPage metrics={<OwnerDashboard />} />
+}
+function AuditRedirect() {
+  const w = useWorkspace()
+  return <Navigate to={`${w.base}/reportes?seccion=actividad`} replace />
 }
 
 export function AppRoutes() {
@@ -64,7 +64,7 @@ export function AppRoutes() {
           <Route path="comisiones" element={<RouteChunk><CommissionsPage /></RouteChunk>} />
           <Route path="notificaciones" element={<RouteChunk><NotificationsPage /></RouteChunk>} />
           <Route path="configuracion" element={<SettingsPage />} />
-          <Route path="auditoria" element={<RouteChunk><AuditPage /></RouteChunk>} />
+          <Route path="auditoria" element={<AuditRedirect />} />
           <Route path="importacion" element={<RouteChunk><ImportPage /></RouteChunk>} />
           <Route path="sincronizacion" element={<OfflinePage />} />
           <Route path=":module" element={<ModulePage />} />

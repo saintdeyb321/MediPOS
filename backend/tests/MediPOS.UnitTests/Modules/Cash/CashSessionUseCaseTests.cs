@@ -26,7 +26,7 @@ public sealed class CashSessionUseCaseTests
     {
         var setup = new Setup(role);
         if (role == TenantRole.Owner) setup.Access.Snapshot = setup.Access.Snapshot with { BranchAssigned = false, Schedule = [] };
-        var result = await setup.Open.HandleAsync(new(setup.TenantId, setup.BranchId, 10.125m), TestContext.Current.CancellationToken);
+        var result = await setup.Open.HandleAsync(new(setup.TenantId, setup.BranchId, 10.12m), TestContext.Current.CancellationToken);
         var saved = Assert.Single(setup.Writer.Attempts);
         Assert.Equal(setup.Membership.Id, result.MembershipId);
         Assert.Equal(setup.UserId, result.OpenedByActorId);

@@ -26,6 +26,8 @@ internal sealed class OperationalAccessReader(MediPosDbContext context) : IOpera
             {
                 Membership = membership,
                 License = license,
+                TradingName = membership != null && membership.IsActive
+                    ? context.Tenants.Where(value => value.Id == tenantId).Select(value => value.TradingName).FirstOrDefault() : null,
                 Schedule = schedule,
                 BranchExists = context.Branches.Any(value => value.TenantId == tenantId && value.Id == branchId),
                 Assigned = context.MembershipBranches.Any(value =>
@@ -37,6 +39,6 @@ internal sealed class OperationalAccessReader(MediPosDbContext context) : IOpera
             return new OperationalAccessSnapshot(false, null, null, false, false, []);
         var first = rows[0];
         return new OperationalAccessSnapshot(true, first.Membership, first.License, first.BranchExists, first.Assigned,
-            rows.Where(value => value.Schedule != null).Select(value => value.Schedule!).ToArray());
+            rows.Where(value => value.Schedule != null).Select(value => value.Schedule!).ToArray(), first.TradingName);
     }
 }

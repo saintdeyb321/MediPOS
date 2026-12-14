@@ -68,7 +68,7 @@ internal sealed class BrowserHost : IAsyncDisposable
         var build = Environment.GetEnvironmentVariable("MEDIPOS_E2E_BUILD");
         var sha = Environment.GetEnvironmentVariable("MEDIPOS_E2E_SHA");
         var mode = Environment.GetEnvironmentVariable("MEDIPOS_E2E_MODE");
-        if (mode is not ("legacy" or "direct" or "pricing" or "opening" or "access" or "pwa" or "foundations" or "personal" or "blue-studio" or "blue-layout" or "blue-layout-before" or "blue-secondary" or "blue-closing-views"))
+        if (mode is not ("legacy" or "direct" or "pricing" or "opening" or "access" or "pwa" or "foundations" or "personal" or "license" or "owner1" or "blue-studio" or "blue-layout" or "blue-layout-before" or "blue-secondary" or "blue-closing-views"))
             throw new InvalidOperationException("MediPOS E2E requires a supported build mode.");
         if (build is null || !Path.IsPathFullyQualified(build) || !File.Exists(Path.Combine(build, "index.html")) ||
             !Directory.Exists(Path.Combine(build, "assets")) || sha is null || sha.Length != 40 || !sha.All(Uri.IsHexDigit))
@@ -76,7 +76,7 @@ internal sealed class BrowserHost : IAsyncDisposable
         return (build, sha, mode);
     }
 
-    internal async Task StartAsync(PostgreSqlFixture database, string build, CancellationToken token, bool pricing = false, bool access = false, bool serviceWorkerPilot = false, Guid? platformAdministrator = null, TimeProvider? clock = null)
+    internal async Task StartAsync(PostgreSqlFixture database, string build, CancellationToken token, bool pricing = false, bool access = false, bool serviceWorkerPilot = false, Guid? platformAdministrator = null, TimeProvider? clock = null, bool commercialSessions = false)
     {
         var reserve = new TcpListener(IPAddress.Loopback, 0);
         reserve.Start();
@@ -114,6 +114,7 @@ internal sealed class BrowserHost : IAsyncDisposable
             "--Authentication:Google:Enabled=true", "--Authentication:Google:ClientId=" + SyntheticOidcProvider.ClientId,
             $"--Authentication:Google:PreauthorizedEmployeeInvitations={access}",
             $"--Authentication:Google:ExtendedPrivilegedSessions={access}",
+            $"--Authentication:Google:CommercialSessions={commercialSessions}",
             "--Authentication:Google:ClientSecret=" + Guid.NewGuid().ToString("N"),
             "--Authentication:Google:PublicOrigin=" + Origin, "--Authentication:Google:HttpsMode=Direct",
             "--Authentication:Google:DataProtection:KeyRingPath=" + keys,

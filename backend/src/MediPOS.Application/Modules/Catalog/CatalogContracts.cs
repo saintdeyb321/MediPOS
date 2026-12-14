@@ -7,6 +7,7 @@ namespace MediPOS.Application.Modules.Catalog;
 public interface IGlobalCatalogStore
 {
     Task<Category?> FindCategoryAsync(Guid categoryId, CancellationToken cancellationToken);
+    Task<Category?> FindCommercialCategoryAsync(Guid tenantId, Guid categoryId, CancellationToken token) => FindCategoryAsync(categoryId, token);
     Task<GlobalProduct?> FindProductAsync(Guid productId, CancellationToken cancellationToken);
     Task AddCategoryAsync(Category category, CancellationToken cancellationToken);
     Task AddProductAsync(GlobalProduct product, CancellationToken cancellationToken);
@@ -40,9 +41,9 @@ public sealed record MedicineInput(IReadOnlyList<MedicineComponentInput> Compone
     }
 }
 
-public sealed record CategoryDetails(Guid Id, string Name, bool IsActive, DateTimeOffset CreatedAt)
+public sealed record CategoryDetails(Guid Id, string Name, bool IsActive, DateTimeOffset CreatedAt, Guid? TenantId = null)
 {
-    public static CategoryDetails From(Category category) => new(category.Id, category.Name, category.IsActive, category.CreatedAt);
+    public static CategoryDetails From(Category category) => new(category.Id, category.Name, category.IsActive, category.CreatedAt, category.TenantId);
 }
 
 public sealed record GlobalProductDetails(Guid Id, ProductType ProductType, string Name, Guid CategoryId,

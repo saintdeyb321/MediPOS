@@ -10,11 +10,12 @@ const window = object<WorkWindow>({
   dayOfWeek: weekday, startTime: wireTime, endTime: wireTime,
   endsNextDay: value => value === undefined ? undefined : boolean(value),
 })
-const designation = object({
+export const designation = object({
   id: uuid, tenantId: uuid, intentionId: uuid, email: text, role, branches: array(uuid),
   windows: array(window), status, expiresAt: nullable(utc),
   givenNames: value => value === undefined ? null : nullable(text)(value),
   familyNames: value => value === undefined ? null : nullable(text)(value),
+  replacesId: value => value === undefined ? null : nullable(uuid)(value),
 })
 export type Designation = ReturnType<typeof designation>
 export interface DesignationInput { intentionId: string; email: string; role: Designation['role']; branches: string[]; windows: WorkWindow[]; givenNames: string; familyNames: string }
@@ -50,9 +51,10 @@ export function gmailApi(http: HttpClient, scope: BranchScope) {
         throw new ApiError(0, 'client.unexpected_response')
       return rows
     },
-    async issue(input: DesignationInput, signal: AbortSignal) {
-      const result = await http.request(root, { method: 'POST', body: input, signal })
+    async issue(input: DesignationInput, signal: AbortSignal, replaces?: string) {
+      const result = await http.request(replaces ? root + '/' + uuid(replaces) : root, { method: replaces ? 'PUT' : 'POST', body: input, signal })
       return receipt(result, row => row.intentionId === input.intentionId && row.role === input.role &&
+        row.replacesId === (replaces ?? null) &&
         row.email === input.email.trim().toLowerCase() && row.givenNames === input.givenNames.trim() && row.familyNames === input.familyNames.trim() &&
         branchKey(row.branches) === branchKey(input.branches) && windowKey(row.windows) === windowKey(input.windows))
     },

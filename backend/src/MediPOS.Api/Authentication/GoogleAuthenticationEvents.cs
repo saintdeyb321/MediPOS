@@ -45,12 +45,15 @@ public sealed class GoogleAuthenticationEvents(VerifiedGoogleIdentitySource sour
         properties.Parameters.Clear();
         properties.IsPersistent = false;
         properties.AllowRefresh = false;
-        var privileged = settings.ExtendedPrivilegedSessions &&
-            await PrivilegedSessionAccess.AllowsAsync(context.HttpContext, userId, token).ConfigureAwait(false);
+        var platform = PrivilegedSessionAccess.IsPlatform(context.HttpContext, userId);
+        var owner = !platform && (settings.CommercialSessions || settings.ExtendedPrivilegedSessions) &&
+            await PrivilegedSessionAccess.HasOwnershipAsync(context.HttpContext, userId, token).ConfigureAwait(false);
         var now = clock.GetUtcNow();
         properties.IssuedUtc = now;
         properties.ExpiresUtc = now.AddMinutes(settings.SessionMinutes);
-        if (privileged) ServerSessionTicketStore.ConfigurePrivileged(properties, now);
+        if (settings.CommercialSessions && !platform) ServerSessionTicketStore.ConfigureCommercial(properties, now, owner);
+        else if (settings.ExtendedPrivilegedSessions && (platform || owner)) ServerSessionTicketStore.ConfigurePrivileged(properties, now);
+        properties.Items[ServerSessionTicketStore.DisplayNameProperty] = identity.DisplayName.Trim();
         context.ReturnUri = "/";
     }
     public override Task RedirectToIdentityProvider(RedirectContext context)

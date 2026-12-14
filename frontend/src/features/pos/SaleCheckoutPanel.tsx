@@ -11,7 +11,8 @@ import { Banknote, Receipt } from 'lucide-react'
 import { decimalLabel } from '../../shared/api/decimal'
 import type { DraftController } from './useSaleDraft'
 import { useSaleCheckout } from './useSaleCheckout'
-import { emptyPayments, paymentInputs, paymentMethods } from './payments'
+import { cashChange, emptyPayments, paymentInputs, paymentMethods } from './payments'
+import { CashTender } from './CashTender'
 import { InternalTicketPanel } from './InternalTicketPanel'
 
 export function SaleCheckoutPanel({ draft, canStartPayment = true }: { draft: DraftController; canStartPayment?: boolean }) {
@@ -82,8 +83,11 @@ function VoidSaleForm({ draft, checkout }: { draft: DraftController; checkout: R
 }
 function PaymentForm({ draft, checkout }: { draft: DraftController; checkout: ReturnType<typeof useSaleCheckout> }) {
   const [fields, setFields] = useState(emptyPayments)
+  const [received, setReceived] = useState('')
   const sale = draft.server!
   const validation = paymentInputs(fields, sale.totalAmount)
+  const cashApplied = validation.payments.find(payment => payment.method === 'cash')?.amount
+  const tender = cashChange(received, cashApplied)
   const disabled = !draft.canCheckout || checkout.busy || checkout.denied
   return <form className="task-form" aria-label="Pagos de la venta" onSubmit={event => event.preventDefault()}>
     <FormSection title="Resumen del cobro">
@@ -93,9 +97,10 @@ function PaymentForm({ draft, checkout }: { draft: DraftController; checkout: Re
     <FormSection title="Medios de pago" columns={2}>
     {paymentMethods.map(({ method, label }) => <MoneyField key={method} label={`${label} (S/)`} maxLength={32}
       disabled={disabled} value={fields[method]} onChange={event => setFields({ ...fields, [method]: event.target.value })} />)}
+    {cashApplied && <CashTender value={received} onChange={setReceived} result={tender} disabled={disabled} />}
     </FormSection>
     <p className="form-support">Registra los pagos recibidos. El efectivo excluye el vuelto. Al cobrar se descuenta el stock.</p>
     {validation.error && <p className="field-error" role="status">{validation.error}</p>}
-    <FormFooter docked><Button type="button" pending={checkout.busy} disabled={disabled || Boolean(validation.error)} onClick={() => { if (!disabled && !validation.error) void checkout.confirm(validation.payments) }}>Confirmar venta y registrar pagos</Button></FormFooter>
+    <FormFooter docked><Button type="button" pending={checkout.busy} disabled={disabled || Boolean(validation.error || tender.error)} onClick={() => { if (!disabled && !validation.error && !tender.error) void checkout.confirm(validation.payments) }}>Confirmar venta y registrar pagos</Button></FormFooter>
   </form>
 }

@@ -2,7 +2,7 @@ import { IDBFactory } from 'fake-indexeddb'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { JsonNumber, parseExactJson, stringifyExactJson } from '../../shared/api/exactJson'
 import { offlineLeaseExpiry, offlineAmounts, prepareOffline, queueOfflineSale, synchronizeOutbox } from './workflow'
-import { offlineStorage } from './storage'
+import { authorizeOfflineWrites, blockOfflineTenant, offlineStorage, offlineWritesAllowed } from './storage'
 import { envelope, id, item, lease } from './offline.test.support'
 import { HttpClient } from '../../shared/api/http'
 import { createMediPosService } from '../access'
@@ -20,21 +20,51 @@ it('bounds offline authority by the verified shift, license, session and elapsed
 
 beforeEach(() => vi.stubGlobal('indexedDB', new IDBFactory()))
 it('uses exact conversion and ToEven line rounding while treating stock as advisory', async () => {
-  const l = lease(); await offlineStorage.prepare(l, [item()], true)
-  const p = item(); p.product!.retailPrice = new JsonNumber('0.00025')
-  const lines = [{ item: p, unitId: id(9), quantity: '1' }]
-  expect(offlineAmounts(lines).total.literal).toBe('0.0002')
-  const e = await queueOfflineSale(l, lines, 'cash', '0.0002', l.preparedAt)
-  const body = parseExactJson(e.payload) as { totalAmountSnapshot: JsonNumber }
-  expect(body.totalAmountSnapshot.literal).toBe('2e-4'); expect(e.payloadHash).toMatch(/^[a-f0-9]{64}$/)
+  const l = lease(); const p = item(undefined, '2.12')
+  await offlineStorage.prepare(l, [p], true)
+  authorizeOfflineWrites(l, performance.now() + 60_000)
+  const lines = [{ item: p, unitId: id(9), quantity: '0.125' }]
+  expect(offlineAmounts(lines).total.literal).toBe('0.26')
+  const e = await queueOfflineSale(l, lines, 'cash', '0.26', l.preparedAt)
+  const body = parseExactJson(e.payload) as { totalAmountSnapshot: JsonNumber; monetaryPolicy: string }
+  expect(body.totalAmountSnapshot.literal).toBe('26e-2'); expect(e.payloadHash).toMatch(/^[a-f0-9]{64}$/)
+  expect(body.monetaryPolicy).toBe('pen-cents')
   expect((await offlineStorage.outbox(l))[0]?.status).toBe('pending')
-  await expect(queueOfflineSale(l, lines, 'cash', '0.0003')).rejects.toThrow(/coincidir/)
-  await expect(queueOfflineSale(l, lines, 'cash', '0.0002', l.expiresAt)).rejects.toThrow(/venció/)
+  await expect(queueOfflineSale(l, lines, 'cash', '0.27')).rejects.toThrow(/coincidir/)
+  await expect(queueOfflineSale(l, lines, 'cash', '0.26', l.expiresAt)).rejects.toThrow(/venció/)
+  p.product!.retailPrice = new JsonNumber('0.00025')
+  await expect(queueOfflineSale(l, lines, 'cash', '0.26')).rejects.toThrow(/propietario/)
   p.product!.retailPrice = new JsonNumber('0')
   await expect(queueOfflineSale(l, lines, 'cash', '0')).rejects.toThrow(/positivo/)
 })
+it('blocks new offline sales at the verified deadline even if the wall clock is still before expiry', async () => {
+  const l = lease()
+  const original = envelope()
+  await offlineStorage.prepare(l, [], true)
+  await offlineStorage.enqueue(l, original)
+  const line = { item: item(undefined, '2.12'), unitId: id(9), quantity: '1' }
+  await expect(queueOfflineSale(l, [line], 'cash', '2.12', l.preparedAt)).rejects.toThrow(/verificar la vigencia/)
+  const time = vi.spyOn(performance, 'now').mockReturnValue(100)
+  try {
+    authorizeOfflineWrites(l, 200)
+    time.mockReturnValue(200)
+    await expect(queueOfflineSale(l, [line], 'cash', '2.12', l.preparedAt)).rejects.toThrow(/verificar la vigencia/)
+    expect((await offlineStorage.outbox(l, true)).map(row => row.envelope)).toEqual([original])
+  } finally { time.mockRestore() }
+})
+it('invalidates a known restriction for its botica and preserves the preparation of another botica', async () => {
+  const l = lease()
+  await offlineStorage.prepare(l, [], true)
+  authorizeOfflineWrites(l, performance.now() + 20_000)
+  blockOfflineTenant(id(81))
+  expect(offlineWritesAllowed(l)).toBe(true)
+  blockOfflineTenant(l.tenantId)
+  expect(offlineWritesAllowed(l)).toBe(false)
+  authorizeOfflineWrites(l, performance.now() + 20_000)
+  expect(offlineWritesAllowed(l)).toBe(true)
+})
 it('rejects duplicate lines and inexact base conversions', () => {
-  const line = { item: item(), unitId: id(9), quantity: '1' }
+  const line = { item: item(undefined, '2.12'), unitId: id(9), quantity: '1' }
   expect(() => offlineAmounts([line, line])).toThrow(/dupliques/)
   line.item.product!.units[0]!.conversionToBase = new JsonNumber('0.000000000001')
   expect(() => offlineAmounts([{ ...line, quantity: '0.000000000001' }])).toThrow(/precisión/)
@@ -75,14 +105,15 @@ it('keeps paused v2 pending without rewriting its hash or blocking v1', async ()
   const product = item()
   const unit = product.product!.units[0]!
   unit.conversionToBase = new JsonNumber('10.125')
-  unit.presentationPrice = { version: 17, retail: new JsonNumber('1.0001'), wholesaleMode: 'unavailable', wholesale: null }
+  unit.presentationPrice = { version: 17, retail: new JsonNumber('1.12'), wholesaleMode: 'unavailable', wholesale: null }
   await offlineStorage.prepare(l, [product], true)
+  authorizeOfflineWrites(l, performance.now() + 60_000)
   const cached = (await offlineStorage.catalog(l))[0]!
-  const v2 = await queueOfflineSale(l, [{ item: cached, unitId: id(9), quantity: '2' }], 'cash', '2.0002', l.preparedAt)
+  const v2 = await queueOfflineSale(l, [{ item: cached, unitId: id(9), quantity: '2' }], 'cash', '2.24', l.preparedAt)
   expect(v2.schemaVersion).toBe(2)
   const body = parseExactJson(v2.payload) as { lines: { presentationPriceVersion: JsonNumber }[]; totalAmountSnapshot: JsonNumber }
   expect(body.lines[0]!.presentationPriceVersion.literal).toBe('17e0')
-  expect(body.totalAmountSnapshot.literal).toBe('20002e-4')
+  expect(body.totalAmountSnapshot.literal).toBe('224e-2')
   const v1 = envelope()
   await offlineStorage.enqueue(l, v1)
 

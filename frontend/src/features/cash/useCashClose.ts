@@ -5,7 +5,7 @@ import { useSearchParams } from 'react-router'
 import { isUuid, useRuntime, useWorkspace } from '../access'
 import { ApiError } from '../../shared/api/http'
 import { scopedKey } from '../../shared/api/contracts'
-import { compare, decimalInput, maximumMoney } from '../../shared/api/decimal'
+import { commercialMoneyInput, compare, maximumCashCount } from '../../shared/api/decimal'
 import { cashApi } from './api'
 import type { CashReconciliation, CashSessionStatus } from './api'
 
@@ -62,7 +62,7 @@ export function useCashClose() {
     finally { running.current = false; if (mounted.current) setBusy(false) }
   }
   async function close(selected: string, amount: string) {
-    const counted = decimalInput(amount, maximumMoney, 4, true)
+    const counted = commercialMoneyInput(amount, true, maximumCashCount)
     if (!http || !counted || !isUuid(selected) || latest.current.has('closingCash') || running.current || denied ||
       latest.current.get('cash') !== selected || status?.cashSessionId !== selected || status.status !== 'open') return
     running.current = true; setBusy(true); setError(null); setStatus(null); setReceipt(null)

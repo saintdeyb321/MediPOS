@@ -21,7 +21,7 @@ internal static class ProductImportTestData
         ["Name"] = "Imported " + code,
         ["CategoryId"] = categoryId.ToString("D"),
         ["BrandOrLaboratory"] = "Marca",
-        ["RetailPrice"] = "2.1250",
+        ["RetailPrice"] = "2.12",
         ["BaseUnitName"] = "Unidad",
         ["Barcode"] = "001234",
     };

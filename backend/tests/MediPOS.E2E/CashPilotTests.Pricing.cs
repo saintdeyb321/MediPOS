@@ -76,7 +76,7 @@ public sealed partial class CashPilotTests
         Assert.Equal(1, legacy.GetProperty("schemaVersion").GetInt32());
         var legacyProduct = Assert.Single(legacy.GetProperty("items").EnumerateArray(), item => item.GetProperty("businessProductId").GetGuid() == product)
             .GetProperty("product");
-        Assert.Equal(2.125m, legacyProduct.GetProperty("retailPrice").GetDecimal());
+        Assert.Equal(2.12m, legacyProduct.GetProperty("retailPrice").GetDecimal());
         Assert.All(legacyProduct.GetProperty("units").EnumerateArray(), unit => Assert.False(unit.TryGetProperty("presentationPrice", out _)));
 
         var workspace = host.Origin + Workspace(actor);

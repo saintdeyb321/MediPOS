@@ -16,10 +16,10 @@ public enum AuditAction
     SupplierUblImported, SupplierUblReviewed, SupplierUblRejected, SupplierUblConverted, SupplierUblFileRejected,
     BusinessProductDataCorrected,
     InitialOwnerInvited, InitialOwnerClaimed, InitialOwnerRevoked,
-    CatalogProductImportInterrupted, InventoryOpened, MembershipWorkerUpdated,
+    CatalogProductImportInterrupted, InventoryOpened, MembershipWorkerUpdated, CategoryMaintained, LegalEntityCorrected,
 }
 
-public enum AuditEntityType { ElectronicSeries, ElectronicDocument, Tenant, License, LegalEntity, Branch, Membership, BusinessProduct, Purchase, InventoryLot, ImportJob, CashSession, Sale, Transfer, CashTransfer, TenantCommissionSettings, CommissionRule, BranchStockThreshold, SyncDevice, OfflineSaleConflict, SupplierUblImport, EmployeeInvitation, InitialOwnerInvitation, InventoryOpening }
+public enum AuditEntityType { ElectronicSeries, ElectronicDocument, Tenant, License, LegalEntity, Branch, Membership, BusinessProduct, Purchase, InventoryLot, ImportJob, CashSession, Sale, Transfer, CashTransfer, TenantCommissionSettings, CommissionRule, BranchStockThreshold, SyncDevice, OfflineSaleConflict, SupplierUblImport, EmployeeInvitation, InitialOwnerInvitation, InventoryOpening, Category }
 
 public static class AuditCodes
 {
@@ -44,6 +44,8 @@ public static class AuditCodes
         AuditAction.LicenseReactivated => "license.reactivated",
         AuditAction.TenantPurgeRequested => "tenant.purge_requested",
         AuditAction.LegalEntityCreated => "legal_entity.created",
+        AuditAction.LegalEntityCorrected => "legal_entity.corrected",
+        AuditAction.CategoryMaintained => "category.maintained",
         AuditAction.BranchCreated => "branch.created",
         AuditAction.BranchMainHubChanged => "branch.main_hub_changed",
         AuditAction.MembershipCreated => "membership.created",
@@ -107,6 +109,8 @@ public static class AuditCodes
         "license.reactivated" => AuditAction.LicenseReactivated,
         "tenant.purge_requested" => AuditAction.TenantPurgeRequested,
         "legal_entity.created" => AuditAction.LegalEntityCreated,
+        "legal_entity.corrected" => AuditAction.LegalEntityCorrected,
+        "category.maintained" => AuditAction.CategoryMaintained,
         "branch.created" => AuditAction.BranchCreated,
         "branch.main_hub_changed" => AuditAction.BranchMainHubChanged,
         "membership.created" => AuditAction.MembershipCreated,
@@ -158,7 +162,8 @@ public static class AuditCodes
         AuditAction.SupplierUblImported or AuditAction.SupplierUblReviewed or AuditAction.SupplierUblRejected or AuditAction.SupplierUblConverted or AuditAction.SupplierUblFileRejected => AuditEntityType.SupplierUblImport,
         AuditAction.TenantCreated or AuditAction.TenantPurgeRequested => AuditEntityType.Tenant,
         AuditAction.LicenseRenewed or AuditAction.LicenseSuspended or AuditAction.LicenseReactivated => AuditEntityType.License,
-        AuditAction.LegalEntityCreated => AuditEntityType.LegalEntity,
+        AuditAction.LegalEntityCreated or AuditAction.LegalEntityCorrected => AuditEntityType.LegalEntity,
+        AuditAction.CategoryMaintained => AuditEntityType.Category,
         AuditAction.BranchCreated or AuditAction.BranchMainHubChanged => AuditEntityType.Branch,
         AuditAction.EmployeeInvitationCreated or AuditAction.EmployeeInvitationAccepted or AuditAction.EmployeeInvitationApproved or AuditAction.EmployeeInvitationRevoked => AuditEntityType.EmployeeInvitation,
         AuditAction.MembershipCreated or AuditAction.MembershipBranchesReplaced or
@@ -183,6 +188,7 @@ public static class AuditCodes
 
     public static string EntityToCode(AuditEntityType entityType) => entityType switch
     {
+        AuditEntityType.Category => "category",
         AuditEntityType.InitialOwnerInvitation => "initial_owner_invitation",
         AuditEntityType.ElectronicSeries => "electronic_series",
         AuditEntityType.ElectronicDocument => "electronic_document",
@@ -213,6 +219,7 @@ public static class AuditCodes
 
     public static AuditEntityType EntityFromCode(string code) => code switch
     {
+        "category" => AuditEntityType.Category,
         "initial_owner_invitation" => AuditEntityType.InitialOwnerInvitation,
         "electronic_series" => AuditEntityType.ElectronicSeries,
         "electronic_document" => AuditEntityType.ElectronicDocument,

@@ -4,7 +4,7 @@ import { medicineInput, prices, unitInputs } from './forms'
 import { stringifyExactJson } from '../../shared/api/exactJson'
 
 it('preserves exact nonnegative prices and explicit wholesale removal', () => {
-  expect(stringifyExactJson(prices({ retail: '99999999999999.9999', wholesale: '' }))).toBe('{"retailPrice":99999999999999.9999,"wholesalePrice":null}')
+  expect(stringifyExactJson(prices({ retail: '99999999999999.99', wholesale: '' }))).toBe('{"retailPrice":99999999999999.99,"wholesalePrice":null}')
   expect(prices({ retail: '0', wholesale: '0' })).not.toBeNull()
   for (const retail of ['-1', '1e2', '0.00001', '100000000000000']) expect(prices({ retail, wholesale: '' })).toBeNull()
 })

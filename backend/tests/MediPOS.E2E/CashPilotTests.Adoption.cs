@@ -47,7 +47,7 @@ public sealed partial class CashPilotTests
             var retail = form.GetByLabel("Precio minorista por unidad base (S/)", new() { Exact = true });
             await retail.FillAsync("-0.0001");
             await Expect(Button(page, "Añadir producto")).ToBeDisabledAsync();
-            await retail.FillAsync("1.2345");
+            await retail.FillAsync("1.23");
             var created = await ResponseAsync(page, endpoint, Button(page, "Añadir producto").ClickAsync);
             Assert.Equal(201, created.Status);
             var minimal = (await created.JsonAsync())!.Value;
@@ -57,7 +57,7 @@ public sealed partial class CashPilotTests
             Assert.Equal(JsonValueKind.Null, payload.GetProperty("internalCode").ValueKind);
             Assert.Equal(JsonValueKind.Null, minimal.GetProperty("barcode").ValueKind);
             Assert.Equal(JsonValueKind.Null, minimal.GetProperty("wholesalePrice").ValueKind);
-            Assert.Equal(1.2345m, minimal.GetProperty("retailPrice").GetDecimal());
+            Assert.Equal(1.23m, minimal.GetProperty("retailPrice").GetDecimal());
             Assert.Equal("Oral", minimal.GetProperty("medicine").GetProperty("route").GetString());
             await Expect(Button(page, "Producto guardado")).ToBeDisabledAsync();
             var firstKey = key!; var firstPayload = payload;
@@ -83,8 +83,8 @@ public sealed partial class CashPilotTests
             Assert.Equal(409, wrongBranch.GetProperty("status").GetInt32());
             await GoToAsync(page, host.Origin + workspace + "/productos?catalogo=global");
             form = await AdoptionFormAsync(page);
-            await form.GetByLabel("Precio minorista por unidad base (S/)", new() { Exact = true }).FillAsync("2.3456");
-            await form.GetByLabel("Precio mayorista por unidad base (S/, opcional)", new() { Exact = true }).FillAsync("1.2345");
+            await form.GetByLabel("Precio minorista por unidad base (S/)", new() { Exact = true }).FillAsync("2.35");
+            await form.GetByLabel("Precio mayorista por unidad base (S/, opcional)", new() { Exact = true }).FillAsync("1.23");
             await form.GetByLabel("Código de barras (opcional)", new() { Exact = true }).FillAsync("SCANNER-RFA-TEST");
             JsonElement lostProduct = default;
             await page.RouteAsync(host.Origin + endpoint, async route =>

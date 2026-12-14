@@ -34,7 +34,7 @@ describe('F1 navigation and access boundaries', () => {
       expect(logout).toHaveBeenCalledTimes(1); expect(blocked).toHaveBeenCalledTimes(1)
     } finally { blocked.mockRestore() }
   })
-  it.each([['notificaciones', 'Notificaciones'], ['configuracion', 'Configuración'], ['auditoria', 'Auditoría'], ['importacion', 'Importar productos desde Excel']])('connects block 08 route %s to its functional page', async (path, heading) => {
+  it.each([['notificaciones', 'Notificaciones'], ['configuracion', 'Configuración'], ['auditoria', 'Reportes'], ['importacion', 'Importar productos desde Excel']])('connects block 08 route %s to its functional page', async (path, heading) => {
     mount('owner', workspace + '/' + path)
     expect(await screen.findByRole('heading', { name: heading, level: 1 })).toBeInTheDocument()
   })
@@ -49,7 +49,7 @@ describe('F1 navigation and access boundaries', () => {
     await user.click(await screen.findByRole('link', { name: /sucursal principal/i }))
     expect(await screen.findByRole('heading', { name: 'Inicio' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Reportes' })).toBeInTheDocument()
-    await user.click(within(screen.getByRole('navigation', { name: 'Tareas frecuentes' })).getByRole('link', { name: 'Punto de venta' }))
+    await user.click(within(screen.getByRole('navigation', { name: 'Navegación principal' })).getByRole('link', { name: 'Punto de venta' }))
     expect(await screen.findByRole('heading', { name: 'Punto de venta', level: 1 })).toBeInTheDocument()
     expect(screen.getByRole('main')).toHaveFocus()
     expect(screen.queryByRole('button', { name: /^cobrar$/i })).not.toBeInTheDocument()
@@ -118,10 +118,17 @@ describe('F1 navigation and access boundaries', () => {
     expect(menu.getByRole('link', { name: 'Compras' })).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'Reportes' })).not.toBeInTheDocument()
   })
-  it.each([['scheduleDenied', /fuera de tu horario/i], ['licenseDenied', /licencia/i]] as const)('blocks operational content for %s', async (scenario, message) => {
-    mount(scenario, workspace)
-    expect(await screen.findByRole('heading', { name: 'Tu acceso está restringido' })).toBeInTheDocument()
-    expect(screen.getByText(message)).toBeInTheDocument(); expect(screen.queryByRole('navigation')).not.toBeInTheDocument()
+  it('blocks operational content outside the assigned schedule', async () => {
+    mount('scheduleDenied', workspace)
+    expect(await screen.findByRole('heading', { name: 'Estás fuera de tu horario' })).toBeVisible()
+    expect(screen.getByText('Horario autorizado en Lima')).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Comprobar acceso de nuevo' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('navigation')).not.toBeInTheDocument()
+  })
+  it('shows license suspension on the direct workspace URL', async () => {
+    mount('licenseDenied', workspace)
+    expect(await screen.findByRole('dialog', { name: 'Licencia suspendida' })).toBeVisible()
+    expect(screen.queryByRole('navigation')).not.toBeInTheDocument()
   })
   it('rejects an unassigned branch even when it is syntactically a valid UUID', async () => {
     mount('cashier', `/boticas/${tenantId}/sucursales/019a0162-0000-7000-8000-000000000006`)
@@ -237,11 +244,7 @@ describe('F1 navigation and access boundaries', () => {
     await screen.findByRole('heading', { name: 'Inicio' })
     expect([session.mock.calls.length, tenants.mock.calls.length, branches.mock.calls.length, access.mock.calls.length]).toEqual([1, 1, 1, 2])
     expect(access.mock.calls.map(args => args.slice(0, 2))).toEqual([[tenantId, branchId], [tenantId, branchId]])
-    fireEvent.click(screen.getByRole('link', { name: 'Cambiar sucursal' }))
-    await screen.findByRole('heading', { name: 'Selecciona una sucursal' })
-    expect(screen.queryByRole('heading', { name: 'Inicio' })).not.toBeInTheDocument()
-    fireEvent.click(await screen.findByRole('link', { name: /sucursal principal/i }))
-    await screen.findByRole('heading', { name: 'Inicio' })
+    expect(screen.queryByRole('combobox', { name: 'Cambiar sucursal' })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('link', { name: 'Cambiar botica' }))
     await screen.findByRole('link', { name: /\bEntrar\b/i })
     expect(screen.queryByRole('heading', { name: 'Inicio' })).not.toBeInTheDocument()

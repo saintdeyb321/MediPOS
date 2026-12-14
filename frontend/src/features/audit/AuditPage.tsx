@@ -20,10 +20,10 @@ import { auditApi, validPeriod } from './api'
 import type { AuditFilters } from './api'
 import '../../shared/styles/operations.css'
 
-export function AuditPage() {
+export function AuditPage({ embedded = false }: { embedded?: boolean }) {
   const w = useWorkspace()
   if (w.access.role !== 'owner') return <Panel role="alert"><h1>Esta sección requiere otro acceso</h1><p>Auditoría requiere Owner.</p></Panel>
-  return <AuditWorkspace key={`${w.session.userId}/${w.access.membershipId}/${w.tenantId}/${w.branchId}`} />
+  return <AuditWorkspace embedded={embedded} key={`${w.session.userId}/${w.access.membershipId}/${w.tenantId}/${w.branchId}`} />
 }
 const limaClock = new Intl.DateTimeFormat('sv-SE', {
   timeZone: 'America/Lima', year: 'numeric', month: '2-digit', day: '2-digit',
@@ -40,7 +40,7 @@ function fromLima(input: string) {
   return limaMinute(instant) === input ? new Date(instant).toISOString().replace('.000Z', 'Z') : ''
 }
 
-function AuditWorkspace() {
+function AuditWorkspace({ embedded }: { embedded: boolean }) {
   const w = useWorkspace()
   const { http } = useRuntime()
   const [draft, setDraft] = useState(() => {
@@ -68,7 +68,7 @@ function AuditWorkspace() {
       applied.entityId === filters.entityId && applied.offset === 0) void query.refetch()
   }
   return <div className="operations">
-    <PageHeader title="Auditoría" eyebrow="" icon={ShieldCheck} />
+    {!embedded && <PageHeader title="Auditoría" eyebrow="" icon={ShieldCheck} />}
     <DataSection className="audit-directory" toolbar={
       <form className="data-filter-form" onSubmit={event => { event.preventDefault(); consult() }}>
         <div className="audit-filter-fields">

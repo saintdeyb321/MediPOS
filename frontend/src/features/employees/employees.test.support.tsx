@@ -28,10 +28,18 @@ export function employeeServer() {
     if (path === '/auth/csrf') return json({ requestToken: 'unit-csrf' })
     if (method === 'GET' && url.pathname.endsWith('/employee-invitations')) return json([])
     if (method === 'GET' && path.includes('/branches?')) return state.failBranches ? json({ code: 'unit.unavailable' }, 503) : json(state.branches)
+    if (method === 'GET' && url.pathname.endsWith('/personnel')) {
+      if (state.failList) return json({ code: 'unit.unavailable' }, 503)
+      const q = (url.searchParams.get('q') ?? '').toLowerCase()
+      const offset = Number(url.searchParams.get('offset')); const limit = Number(url.searchParams.get('limit'))
+      const rows = state.employees.filter(row => !row.archivedAt && [row.displayName, row.email].some(value => value?.toLowerCase().includes(q)))
+      return json({ employees: rows.slice(offset, offset + limit), designations: [], hasMore: rows.length > offset + limit })
+    }
     if (method === 'GET' && url.pathname.endsWith('/employees')) {
       if (state.failList) return json({ code: 'unit.unavailable' }, 503)
       const offset = Number(url.searchParams.get('offset')); const limit = Number(url.searchParams.get('limit'))
-      return json(state.employees.slice(offset, offset + limit))
+      const target = url.searchParams.get('membershipId')
+      return json(target ? state.employees.filter(row => row.membershipId === target) : state.employees.slice(offset, offset + limit))
     }
     if (method === 'POST' || method === 'PUT') {
       if (state.reject) return json({ code: 'unit.denied' }, state.reject)

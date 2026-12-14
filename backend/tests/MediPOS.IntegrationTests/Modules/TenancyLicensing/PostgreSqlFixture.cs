@@ -153,6 +153,7 @@ public sealed class PostgreSqlFixture : IAsyncLifetime
             GRANT SELECT, INSERT ON offline_sale_conflicts TO medipos_test_runtime;
             GRANT UPDATE (status, resolved_at_utc, resolved_by_membership_id, resolution_code, resolution_note) ON offline_sale_conflicts TO medipos_test_runtime;
             GRANT SELECT, INSERT ON categories, global_products, medicine_profiles TO medipos_test_runtime;
+            GRANT UPDATE (name, is_active) ON categories TO medipos_test_runtime;
             GRANT SELECT, INSERT, UPDATE, DELETE ON business_products TO medipos_test_runtime;
             GRANT SELECT, INSERT, UPDATE, DELETE ON product_units TO medipos_test_runtime;
             GRANT SELECT, INSERT, UPDATE, DELETE ON suppliers, purchases, purchase_lines, inventory_lots TO medipos_test_runtime;

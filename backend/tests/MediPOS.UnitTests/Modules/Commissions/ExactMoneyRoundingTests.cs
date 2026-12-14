@@ -6,6 +6,16 @@ namespace MediPOS.UnitTests.Modules.Commissions;
 public sealed class ExactMoneyRoundingTests
 {
     [Theory]
+    [InlineData("0.125", "2.12", "0.26")]
+    [InlineData("0.375", "2.12", "0.80")]
+    [InlineData("1", "99999999999999.99", "99999999999999.99")]
+    public void CommercialProductRoundsOnceToNearestEvenCent(string quantity, string price, string expected)
+    {
+        Assert.Equal(decimal.Parse(expected, CultureInfo.InvariantCulture),
+            ExactMoney.MultiplyAndRoundToEven2(decimal.Parse(quantity, CultureInfo.InvariantCulture), decimal.Parse(price, CultureInfo.InvariantCulture)));
+    }
+
+    [Theory]
     [InlineData("1.23456", "1.2346")]
     [InlineData("-1.23456", "-1.2346")]
     [InlineData("0.00015", "0.0002")]

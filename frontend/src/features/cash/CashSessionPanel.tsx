@@ -8,7 +8,7 @@ import { MoneyField } from '../../shared/ui/NumericFields'
 import { Notice } from '../../shared/ui/Notice'
 import { Modal } from '../../shared/ui/Modal'
 import { FormFooter, FormSection } from '../../shared/ui/FormLayout'
-import { decimalInput, decimalLabel, maximumMoney } from '../../shared/api/decimal'
+import { commercialMoneyInput, decimalLabel } from '../../shared/api/decimal'
 import type { CashController } from './useCashSession'
 import { CashAge } from './CashAge'
 
@@ -16,7 +16,7 @@ export function CashSessionPanel({ cash, compact = false, blocked = false, actio
   const form = useId()
   const [amount, setAmount] = useState('')
   const [opening, setOpening] = useState(false)
-  const valid = decimalInput(amount, maximumMoney, 4, true)
+  const valid = commercialMoneyInput(amount, true)
   return <section className={compact ? 'cash-ticket-control' : 'panel pos-cash cash-session-overview'} aria-label="Tu caja en esta sucursal">
     {!compact && <>
     <div className="panel-heading"><h2 id="cash-title">Tu caja en esta sucursal</h2><Badge tone={cash.session ? 'success' : 'neutral'}>

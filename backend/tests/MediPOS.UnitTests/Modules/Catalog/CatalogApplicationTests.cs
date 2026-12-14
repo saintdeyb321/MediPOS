@@ -91,11 +91,11 @@ public sealed class CatalogApplicationTests
         var setup = new Setup();
         var global = GlobalProduct.Create(ProductType.Retail, "Referencia", setup.Global.Categories[0].Id, "Marca", null, null, Now);
         setup.Global.Products.Add(global);
-        var first = await setup.FromGlobal.HandleAsync(new(setup.TenantId, global.Id, null!, 1.2345m, null, setup.ActorId), TestContext.Current.CancellationToken);
+        var first = await setup.FromGlobal.HandleAsync(new(setup.TenantId, global.Id, null!, 1.23m, null, setup.ActorId), TestContext.Current.CancellationToken);
         var second = await setup.FromGlobal.HandleAsync(new(setup.TenantId, global.Id, null!, 2m, 1m, setup.ActorId), TestContext.Current.CancellationToken);
         Assert.StartsWith("MP-", first.InternalCode);
         Assert.NotEqual(first.InternalCode, second.InternalCode);
-        Assert.Equal((1.2345m, (decimal?)null), (first.RetailPrice, first.WholesalePrice));
+        Assert.Equal((1.23m, (decimal?)null), (first.RetailPrice, first.WholesalePrice));
         Assert.Equal(2, setup.Business.Products.Count);
         Assert.Null(first.Barcode);
     }
@@ -116,7 +116,11 @@ public sealed class CatalogApplicationTests
     {
         var setup = new Setup();
         var product = await setup.Local.HandleAsync(setup.LocalCommand(), TestContext.Current.CancellationToken);
-        var command = new UpdateBusinessProductPricesCommand(setup.TenantId, product.Id, 2.3456m, 1.5m, setup.ActorId);
+        var command = new UpdateBusinessProductPricesCommand(setup.TenantId, product.Id, 2.35m, 1.5m, setup.ActorId);
+        var rejected = await Assert.ThrowsAsync<ApplicationErrorException>(() =>
+            setup.Prices.HandleAsync(command with { RetailPrice = 2.3456m }, TestContext.Current.CancellationToken));
+        Assert.Equal(CatalogErrors.PricePrecision, rejected.Error);
+        Assert.Equal(0, setup.Business.SaveCount);
         await setup.Prices.HandleAsync(command, TestContext.Current.CancellationToken);
         var audit = Assert.Single(setup.Business.Audits, value => value.Action == AuditAction.BusinessProductPriceChanged);
         using var before = JsonDocument.Parse(audit.BeforeJson!);
@@ -124,7 +128,7 @@ public sealed class CatalogApplicationTests
         Assert.Equal(2, before.RootElement.EnumerateObject().Count());
         Assert.Equal(0m, before.RootElement.GetProperty("retailPrice").GetDecimal());
         Assert.Equal(JsonValueKind.Null, before.RootElement.GetProperty("wholesalePrice").ValueKind);
-        Assert.Equal(2.3456m, after.RootElement.GetProperty("retailPrice").GetDecimal());
+        Assert.Equal(2.35m, after.RootElement.GetProperty("retailPrice").GetDecimal());
         Assert.Equal(1.5m, after.RootElement.GetProperty("wholesalePrice").GetDecimal());
         await setup.Prices.HandleAsync(command, TestContext.Current.CancellationToken);
         Assert.Equal(2, setup.Business.Audits.Count);

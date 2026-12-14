@@ -13,8 +13,13 @@ public static partial class TenantEndpoints
 {
     private static void MapEmployees(RouteGroupBuilder tenants)
     {
-        tenants.MapGet("/employees", async (HttpContext c, EmployeeDirectoryQueries queries) => TenantHttp.Response(await queries.HandleAsync(TenantHttp.Tenant(c), TenantHttp.Offset(c), TenantHttp.Limit(c), c.RequestAborted)))
-            .Produces<IReadOnlyList<EmployeeSummary>>().WithName("tenant.employees.list").WithQuery<TenantOpenApi.Page>();
+        tenants.MapGet("/employees", async (HttpContext c, EmployeeDirectoryQueries queries) => TenantHttp.Response(await queries.HandleAsync(TenantHttp.Tenant(c), TenantHttp.Offset(c), TenantHttp.Limit(c), c.RequestAborted,
+            TenantHttp.OptionalId(c, "membershipId"))))
+            .Produces<IReadOnlyList<EmployeeSummary>>().WithName("tenant.employees.list").WithQuery<EmployeeLookup>();
+        tenants.MapGet("/personnel", async (HttpContext c, PersonnelDirectoryQueries queries) => TenantHttp.Response(await queries.HandleAsync(TenantHttp.Tenant(c),
+            TenantHttp.Actor(c), TenantHttp.Query(c, "q") ?? "", TenantHttp.Offset(c), TenantHttp.Limit(c),
+            c.RequestServices.GetService<MediPOS.Api.Authentication.GoogleAuthenticationSettings>()?.PreauthorizedEmployeeInvitations == true, c.RequestAborted)))
+            .Produces<PersonnelPage>().WithName("tenant.personnel.list").WithQuery<PersonnelFilter>();
         tenants.MapPost("/employees", async Task<IResult> (HttpContext c, MediPOS.Application.Modules.IdentityAccess.OperationalAccess.ITenantOperationAuthorizer authorization) =>
         {
             await TenantHttp.Read<EmployeeRequest>(c);
@@ -26,6 +31,12 @@ public static partial class TenantEndpoints
             await TenantHttp.Read<EmptyRequest>(c);
             return TenantHttp.Response(await handler.HandleAsync(new(TenantHttp.Tenant(c), TenantHttp.Id(c, "membershipId"), TenantHttp.Actor(c)), c.RequestAborted));
         }).Accepts<EmptyRequest>("application/json").Produces<MembershipDetails>().WithName("tenant.employees.deactivate");
+        tenants.MapPost("/employees/{membershipId}/archive", async (HttpContext c, UpdateWorker handler) =>
+        {
+            await TenantHttp.Read<EmptyRequest>(c);
+            await handler.ArchiveAsync(TenantHttp.Tenant(c), TenantHttp.Id(c, "membershipId"), TenantHttp.Actor(c), c.RequestAborted);
+            return Results.NoContent();
+        }).Accepts<EmptyRequest>("application/json").Produces(204).WithName("tenant.employees.archive");
         tenants.MapPut("/employees/{membershipId}/branches", async (HttpContext c, SetMembershipBranchesHandler handler) =>
         {
             var input = await TenantHttp.Read<EmployeeBranchesRequest>(c);
@@ -46,6 +57,8 @@ public static partial class TenantEndpoints
             return Results.NoContent();
         }).Accepts<EmployeeScheduleRequest>("application/json").Produces(204).WithName("tenant.employees.schedule");
     }
+    public sealed class EmployeeLookup : TenantOpenApi.Page { public Guid? MembershipId { get; init; } }
+    public sealed class PersonnelFilter : TenantOpenApi.Page { public string? Q { get; init; } }
     public sealed record EmployeeRequest([property: JsonRequired] Guid UserId, [property: JsonRequired] TenantRole Role);
     public sealed record EmployeeBranchesRequest([property: JsonRequired] IReadOnlyList<Guid> BranchIds);
     public sealed record EmployeeScheduleRequest([property: JsonRequired] IReadOnlyList<WorkWindow> Windows);

@@ -14,7 +14,9 @@ interface CatalogRow { id: string; scope: string; version: string; wire: string 
 const databaseName = 'medipos-contingency-v1'
 const lockKey = 'medipos.offline.locked'
 const generationKey = lockKey + '.generation'
+const licenseBlockKey = (tenantId: string) => 'medipos.offline.license-block/' + tenantId
 let memoryLocked = false
+let writeWindow: { nonce: string; scope: string; tenantId: string; until: number } | undefined
 function locked() { try { return memoryLocked || localStorage.getItem(lockKey) === 'true' } catch { return true } }
 function setLocked(value: boolean) { memoryLocked = value; try { if (value) localStorage.setItem(lockKey, 'true'); else localStorage.removeItem(lockKey) } catch { /* Storage denial never grants a lease. */ } }
 function notify() { try { if (typeof BroadcastChannel !== 'undefined') { const channel = new BroadcastChannel(databaseName); channel.postMessage('refresh'); channel.close() } } catch { /* The bounded IDB polling remains available when cross-tab messaging is denied. */ } }
@@ -44,6 +46,22 @@ async function transaction<T>(names: string[], mode: IDBTransactionMode, work: (
 async function active(tx: IDBTransaction): Promise<OfflineLease | null> { return (await request(tx.objectStore('meta').get('active')) as OfflineLease | undefined) ?? null }
 export function leaseValid(lease: OfflineLease, now = Date.now()) {
   return now >= lease.lastObservedAt - 1000 && now >= lease.preparedAt - 1000 && now < lease.expiresAt && lease.expiresAt <= lease.preparedAt + 30 * 60_000
+}
+// A cached lease can recover previously queued events. Only a fresh verification in
+// this document can authorize new writes against its monotonic clock.
+export function authorizeOfflineWrites(lease: OfflineLease, until: number) {
+  localStorage.removeItem(licenseBlockKey(lease.tenantId))
+  writeWindow = { nonce: lease.nonce, scope: scopeKey(lease), tenantId: lease.tenantId, until }
+}
+export function blockOfflineTenant(tenantId: string) {
+  if (writeWindow?.tenantId === tenantId) writeWindow = undefined
+  try { localStorage.setItem(licenseBlockKey(tenantId), crypto.randomUUID()) } catch { /* Storage denial already blocks writes. */ }
+}
+export function offlineWritesAllowed(lease: OfflineLease) {
+  try {
+    return localStorage.getItem(licenseBlockKey(lease.tenantId)) === null && !locked() &&
+      writeWindow?.nonce === lease.nonce && writeWindow.scope === scopeKey(lease) && performance.now() < writeWindow.until
+  } catch { return false }
 }
 async function assertLease(tx: IDBTransaction, lease: OfflineLease, now: number) {
   const current = await active(tx)
@@ -83,6 +101,7 @@ async function requireAvailableStock(tx: IDBTransaction, scope: string, rows: Ou
 
 export const offlineStorage = {
   generation: () => localStorage.getItem(generationKey),
+  licenseBlock: (tenantId: string) => localStorage.getItem(licenseBlockKey(tenantId)),
   async lease() { return locked() ? null : transaction(['meta'], 'readonly', active) },
   async registration(scope: OfflineScope): Promise<string | null> { return transaction(['meta'], 'readonly', async tx => (await request(tx.objectStore('meta').get('registration/' + scopeKey(scope))) as string | undefined) ?? null) },
   async reserveRegistration(scope: OfflineScope, label: string) { return transaction(['meta'], 'readwrite', async tx => { const key = 'registration/' + scopeKey(scope); const existing = await request(tx.objectStore('meta').get(key)); if (existing && existing !== label) throw new Error('Concilia el registro previo del dispositivo.'); await request(tx.objectStore('meta').put(label, key)) }) },
@@ -123,7 +142,7 @@ export const offlineStorage = {
   async touch(lease: OfflineLease, now = Date.now()) {
     return transaction(['meta'], 'readwrite', async tx => { const current = await assertLease(tx, lease, now); await request(tx.objectStore('meta').put({ ...current, lastObservedAt: Math.max(now, current.lastObservedAt) }, 'active')) })
   },
-  async enqueue(lease: OfflineLease, envelope: EventEnvelope, now = Date.now(), lines?: readonly SalePayloadLine[]) {
+  async enqueue(lease: OfflineLease, envelope: EventEnvelope, now = Date.now(), lines?: readonly SalePayloadLine[], mayWrite = () => true) {
     return transaction(['meta', 'catalog', 'outbox'], 'readwrite', async tx => {
       const current = await assertLease(tx, lease, now)
       if (await request(tx.objectStore('meta').get('revocation/' + scopeKey(lease)))) throw new Error('El dispositivo se está revocando.')
@@ -131,7 +150,7 @@ export const offlineStorage = {
       const rows = await request(tx.objectStore('outbox').getAll()) as OutboxRow[]
       if (rows.filter(row => row.scope === scopeKey(lease) && row.status === 'pending').length >= 200) throw new Error('La cola local alcanzó 200 pendientes. Reconecta antes de continuar.')
       if (lines) await requireAvailableStock(tx, scopeKey(lease), rows, lines)
-      if (locked()) throw new Error('La contingencia se bloqueó.')
+      if (locked() || !mayWrite()) throw new Error('Reconecta para verificar la vigencia antes de guardar otra venta.')
       // add, never put: the immutable event UUID/payload cannot be overwritten.
       await request(tx.objectStore('outbox').add({ id: envelope.eventId, scope: scopeKey(lease), envelope, status: 'pending', result: null, attempts: 0, nextAttemptAt: 0 } satisfies OutboxRow))
       await request(tx.objectStore('meta').put({ ...current, lastObservedAt: Math.max(now, current.lastObservedAt) }, 'active'))
@@ -168,6 +187,7 @@ export const offlineStorage = {
   async lock() {
     // This deny-only marker contains no identity/permission/credential. It also blocks reads if IDB cleanup fails.
     setLocked(true)
+    writeWindow = undefined
     try { localStorage.setItem(generationKey, crypto.randomUUID()) } catch { /* A denied store cannot grant preparation. */ }
     notify()
     if (typeof indexedDB === 'undefined') return

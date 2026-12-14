@@ -15,14 +15,18 @@ public sealed record CatalogProductFilters(string Text = "", Guid? CategoryId = 
 public interface ICatalogDirectoryReader
 {
     Task<IReadOnlyList<CategoryDetails>> CategoriesAsync(int offset, int limit, CancellationToken token);
+    Task<IReadOnlyList<CategoryDetails>> CommercialCategoriesAsync(Guid tenantId, int offset, int limit, CancellationToken token,
+        bool includeInactive = false, string search = "") => CategoriesAsync(offset, limit, token);
     Task<IReadOnlyList<GlobalProductDetails>> GlobalProductsAsync(int offset, int limit, CancellationToken token, string search = "");
     Task<IReadOnlyList<BusinessProductDetails>> ProductsAsync(Guid tenantId, int offset, int limit, CancellationToken token, CatalogProductFilters? filters = null);
     Task<CatalogProductView?> ProductAsync(Guid tenantId, Guid productId, CancellationToken token);
 }
 public sealed class CatalogDirectoryQueries(ICatalogDirectoryReader reader, ITenantOperationAuthorizer authorization)
 {
-    public Task<IReadOnlyList<CategoryDetails>> CategoriesAsync(Guid tenantId, int offset, int limit, CancellationToken token) =>
-        ReadAdminAsync(tenantId, offset, limit, () => reader.CategoriesAsync(offset, limit, token), token);
+    public Task<IReadOnlyList<CategoryDetails>> CategoriesAsync(Guid tenantId, int offset, int limit, CancellationToken token,
+        bool includeInactive = false, string search = "") =>
+        ReadAdminAsync(tenantId, offset, limit, () => reader.CommercialCategoriesAsync(tenantId, offset, limit, token,
+            includeInactive, PlatformGlobalCatalogQueries.Validate(offset, limit, search)), token);
     public async Task<IReadOnlyList<GlobalProductDetails>> GlobalProductsAsync(Guid tenantId, int offset, int limit, CancellationToken token, string search = "")
     {
         search = PlatformGlobalCatalogQueries.Validate(offset, limit, search);

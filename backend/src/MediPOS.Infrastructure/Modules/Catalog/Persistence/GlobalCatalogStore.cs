@@ -8,7 +8,14 @@ namespace MediPOS.Infrastructure.Modules.Catalog.Persistence;
 internal sealed class GlobalCatalogStore(MediPosDbContext context) : IGlobalCatalogStore
 {
     public Task<Category?> FindCategoryAsync(Guid categoryId, CancellationToken cancellationToken) =>
-        context.Categories.AsNoTracking().SingleOrDefaultAsync(value => value.Id == categoryId, cancellationToken);
+        context.Categories.AsNoTracking().SingleOrDefaultAsync(value => value.Id == categoryId && value.TenantId == null, cancellationToken);
+
+    public Task<Category?> FindCommercialCategoryAsync(Guid tenantId, Guid categoryId, CancellationToken token)
+    {
+        context.SelectTenant(tenantId);
+        return context.Categories.AsNoTracking().SingleOrDefaultAsync(value => value.Id == categoryId &&
+            (value.TenantId == tenantId || value.TenantId == null), token);
+    }
 
     public Task<GlobalProduct?> FindProductAsync(Guid productId, CancellationToken cancellationToken) =>
         context.GlobalProducts.AsNoTracking().Include(value => value.MedicineProfile)

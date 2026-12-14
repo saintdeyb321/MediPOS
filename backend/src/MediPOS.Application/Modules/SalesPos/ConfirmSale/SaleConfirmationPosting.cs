@@ -33,6 +33,8 @@ public sealed class SaleConfirmationPosting(ResolveAccessContextHandler resolver
         SaleDraftAccess.RequireSeller(sale, lockedAccess);
         RequireCash(scope, lockedAccess);
         ValidateDraft(sale);
+        if (origin is null && sale.Lines.Any(line => !line.HasCommercialAmounts()))
+            throw new ApplicationErrorException(SalesPosErrors.LegacyDraftPrecision);
         lockedAccessRead?.Stop();
         var payments = inputs.Select(input => SalePayment.Create(sale, input.Method, input.Amount)).ToArray();
         if (payments.Sum(payment => payment.Amount) != sale.TotalAmount)

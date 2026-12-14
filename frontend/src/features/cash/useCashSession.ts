@@ -5,7 +5,7 @@ import { useSearchParams } from 'react-router'
 import { useRuntime, useWorkspace } from '../access'
 import { scopedKey } from '../../shared/api/contracts'
 import { ApiError } from '../../shared/api/http'
-import { decimalInput, maximumMoney } from '../../shared/api/decimal'
+import { commercialMoneyInput } from '../../shared/api/decimal'
 import { cashApi } from './api'
 import type { OpenCashSession } from './api'
 
@@ -42,7 +42,7 @@ export function useCashSession() {
     return result
   }
   async function open(text: string) {
-    const amount = decimalInput(text, maximumMoney, 4, true)
+    const amount = commercialMoneyInput(text, true)
     if (!http || !amount || busy.current || uncertain || query.isFetching || query.isError || !query.data || session) return
     busy.current = true; setPending(true); setError(null)
     controller.current = new AbortController()

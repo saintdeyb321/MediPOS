@@ -21,12 +21,20 @@ import type { ReportFilters as Filters } from './filters'
 import { reportView } from './view'
 import { MetricGrid } from '../../shared/ui/MetricCard'
 import { ReportCharts } from './ReportCharts'
+import { SectionTabs } from '../../shared/ui/SectionTabs'
+import { AuditPage } from '../audit'
 import '../../shared/styles/operations.css'
 
 export function ReportsPage() {
   const w = useWorkspace()
+  const [params, setParams] = useSearchParams()
   if (w.access.role !== 'owner') return <Panel role="alert" className="state-block"><h1>Esta sección requiere otro acceso</h1><p>Reportes y comisiones requieren Owner con acceso vigente.</p><Link className="button secondary" to={w.base}>Volver al inicio</Link></Panel>
-  return <ReportsWorkspace key={`${w.session.userId}/${w.access.membershipId}/${w.tenantId}/${w.branchId}`} />
+  const tab = params.get('seccion') === 'actividad' ? 'actividad' : 'consultas'
+  return <div className="operations"><PageHeader icon={BarChart3} eyebrow="" title="Reportes" />
+    <SectionTabs label="Secciones de reportes" items={[{ id: 'consultas', label: 'Consultas' }, { id: 'actividad', label: 'Historial de actividad' }]}
+      value={tab} change={next => setParams(current => { const result = new URLSearchParams(current); result.set('seccion', next); return result })}>
+      {tab === 'actividad' ? <AuditPage embedded /> : <ReportsWorkspace key={`${w.session.userId}/${w.access.membershipId}/${w.tenantId}/${w.branchId}`} />}
+    </SectionTabs></div>
 }
 const filterSignature = (filters: Filters) => validFilters(filters)
   ? filters.kind + '?' + reportQuery({ ...filters, offset: 0 }) : null
@@ -88,7 +96,7 @@ function ReportsWorkspace() {
       setExportNotice('Archivo generado con todos los filtros de la consulta aplicada, no solo esta página. Es una nueva lectura del servidor; puede reflejar cambios posteriores a la pantalla.')
     } catch (error) { if (!abort.signal.aborted) setExportError(error) } finally { busy.current = false; if (!abort.signal.aborted) setExporting(false) }
   }
-  return <div className="operations"><PageHeader icon={BarChart3} eyebrow="" title="Reportes" action={<Link className="button secondary" to={w.base + '/comisiones'}>Reglas de comisiones</Link>} />
+  return <div className="operations">
     {!http && <Notice tone="warning">Se requiere conexión HTTPS real.</Notice>}
     <DataSection className="report-directory" toolbar={<>
       <ReportFilters value={draft} branches={verifiedBranches} activeBranch={w.branch} complete={complete} disabled={exporting || !http} change={changeFilters} />{branches.isError && <ApiErrorState error={branches.error} retry={() => void branches.refetch()} title="No pudimos consultar sucursales" />}

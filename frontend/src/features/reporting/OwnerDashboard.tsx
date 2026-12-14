@@ -1,4 +1,3 @@
-import { Link } from 'react-router'
 import { ApiErrorState, useWorkspace } from '../access'
 import { MetricGrid } from '../../shared/ui/MetricCard'
 import { Notice } from '../../shared/ui/Notice'
@@ -16,7 +15,7 @@ function Metrics() {
   const dashboard = useOwnerDailyDashboard()
   const data = !dashboard.isError && dashboard.data?.kind === 'dashboard' ? dashboard.data.data : null
   return <section className="home-metrics" aria-label="Resumen de hoy">
-    <div className="section-heading"><h2>Hoy en tu sucursal</h2><Link className="text-link" to={w.base + '/reportes'}>Ver reportes</Link></div>
+    <h2>Hoy en tu sucursal</h2>
     {dashboard.isPending && <p role="status" className="data-caption">{dashboard.isFetching ? 'Consultando indicadores…' : 'Indicadores aún sin verificar.'}</p>}
     {dashboard.isFetching && !dashboard.isPending && <p role="status" className="data-caption">Actualizando indicadores; se muestra la última consulta verificada.</p>}
     {dashboard.isError && <ApiErrorState error={dashboard.error} retry={() => void dashboard.refetch()} title="No pudimos consultar los indicadores" />}
@@ -30,7 +29,7 @@ function Metrics() {
       ]} />
       <h3>Operación actual · {w.branch.name}</h3>
       <CurrentOperationMetrics metrics={data.metrics} />
-      <p className="data-caption">Actualizado <DateText value={data.generatedAtUtc} /> · <Link to={w.base + '/inventario'}>Ver inventario</Link> · <Link to={w.base + '/caja'}>Ver cajas</Link></p>
+      <p className="data-caption">Actualizado <DateText value={data.generatedAtUtc} /></p>
     </>}
   </section>
 }

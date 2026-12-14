@@ -14,9 +14,9 @@ namespace MediPOS.Application.Modules.IdentityAccess.Invitations;
 
 public sealed record GmailDesignationRow(Guid Id, Guid TenantId, Guid IssuerId, Guid IntentionId, string Email, string Role,
     Guid[] Branches, string Windows, string Status, DateTimeOffset CreatedAt, DateTimeOffset? ExpiresAt, Guid? MembershipId,
-    string? GivenNames = null, string? FamilyNames = null);
+    string? GivenNames = null, string? FamilyNames = null, Guid? ReplacesId = null);
 public sealed record GmailDesignationDetails(Guid Id, Guid TenantId, Guid IntentionId, string Email, string Role, Guid[] Branches,
-    WorkWindow[] Windows, string Status, DateTimeOffset? ExpiresAt, string? GivenNames, string? FamilyNames);
+    WorkWindow[] Windows, string Status, DateTimeOffset? ExpiresAt, string? GivenNames, string? FamilyNames, Guid? ReplacesId = null);
 public sealed record IssueGmailDesignation(Guid IntentionId, string Email, TenantRole Role, Guid[] Branches, WorkWindow[] Windows,
     string? GivenNames = null, string? FamilyNames = null);
 
@@ -28,6 +28,7 @@ public interface IGmailDesignationStore
     Task<GmailDesignationRow?> ReadAsync(Guid tenant, Guid id, CancellationToken token);
     Task<GmailDesignationRow?> FindIntentionAsync(Guid tenant, Guid issuer, Guid intention, CancellationToken token);
     Task<GmailDesignationRow?> FindPendingAsync(Guid tenant, string email, CancellationToken token);
+    Task<IReadOnlyList<GmailDesignationRow>> ReadManyAsync(Guid tenant, Guid[] ids, CancellationToken token) => throw new NotSupportedException();
     Task CreateAsync(GmailDesignationRow row, AuditLog audit, CancellationToken token);
     Task FinishAsync(GmailDesignationRow row, Guid? membership, DateTimeOffset now, AuditLog audit, CancellationToken token);
 }
@@ -50,7 +51,7 @@ public sealed class GmailDesignation(IGmailDesignationStore store, IIdentityAcce
         return rows.Select(Details).ToArray();
     }
 
-    public async Task<GmailDesignationDetails> IssueAsync(Guid tenant, Guid actor, IssueGmailDesignation input, CancellationToken token)
+    public async Task<GmailDesignationDetails> IssueAsync(Guid tenant, Guid actor, IssueGmailDesignation input, CancellationToken token, Guid? replaces = null)
     {
         ArgumentNullException.ThrowIfNull(input);
         var email = Normalize(input.Email);
@@ -82,21 +83,28 @@ public sealed class GmailDesignation(IGmailDesignationStore store, IIdentityAcce
         if (original is not null)
         {
             if (original.Email != email || original.Role != role || !original.Branches.SequenceEqual(branchIds) || original.Windows != serialized ||
-                original.GivenNames != given || original.FamilyNames != family)
+                original.GivenNames != given || original.FamilyNames != family || original.ReplacesId != replaces)
                 throw new ApplicationErrorException(InvitationErrors.IntentionConflict);
             await scope.CompleteAsync(token).ConfigureAwait(false);
             return Details(original);
         }
 
-        if (await store.FindPendingAsync(tenant, email, token).ConfigureAwait(false) is not null)
-            throw new ApplicationErrorException(InvitationErrors.Conflict);
         foreach (var id in branchIds)
             if (await branches.FindBranchAsync(tenant, id, token).ConfigureAwait(false) is null)
                 throw new ApplicationErrorException(ApplicationErrors.BranchNotFound);
 
         var now = clock.GetUtcNow();
+        if (replaces is { } previousId)
+        {
+            var previous = await store.ReadAsync(tenant, previousId, token) ?? throw new ApplicationErrorException(InvitationErrors.Unavailable);
+            if (previous.Status != "pending") throw new ApplicationErrorException(InvitationErrors.Conflict);
+            var revoked = previous with { Status = "revoked" };
+            await store.FinishAsync(revoked, null, now, Audit(revoked, actor, AuditAction.EmployeeInvitationRevoked, now), token);
+        }
+        if (await store.FindPendingAsync(tenant, email, token).ConfigureAwait(false) is not null)
+            throw new ApplicationErrorException(InvitationErrors.Conflict);
         var row = new GmailDesignationRow(Guid.CreateVersion7(), tenant, access.MembershipId, input.IntentionId, email, role,
-            branchIds, serialized, "pending", now, given is null ? now.AddDays(7) : null, null, given, family);
+            branchIds, serialized, "pending", now, given is null ? now.AddDays(7) : null, null, given, family, replaces);
         await store.CreateAsync(row, Audit(row, actor, AuditAction.EmployeeInvitationCreated, now), token).ConfigureAwait(false);
         await AuthorizeAsync(tenant, actor, token).ConfigureAwait(false);
         RequireLicense(scope);
@@ -198,11 +206,12 @@ public sealed class GmailDesignation(IGmailDesignationStore store, IIdentityAcce
         .Select(w => WorkSchedule.Create(tenant, member, tenant, w.DayOfWeek, w.StartTime, w.EndTime, w.EndsNextDay)).ToArray();
     private static WorkWindow[] ReadWindows(GmailDesignationRow row) =>
         JsonSerializer.Deserialize<WorkWindow[]>(row.Windows) ?? throw new InvalidOperationException("Missing employee work windows.");
-    private GmailDesignationDetails Details(GmailDesignationRow row) => new(row.Id, row.TenantId, row.IntentionId, row.Email, row.Role, row.Branches,
-        ReadWindows(row), row.Status == "pending" && row.ExpiresAt <= clock.GetUtcNow() ? "expired" : row.Status, row.ExpiresAt,
-        row.GivenNames, row.FamilyNames);
+    private GmailDesignationDetails Details(GmailDesignationRow row) => Details(row, clock.GetUtcNow());
+    public static GmailDesignationDetails Details(GmailDesignationRow row, DateTimeOffset at) => new(row.Id, row.TenantId, row.IntentionId, row.Email, row.Role, row.Branches,
+        ReadWindows(row), row.Status == "pending" && row.ExpiresAt <= at ? "expired" : row.Status, row.ExpiresAt,
+        row.GivenNames, row.FamilyNames, row.ReplacesId);
     private static AuditLog Audit(GmailDesignationRow row, Guid actor, AuditAction action, DateTimeOffset now) =>
         AuditTrail.Record(row.TenantId, actor, action, row.Id, now, null, JsonSerializer.Serialize(new
-        { mode = "verified_google", row.Status, row.Role, row.IssuerId, row.MembershipId, row.ExpiresAt }));
+        { mode = "verified_google", row.Status, row.Role, row.IssuerId, row.MembershipId, row.ExpiresAt, row.ReplacesId }));
     private static void Invalid() => throw new ApplicationErrorException(ApplicationErrors.InvalidRequest);
 }

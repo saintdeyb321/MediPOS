@@ -109,8 +109,8 @@ public sealed partial class CashPilotTests
 
             Enter(DirectCheckoutStep.Payment);
             await AddPackAsync();
-            await page.GetByLabel("Efectivo (S/)").FillAsync("5.0001");
-            await page.GetByLabel("Yape (S/)").FillAsync("16.2499");
+            await page.GetByLabel("Efectivo (S/)").FillAsync("5.00");
+            await page.GetByLabel("Yape (S/)").FillAsync("16.20");
             Enter(DirectCheckoutStep.LostAck);
             Guid sale = default;
             var checkout = await LosePostAfterCommitAsync(page, host.Origin + api + "/checkout",
@@ -129,8 +129,8 @@ public sealed partial class CashPilotTests
                 Assert.Equal(sale, await persisted.Sales.Select(row => row.Id).SingleAsync(Token));
                 Assert.Equal(17m, await persisted.InventoryLots.Where(row => row.BusinessProductId == product).SumAsync(row => row.QuantityAvailableBase, Token));
                 var payments = await persisted.SalePayments.Where(row => row.SaleId == sale).ToListAsync(Token);
-                Assert.Equal(5.0001m, Assert.Single(payments, row => row.Method == PaymentMethod.Cash).Amount);
-                Assert.Equal(16.2499m, Assert.Single(payments, row => row.Method == PaymentMethod.Yape).Amount);
+                Assert.Equal(5.00m, Assert.Single(payments, row => row.Method == PaymentMethod.Cash).Amount);
+                Assert.Equal(16.20m, Assert.Single(payments, row => row.Method == PaymentMethod.Yape).Amount);
             }
             Enter(DirectCheckoutStep.Denial);
             await GetAsync(host, outsideTenant, api + $"/sales/{sale:D}", 403);

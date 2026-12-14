@@ -15,8 +15,8 @@ export const navigation: NavigationItem[] = [
   { id: 'notificaciones', label: 'Notificaciones', description: 'Alertas y lecturas de tu membresía', icon: Bell, roles: ['owner', 'pharmacist', 'cashier'], section: 'operation', availability: 'implemented' },
   { id: 'reportes', label: 'Reportes', description: 'Consultas, exportaciones y comisiones', icon: BarChart3, roles: ['owner'], section: 'management', availability: 'implemented' },
   { id: 'comisiones', label: 'Comisiones', description: 'Configuración de reglas y revisiones', icon: Banknote, roles: ['owner'], section: 'management', availability: 'implemented' },
-  { id: 'empleados', label: 'Personal', description: 'Integrantes, invitaciones por enlace, sucursales y horarios', icon: UsersRound, roles: ['owner'], section: 'management', availability: 'partial' },
+  { id: 'empleados', label: 'Personal', description: 'Integrantes, autorizaciones Gmail, sucursales y horarios', icon: UsersRound, roles: ['owner'], section: 'management', availability: 'implemented' },
   { id: 'sincronizacion', label: 'Contingencia', description: 'Preparación del catálogo, cola local y conflictos del servidor', icon: CloudOff, roles: ['owner', 'pharmacist', 'cashier'], section: 'operation', availability: 'implemented' },
-  { id: 'configuracion', label: 'Configuración', description: 'Licencia, entidades, sucursales, auditoría e importación', icon: Settings2, roles: ['owner'], section: 'management', availability: 'implemented' },
+  { id: 'configuracion', label: 'Configuración', description: 'Datos fiscales, sucursales, plan y licencia', icon: Settings2, roles: ['owner'], section: 'management', availability: 'implemented' },
 ]
 export const availableNavigation = (role: TenantRole) => navigation.filter(item => item.roles.includes(role))

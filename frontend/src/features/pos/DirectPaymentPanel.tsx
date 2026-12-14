@@ -11,7 +11,8 @@ import { decimalLabel } from '../../shared/api/decimal'
 import type { usePostedDocument } from '../../shared/api/usePostedDocument'
 import { cartError, estimateTotal, saleInputs } from './cart'
 import type { CartLine } from './cart'
-import { emptyPayments, paymentInputs, paymentMethods } from './payments'
+import { cashChange, emptyPayments, paymentInputs, paymentMethods } from './payments'
+import { CashTender } from './CashTender'
 import { salesApi } from './sales.api'
 
 export function DirectPaymentPanel({ direct, lines, cashId, cashVerified, open }: {
@@ -19,12 +20,15 @@ export function DirectPaymentPanel({ direct, lines, cashId, cashVerified, open }
 }) {
   const { http } = useRuntime(); const workspace = useWorkspace()
   const [fields, setFields] = useState(emptyPayments)
+  const [received, setReceived] = useState('')
   const total = estimateTotal(lines); const validation = paymentInputs(fields, total)
+  const cashApplied = validation.payments.find(payment => payment.method === 'cash')?.amount
+  const tender = cashChange(received, cashApplied)
   const denied = direct.error instanceof ApiError && [401, 403].includes(direct.error.status)
   const canPay = cashVerified && !denied
   useNavigationProtection({ busy: direct.busy, pending: Boolean(direct.pending) })
   function pay() {
-    if (!http || !canPay || !cashId || !lines.length || cartError(lines) || validation.error || direct.pending || direct.busy) return
+    if (!http || !canPay || !cashId || !lines.length || cartError(lines) || validation.error || tender.error || direct.pending || direct.busy) return
     const reviewed = saleInputs(lines).map((line, index) => ({
       line, expectedBasePrice: lines[index]!.basePrice,
       expectedConversion: lines[index]!.units.find(unit => unit.id === line.productUnitId && unit.isActive)!.conversionToBase,
@@ -50,9 +54,10 @@ export function DirectPaymentPanel({ direct, lines, cashId, cashVerified, open }
     {!direct.pending && lines.length > 0 && cashId && <fieldset disabled={direct.busy}><legend>Pagos por S/ {decimalLabel(total, 2)}</legend>
         <div className="direct-payment-fields">{paymentMethods.map(({ method, label }) => <MoneyField key={method} label={label + ' (S/)'} maxLength={32} readOnly={!canPay}
           value={fields[method]} onChange={event => setFields({ ...fields, [method]: event.target.value })} />)}</div>
+        {cashApplied && <CashTender value={received} onChange={setReceived} result={tender} disabled={!canPay} />}
         {!cashVerified && <p role="status">Verificando tu caja antes de confirmar el cobro.</p>}
         {validation.error && <p>{validation.error}</p>}
-        <FormFooter><Button disabled={!http || !canPay || Boolean(cartError(lines) || validation.error)} onClick={pay}>Confirmar venta y registrar pagos</Button></FormFooter>
+        <FormFooter><Button disabled={!http || !canPay || Boolean(cartError(lines) || validation.error || tender.error)} onClick={pay}>Confirmar venta y registrar pagos</Button></FormFooter>
       </fieldset>}
   </section>
 }

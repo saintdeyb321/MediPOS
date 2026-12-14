@@ -56,10 +56,16 @@ public sealed partial class CashPilotTests(ITestOutputHelper output)
             }
             trace.Enter("SETUP_HOST");
             await using var host = new BrowserHost();
-            var personalClock = mode == "personal" ? new PersonalClock() : null;
-            await host.StartAsync(database, build, Token, pricing: mode is "pricing" or "pwa", access: mode is "access" or "personal",
-                serviceWorkerPilot: mode == "pwa", platformAdministrator: personalClock is null ? null : Guid.NewGuid(), clock: personalClock);
+            var personalClock = mode is "personal" or "license" or "owner1" ? new PersonalClock() : null;
+            await host.StartAsync(database, build, Token, pricing: mode is "pricing" or "pwa", access: mode is "access" or "personal" or "pwa" or "license" or "owner1",
+                serviceWorkerPilot: mode == "pwa", platformAdministrator: personalClock is null ? null : Guid.NewGuid(), clock: personalClock, commercialSessions: mode == "owner1");
             output.WriteLine($"B02 POSTGRES {database.BrowserServerVersion} ORIGIN {host.Origin} ROLE medipos_test_runtime");
+            if (mode == "license")
+            {
+                await RunLicenseAccessAsync(host, database, personalClock!);
+                output.WriteLine("RFA LICENSE ACCESS PASS");
+                return;
+            }
             if (mode == "pwa")
             {
                 await RunServiceWorkerAsync(host, trace);
@@ -71,6 +77,12 @@ public sealed partial class CashPilotTests(ITestOutputHelper output)
             trace.Enter("SETUP_SEED");
             var (origin, destination, other) = await SeedAsync(database);
 
+            if (mode == "owner1")
+            {
+                await RunOwnerBlockAsync(host, database, origin, destination, other, personalClock!);
+                output.WriteLine("RFA OWNER BLOCK 1 PASS");
+                return;
+            }
             if (mode == "personal")
             {
                 await RunPersonalAsync(host, database, origin, destination, other, personalClock!);
@@ -219,15 +231,17 @@ public sealed partial class CashPilotTests(ITestOutputHelper output)
         await SelectCashAsync(page, cash);
         await page.GetByLabel("Sucursal destino de sencillo").SelectOptionAsync(destination.BranchId.ToString("D"));
         var amount = page.GetByLabel("Importe de sencillo PEN");
-        await amount.FillAsync("100.0001");
         var dispatch = Button(page, "Confirmar despacho de sencillo");
+        await amount.FillAsync("100.0001");
+        await Expect(dispatch).ToBeDisabledAsync();
+        await amount.FillAsync("100.01");
         var route = BranchApi(origin) + "/cash-transfers";
         var denied = await ResponseAsync(page, route, dispatch.ClickAsync);
         Assert.Equal(409, denied.Status);
         Assert.Equal("cash_transfer.insufficient_cash", (await denied.JsonAsync())!.Value.GetProperty("code").GetString());
         await Expect(page.GetByText("El efectivo disponible en la caja no alcanza para este envío.", new() { Exact = false })).ToBeVisibleAsync();
         await Expect(amount).ToBeEditableAsync();
-        await Expect(amount).ToHaveValueAsync("100.0001");
+        await Expect(amount).ToHaveValueAsync("100.01");
         await using (var none = database.CreateContext(origin.TenantId))
         {
             Assert.Empty(await none.CashTransfers.ToListAsync(Token));
@@ -252,7 +266,7 @@ public sealed partial class CashPilotTests(ITestOutputHelper output)
             catch (Exception failure) { firstPost.TrySetException(failure); }
             finally { await intercepted.AbortAsync(); }
         });
-        await amount.FillAsync("1.0001");
+        await amount.FillAsync("1.01");
         await dispatch.ClickAsync();
         var intention = await firstPost.Task.WaitAsync(TimeSpan.FromSeconds(20), Token);
         var recover = Button(page, "Consultar constancia de la solicitud");
@@ -267,7 +281,7 @@ public sealed partial class CashPilotTests(ITestOutputHelper output)
         Assert.Equal("cash-transfer-dispatch", receiptBody.GetProperty("kind").GetString());
         using var original = JsonDocument.Parse(receiptBody.GetProperty("resultJson").GetString()!);
         var transfer = original.RootElement.GetProperty("id").GetGuid();
-        Assert.Equal(1.0001m, original.RootElement.GetProperty("amount").GetDecimal());
+        Assert.Equal(1.01m, original.RootElement.GetProperty("amount").GetDecimal());
         await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Sencillo: EN TRÁNSITO" })).ToBeVisibleAsync();
         Assert.Equal(1, dispatches);
 
@@ -292,18 +306,18 @@ public sealed partial class CashPilotTests(ITestOutputHelper output)
 
         await using var verify = database.CreateContext(origin.TenantId);
         var row = await verify.CashTransfers.SingleAsync(Token);
-        Assert.Equal((transfer, cash, receivingCash, 1.0001m, CashTransferStatus.Received),
+        Assert.Equal((transfer, cash, receivingCash, 1.01m, CashTransferStatus.Received),
             (row.Id, row.SourceCashSessionId, row.DestinationCashSessionId!.Value, row.Amount, row.Status));
         var audits = await verify.AuditLogs.Where(log => log.EntityId == transfer).ToListAsync(Token);
         Assert.Equal(2, audits.Count);
         Assert.Equal(origin.UserId, Assert.Single(audits, log => log.Action == AuditAction.CashTransferDispatched).ActorId);
         Assert.Equal(destination.UserId, Assert.Single(audits, log => log.Action == AuditAction.CashTransferReceived).ActorId);
-        var sourceLedger = await CloseViaApiAsync(host, browser, origin, cash, 98.9999m);
-        var destinationLedger = await CloseViaApiAsync(host, receiver, destination, receivingCash, 21.0001m);
-        Assert.Equal(98.9999m, sourceLedger.GetProperty("expectedCashAmount").GetDecimal());
-        Assert.Equal(21.0001m, destinationLedger.GetProperty("expectedCashAmount").GetDecimal());
-        Assert.Equal(1.0001m, sourceLedger.GetProperty("cashTransfers").GetProperty("outgoing").GetDecimal());
-        Assert.Equal(1.0001m, destinationLedger.GetProperty("cashTransfers").GetProperty("incoming").GetDecimal());
+        var sourceLedger = await CloseViaApiAsync(host, browser, origin, cash, 98.99m);
+        var destinationLedger = await CloseViaApiAsync(host, receiver, destination, receivingCash, 21.01m);
+        Assert.Equal(98.99m, sourceLedger.GetProperty("expectedCashAmount").GetDecimal());
+        Assert.Equal(21.01m, destinationLedger.GetProperty("expectedCashAmount").GetDecimal());
+        Assert.Equal(1.01m, sourceLedger.GetProperty("cashTransfers").GetProperty("outgoing").GetDecimal());
+        Assert.Equal(1.01m, destinationLedger.GetProperty("cashTransfers").GetProperty("incoming").GetDecimal());
     }
 
     private static async Task P3Async(BrowserHost host, IBrowserContext browser, IPage page, PostgreSqlFixture database,

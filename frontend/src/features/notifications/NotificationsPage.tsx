@@ -82,7 +82,7 @@ function NotificationsWorkspace() {
             <Badge tone={notificationPriority(row).tone}>{notificationPriority(row).label}</Badge></div>
         </div>
         <div className="operation-actions"><Button variant="quiet" disabled={busy} onClick={() => setSelected(row.notificationId)}>Ver alerta</Button>
-          <Button variant="secondary" disabled={busy || Boolean(pending) || denied || row.isRead} onClick={() => void read(row.notificationId)}>Marcar como leída</Button></div>
+          {!row.isRead && !denied && <Button variant="secondary" disabled={busy || Boolean(pending)} onClick={() => void read(row.notificationId)}>Marcar como leída</Button>}</div>
       </article>)}</div> : <EmptyState title={isFiltered ? 'No hay avisos con estos filtros' : offset > 0 ? 'No hay avisos en esta página' : 'Estás al día'}
         description={isFiltered ? canChooseBranch ? 'Cambia la vista o elige otra sucursal autorizada.' : 'Consulta la pestaña Todas para ver los avisos de tu sede.' : 'Los avisos de vencimiento y stock aparecerán aquí.'} />)}
     </DataSection><NotificationOperations /><Drawer open={selectedId !== null} title={selected?.title ?? 'Detalle de alerta'} onClose={() => setSelected(null)}>

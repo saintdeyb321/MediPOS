@@ -37,7 +37,7 @@ public sealed partial class CashPilotTests
         var category = await services.GetRequiredService<CreateCategoryHandler>().HandleAsync(new(categoryName), Token);
         var product = await services.GetRequiredService<CreateLocalBusinessProductHandler>().HandleAsync(
             new(owner.TenantId, "POS-B02", ProductType.Retail, PosProduct, category.Id, "Marca B02", null,
-                null, 2.125m, null, owner.ActorId), Token);
+                null, 2.12m, null, owner.ActorId), Token);
         var units = await services.GetRequiredService<VersionedProductUnitsFixture>().HandleAsync(
             new(owner.TenantId, product.Id, [new("Unidad", 1m, true), new("Caja de 10", 10m, false)], owner.ActorId), Token);
         var lot = Assert.Single(await SaleCheckoutTestData.ReceiveAsync(services, owner, product.Id,
@@ -86,13 +86,13 @@ public sealed partial class CashPilotTests
         Assert.Equal(actor.MembershipId, draft.GetProperty("sellerMembershipId").GetGuid());
         Assert.Equal(cash, draft.GetProperty("cashSessionId").GetGuid());
         Assert.Equal(10m, Assert.Single(draft.GetProperty("lines").EnumerateArray()).GetProperty("baseQuantity").GetDecimal());
-        Assert.Equal(21.25m, draft.GetProperty("totalAmount").GetDecimal());
+        Assert.Equal(21.20m, draft.GetProperty("totalAmount").GetDecimal());
         await VerifyStaleDraftAsync(host, browser, saleApi, openedDraft.GetProperty("version").GetUInt32());
         await GetAsync(host, outsideTenant, saleApi, 403);
         await GoToAsync(page, url);
         await Button(page, "Cobrar").ClickAsync();
-        await page.GetByLabel("Efectivo (S/)").FillAsync("5.0001");
-        await page.GetByLabel("Yape (S/)").FillAsync("16.2499");
+        await page.GetByLabel("Efectivo (S/)").FillAsync("5.00");
+        await page.GetByLabel("Yape (S/)").FillAsync("16.20");
         var confirmWrites = await LosePostAfterCommitAsync(page, host.Origin + saleApi + "/confirm",
             Button(page, "Confirmar venta y registrar pagos"), result => Assert.Equal(sale, result.GetProperty("saleId").GetGuid()));
         var ticket = page.GetByRole(AriaRole.Article, new() { Name = "Ticket interno" });
@@ -118,8 +118,8 @@ public sealed partial class CashPilotTests
         {
             Assert.Equal(15m, (await posted.InventoryLots.SingleAsync(row => row.Id == lot, Token)).QuantityAvailableBase);
             var payments = await posted.SalePayments.Where(row => row.SaleId == sale).ToListAsync(Token);
-            Assert.Equal(5.0001m, Assert.Single(payments, payment => payment.Method == PaymentMethod.Cash).Amount);
-            Assert.Equal(16.2499m, Assert.Single(payments, payment => payment.Method == PaymentMethod.Yape).Amount);
+            Assert.Equal(5.00m, Assert.Single(payments, payment => payment.Method == PaymentMethod.Cash).Amount);
+            Assert.Equal(16.20m, Assert.Single(payments, payment => payment.Method == PaymentMethod.Yape).Amount);
         }
         var returned = await CloseViaApiAsyncAfterVoid(host, browser, page, actor, cash, saleApi);
         Assert.Equal(10.0001m, returned.GetProperty("expectedCashAmount").GetDecimal());

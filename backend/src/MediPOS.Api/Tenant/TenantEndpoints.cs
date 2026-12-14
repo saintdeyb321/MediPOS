@@ -2,6 +2,9 @@ using System.Text.Json.Serialization;
 using MediPOS.Application.Modules.Branches;
 using MediPOS.Application.Modules.Branches.CreateBranch;
 using MediPOS.Application.Modules.Branches.CreateLegalEntity;
+using MediPOS.Application.Modules.Branches.SetMainHubBranch;
+using MediPOS.Application.Errors;
+using MediPOS.Domain.Modules.Branches;
 using MediPOS.Application.Modules.IdentityAccess.Directory;
 using MediPOS.Application.Modules.IdentityAccess.OperationalAccess;
 using Microsoft.AspNetCore.Mvc;
@@ -31,13 +34,24 @@ public static partial class TenantEndpoints
         tenants.MapPost("/legal-entities", async (HttpContext c, CreateLegalEntityHandler handler) =>
         {
             var input = await TenantHttp.Read<LegalEntityRequest>(c);
+            if (!LegalEntity.IsValidRuc(input.Ruc))
+                throw new ApplicationErrorException(new("legal_entity.invalid_ruc", ErrorCategory.Validation, "The RUC check digit is invalid."));
             return TenantHttp.Response(await handler.HandleAsync(new(TenantHttp.Tenant(c), input.LegalName, input.Ruc, TenantHttp.Actor(c)), c.RequestAborted), 201);
         }).Accepts<LegalEntityRequest>("application/json").Produces<LegalEntityDetails>(201).WithName("tenant.legal_entities.create");
+        tenants.MapPut("/legal-entities/{entityId}", async (HttpContext c, CorrectLegalEntity handler) =>
+        {
+            var input = await TenantHttp.Read<LegalCorrectionRequest>(c);
+            return TenantHttp.Response(await handler.HandleAsync(TenantHttp.Tenant(c), TenantHttp.Id(c, "entityId"), input.LegalName,
+                input.ExpectedName, input.ExpectedRuc, TenantHttp.Actor(c), c.RequestAborted));
+        }).Accepts<LegalCorrectionRequest>("application/json").Produces<LegalEntityDetails>().WithName("tenant.legal_entities.correct");
         tenants.MapPost("/branches", async (HttpContext c, CreateBranchHandler handler) =>
         {
             var input = await TenantHttp.Read<BranchRequest>(c);
             return TenantHttp.Response(await handler.HandleAsync(new(TenantHttp.Tenant(c), input.LegalEntityId, input.Name, TenantHttp.Actor(c)), c.RequestAborted), 201);
         }).Accepts<BranchRequest>("application/json").Produces<BranchDetails>(201).WithName("tenant.branches.create");
+        tenants.MapPost("/branches/{branchId}/main-hub", async (HttpContext c, SetMainHubBranchHandler handler) =>
+            TenantHttp.Response(await handler.HandleAsync(new(TenantHttp.Tenant(c), TenantHttp.Branch(c), TenantHttp.Actor(c)), c.RequestAborted)))
+            .Produces<BranchDetails>().WithName("tenant.branches.main_hub");
         tenants.MapGet("/branches/{branchId}/operations/{requestId}", async (HttpContext c, IRecoverableOperations operations) =>
             TenantHttp.Response(await operations.ReadAsync(TenantHttp.Tenant(c), TenantHttp.Branch(c), TenantHttp.Id(c, "requestId"), c.RequestAborted)))
             .Produces<OperationReceipt>().WithName("tenant.operations.read");
@@ -65,5 +79,6 @@ public static partial class TenantEndpoints
     }
 
     public sealed record LegalEntityRequest([property: JsonRequired] string LegalName, [property: JsonRequired] string Ruc);
+    public sealed record LegalCorrectionRequest([property: JsonRequired] string LegalName, [property: JsonRequired] string ExpectedName, [property: JsonRequired] string ExpectedRuc);
     public sealed record BranchRequest([property: JsonRequired] Guid LegalEntityId, [property: JsonRequired] string Name);
 }

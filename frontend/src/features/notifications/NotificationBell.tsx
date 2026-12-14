@@ -9,13 +9,16 @@ import '../../shared/styles/operations.css'
 
 export function NotificationBell() {
   const w = useWorkspace()
-  const { pathname } = useLocation()
-  return <NotificationTray key={[w.session.userId, w.session.expiresAtUtc, w.access.membershipId, w.access.role, w.base, pathname].join('/')} />
+  return <NotificationTray key={[w.session.userId, w.session.expiresAtUtc, w.access.membershipId, w.access.role, w.base].join('/')} />
 }
 
 function NotificationTray() {
   const w = useWorkspace()
-  const [open, setOpen] = useState(false)
+  const { pathname } = useLocation()
+  const [openedAt, setOpenedAt] = useState<string | null>(null)
+  const open = openedAt === pathname
+  const setOpen = (value: boolean) => setOpenedAt(value ? pathname : null)
+  if (openedAt !== null && !open) setOpenedAt(null)
   const toggle = useRef<HTMLButtonElement>(null)
   const entry = useRef<HTMLAnchorElement>(null)
   const tray = useId()
@@ -29,7 +32,7 @@ function NotificationTray() {
     toggle.current?.focus()
   }}>
     <button className="button quiet button-md" type="button" ref={toggle} aria-expanded={open} aria-controls={tray}
-      onClick={() => setOpen(value => !value)}>
+      onClick={() => setOpen(!open)}>
       <Bell size={18} aria-hidden="true" /><span className="notification-bell-label">Notificaciones recientes</span><NotificationCounter />
     </button>
     <section id={tray} className="notification-tray" aria-label="Avisos de esta sucursal" hidden={!open}>

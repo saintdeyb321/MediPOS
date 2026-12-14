@@ -17,7 +17,7 @@ const otherBranchId = '019a0162-0000-7000-8000-000000000006'
 const product: ProductMatch = {
   businessProductId: '019a0162-0000-7000-8000-000000000011', name: 'Producto de contrato', productType: 'retail',
   brandOrLaboratory: 'Laboratorio de contrato', internalCode: 'TEST', barcode: 'TEST-BARCODE',
-  retailPrice: new JsonNumber('99999999999999.9999'), wholesalePrice: null, quantityAvailableBase: new JsonNumber('5.0000'),
+  retailPrice: new JsonNumber('99999999999999.99'), wholesalePrice: null, quantityAvailableBase: new JsonNumber('5.0000'),
   units: [
     { id: '019a0162-0000-7000-8000-000000000012', name: 'Unidad', conversionToBase: new JsonNumber('1'), isBaseUnit: true, isActive: true },
     { id: '019a0162-0000-7000-8000-000000000013', name: 'Caja', conversionToBase: new JsonNumber('10'), isBaseUnit: false, isActive: true },
@@ -105,7 +105,7 @@ describe('real-client POS search component', () => {
     const view = mount(fetcher); search('TEST')
     const choice = await presentation()
     const select = choice.getByRole('button', { name: `Agregar al ticket: ${product.name}` })
-    expect(choice.getAllByText('S/ 99999999999999.9999')).toHaveLength(3)
+    expect(choice.getAllByText('S/ 99999999999999.99')).toHaveLength(3)
     expect(choice.getByText('Stock vendible: 5 base')).toBeInTheDocument()
     expect(choice.queryByText('5.0000')).not.toBeInTheDocument()
     const units = choice.getByRole('combobox', { name: /Presentación de/ })
@@ -144,6 +144,17 @@ describe('real-client POS search component', () => {
     expect(choice.getByText('Disponible')).toBeVisible()
     expect(choice.getByText('S/ 1.00')).toBeVisible()
     expect(add).toBeEnabled()
+  })
+  it('preselects an available presentation with an explicit cent price when the base price is historical', async () => {
+    const fetcher = vi.fn<typeof fetch>().mockImplementation(async () => json(result([product])))
+    const pack = { ...product.units[1]!, presentationPrice: { version: 2, retail: new JsonNumber('12'), wholesaleMode: 'legacy' as const, wholesale: null } }
+    const priced = { ...product, quantityAvailableBase: new JsonNumber('10'), retailPrice: new JsonNumber('1.2345'), units: [product.units[0]!, pack] }
+    const view = mount(fetcher, () => json([priced]))
+    search('TEST')
+    const choice = await presentation()
+    expect(choice.getByRole('combobox', { name: /Presentación de/ })).toHaveValue(pack.id)
+    expect(choice.getByRole('button', { name: 'Agregar al ticket: ' + product.name })).toBeEnabled()
+    expect(view.selected).not.toHaveBeenCalled()
   })
   it('browses once and checks availability on selection without searching by SKU', async () => {
     const fetcher = vi.fn<typeof fetch>()
@@ -202,8 +213,8 @@ describe('real-client POS search component', () => {
     await waitFor(() => expect(fetcher).toHaveBeenCalledOnce())
     search('nueva')
     await waitFor(() => expect(firstSignal?.aborted).toBe(true))
-    expect(await screen.findByRole('heading', { name: 'Resultado nuevo' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Agregar Resultado nuevo' })).toBeInTheDocument()
     await act(async () => finish(json(result([product]))))
-    expect(screen.queryByRole('heading', { name: product.name })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Agregar ' + product.name })).not.toBeInTheDocument()
   })
 })

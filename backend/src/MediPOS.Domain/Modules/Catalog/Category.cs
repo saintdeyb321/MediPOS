@@ -4,6 +4,7 @@ public sealed class Category
 {
     private Category() { }
     public Guid Id { get; private set; }
+    public Guid? TenantId { get; private set; }
     public string Name { get; private set; } = string.Empty;
     public bool IsActive { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
@@ -15,4 +16,19 @@ public sealed class Category
         IsActive = isActive,
         CreatedAt = createdAt.ToUniversalTime(),
     };
+
+    public static Category CreateForTenant(Guid tenantId, string name, DateTimeOffset at)
+    {
+        if (tenantId == Guid.Empty) throw new ArgumentException("A tenant identifier is required.", nameof(tenantId));
+        var category = Create(name, at);
+        category.TenantId = tenantId;
+        return category;
+    }
+
+    public void Maintain(Guid tenantId, string name, bool active)
+    {
+        if (TenantId != tenantId || tenantId == Guid.Empty) throw new InvalidOperationException("Only the category owner can maintain it.");
+        Name = CatalogFields.Required(name, 128, nameof(name));
+        IsActive = active;
+    }
 }

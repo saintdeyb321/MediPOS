@@ -22,6 +22,15 @@ public static partial class TenantEndpoints
             return TenantHttp.Response(await handler.IssueAsync(TenantHttp.Tenant(c), TenantHttp.Actor(c),
                 new(input.IntentionId, input.Email, input.Role, input.Branches, input.Windows, input.GivenNames, input.FamilyNames), c.RequestAborted));
         }).Accepts<CreateGmailDesignationRequest>("application/json").Produces<GmailDesignationDetails>().WithName("tenant.gmail_designations.issue");
+        tenants.MapPut(path + "/{designationId}", async (HttpContext c, GmailDesignation handler) =>
+        {
+            var input = await TenantHttp.Read<CreateGmailDesignationRequest>(c);
+            if (string.IsNullOrWhiteSpace(input.GivenNames) || string.IsNullOrWhiteSpace(input.FamilyNames))
+                throw new MediPOS.Application.Errors.ApplicationErrorException(MediPOS.Application.Errors.ApplicationErrors.InvalidRequest);
+            return TenantHttp.Response(await handler.IssueAsync(TenantHttp.Tenant(c), TenantHttp.Actor(c),
+                new(input.IntentionId, input.Email, input.Role, input.Branches, input.Windows, input.GivenNames, input.FamilyNames),
+                c.RequestAborted, TenantHttp.Id(c, "designationId")));
+        }).Accepts<CreateGmailDesignationRequest>("application/json").Produces<GmailDesignationDetails>().WithName("tenant.gmail_designations.replace");
         tenants.MapPost(path + "/{designationId}/revoke", async (HttpContext c, GmailDesignation handler) =>
             TenantHttp.Response(await handler.RevokeAsync(TenantHttp.Tenant(c), TenantHttp.Actor(c), TenantHttp.Id(c, "designationId"), c.RequestAborted)))
             .Produces<GmailDesignationDetails>().WithName("tenant.gmail_designations.revoke");

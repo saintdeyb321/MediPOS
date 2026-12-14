@@ -11,6 +11,7 @@ public sealed class Membership
     public bool IsActive { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
     public DateTimeOffset? DeactivatedAt { get; private set; }
+    public DateTimeOffset? ArchivedAt { get; private set; }
     public string? GivenNames { get; private set; }
     public string? FamilyNames { get; private set; }
 
@@ -67,7 +68,7 @@ public sealed class Membership
 
     public void UpdateWorkerProfile(string givenNames, string familyNames, TenantRole role)
     {
-        if (Role == TenantRole.Owner || role is not (TenantRole.Cashier or TenantRole.Pharmacist))
+        if (ArchivedAt.HasValue || Role == TenantRole.Owner || role is not (TenantRole.Cashier or TenantRole.Pharmacist))
             throw new InvalidOperationException("Only worker roles can be edited here.");
         var given = NormalizeWorkerName(givenNames);
         var family = NormalizeWorkerName(familyNames);
@@ -78,9 +79,19 @@ public sealed class Membership
 
     public void ReactivateWorker()
     {
-        if (Role == TenantRole.Owner) throw new InvalidOperationException("Owner reactivation is not a worker operation.");
+        if (Role == TenantRole.Owner || ArchivedAt.HasValue) throw new InvalidOperationException("This membership cannot be reactivated.");
         IsActive = true;
         DeactivatedAt = null;
+    }
+
+    public void ArchiveWorker(DateTimeOffset at)
+    {
+        if (Role == TenantRole.Owner) throw new InvalidOperationException("Owner retirement is not a worker operation.");
+        if (ArchivedAt.HasValue) return;
+        var utc = at.ToUniversalTime();
+        if (utc < CreatedAt || utc < DeactivatedAt) throw new ArgumentOutOfRangeException(nameof(at));
+        Deactivate(utc);
+        ArchivedAt = utc;
     }
 
     // The caller must read the count while holding the tenant provisioning lock.

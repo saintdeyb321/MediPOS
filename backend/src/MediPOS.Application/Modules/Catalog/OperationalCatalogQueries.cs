@@ -37,7 +37,7 @@ public sealed class OperationalCatalogQueries(IOperationalCatalogReader reader, 
     {
         if (offset is < 0 or > 10000 || limit is < 1 or > 100) throw new ApplicationErrorException(ApplicationErrors.InvalidRequest);
         await authorization.RequireAsync(tenantId, branchId, null, TenantOperation.ProductSearch, token);
-        var rows = await directory.CategoriesAsync(offset, limit, token);
+        var rows = await directory.CommercialCategoriesAsync(tenantId, offset, limit, token);
         await authorization.RequireAsync(tenantId, branchId, null, TenantOperation.ProductSearch, token);
         return rows;
     }

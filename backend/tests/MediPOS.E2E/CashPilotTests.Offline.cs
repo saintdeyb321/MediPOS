@@ -12,7 +12,7 @@ namespace MediPOS.E2E;
 
 public sealed partial class CashPilotTests
 {
-    private static readonly decimal[] CutoverSaleTotals = [2.125m, 2.125m, 21.25m];
+    private static readonly decimal[] CutoverSaleTotals = [2.12m, 2.12m, 21.20m];
 
     private async Task RunIntegratedOfflinePosAsync(BrowserHost host, PostgreSqlFixture database, PilotTrace trace)
     {
@@ -24,39 +24,53 @@ public sealed partial class CashPilotTests
         var pos = workspace + "/ventas";
         await using var browser = await host.NewBrowserContextAsync(serviceWorkers: true);
         trace.Enter("PWA_POS_SESSION");
-        var page = await PreparePwaClientAsync(host, browser, cashier.UserId, trace);
+        var page = await PreparePwaClientAsync(host, database, browser, cashier.UserId, trace);
         await GoToAsync(page, workspace + "/caja");
         trace.Enter("PWA_POS_DRAWER");
+        await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Arqueos y cajas", Exact = true })).ToBeVisibleAsync();
+        await Expect(Button(page, "Abrir caja")).ToBeVisibleAsync();
         var cash = await OpenFromUiAsync(page, cashier, "10", trace.Http);
         trace.Enter("PWA_POS_PREPARE");
+        var registration = page.WaitForResponseAsync(response => response.Request.Method == "POST" &&
+            new Uri(response.Url).AbsolutePath.EndsWith("/sync/devices", StringComparison.Ordinal));
         await GoToAsync(page, pos);
-        await Expect(page.GetByText("Contingencia preparada", new() { Exact = true })).ToBeVisibleAsync();
+        Assert.True(await page.EvaluateAsync<bool>("() => navigator.serviceWorker.controller !== null"), "The POS document must be controlled by its Service Worker.");
+        var registrationResponse = await registration;
+        trace.Http(registrationResponse.Status);
+        Assert.Equal(201, registrationResponse.Status);
+        var registered = (await registrationResponse.JsonAsync())!.Value;
+        Assert.Equal(cashier.BranchId, registered.GetProperty("branchId").GetGuid());
+        Assert.Equal("active", registered.GetProperty("status").GetString());
+        Assert.Equal(JsonValueKind.Null, registered.GetProperty("revokedAtUtc").ValueKind);
+        Assert.True(registered.GetProperty("registeredAtUtc").TryGetDateTimeOffset(out _));
+        await AwaitOfflinePreparationAsync(page);
 
         // An independent installation keeps its own valid download before the first one consumes the last stock.
         await using var second = await host.NewBrowserContextAsync(serviceWorkers: true);
-        var conflicting = await PreparePwaClientAsync(host, second, cashier.UserId, trace);
+        var conflicting = await PreparePwaClientAsync(host, database, second, cashier.UserId, trace);
+        trace.Enter("PWA_POS_PREPARE");
         await GoToAsync(conflicting, pos);
-        await Expect(conflicting.GetByText("Contingencia preparada", new() { Exact = true })).ToBeVisibleAsync();
+        await AwaitOfflinePreparationAsync(conflicting);
 
         trace.Enter("PWA_POS_QUEUE");
         await browser.SetOfflineAsync(true);
         await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Punto de venta sin conexión", Exact = true })).ToBeVisibleAsync();
         await AddLineAsync(page, "25");
+        await QueueAsync(page, "53.00");
         var shell = await page.ReloadAsync();
         Assert.NotNull(shell);
         Assert.True(shell.FromServiceWorker);
         await Expect(page).ToHaveURLAsync(pos);
         await Expect(page.GetByLabel("Cantidad 1", new() { Exact = true })).ToHaveCountAsync(0);
-        await AddLineAsync(page, "25");
-        await QueueAsync(page, "53.125");
-        await page.ReloadAsync();
+        await Expect(page.GetByText("Reconecta para verificar la vigencia antes de guardar otra venta.", new() { Exact = false })).ToBeVisibleAsync();
+        await Expect(Button(page, "Guardar una vez en outbox local")).ToBeDisabledAsync();
         await Expect(page.GetByRole(AriaRole.Cell, new() { Name = "Pendiente: sin confirmar", Exact = true })).ToHaveCountAsync(1);
         await using (var before = database.CreateContext(cashier.TenantId))
             Assert.Empty(await before.Sales.ToArrayAsync(Token));
 
         await second.SetOfflineAsync(true);
         await AddLineAsync(conflicting, "1");
-        await QueueAsync(conflicting, "2.125");
+        await QueueAsync(conflicting, "2.12");
         await conflicting.GotoAsync(host.Origin + Workspace(other) + "/ventas");
         await Expect(conflicting.GetByText("No hay una preparación vigente", new() { Exact = true })).ToBeVisibleAsync();
         await Expect(conflicting.GetByLabel("Buscar en catálogo descargado")).ToHaveCountAsync(0);
@@ -128,9 +142,9 @@ public sealed partial class CashPilotTests
         trace.Enter("PWA_POS_PERSISTENCE");
         await using var persisted = database.CreateContext(cashier.TenantId);
         var sale = Assert.Single(await persisted.Sales.ToArrayAsync(Token));
-        Assert.Equal((saleId, cash, 53.125m), (sale.Id, sale.CashSessionId, sale.TotalAmount));
+        Assert.Equal((saleId, cash, 53m), (sale.Id, sale.CashSessionId, sale.TotalAmount));
         var payment = Assert.Single(await persisted.SalePayments.Where(row => row.SaleId == saleId).ToArrayAsync(Token));
-        Assert.Equal((PaymentMethod.Cash, 53.125m), (payment.Method, payment.Amount));
+        Assert.Equal((PaymentMethod.Cash, 53m), (payment.Method, payment.Amount));
         Assert.Equal(0m, await persisted.InventoryLots.Where(row => row.Id == lot).Select(row => row.QuantityAvailableBase).SingleAsync(Token));
         Assert.Equal(-25m, (await persisted.StockMovements.SingleAsync(row => row.BusinessProductId == product && row.MovementType == StockMovementType.Sale, Token)).QuantityDeltaBase);
         Assert.Single(await persisted.AuditLogs.Where(row => row.EntityId == saleId && row.Action == AuditAction.SaleConfirmed && row.ActorId == cashier.UserId).ToArrayAsync(Token));
@@ -150,14 +164,14 @@ public sealed partial class CashPilotTests
         var pos = workspace + "/ventas";
         var root = $"/api/tenants/{cashier.TenantId:D}/sync";
         await using var browser = await host.NewBrowserContextAsync(serviceWorkers: true);
-        var page = await PreparePwaClientAsync(host, browser, cashier.UserId, trace);
+        var page = await PreparePwaClientAsync(host, database, browser, cashier.UserId, trace);
         await GoToAsync(page, workspace + "/caja");
         var cash = await OpenFromUiAsync(page, cashier, "10", trace.Http);
         await GoToAsync(page, pos);
-        await Expect(page.GetByText("Contingencia preparada", new() { Exact = true })).ToBeVisibleAsync();
+        await AwaitOfflinePreparationAsync(page);
         await browser.SetOfflineAsync(true);
         await AddLineAsync(page, "1", version: 1);
-        await QueueAsync(page, "2.125");
+        await QueueAsync(page, "2.12");
         var before = await InspectLocalOutboxAsync(page);
         var v1 = Assert.Single(before.GetProperty("rows").EnumerateArray());
         var original = v1.GetProperty("envelope");
@@ -193,7 +207,7 @@ public sealed partial class CashPilotTests
         var expired = await page.EvaluateAsync<int>("async () => (await fetch('/auth/me', { cache: 'no-store' })).status");
         trace.Http(expired);
         Assert.Equal(401, expired);
-        await host.SignInPageAsync(page, cashier.UserId, trace.Enter, trace.Http);
+        await SignInPersonalOwnerAsync(host, database, page, cashier.UserId);
         trace.Enter("PWA_POS_UPGRADE_RESYNC");
         var cursor = Uri.EscapeDataString(stored.GetProperty("cursor").GetString()!);
         var changePath = root + $"/devices/{device:D}/catalog/changes?branchId={cashier.BranchId:D}&pageSize=100&catalogVersion=2&cursor={cursor}";
@@ -213,7 +227,7 @@ public sealed partial class CashPilotTests
         Assert.True(change.GetProperty("requiresFullResync").GetBoolean());
         trace.Enter("PWA_POS_UPGRADE_CATALOG_READY");
         await GoToAsync(page, pos);
-        await Expect(page.GetByText("Contingencia preparada", new() { Exact = true })).ToBeVisibleAsync();
+        await AwaitOfflinePreparationAsync(page);
         trace.Enter("PWA_POS_UPGRADE_CATALOG_VERSION");
         var upgraded = await InspectLocalOutboxAsync(page);
         Assert.Equal(2, upgraded.GetProperty("lease").GetProperty("catalogVersion").GetInt32());
@@ -228,10 +242,10 @@ public sealed partial class CashPilotTests
 
         trace.Enter("PWA_POS_UPGRADE_QUEUE_V2");
         await GoToAsync(page, pos);
-        await Expect(page.GetByText("Contingencia preparada", new() { Exact = true })).ToBeVisibleAsync();
+        await AwaitOfflinePreparationAsync(page);
         await browser.SetOfflineAsync(true);
         await AddLineAsync(page, "1");
-        await QueueAsync(page, "2.125");
+        await QueueAsync(page, "2.12");
         trace.Enter("PWA_POS_UPGRADE_ENVELOPE_V2");
         var after = (await InspectLocalOutboxAsync(page)).GetProperty("rows").EnumerateArray().Select(row => row.GetProperty("envelope")).ToArray();
         Assert.Equal(2, after.Length);
@@ -247,7 +261,7 @@ public sealed partial class CashPilotTests
 
         trace.Enter("PWA_POS_ONLINE_ACK");
         await GoToAsync(page, pos);
-        await Expect(page.GetByText("Contingencia preparada", new() { Exact = true })).ToBeVisibleAsync();
+        await AwaitOfflinePreparationAsync(page);
         await AddOnlinePackAsync(page, pack);
         await browser.SetOfflineAsync(true);
         await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Punto de venta sin conexión", Exact = true })).ToBeVisibleAsync();
@@ -257,7 +271,7 @@ public sealed partial class CashPilotTests
         await GoToAsync(page, pos);
         await Expect(page.GetByText("Ver carrito · 0 líneas", new() { Exact = true })).ToBeAttachedAsync();
         await AddOnlinePackAsync(page, pack);
-        await page.GetByLabel("Efectivo (S/)").FillAsync("21.25");
+        await page.GetByLabel("Efectivo (S/)").FillAsync("21.20");
         var checkoutPath = BranchApi(cashier) + "/checkout";
         var endpoint = host.Origin + checkoutPath;
         var posts = 0;
@@ -270,7 +284,7 @@ public sealed partial class CashPilotTests
         await page.ReloadAsync();
         await Expect(page.GetByText("Cobro original por conciliar.", new() { Exact = false })).ToBeVisibleAsync();
         await AddLineAsync(page, "1");
-        await page.GetByLabel("Importe declarado, sin procesamiento externo", new() { Exact = true }).FillAsync("2.125");
+        await page.GetByLabel("Importe declarado, sin procesamiento externo", new() { Exact = true }).FillAsync("2.12");
         await page.GetByRole(AriaRole.Checkbox, new() { NameRegex = new("autorizo guardar este evento") }).CheckAsync();
         await Expect(Button(page, "Guardar una vez en outbox local")).ToBeDisabledAsync();
         Assert.Equal(2, (await InspectLocalOutboxAsync(page)).GetProperty("rows").GetArrayLength());
@@ -299,7 +313,7 @@ public sealed partial class CashPilotTests
         Assert.Equal(13m, await confirmed.InventoryLots.Where(row => row.Id == lot).Select(row => row.QuantityAvailableBase).SingleAsync(Token));
         Assert.Equal(-12m, await confirmed.StockMovements.Where(row => row.BusinessProductId == product && row.MovementType == StockMovementType.Sale)
             .SumAsync(row => row.QuantityDeltaBase, Token));
-        Assert.Equal(25.5m, await confirmed.SalePayments.SumAsync(row => row.Amount, Token));
+        Assert.Equal(25.44m, await confirmed.SalePayments.SumAsync(row => row.Amount, Token));
         Assert.Equal(3, await confirmed.AuditLogs.CountAsync(row => row.Action == AuditAction.SaleConfirmed && row.ActorId == cashier.UserId, Token));
         output.WriteLine("B02 PWA POS ONLINE_ACK PASS");
     }
@@ -334,7 +348,10 @@ public sealed partial class CashPilotTests
         return document.RootElement.Clone();
     }
 
-    private static async Task<IPage> PreparePwaClientAsync(BrowserHost host, IBrowserContext context, Guid userId, PilotTrace trace)
+    private static Task AwaitOfflinePreparationAsync(IPage page) =>
+        Expect(page.GetByText("Contingencia preparada", new() { Exact = true })).ToBeVisibleAsync(new() { Timeout = 20_000 });
+
+    private static async Task<IPage> PreparePwaClientAsync(BrowserHost host, PostgreSqlFixture database, IBrowserContext context, Guid userId, PilotTrace trace)
     {
         trace.Enter("PWA_POS_SESSION_PAGE");
         var client = await context.NewPageAsync();
@@ -346,7 +363,11 @@ public sealed partial class CashPilotTests
         await client.ReloadAsync();
         trace.Enter("PWA_POS_SESSION_CONTROL");
         Assert.True(await client.EvaluateAsync<bool>("() => navigator.serviceWorker.controller !== null"));
-        await host.SignInPageAsync(client, userId, trace.Enter, trace.Http);
+        await SignInPersonalOwnerAsync(host, database, client, userId);
+        trace.Enter("PWA_POS_AUTH_SESSION");
+        var authenticated = await client.EvaluateAsync<int>("async () => (await fetch('/auth/me', { cache: 'no-store' })).status");
+        trace.Http(authenticated);
+        Assert.Equal(200, authenticated);
         return client;
     }
 

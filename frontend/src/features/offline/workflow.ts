@@ -1,13 +1,13 @@
 import { ApiError, HttpClient } from '../../shared/api/http'
 import { checkoutStorageKey, isTransportLoss, legacyConfirmationKey } from '../../shared/api/posOffline'
-import { add, compare, decimalInput, fits, maximumMoney, maximumQuantity, pricedLine, zero } from '../../shared/api/decimal'
+import { add, commercialLine, commercialMoneyInput, compare, decimalInput, isCommercialMoney, maximumQuantity, zero } from '../../shared/api/decimal'
 import type { MediPosService, Workspace } from '../access'
 import { cashApi } from '../cash'
 import { canonicalJson, payloadHash } from './canonical'
 import { offlineApi } from './api'
 import type { CatalogItem, EventEnvelope, SalePayloadLine } from './api'
 import { priceFor } from '../../shared/api/presentationPricing'
-import { leaseValid, offlineStorage, scopeKey } from './storage'
+import { authorizeOfflineWrites, leaseValid, offlineStorage, offlineWritesAllowed, scopeKey } from './storage'
 import type { OfflineLease, OfflineScope } from './storage'
 
 export function offlineLeaseExpiry(requestStarted: number, serverTime: number, sessionEnd: string, access: Workspace['access']): number {
@@ -25,7 +25,8 @@ export async function prepareOffline(w: Workspace, service: MediPosService, http
   const work = async () => {
     if (signal.aborted) throw signal.reason
     const generation = offlineStorage.generation()
-    const mayCommit = () => !signal.aborted && offlineStorage.generation() === generation
+    const licenseBlock = offlineStorage.licenseBlock(scope.tenantId)
+    const mayCommit = () => !signal.aborted && offlineStorage.generation() === generation && offlineStorage.licenseBlock(scope.tenantId) === licenseBlock
     try {
       if (await offlineStorage.revocation(scope)) throw new Error('Concilia primero la revocación original.')
       return await prepare(w, scope, service, http, signal, mayCommit, automaticCashId)
@@ -84,6 +85,7 @@ async function prepare(w: Workspace, scope: OfflineScope, service: MediPosServic
   }
   if (!complete || !cursor || signal.aborted) throw new Error('La descarga no terminó. No se sustituyó el catálogo anterior.')
   // Fresh session/access/cash after all pages; cached membership never authorizes a new lease.
+  const monotonicStart = performance.now()
   const requestStarted = Date.now()
   const { session, access, cash } = await verifyPreparation(w, service, http, signal, automaticCashId)
   const now = Date.now(); const server = Date.parse(session.serverTimeUtc)
@@ -99,6 +101,8 @@ async function prepare(w: Workspace, scope: OfflineScope, service: MediPosServic
     expiresAt, preparedAt: keep ? old.preparedAt : now, lastObservedAt: same ? Math.max(old.lastObservedAt, now) : now,
     nonce: keep && !reset && items.length === 0 ? old.nonce : crypto.randomUUID(), cursor, catalogVersion }
   await offlineStorage.prepare(lease, items, reset, mayCommit)
+  const verifiedFor = Math.min(expiresAt - requestStarted, deadline - requestStarted)
+  authorizeOfflineWrites(lease, monotonicStart + verifiedFor)
   return lease
 }
 
@@ -130,25 +134,27 @@ export function offlineAmounts(lines: OfflineCartLine[], catalogVersion: 1 | 2 =
     const price = priceFor(priceKind, catalogVersion === 2 ? unit.presentationPrice : undefined, unit.conversionToBase,
       priceKind === 'retail' ? product.retailPrice : product.wholesalePrice)
     if (!price) throw new Error('No hay precio para la presentación y modalidad elegidas.')
-    const amounts = pricedLine(quantity, unit.conversionToBase, price.amount, Boolean(price.review))
+    if (!isCommercialMoney(price.amount)) throw new Error('Pide al propietario que revise este precio con hasta dos decimales y actualiza el catálogo.')
+    const amounts = commercialLine(quantity, unit.conversionToBase, price.amount, Boolean(price.review))
     if (!amounts) throw new Error('La conversión de cantidad o importe excede la precisión admitida.')
     total = add(total, amounts.total)
     return { businessProductId: product.businessProductId, productUnitId: unit.productUnitId, quantity, conversionToBaseSnapshot: unit.conversionToBase, unitPriceSnapshot: price.amount, priceKind, ...(price.review ? { presentationPriceVersion: price.review.version } : {}) }
   })
-  if (!fits(total, maximumMoney, 4, true)) throw new Error('Total fuera del rango admitido.')
+  if (!isCommercialMoney(total)) throw new Error('Total fuera del rango admitido.')
   return { lines: payloadLines, total }
 }
 export async function queueOfflineSale(lease: OfflineLease, lines: OfflineCartLine[], method: string, payment: string, now = Date.now(), conservative = false): Promise<EventEnvelope> {
   if (!leaseValid(lease, now)) throw new Error('La contingencia venció. Reconecta antes de continuar.')
+  if (!offlineWritesAllowed(lease)) throw new Error('Reconecta para verificar la vigencia antes de guardar otra venta.')
   if (!['cash', 'yape', 'plin', 'card', 'transfer'].includes(method)) throw new Error('Medio de pago inválido.')
-  const amounts = offlineAmounts(lines, lease.catalogVersion ?? 1); const amount = decimalInput(payment, maximumMoney, 4)
+  const amounts = offlineAmounts(lines, lease.catalogVersion ?? 1); const amount = commercialMoneyInput(payment)
   if (!amount || compare(amount, amounts.total) !== 0) throw new Error('El pago debe ser positivo y coincidir exactamente con el total provisional. No se procesa un cobro externo.')
-  const payload = canonicalJson({ branchId: lease.branchId, cashSessionId: lease.cashSessionId, lines: amounts.lines, payments: [{ method, amount }], totalAmountSnapshot: amounts.total })
+  const payload = canonicalJson({ branchId: lease.branchId, cashSessionId: lease.cashSessionId, lines: amounts.lines, payments: [{ method, amount }], totalAmountSnapshot: amounts.total, monetaryPolicy: 'pen-cents' })
   const at = new Date(now); const lima = new Date(now - 5 * 60 * 60_000).toISOString().slice(0, 10)
   const envelope: EventEnvelope = { eventId: crypto.randomUUID(), deviceId: lease.device.deviceId,
     ...(lease.catalogVersion === 2 ? { eventType: 'offline_sale.v2', schemaVersion: 2 } as const : { eventType: 'offline_sale.v1', schemaVersion: 1 } as const),
     clientOccurredAtUtc: at.toISOString(), clientLocalDate: lima, clientTimeZoneId: 'America/Lima', payload, payloadHash: await payloadHash(payload) }
-  await offlineStorage.enqueue(lease, envelope, conservative ? Date.now() : now, conservative ? amounts.lines : undefined)
+  await offlineStorage.enqueue(lease, envelope, conservative ? Date.now() : now, conservative ? amounts.lines : undefined, () => offlineWritesAllowed(lease))
   return envelope
 }
 

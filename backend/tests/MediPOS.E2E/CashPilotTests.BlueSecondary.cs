@@ -25,6 +25,7 @@ public sealed partial class CashPilotTests
         const string noStockName = "Producto sin existencias Blue";
         const string noUnitName = "Producto sin presentación Blue";
         const string lowStockName = "Producto con stock fraccionario Blue";
+        const string legacyName = "Producto con precio histórico Blue";
         if (includeMaintenance)
         {
             await using var seed = IdentityAccessTestSetup.CreateServices(database, TimeProvider.System);
@@ -50,6 +51,12 @@ public sealed partial class CashPilotTests
                 category.Id, "Marca Blue", null, null, 1m, null, owner.ActorId), Token);
             var baseUnit = Assert.Single(await units.HandleAsync(new(owner.TenantId, lowStock.Id, [new("Unidad", 1m, true)], owner.ActorId), Token));
             await SaleCheckoutTestData.ReceiveAsync(services, owner, lowStock.Id, baseUnit.Id, [(0.5m, null)]);
+            await using var historic = database.CreateContext(owner.TenantId);
+            var legacy = BusinessProduct.CreateLocal(owner.TenantId, "BLUE-H", ProductType.Retail, legacyName, category.Id,
+                "Marca Blue", null, null, 1.2345m, null, DateTimeOffset.UtcNow, true);
+            historic.BusinessProducts.Add(legacy);
+            historic.ProductUnits.Add(ProductUnit.Create(owner.TenantId, legacy.Id, owner.TenantId, "Unidad", 1m, true));
+            await historic.SaveChangesAsync(Token);
         }
         var admin = User.Create("blue-secondary", "blue-secondary@example.test", "Administración de prueba", DateTimeOffset.UtcNow, true);
         string workerName;
@@ -121,6 +128,25 @@ public sealed partial class CashPilotTests
                 await Button(commercial, trigger).ClickAsync();
                 await DismissAsync(commercial, await VerifyAsync(commercial, title, action, capture));
             }
+
+            await GoToAsync(commercial, workspace + "/ventas");
+            await Button(commercial, "Agregar " + legacyName).PressAsync("Space");
+            var legacySelector = await VerifyAsync(commercial, "Agregar al ticket", "Agregar al ticket: " + legacyName);
+            await Expect(Button(commercial, "Agregar al ticket: " + legacyName)).ToBeDisabledAsync();
+            await legacySelector.GetByRole(AriaRole.Link, new() { Name = "Revisar el precio en Productos" }).ClickAsync();
+            await Button(commercial, "Ver " + legacyName).ClickAsync();
+            var legacyDetails = commercial.GetByRole(AriaRole.Dialog, new() { Name = "Detalle del producto" });
+            await legacyDetails.GetByRole(AriaRole.Button, new() { Name = "Precios", Exact = true }).ClickAsync();
+            await legacyDetails.GetByRole(AriaRole.Button, new() { Name = "Editar precios", Exact = true }).ClickAsync();
+            var priceEditor = await VerifyAsync(commercial, "Editar precios", "Guardar precios");
+            var legacyInput = priceEditor.GetByLabel("Precio minorista por unidad base (S/)", new() { Exact = true });
+            await Expect(legacyInput).ToHaveValueAsync("1.2345");
+            await Expect(Button(commercial, "Guardar precios")).ToBeDisabledAsync();
+            await legacyInput.FillAsync("1,23");
+            var transition = await commercial.RunAndWaitForResponseAsync(() => Button(commercial, "Guardar precios").ClickAsync(),
+                response => response.Request.Method == "PUT" && new Uri(response.Url).AbsolutePath.EndsWith("/prices", StringComparison.Ordinal));
+            Assert.Equal(200, transition.Status);
+            Assert.Equal(1.23m, (await transition.JsonAsync())!.Value.GetProperty("retailPrice").GetDecimal());
 
             await GoToAsync(commercial, workspace + "/productos");
             await Button(commercial, "Nuevo producto").ClickAsync();
@@ -216,7 +242,7 @@ public sealed partial class CashPilotTests
         if (includeMaintenance)
         {
             var cards = pointOfSale.Locator(".pos-product-card");
-            await Expect(cards).ToHaveCountAsync(5);
+            await Expect(cards).ToHaveCountAsync(6);
             var medicine = cards.Filter(new() { HasText = medicineName });
             await Expect(medicine).ToContainTextAsync("INGREDIENTE SINTETICO • 1 MG • Tableta");
             await Expect(medicine).ToContainTextAsync("Laboratorio Blue");
@@ -283,25 +309,66 @@ public sealed partial class CashPilotTests
         await Button(pointOfSale, "Agregar " + PosProduct).ClickAsync();
         var chooser = await VerifyAsync(pointOfSale, "Agregar al ticket", "Agregar al ticket: " + PosProduct, "blue-pos-presentacion-movil");
         await chooser.GetByRole(AriaRole.Combobox, new() { NameRegex = new("Presentación de") }).SelectOptionAsync(pack.ToString("D"));
+        await chooser.GetByRole(AriaRole.Textbox, new() { NameRegex = new("^Cantidad a agregar") }).FillAsync("0,0125");
+        await Expect(chooser.GetByText("S/ 0.26", new() { Exact = true })).ToBeVisibleAsync();
         await Button(pointOfSale, "Agregar al ticket: " + PosProduct).ClickAsync();
         await Button(pointOfSale, "Cobrar").ClickAsync();
         await VerifyAsync(pointOfSale, "Revisar y cobrar venta", "Confirmar venta y registrar pagos", "blue-pos-pagos-movil");
-        await pointOfSale.GetByLabel("Efectivo (S/)").FillAsync("21.25");
-        await Button(pointOfSale, "Confirmar venta y registrar pagos").ClickAsync();
+        var pay = Button(pointOfSale, "Confirmar venta y registrar pagos");
+        await pointOfSale.GetByLabel("Efectivo (S/)").FillAsync("0.1001");
+        await Expect(pay).ToBeDisabledAsync();
+        await pointOfSale.GetByLabel("Efectivo (S/)").FillAsync("0,10");
+        await pointOfSale.GetByLabel("Yape (S/)").FillAsync("0.16");
+        await pointOfSale.GetByLabel("Efectivo recibido (S/, opcional)").FillAsync("1");
+        await Expect(pointOfSale.GetByText("Vuelto: S/ 0.90", new() { Exact = true })).ToBeVisibleAsync();
+        var confirmed = await pointOfSale.RunAndWaitForResponseAsync(() => pay.ClickAsync(),
+            response => response.Request.Method == "POST" && new Uri(response.Url).AbsolutePath.EndsWith("/confirm", StringComparison.Ordinal));
+        Assert.Equal(200, confirmed.Status);
+        var receipt = (await confirmed.JsonAsync())!.Value;
+        Assert.Equal(0.26m, receipt.GetProperty("totalAmount").GetDecimal());
         var ticket = pointOfSale.GetByRole(AriaRole.Article, new() { Name = "Ticket interno" });
         await Expect(ticket).ToContainTextAsync("CONFIRMADA");
+        await Expect(ticket).ToContainTextAsync("Total registrado: S/ 0.26");
+        await Expect(ticket).ToContainTextAsync("Efectivo: S/ 0.10");
+        await Expect(ticket).ToContainTextAsync("Yape: S/ 0.16");
+        await using (var persisted = database.CreateContext(owner.TenantId))
+        {
+            var sale = receipt.GetProperty("saleId").GetGuid();
+            var line = await persisted.SaleLines.SingleAsync(value => value.SaleId == sale, Token);
+            Assert.Equal((0.125m, 0.26m), (line.BaseQuantity, line.LineTotal));
+            Assert.Equal(0.26m, await persisted.SalePayments.Where(value => value.SaleId == sale).SumAsync(value => value.Amount, Token));
+            Assert.Equal(-0.125m, await persisted.StockMovements.Where(value => value.SourceSaleLineId == line.Id).SumAsync(value => value.QuantityDeltaBase, Token));
+        }
         await Button(pointOfSale, "Anular esta venta").ClickAsync();
         await DismissAsync(pointOfSale, await VerifyAsync(pointOfSale, "Anular venta confirmada", "Confirmar anulación"));
         await GoToAsync(pointOfSale, workspace + "/caja");
         await Button(pointOfSale, "Preparar cierre de mi caja").ClickAsync();
         await VerifyAsync(pointOfSale, "Cerrar y cuadrar caja", "Confirmar cierre de caja");
-        await pointOfSale.GetByLabel("Efectivo físico contado (S/)").FillAsync("121.25");
+        await pointOfSale.GetByLabel("Efectivo físico contado (S/)").FillAsync("100.10");
         var closed = await ResponseAsync(pointOfSale, BranchApi(cashier) + $"/cash-sessions/{cash:D}/close",
             Button(pointOfSale, "Confirmar cierre de caja").ClickAsync);
         Assert.Equal(200, closed.Status);
+        var settlement = (await closed.JsonAsync())!.Value;
+        Assert.Equal(100.10m, settlement.GetProperty("expectedCashAmount").GetDecimal());
+        Assert.Equal(0m, settlement.GetProperty("cashDifference").GetDecimal());
         await VerifyAsync(pointOfSale, "Resultado del arqueo", "Cerrar");
         await Expect(pointOfSale.GetByRole(AriaRole.Region, new() { Name = "Arqueo registrado" })).ToBeVisibleAsync();
         await CaptureAsync(pointOfSale, "blue-arqueo-movil");
+
+        if (includeMaintenance)
+        {
+            await using var reporting = await host.NewBrowserContextAsync();
+            var reportPage = await reporting.NewPageAsync();
+            await GoToAsync(reportPage, host.Origin + "/");
+            await host.SignInPageAsync(reportPage, owner.UserId);
+            await GoToAsync(reportPage, workspace + "/reportes");
+            var salesReport = await reportPage.RunAndWaitForResponseAsync(async () =>
+                await reportPage.GetByLabel("Reporte", new() { Exact = true }).SelectOptionAsync("sales"),
+                response => response.Request.Method == "GET" && new Uri(response.Url).AbsolutePath.EndsWith("/reports/sales", StringComparison.Ordinal));
+            Assert.Equal(200, salesReport.Status);
+            Assert.Equal(0.26m, (await salesReport.JsonAsync())!.Value.GetProperty("totals").GetProperty("salesAmount").GetDecimal());
+            await Expect(reportPage.GetByRole(AriaRole.Table, new() { Name = "Ventas · filas del servidor" })).ToContainTextAsync("S/ 0.26");
+        }
 
         await using var platform = await host.NewBrowserContextAsync();
         var administration = await platform.NewPageAsync();

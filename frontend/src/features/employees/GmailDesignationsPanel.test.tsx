@@ -15,24 +15,24 @@ it('removes Gmail details from a cached directory when a new read is forbidden',
   let authorized = true
   fake.fetcher.mockImplementation(async (input, init) => {
     const url = new URL(String(input), 'https://unit.test')
-    if (!url.pathname.endsWith('/employee-gmail-designations')) return base(input, init)
+    if (!url.pathname.endsWith('/personnel')) return base(input, init)
     return authorized
-      ? json([{ id: id(30), tenantId: workspace.tenantId, intentionId: id(31), email: 'pendiente@gmail.com',
-        givenNames: 'Ana', familyNames: 'Simulada', role: 'cashier', status: 'pending', expiresAt: null, branches: [], windows: [] }])
+      ? json({ employees: [], hasMore: false, designations: [{ id: id(30), tenantId: workspace.tenantId, intentionId: id(31), email: 'pendiente@gmail.com',
+        givenNames: 'Ana', familyNames: 'Simulada', role: 'cashier', status: 'pending', expiresAt: null, branches: [], windows: [] }] })
       : json({ code: 'access.role_denied' }, 403)
   })
   function Directory() {
     const client = useQueryClient()
-    return <><button onClick={() => void client.invalidateQueries({ predicate: query => query.queryKey.includes('gmail-designations') })}>Reconsultar en prueba</button><EmployeesPage /></>
+    return <><button onClick={() => void client.invalidateQueries({ predicate: query => query.queryKey.includes('personnel') })}>Reconsultar en prueba</button><EmployeesPage /></>
   }
   const context = { ...workspace, session: { ...workspace.session, preauthorizedEmployeeInvitations: true } }
   mountEmployees(fake, <Directory />, '', context)
   await screen.findByText('Ana Simulada')
   authorized = false
   fireEvent.click(screen.getByRole('button', { name: 'Reconsultar en prueba' }))
-  await screen.findByText('No pudimos consultar designaciones')
+  await screen.findByText('No pudimos consultar personal')
   expect(screen.queryByText('Ana Simulada')).not.toBeInTheDocument()
-  expect(screen.queryByRole('button', { name: /Revocar designación/ })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /Cancelar invitación/ })).not.toBeInTheDocument()
 })
 
 it('recovers the original designation by GET after losing the POST response and remounting', async () => {
@@ -41,6 +41,7 @@ it('recovers the original designation by GET after losing the POST response and 
   let issued: Record<string, unknown> | undefined
   fake.fetcher.mockImplementation(async (input, init) => {
     const url = new URL(String(input), 'https://unit.test')
+    if (url.pathname.endsWith('/personnel')) return json({ employees: [], hasMore: false, designations: issued ? [issued] : [] })
     if (!url.pathname.endsWith('/employee-gmail-designations')) return base(input, init)
     if (init?.method === 'POST') {
       issued = { ...JSON.parse(String(init.body)), id: id(30), tenantId: workspace.tenantId, status: 'pending', expiresAt: null }
@@ -61,7 +62,7 @@ it('recovers the original designation by GET after losing the POST response and 
   fireEvent.click(open)
   const dialog = within(screen.getByRole('dialog', { name: 'Añadir empleado' }))
   expect(screen.getByLabelText('Gmail del integrante')).toHaveValue('empleado@gmail.com')
-  expect(dialog.getByRole('checkbox', { name: 'Sede unitaria' })).toBeChecked()
+  expect(dialog.getByText('Sede unitaria', { selector: 'summary span' })).toBeVisible()
   fireEvent.change(dialog.getByLabelText('Nombres'), { target: { value: 'Ana' } })
   fireEvent.change(dialog.getByLabelText('Apellidos'), { target: { value: 'Simulada' } })
   fireEvent.click(dialog.getByRole('checkbox', { name: 'Lunes' }))
@@ -91,7 +92,9 @@ it('explains incomplete fields and saves a same-day schedule in one submit from 
   const base = fake.fetcher.getMockImplementation()!
   let issued: Record<string, unknown> | undefined
   fake.fetcher.mockImplementation(async (input, init) => {
-    if (!new URL(String(input), 'https://unit.test').pathname.endsWith('/employee-gmail-designations')) return base(input, init)
+    const url = new URL(String(input), 'https://unit.test')
+    if (url.pathname.endsWith('/personnel')) return json({ employees: [], hasMore: false, designations: issued ? [issued] : [] })
+    if (!url.pathname.endsWith('/employee-gmail-designations')) return base(input, init)
     if (init?.method === 'POST') {
       issued = { ...JSON.parse(String(init.body)), id: id(32), tenantId: workspace.tenantId, status: 'pending', expiresAt: null }
       return json(issued, 201)

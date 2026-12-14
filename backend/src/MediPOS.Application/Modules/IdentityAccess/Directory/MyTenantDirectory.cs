@@ -1,12 +1,13 @@
 using MediPOS.Application.Errors;
 using MediPOS.Application.Modules.IdentityAccess.Authentication;
+using MediPOS.Application.Modules.IdentityAccess.OperationalAccess;
 using MediPOS.Domain.Modules.IdentityAccess;
 
 namespace MediPOS.Application.Modules.IdentityAccess.Directory;
 
 // Membership role is descriptive only. Each operational request must resolve current access again.
-public sealed record MyTenantSummary(Guid TenantId, string TradingName, TenantRole Role);
-public sealed record MyTenantPage(IReadOnlyList<MyTenantSummary> Items, Guid? NextAfterTenantId);
+public sealed record MyTenantSummary(Guid TenantId, string TradingName, TenantRole Role, LicenseAccessSummary License);
+public sealed record MyTenantPage(IReadOnlyList<MyTenantSummary> Items, Guid? NextAfterTenantId, DateTimeOffset? EvaluatedAtUtc = null);
 public interface IMyTenantDirectoryReader
 {
     Task<MyTenantPage> ReadAsync(Guid userId, Guid? afterTenantId, int limit, CancellationToken token);

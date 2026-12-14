@@ -28,9 +28,10 @@ public sealed class CashCloseUseCaseTests
         var result = await setup.Close.HandleAsync(setup.Command(), TestContext.Current.CancellationToken);
         Assert.True(setup.Scope.Committed);
         Assert.True(setup.Scope.Disposed);
-        Assert.Equal(101.1234m, result.ExpectedCashAmount);
+        Assert.Equal(101.12m, result.ExpectedCashAmount);
         Assert.Equal(100m, result.CountedCashAmount);
-        Assert.Equal(-1.1234m, result.CashDifference);
+        Assert.Equal(-1.12m, result.CashDifference);
+        Assert.Equal(-.0034m, result.CashRoundingAdjustment);
         Assert.Equal(16.6788m, result.NetSalesAmount);
         Assert.Equal(setup.Member.UserId, result.ClosedByActorId);
         Assert.Equal(originalMember, setup.Scope.Session.MembershipId);
@@ -43,7 +44,9 @@ public sealed class CashCloseUseCaseTests
         using var before = JsonDocument.Parse(setup.Scope.Audit.BeforeJson!);
         Assert.Equal("open", before.RootElement.GetProperty("status").GetString());
         using var after = JsonDocument.Parse(setup.Scope.Audit.AfterJson!);
-        Assert.Equal(8, after.RootElement.EnumerateObject().Count());
+        Assert.Equal(10, after.RootElement.EnumerateObject().Count());
+        Assert.Equal(101.1234m, after.RootElement.GetProperty("exactLedgerCash").GetDecimal());
+        Assert.Equal(-.0034m, after.RootElement.GetProperty("cashRoundingAdjustment").GetDecimal());
         Assert.Equal(5, after.RootElement.GetProperty("paymentTotals").EnumerateObject().Count());
         Assert.Equal(1.1234m, after.RootElement.GetProperty("paymentTotals").GetProperty("cash").GetDecimal());
     }
@@ -133,6 +136,7 @@ public sealed class CashCloseUseCaseTests
         setup.MakeClosed();
         var result = await setup.Get.HandleAsync(setup.Query(), TestContext.Current.CancellationToken);
         Assert.Equal(101.1234m, result.ExpectedCashAmount);
+        Assert.Equal(0m, result.CashRoundingAdjustment);
         Assert.Equal(16.6788m, result.NetSalesAmount);
         Assert.Equal(setup.Scope.Party, result.EmployeeBranch);
         Assert.Equal(1, setup.Reader.LedgerReads);

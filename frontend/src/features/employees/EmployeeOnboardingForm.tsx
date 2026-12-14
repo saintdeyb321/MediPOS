@@ -6,26 +6,28 @@ import { SelectField, TextField } from '../../shared/ui/TextField'
 import { EmailField } from '../../shared/ui/IdentityFields'
 import { FormSection } from '../../shared/ui/FormLayout'
 import { isGmail } from '../../shared/ui/identityInput'
-import { newShift, readSchedule } from './schedule'
+import { groupWindows, newShift, readSchedule } from './schedule'
+import { BranchMultiSelect } from './BranchMultiSelect'
 import { ScheduleEditor } from './ScheduleEditor'
-import type { DesignationInput } from './gmail.api'
+import type { Designation, DesignationInput } from './gmail.api'
 import './employee-onboarding.css'
 
 export type EmployeeOnboardingInput = Omit<DesignationInput, 'intentionId'>
 
-export function EmployeeOnboardingForm({ id, branches, branchId, disabled, onSubmit }: {
+export function EmployeeOnboardingForm({ id, branches, branchId, disabled, initial, onSubmit }: {
   id: string
   branches: readonly Branch[]
   branchId: string
   disabled: boolean
+  initial?: Designation
   onSubmit: (input: EmployeeOnboardingInput) => void
 }) {
-  const [name, setName] = useState('')
-  const [surname, setSurname] = useState('')
-  const [email, setEmail] = useState('')
-  const [role, setRole] = useState<EmployeeOnboardingInput['role']>('cashier')
-  const [selected, setSelected] = useState([branchId])
-  const [shifts, setShifts] = useState([newShift()])
+  const [name, setName] = useState(initial?.givenNames ?? '')
+  const [surname, setSurname] = useState(initial?.familyNames ?? '')
+  const [email, setEmail] = useState(initial?.email ?? '')
+  const [role, setRole] = useState<EmployeeOnboardingInput['role']>(initial?.role ?? 'cashier')
+  const [selected, setSelected] = useState(initial?.branches ?? [branchId])
+  const [shifts, setShifts] = useState(() => initial?.windows.length ? groupWindows(initial.windows) : [newShift()])
   const [attempt, setAttempt] = useState(0)
   const form = useRef<HTMLFormElement>(null)
   const schedule = readSchedule(shifts, 50)
@@ -64,20 +66,8 @@ export function EmployeeOnboardingForm({ id, branches, branchId, disabled, onSub
           <option value="cashier">{roleLabels.cashier}</option>
           <option value="pharmacist">{roleLabels.pharmacist}</option>
         </SelectField>
-        <div>
-        <h3 className="employee-shift-note">Sucursales autorizadas</h3>
-        <div className="employee-onboarding-branches">
-          {branches.map((branch, index) => <label key={branch.id} className="employee-branch-option">
-            <input type="checkbox" checked={selected.includes(branch.id)} aria-invalid={index === 0 && Boolean(errorText(branchError)) || undefined}
-              aria-describedby={errorText(branchError) ? `${id}-branches` : undefined} onChange={event => {
-                const checked = event.target.checked
-                setSelected(current => checked ? [...current, branch.id] : current.filter(value => value !== branch.id))
-              }} />
-            <span>{branch.name}{branch.id === branchId && <small aria-hidden="true">Sucursal actual</small>}</span>
-          </label>)}
-        </div>
-        {errorText(branchError) && <p className="field-error" id={`${id}-branches`} role="alert">{branchError}</p>}
-        </div>
+        <BranchMultiSelect label="Sucursales autorizadas" branches={branches} selected={selected}
+          onChange={setSelected} error={errorText(branchError)} disabled={disabled} />
       </FormSection>
       <ScheduleEditor shifts={shifts} onChange={setShifts} showErrors={showErrors} maximumWindows={50} />
     </fieldset>

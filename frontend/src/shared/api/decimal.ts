@@ -36,16 +36,23 @@ export function multiply(a: JsonNumber, b: JsonNumber): JsonNumber {
   return value(left.coefficient * right.coefficient, left.scale + right.scale)
 }
 export function roundEven4(input: JsonNumber): JsonNumber {
+  return roundEven(input, 4)
+}
+export function roundEven2(input: JsonNumber): JsonNumber {
+  return roundEven(input, 2)
+}
+function roundEven(input: JsonNumber, places: number): JsonNumber {
   const { coefficient, scale } = parts(input)
-  if (scale <= 4) return value(coefficient, scale)
+  if (scale <= places) return value(coefficient, scale)
   const sign = coefficient < 0n ? -1n : 1n
-  const magnitude = coefficient * sign; const divisor = 10n ** BigInt(scale - 4)
+  const magnitude = coefficient * sign; const divisor = 10n ** BigInt(scale - places)
   const quotient = magnitude / divisor; const remainder = magnitude % divisor
   const increment = remainder * 2n > divisor || remainder * 2n === divisor && quotient % 2n !== 0n
-  return value(sign * (quotient + (increment ? 1n : 0n)), 4)
+  return value(sign * (quotient + (increment ? 1n : 0n)), places)
 }
 export const zero = new JsonNumber('0')
 export const maximumMoney = new JsonNumber('99999999999999.9999')
+export const maximumCashCount = new JsonNumber('999999999999999999999999.99')
 export const maximumQuantity = new JsonNumber('9999999999999999.999999999999')
 export function fits(input: JsonNumber, maximum: JsonNumber, scale: number, allowZero = false): boolean {
   const parsed = parts(input)
@@ -62,6 +69,21 @@ export function pricedLine(quantity: JsonNumber, conversion: JsonNumber, price: 
   const total = roundEven4(multiply(perPresentation ? quantity : base, price))
   if (!fits(base, maximumQuantity, 12) || !fits(total, maximumMoney, 4, true)) return null
   return { quantity, base, total, unitPrice: perPresentation ? price : multiply(conversion, price) }
+}
+
+export function isCommercialMoney(input: JsonNumber) {
+  return fits(input, maximumMoney, 2, true)
+}
+export function commercialMoneyInput(text: string, allowZero = false, maximum = maximumMoney) {
+  if (!/^(?:0|[1-9]\d*)(?:[.,]\d{1,2})?$/.test(text.trim())) return null
+  return decimalInput(text, maximum, 2, allowZero)
+}
+export function commercialLine(quantity: JsonNumber, conversion: JsonNumber, price: JsonNumber, perPresentation: boolean) {
+  if (!isCommercialMoney(price)) return null
+  const base = multiply(quantity, conversion)
+  const total = roundEven2(multiply(perPresentation ? quantity : base, price))
+  if (!fits(base, maximumQuantity, 12) || !isCommercialMoney(total)) return null
+  return { quantity, base, total, unitPrice: perPresentation ? price : roundEven2(multiply(conversion, price)) }
 }
 
 export function decimalInput(text: string, maximum: JsonNumber, scale: number, allowZero = false): JsonNumber | null {

@@ -43,17 +43,17 @@ public sealed class SaleLine
     // configuration version for an independently priced presentation.
     public long? PresentationPriceVersion { get; private set; }
 
-    public static SaleLine Create(Sale sale, BusinessProduct product, ProductUnit unit, decimal quantity, PriceKind priceKind) =>
-        CreateCore(sale, product, unit, quantity, priceKind, null);
+    public static SaleLine Create(Sale sale, BusinessProduct product, ProductUnit unit, decimal quantity, PriceKind priceKind, bool commercialCents = false) =>
+        CreateCore(sale, product, unit, quantity, priceKind, null, commercialCents);
 
     // Existing HTTP and offline_v1 callers deliberately select Create().
-    public static SaleLine CreateWithPresentationPrice(Sale sale, BusinessProduct product, ProductUnit unit, decimal quantity, PriceKind priceKind, uint configurationVersion)
+    public static SaleLine CreateWithPresentationPrice(Sale sale, BusinessProduct product, ProductUnit unit, decimal quantity, PriceKind priceKind, uint configurationVersion, bool commercialCents = false)
     {
         ArgumentOutOfRangeException.ThrowIfZero(configurationVersion);
-        return CreateCore(sale, product, unit, quantity, priceKind, configurationVersion);
+        return CreateCore(sale, product, unit, quantity, priceKind, configurationVersion, commercialCents);
     }
 
-    private static SaleLine CreateCore(Sale sale, BusinessProduct product, ProductUnit unit, decimal quantity, PriceKind priceKind, uint? configurationVersion)
+    private static SaleLine CreateCore(Sale sale, BusinessProduct product, ProductUnit unit, decimal quantity, PriceKind priceKind, uint? configurationVersion, bool commercialCents)
     {
         ArgumentNullException.ThrowIfNull(sale);
         ArgumentNullException.ThrowIfNull(product);
@@ -65,6 +65,8 @@ public sealed class SaleLine
         ValidateQuantity(quantity);
         var price = SalePrice.Resolve(product, priceKind, configurationVersion.HasValue ? unit.SalePrices() : null)
             ?? throw new ArgumentException("Wholesale price is unavailable.");
+        if (commercialCents && !ExactMoney.IsCentAmount(price.Amount))
+            throw new ArgumentException("A new sale requires a price in cents.");
         var baseQuantity = unit.ToBaseQuantity(quantity);
         ValidateQuantity(baseQuantity); // Reject values that PostgreSQL would round; never round stock quantities.
         return new SaleLine
@@ -82,7 +84,7 @@ public sealed class SaleLine
             PriceKind = priceKind,
             UnitPriceSnapshot = price.Amount,
             PresentationPriceVersion = price.PerPresentation ? configurationVersion : null,
-            LineTotal = CalculateTotal(price.PerPresentation ? quantity : baseQuantity, price.Amount),
+            LineTotal = CalculateTotal(price.PerPresentation ? quantity : baseQuantity, price.Amount, commercialCents),
         };
     }
 
@@ -99,10 +101,15 @@ public sealed class SaleLine
         ValidateQuantity(Quantity);
         ValidateQuantity(BaseQuantity);
         ValidateQuantity(ConversionToBaseSnapshot);
+        var priceQuantity = PresentationPriceVersion.HasValue ? Quantity : BaseQuantity;
         if (ProductUnit.ConvertExactly(Quantity, ConversionToBaseSnapshot) != BaseQuantity ||
-            CalculateTotal(PresentationPriceVersion.HasValue ? Quantity : BaseQuantity, UnitPriceSnapshot) != LineTotal)
+            !(HasCommercialAmounts() || CalculateTotal(priceQuantity, UnitPriceSnapshot, false) == LineTotal))
             throw new ArgumentException("Sale line quantities and amount must match their exact snapshots.");
     }
+
+    public bool HasCommercialAmounts() =>
+        ExactMoney.IsCentAmount(UnitPriceSnapshot) && ExactMoney.IsCentAmount(LineTotal) &&
+        CalculateTotal(PresentationPriceVersion.HasValue ? Quantity : BaseQuantity, UnitPriceSnapshot, true) == LineTotal;
 
     private static void ValidateQuantity(decimal value)
     {
@@ -110,9 +117,9 @@ public sealed class SaleLine
             throw new ArgumentOutOfRangeException(nameof(value), "Quantity must be positive and fit numeric(28,12) exactly.");
     }
 
-    private static decimal CalculateTotal(decimal quantity, decimal price)
+    private static decimal CalculateTotal(decimal quantity, decimal price, bool commercialCents)
     {
-        try { return ExactMoney.MultiplyAndRoundToEven4(quantity, price); }
+        try { return commercialCents ? ExactMoney.MultiplyAndRoundToEven2(quantity, price) : ExactMoney.MultiplyAndRoundToEven4(quantity, price); }
         catch (ArgumentOutOfRangeException)
         {
             throw new ArgumentOutOfRangeException(nameof(quantity), "Line total exceeds numeric(18,4).");

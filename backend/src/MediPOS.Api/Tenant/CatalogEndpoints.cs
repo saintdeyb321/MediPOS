@@ -30,8 +30,20 @@ public static partial class TenantEndpoints
             var input = await TenantHttp.Read<LocalDataRequest>(c);
             return TenantHttp.Response(ProductResponse.From(await handler.HandleAsync(new(TenantHttp.Tenant(c), TenantHttp.Id(c, "productId"), input.ExpectedRevision, input.Name, input.CategoryId, input.BrandOrLaboratory, input.Barcode, input.Medicine, TenantHttp.Actor(c)), c.RequestAborted)));
         }).Accepts<LocalDataRequest>("application/json").WithName("tenant.local_product.correct");
-        tenants.MapGet("/categories", async (HttpContext c, CatalogDirectoryQueries queries) => TenantHttp.Response(await queries.CategoriesAsync(TenantHttp.Tenant(c), TenantHttp.Offset(c), TenantHttp.Limit(c), c.RequestAborted)))
-            .Produces<IReadOnlyList<CategoryDetails>>().WithName("tenant.categories.list").WithQuery<TenantOpenApi.Page>();
+        tenants.MapGet("/categories", async (HttpContext c, CatalogDirectoryQueries queries) => TenantHttp.Response(await queries.CategoriesAsync(TenantHttp.Tenant(c), TenantHttp.Offset(c), TenantHttp.Limit(c), c.RequestAborted,
+            TenantHttp.Query(c, "estado") == "todos", TenantHttp.Query(c, "q") ?? "")))
+            .Produces<IReadOnlyList<CategoryDetails>>().WithName("tenant.categories.list").WithQuery<CategoryDirectoryFilter>();
+        tenants.MapPost("/categories", async (HttpContext c, TenantCategoryMaintenance maintenance) =>
+        {
+            var input = await TenantHttp.Read<NewCategoryRequest>(c);
+            return TenantHttp.Response(await maintenance.SaveAsync(TenantHttp.Tenant(c), null, input.Name, true, null, TenantHttp.Actor(c), c.RequestAborted), 201);
+        }).Accepts<NewCategoryRequest>("application/json").Produces<CategoryDetails>(201).WithName("tenant.categories.create");
+        tenants.MapPut("/categories/{categoryId}", async (HttpContext c, TenantCategoryMaintenance maintenance) =>
+        {
+            var input = await TenantHttp.Read<EditCategoryRequest>(c);
+            return TenantHttp.Response(await maintenance.SaveAsync(TenantHttp.Tenant(c), TenantHttp.Id(c, "categoryId"), input.Name,
+                input.IsActive, input.Expected, TenantHttp.Actor(c), c.RequestAborted));
+        }).Accepts<EditCategoryRequest>("application/json").Produces<CategoryDetails>().WithName("tenant.categories.update");
         tenants.MapGet("/global-products", async (HttpContext c, CatalogDirectoryQueries queries) => TenantHttp.Response((await queries.GlobalProductsAsync(TenantHttp.Tenant(c),
             TenantHttp.BoundedCount(c, "offset", 0, 0, PlatformGlobalCatalogQueries.MaximumOffset), TenantHttp.Limit(c), c.RequestAborted, TenantHttp.Query(c, "q") ?? "")).Select(GlobalProductResponse.From).ToArray()))
             .Produces<GlobalProductResponse[]>().WithName("tenant.global_products.list").WithQuery<GlobalCatalogFilter>();
@@ -103,7 +115,12 @@ public static partial class TenantEndpoints
         }).Accepts<UnitsRequest>("application/json").Produces<IReadOnlyList<ProductUnitDetails>>().WithName("tenant.products.units");
     }
 
+    public sealed record NewCategoryRequest([property: JsonRequired] string Name);
+    public sealed record EditCategoryRequest([property: JsonRequired] string Name, [property: JsonRequired] bool IsActive,
+        [property: JsonRequired] CategoryObservation Expected);
+
     public sealed record GlobalCatalogFilter(string? Q, int Offset = 0, int Limit = 50);
+    public sealed record CategoryDirectoryFilter(string? Q, string? Estado, int Offset = 0, int Limit = 50);
     public sealed record OperationalCatalogFilter(string? Q, Guid? CategoryId, int Offset = 0, int Limit = 50);
     public sealed record PosCatalogFilter(Guid? CategoryId, Guid? ProductId, int Offset = 0, int Limit = 50);
     public sealed record LocalDataRequest([property: JsonRequired] string ExpectedRevision, [property: JsonRequired] string Name,

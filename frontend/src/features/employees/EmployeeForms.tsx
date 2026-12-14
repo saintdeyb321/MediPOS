@@ -10,6 +10,7 @@ import { groupWindows, readSchedule } from './schedule'
 import { ScheduleEditor } from './ScheduleEditor'
 import type { WorkWindow } from './schedule'
 import type { EmployeeWrite } from './useEmployeeWrite'
+import { BranchMultiSelect } from './BranchMultiSelect'
 
 export function EmployeeProfileForm({ employee, write, reactivate, onSaved }: { employee: Employee; write: EmployeeWrite; reactivate: boolean; onSaved: () => void }) {
   const form = useId()
@@ -40,10 +41,7 @@ export function EmployeeBranchesForm({ employee, branches, complete, write, onSa
   const disabled = write.locked || !employee.isActive || !complete || unresolved
   return <form id={form} className="task-form" aria-label="Asignar sucursales" onSubmit={event => { event.preventDefault(); if (!disabled && changed) void write.branches(employee, ids, branches.map(row => row.id)).then(saved => { if (saved) onSaved?.() }) }}>
     {(!complete || unresolved) && <p role="alert">No se pudo cargar la lista completa de sucursales. Reintenta antes de guardar.</p>}
-    <fieldset className="task-fieldset" disabled={disabled}><FormSection title="Sucursales de esta botica" columns={2}>
-      {!branches.length && <p>No hay sucursales consultables.</p>}
-      {branches.map(branch => <label className="form-choice" key={branch.id}><input type="checkbox" checked={ids.some(id => sameId(id, branch.id))} onChange={event => { setIds(current => event.target.checked ? [...current, branch.id] : current.filter(id => !sameId(id, branch.id))) }} /> {branch.name}</label>)}
-    </FormSection></fieldset>
+    <BranchMultiSelect label="Sucursales autorizadas" branches={branches} selected={ids} onChange={setIds} disabled={disabled} />
       <p>{employee.displayName} · {ids.length} {ids.length === 1 ? 'sucursal seleccionada' : 'sucursales seleccionadas'}.{!ids.length && employee.role !== 'owner' ? ' Sin asignación, el trabajador perderá el acceso a estas sucursales.' : ''}</p>
       <FormFooter docked><Button form={form} type="submit" disabled={disabled || !changed} pending={write.busy}>Guardar sucursales</Button></FormFooter>
   </form>
@@ -81,5 +79,17 @@ export function EmployeeDeactivation({ employee, write, onSaved }: { employee: E
       <Notice tone="warning">El empleado perderá el acceso operativo. Su historial quedará disponible.</Notice>
     </FormSection>
     <FormFooter docked><Button form={form} type="submit" variant="danger" disabled={write.locked || !canDeactivate(employee)} pending={write.busy}>Desactivar empleado una vez</Button></FormFooter>
+  </form>
+}
+
+export function EmployeeArchive({ employee, write, onSaved }: { employee: Employee; write: EmployeeWrite; onSaved: () => void }) {
+  const form = useId()
+  return <form id={form} className="task-form" onSubmit={event => {
+    event.preventDefault()
+    if (!write.locked) void write.archive(employee).then(saved => { if (saved) onSaved() })
+  }}>
+    <ReadOnlyFields columns={1} entries={[[ 'Empleado', employee.displayName ]]} />
+    <Notice tone="warning">Se retirará su acceso a esta botica y dejará de aparecer en Personal. Se conservarán su cuenta de Google y su historial.</Notice>
+    <FormFooter docked><Button form={form} type="submit" variant="danger" disabled={write.locked} pending={write.busy}>Retirar del directorio</Button></FormFooter>
   </form>
 }

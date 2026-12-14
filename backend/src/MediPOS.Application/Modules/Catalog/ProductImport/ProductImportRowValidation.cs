@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Numerics;
 using MediPOS.Application.Errors;
 using MediPOS.Domain.Modules.Catalog;
+using MediPOS.SharedKernel;
 
 namespace MediPOS.Application.Modules.Catalog.ProductImport;
 
@@ -26,11 +27,11 @@ internal static class ProductImportRowValidation
         if (!type.HasValue) return Invalid(ProductImportErrors.ProductType);
         if (!Guid.TryParse(row.CategoryId, out var categoryId) || !activeCategories.Contains(categoryId))
             return Invalid(ProductImportErrors.Category);
-        if (!TryExactDecimal(row.RetailPrice, out var retail)) return Invalid(ProductImportErrors.Price);
+        if (!TryExactDecimal(row.RetailPrice, out var retail) || !ExactMoney.IsCentAmount(retail)) return Invalid(ProductImportErrors.Price);
         decimal? wholesale = null;
         if (!string.IsNullOrWhiteSpace(row.WholesalePrice))
         {
-            if (!TryExactDecimal(row.WholesalePrice, out var value)) return Invalid(ProductImportErrors.Price);
+            if (!TryExactDecimal(row.WholesalePrice, out var value) || !ExactMoney.IsCentAmount(value)) return Invalid(ProductImportErrors.Price);
             wholesale = value;
         }
         var active = true;

@@ -7,7 +7,7 @@ import { HttpClient } from '../../shared/api/http'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { ContingencyPage } from './ContingencyPage'
 import { OfflinePage, OutboxTable } from './OfflinePage'
-import { offlineStorage } from './storage'
+import { authorizeOfflineWrites, offlineStorage } from './storage'
 import { envelope, id, item, lease } from './offline.test.support'
 import { scopeKey } from './storage'
 import { employeeServer, json, mountEmployees, workspace } from '../employees/employees.test.support'
@@ -84,19 +84,23 @@ it('links only a received accepted event to the existing authenticated sale/tick
   expect(screen.getByRole('link', { name: 'Consultar venta y ticket con conexión' })).toHaveAttribute('href', base + '/ventas?sale=' + id(31))
   expect(fake.fetcher).not.toHaveBeenCalled()
 })
-it('displays downloaded exact prices, queues one durable provisional event after consent, and never confirms it locally', async () => {
-  const l = lease(); await offlineStorage.prepare(l, [item()], true)
+it('displays downloaded prices, queues one durable provisional event after consent, and never confirms it locally', async () => {
+  const l = lease(); await offlineStorage.prepare(l, [item(undefined, '0.01')], true)
+  authorizeOfflineWrites(l, performance.now() + 60_000)
   const fake = employeeServer(); const view = mountEmployees(fake, <ContingencyPage />)
   fireEvent.change(await screen.findByRole('searchbox', { name: 'Buscar en catálogo descargado' }), { target: { value: 'sintético' } })
   await screen.findByRole('heading', { name: 'Producto sintético unitario' })
   expect(screen.getByText(/Catálogo preparado/).querySelector('time')).toHaveAttribute('datetime', new Date(l.preparedAt).toISOString())
   expect(screen.getByText(/Preparación hasta/).querySelector('time')).toHaveAttribute('datetime', new Date(l.expiresAt).toISOString())
-  expect(screen.getByText(/Precio por unidad base: S\/ 0.0001/)).toBeInTheDocument()
+  expect(screen.getByText(/Precio por unidad base: S\/ 0.01/)).toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: 'Base' })); expect(screen.getByRole('button', { name: 'Base' })).toBeDisabled()
-  fireEvent.change(screen.getByRole('textbox', { name: 'Importe declarado, sin procesamiento externo' }), { target: { value: '0.0001' } })
+  fireEvent.change(screen.getByRole('textbox', { name: 'Importe declarado, sin procesamiento externo' }), { target: { value: '0.01' } })
   const save = screen.getByRole('button', { name: 'Guardar una vez en outbox local' }); expect(save).toBeDisabled()
-  fireEvent.click(screen.getByRole('checkbox', { name: /autorizo guardar este evento pendiente y sincronizarlo/ })); fireEvent.click(save); fireEvent.click(save)
-  await screen.findByRole('cell', { name: 'Pendiente: sin confirmar' })
+  const connection = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+  try {
+    fireEvent.click(screen.getByRole('checkbox', { name: /autorizo guardar este evento pendiente y sincronizarlo/ })); fireEvent.click(save); fireEvent.click(save)
+    await screen.findByRole('cell', { name: 'Pendiente: sin confirmar' })
+  } finally { connection.mockRestore() }
   expect((await offlineStorage.outbox(l))).toHaveLength(1); expect(fake.writes()).toHaveLength(0)
   expect(screen.queryByText(/Aceptada por el servidor|VENTA REALIZADA/)).not.toBeInTheDocument()
   view.unmount(); mountEmployees(fake, <ContingencyPage />)

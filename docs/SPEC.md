@@ -47,6 +47,9 @@ Priority: P0 MVP mandatory, P1 immediately after/optional integration, P2 later.
 ### Tenancy & licensing
 - **FR-LIC-001 P0** Create tenant with configuration and associated license.
 - **FR-LIC-002 P0** Configure start, expiration, state and branch limit; backend enforces license.
+- The authenticated botica directory projects the effective license state and dates only for active memberships on the requested page. The server clock determines current, expiring, expired, suspended, scheduled and restricted states. The expiry instant is exclusive, including for trials. A current license with at most seven remaining 24-hour periods, rounded up to a whole day, warns without denying access.
+- The selector, branch entry and commercial workspace show the specific license restriction. The existing access queries reverify the server deadline and recover after renewal within the same session. Pending operations and historical data are preserved under the existing permissions, including the authorized closure export exceptions.
+- New offline sales require a server-verified lease within the current document's monotonic deadline. An offline reload preserves pending events and requires fresh verification before creating another sale. The server reauthorizes the license before accepting any queued operation.
 - **FR-LIC-003 P0** Renew/extend license preserving audited history.
 - Term-based creation accepts a 7-day Trial or active plans of 1/3/6/12 calendar months. The server calculates expiration from the submitted start instant. Calendar terms preserve the local time in America/Lima and take the last day of a shorter month. Store the exclusive end in UTC.
 - A term-based renewal uses the greater of current expiration and server time. It requires the observed expiration and preserves status and branch limit. A stale observation produces a conflict. Explicit-date clients and previously issued licenses retain their terms.
@@ -60,6 +63,8 @@ Priority: P0 MVP mandatory, P1 immediately after/optional integration, P2 later.
 - **FR-TEN-003 P0** Independent inventory/cash by branch.
 - **FR-TEN-004 P0** Owner consolidated/all-branch reporting.
 - **FR-TEN-005 P1** Optional main/hub branch marker.
+- A branch change within a botica reuses the workspace shell and keeps the current module when the destination permits it. The router checks access to the destination before loading its data. Carts, cash sessions, drafts and pending writes stay in their original branch.
+- New fiscal entities require an eleven-digit RUC with the correct check digit. This is format validation. Fiscal correction can update the legal name with the previously observed name and RUC as the precondition. The RUC and branch associations remain stable. Confirmed commercial and electronic document references block renaming when historical documents resolve the current fiscal name. The server audits corrections and changes to the main branch.
 
 ### Identity & access
 - **FR-AUT-001 P0** Google OIDC; no Google password storage.
@@ -72,7 +77,9 @@ Administration of memberships, assignments and schedules requires an authenticat
 
 Employee onboarding uses a revocable Gmail authorization created by an active Owner under the botica's operational license. The authorization contains given names, surnames, the exact normalized Gmail address, either Cashier or Pharmacist as the role, one or more allowed branches, and the work schedule in Lima time. It appears in the Owner's directory as pending first sign-in and has no fixed expiry. A completed Google sign-in with a verified matching address claims it automatically, once, under the tenant license lock. The claim provisions the employee's membership, branch assignments and schedule in one transaction. The names belong to that membership and do not replace the shared Google profile. Earlier Gmail authorizations retain their recorded expiry. Historical link invitations remain available to authorized Owners for consultation and revocation.
 
-An active Owner can update worker names, role, branches and schedule, revoke a pending authorization, and deactivate or reactivate a worker while preserving history. Worker maintenance cannot grant or modify the Owner role. Operational access depends on current license, role, branch and schedule. A scheduled period includes its start and excludes its end.
+The Owner's personnel directory combines worker memberships and pending Gmail authorizations. Search by name, surname or email applies before pagination. Correcting a pending authorization revokes and replaces it within one transaction and keeps its original record. Active Owners can update worker names, roles, branches and schedules, revoke pending authorizations, and deactivate, reactivate or archive workers. Archive removes the worker from the ordinary directory and keeps the shared Google identity and historical references. Worker maintenance cannot grant or modify the Owner role.
+
+Operational access depends on current license, role, branch and schedule. A scheduled period includes its start and excludes its end. The server returns the authorized schedule and the next applicable entry when available. The client automatically rechecks on focus, reconnection and schedule boundaries. When commercial sessions are enabled, Owner cookies persist with a seven-day absolute limit and a twelve-hour idle limit. Verified activity in an authorized Owner workspace renews the idle window under CSRF protection. Employee cookies last for the browser session up to 48 hours and operations still require an active shift. Superadmin keeps the separate platform policy.
 
 Initial Owner onboarding by email (SA1–SA2): the independently approved platform administrator may designate an unregistered Google email atomically with tenant/license creation. This persists a pending assignment, never a fictitious user or an active membership. Only a completed, server-validated Google login with `email_verified=true` and the exact normalized email may claim it, bound permanently to the real Google subject/internal user under the tenant license lock. No invitation link, prior login, manual UUID or second administrative approval is required. Pending recipients may be corrected/revoked by platform authority before claiming; historical Owners cannot be transferred through this flow. Trial begins at creation as before; an inoperable license leaves the assignment pending for a later verified login after license recovery. Email matching preserves dots and plus aliases. Commercial authorization and platform authority remain independent.
 
@@ -88,6 +95,7 @@ Initial Owner onboarding by email (SA1–SA2): the independently approved platfo
 - **FR-CAT-008 P1** Curated candidates for global catalog.
 - **FR-CAT-009 P0** Excel import with per-row errors and no invalid-row import.
 - **FR-CAT-010 P1** Owner maintenance searches the entire private catalog by name, internal code, brand/laboratory or ingredient, with optional category and active/inactive filters applied before pagination. Keep the default unfiltered response and stable order. POS search and the global reference directory are independent.
+- Owners can maintain private categories of their botica. Global categories remain centrally managed. A normalized category name is unique within the botica. Tenant RLS governs the private directory, and database constraints prevent foreign-category assignment and use by global references. Deactivation blocks new assignments and preserves existing product history. A category card opens the first page of Products with its category filter applied server-side.
 
 ### Inventory, purchasing, batches
 - **FR-INV-001 P0** Batch/expiration/cost/quantity/supplier traceability on pharmaceutical intake.
@@ -108,6 +116,12 @@ Supplier creation affects the shared tenant catalog and requires Owner; branch p
 - **FR-PUR-006 P2** Evaluate SIRE/SUNAT purchase prefill only after real technical validation.
 
 ### POS & payments
+
+**Commercial PEN precision.** New retail, wholesale and presentation prices, payments, cash opening amounts, counted cash and cash transfers use cents. Money entry accepts integers and one or two decimal digits, with a decimal point or an unambiguous local decimal comma. The amount applied to a sale excludes cash change. An optional tender amount calculates change independently of the persisted payment.
+
+For a new sale, multiply quantity by the applicable price in exact arithmetic, using the exact base conversion when the price is per base unit. Round each extended line once to two decimals, with midpoint ties to the nearest even cent. The sale total is the exact sum of these rounded lines. Payments must equal that sum. The amount for one derived presentation uses the same rule. Quantity conversion, costs, weighted averages, percentages and commission calculations retain their existing internal precision. Monetary discounts have no current POS write contract.
+
+Catalog prices stored with fractions of a cent remain readable at their original precision. New sales block the affected price until an Owner sets an explicit replacement through the existing price editor. Confirmed sales, payments, reversals, tickets and historical reports retain their stored amounts. Drafts that use the old precision require a fresh review of their lines before confirmation. Previously queued offline envelopes keep their original calculation and hash. New envelopes specify the cents policy. Cash close rounds the expected ledger balance once to the nearest even cent and records the exact balance and any rounding adjustment in the original close audit. Previously closed sessions retain their original snapshots.
 - **FR-POS-001 P0** POS usable keyboard/mouse/touch/mobile with shallow main flow.
 - **FR-POS-002 P0** Search name/active ingredient/brand-lab/internal code/barcode.
 - **FR-POS-003 P0** Accent/typo tolerant search.
@@ -139,6 +153,7 @@ Supplier creation affects the shared tenant catalog and requires Owner; branch p
 
 ### Audit
 - **FR-AUD-001..003 P0** Append-only normal-user audit for sensitive actions; actor/UTC/tenant/action/entity/before-after; no tenant UI deletion.
+- Owners read the commercial audit history from the Historial de actividad tab in Reportes. The prior workspace route resolves internally to that tab under the same authorization.
 
 ### Offline/sync
 - **FR-OFF-001..005 P0** Cached PWA shell/branch data, UUID outbox sale, automatic sync, safe-operation restrictions, explicit stock-conflict reconciliation.

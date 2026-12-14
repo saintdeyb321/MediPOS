@@ -1,14 +1,14 @@
 .app-shell { display: flex; min-height: 100dvh; }
 .desktop-sidebar { position: sticky; top: 0; height: 100dvh; width: var(--sidebar-width); flex-shrink: 0; padding: var(--space-5) var(--space-3) var(--space-3); display: flex; flex-direction: column; overflow-y: auto; }
 .sidebar-brand { padding: 0 var(--space-2) var(--space-5); }
-.sidebar-tenant, .sidebar-branch, .sidebar-account summary, .switch-tenant { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.sidebar-tenant, .sidebar-branch, .sidebar-profile, .switch-tenant { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
 .sidebar-tenant { padding: 0 var(--space-2) var(--space-2); }
 .sidebar-tenant > svg, .sidebar-branch > svg { color: var(--nav-accent); }
 .sidebar-tenant div, .sidebar-branch span { min-width: 0; overflow-wrap: anywhere; }
 .sidebar-tenant strong, .sidebar-branch strong { font-size: var(--text-sm); }
 .sidebar-branch { min-height: var(--control-height); margin-bottom: var(--space-4); padding: var(--space-2); border: 1px solid var(--nav-active); border-radius: var(--radius-md); background: var(--nav-active); }
-.sidebar-branch span { flex: 1; }
-.sidebar-branch small, .sidebar-account small { display: block; font-size: var(--text-sm); font-weight: 400; }
+.sidebar-branch select { flex: 1; min-width: 0; width: 100%; background: var(--nav-active); color: inherit; color-scheme: dark; font: inherit; min-height: 2rem; }
+.sidebar-branch strong, .sidebar-profile span { overflow-wrap: anywhere; }
 .sidebar-links { flex: 1 0 auto; }
 .desktop-sidebar > :not(nav) { flex-shrink: 0; }
 .desktop-sidebar .sidebar-links { flex: 1 1 auto; min-height: 5rem; overflow-y: auto; padding-inline: 3px; overscroll-behavior-y: contain; }
@@ -24,9 +24,8 @@
 .nav-item kbd, .nav-item small { margin-inline-start: auto; font-size: .75rem; font-family: inherit; }
 .nav-item kbd { border: 1px solid var(--nav-active); border-radius: var(--radius-sm); padding-inline: var(--space-1); }
 .sidebar-bottom { margin-top: auto; border-top: 1px solid var(--nav-active); padding: var(--space-2); }
-.sidebar-account summary, .switch-tenant { min-height: var(--control-height); font-size: var(--text-sm); }
-.sidebar-account summary > span { flex: 1; font-weight: 650; }
-.sidebar-account code, .sidebar-bottom p { font-size: var(--text-sm); overflow-wrap: anywhere; }
+.sidebar-profile, .switch-tenant { min-height: var(--control-height); font-size: var(--text-sm); }
+.sidebar-profile svg, .sidebar-branch svg { flex: none; }
 .sidebar-bottom .logout-container { display: block; }
 .sidebar-bottom .logout-button { justify-content: flex-start; width: 100%; padding-inline: 0; }
 .rail-toggle { position: absolute; inset: var(--space-5) var(--space-2) auto auto; flex-shrink: 0; }
@@ -36,7 +35,8 @@
 .rail-collapsed .sidebar-tenant, .rail-collapsed .brand > span:last-child, .rail-collapsed .nav-section > p,
 .rail-collapsed :is(.sidebar-branch,.switch-tenant) > span, .rail-collapsed .sidebar-branch > svg:last-child, .rail-collapsed .nav-item :is(span,kbd,small) { display: none; }
 .rail-collapsed .nav-item, .rail-collapsed .sidebar-branch { justify-content: center; }
-.rail-collapsed .sidebar-account { display: none; }
+.rail-collapsed .sidebar-profile { justify-content: center; }
+.rail-collapsed .sidebar-profile span { display: none; }
 .rail-collapsed .sidebar-bottom .logout-button { width: var(--control-height); justify-content: center; }
 .rail-collapsed .logout-button > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .workspace { --workspace-top-inset: var(--topbar-height); flex: 1; min-width: 0; display: flex; flex-direction: column; }

@@ -1,6 +1,6 @@
 import { screen, within } from '@testing-library/react'
 import { expect, it } from 'vitest'
-import { availableNavigation, navigation } from './navigation'
+import { navigation } from './navigation'
 import { WorkspaceNavigation } from './layouts/WorkspaceNavigation'
 import { DashboardPage } from '../features/dashboard'
 import { ApiErrorState } from '../features/access'
@@ -8,7 +8,7 @@ import { ApiError } from '../shared/api/http'
 import { managementServer, mountTransfers, workspace } from '../features/notifications/management.test.support'
 
 it.each(['owner', 'pharmacist', 'cashier'] as const)('shows implemented or partial modules for actual %s access without obsolete unavailable badges', role => {
-  const w = { ...workspace, access: { ...workspace.access, role } }; const fake = managementServer(); mountTransfers(fake, <WorkspaceNavigation workspace={w} />, '', w)
+  const w = { ...workspace, access: { ...workspace.access, role } }; const fake = managementServer(); mountTransfers(fake, <WorkspaceNavigation workspace={w} branches={[]} onBranchChange={() => {}} />, '', w)
   const nav = within(screen.getByRole('navigation', { name: 'Navegación principal' }))
   for (const item of navigation) {
     const accessibleName = item.availability === 'partial' ? item.label + ' · Parcial' : item.id === 'caja' ? 'Arqueos y cajas' : item.label
@@ -20,20 +20,15 @@ it.each(['owner', 'pharmacist', 'cashier'] as const)('shows implemented or parti
   }
   expect(nav.queryByText(/Pronto|Próximamente/)).not.toBeInTheDocument(); expect(fake.writes()).toHaveLength(0)
 })
-it('uses the same availability on dashboard shortcuts and exposes the authorized contingency feature', () => {
-  const fake = managementServer(); const shortcuts = availableNavigation('owner').filter(row => row.id && row.id !== 'ventas'); mountTransfers(fake, <DashboardPage shortcuts={shortcuts} />)
-  for (const item of shortcuts) { const row = screen.getByRole('link', { name: new RegExp('^' + item.label) }); expect(row).toHaveAttribute('href', `${workspace.base}/${item.id}`) }
-  expect(screen.getByRole('link', { name: /^Contingencia/ })).toHaveAttribute('href', workspace.base + '/sincronizacion')
-  expect(screen.queryByText(/Offline Sync: no iniciado/)).not.toBeInTheDocument()
-  expect(screen.queryByText(/Vista inicial · F1.1|habilitarán en F2|Próximamente/)).not.toBeInTheDocument(); expect(fake.writes()).toHaveLength(0)
+it('shows commercial metrics in Inicio and leaves navigation in the sidebar', () => {
+  const fake = managementServer(); mountTransfers(fake, <DashboardPage metrics={<p>Ventas del día</p>} />)
+  expect(screen.getByText('Ventas del día')).toBeVisible()
+  expect(screen.queryByRole('link')).not.toBeInTheDocument()
+  expect(fake.writes()).toHaveLength(0)
 })
 it('translates the new last-Owner error without revealing internal state or treating conflict as success', () => {
   const fake = managementServer(); mountTransfers(fake, <ApiErrorState error={new ApiError(409, 'membership.last_active_owner')} />); expect(screen.getByRole('alert')).toHaveTextContent('No se puede desactivar al último propietario activo de la botica.'); expect(fake.writes()).toHaveLength(0)
 })
-it('uses commercial language for selling and receiving without changing pending acceptance', () => {
-  const fake = managementServer(); mountTransfers(fake, <DashboardPage shortcuts={availableNavigation('owner').filter(item => Boolean(item.id))} />)
+it('describes the implemented sales and purchasing modules in commercial language', () => {
   for (const id of ['ventas', 'compras']) expect(navigation.find(item => item.id === id)?.description).not.toMatch(/borrador/i)
-  expect(screen.getByRole('link', { name: 'Punto de venta' })).toHaveAttribute('href', `${workspace.base}/ventas`)
-  expect(screen.getByRole('link', { name: 'Compras' })).toHaveAttribute('href', `${workspace.base}/compras`)
-  expect(screen.queryByText(/aceptación comercial aprobada/i)).not.toBeInTheDocument(); expect(fake.writes()).toHaveLength(0)
 })

@@ -50,6 +50,9 @@ internal sealed class GmailDesignationStore(MediPosDbContext context) : IGmailDe
     public Task<GmailDesignationRow?> ReadAsync(Guid tenant, Guid id, CancellationToken token) =>
         Rows().SingleOrDefaultAsync(row => row.TenantId == tenant && row.Id == id, token);
 
+    public async Task<IReadOnlyList<GmailDesignationRow>> ReadManyAsync(Guid tenant, Guid[] ids, CancellationToken token) =>
+        await Rows().Where(row => row.TenantId == tenant && ids.Contains(row.Id)).ToListAsync(token);
+
     public Task<GmailDesignationRow?> FindIntentionAsync(Guid tenant, Guid issuer, Guid intention, CancellationToken token) =>
         Rows().SingleOrDefaultAsync(row => row.TenantId == tenant && row.IssuerId == issuer && row.IntentionId == intention, token);
 
@@ -61,9 +64,9 @@ internal sealed class GmailDesignationStore(MediPosDbContext context) : IGmailDe
         RequireTransaction();
         await context.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT INTO public.gmail_employee_designations
-                (id, tenant_id, issuer_id, intention_id, email, role, branches, windows, created_at, expires_at, given_names, family_names)
+                (id, tenant_id, issuer_id, intention_id, email, role, branches, windows, created_at, expires_at, given_names, family_names, replaces_id)
             VALUES ({row.Id}, {row.TenantId}, {row.IssuerId}, {row.IntentionId}, {row.Email}, {row.Role},
-                {row.Branches}, {row.Windows}, {row.CreatedAt}, {row.ExpiresAt}, {row.GivenNames}, {row.FamilyNames})
+                {row.Branches}, {row.Windows}, {row.CreatedAt}, {row.ExpiresAt}, {row.GivenNames}, {row.FamilyNames}, {row.ReplacesId})
             """, token).ConfigureAwait(false);
         context.AddAudit(audit, row.TenantId, AuditAction.EmployeeInvitationCreated, row.Id);
         await context.SaveAuditedChangesAsync(token).ConfigureAwait(false);
@@ -89,7 +92,7 @@ internal sealed class GmailDesignationStore(MediPosDbContext context) : IGmailDe
             SELECT id AS "Id", tenant_id AS "TenantId", issuer_id AS "IssuerId", intention_id AS "IntentionId",
                 email AS "Email", role AS "Role", branches AS "Branches", windows AS "Windows", status AS "Status",
                 created_at AS "CreatedAt", expires_at AS "ExpiresAt", membership_id AS "MembershipId",
-                given_names AS "GivenNames", family_names AS "FamilyNames"
+                given_names AS "GivenNames", family_names AS "FamilyNames", replaces_id AS "ReplacesId"
             FROM public.gmail_employee_designations
             """);
     }

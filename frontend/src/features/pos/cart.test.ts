@@ -41,9 +41,9 @@ it('keeps independent products when adding subsequent selections', () => {
   expect(first).toHaveLength(1)
 })
 it('preserves large monetary precision and rejects overflow', () => {
-  const large = { ...product, retailPrice: n('99999999999999.9999') }
+  const large = { ...product, retailPrice: n('99999999999999.99') }
   const lines = addSelection([], { product: large, unit: large.units[0]! })
-  expect(estimateTotal(lines).literal).toBe('99999999999999.9999')
+  expect(estimateTotal(lines).literal).toBe('99999999999999.99')
   expect(() => addSelection(lines, { product: large, unit: large.units[0]! })).toThrow(/importe|representables/)
 })
 it.each([['0.00025', '0.0002'], ['0.00035', '0.0004'], ['-0.00025', '-0.0002'], ['-0.00035', '-0.0004']])('estimates to-even %s without binary arithmetic', (input, expected) => {

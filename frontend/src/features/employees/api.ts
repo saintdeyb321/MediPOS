@@ -4,16 +4,21 @@ import type { BranchScope } from '../../shared/api/contracts'
 import type { TenantRole } from '../access'
 import { timeInput, validSchedule, weekday, wireTime } from './schedule'
 import type { WorkWindow } from './schedule'
+import { designation } from './gmail.api'
 
 // EmployeeEndpoints / EmployeeDirectoryQueries / MembershipDetails; no invitation or global user directory.
-export interface Employee { membershipId: string; userId: string; displayName: string; role: TenantRole; isActive: boolean; createdAt: string; branchIds: string[]; schedule: WorkWindow[]; givenNames?: string | null; familyNames?: string | null; email?: string | null }
+export interface Employee { membershipId: string; userId: string; displayName: string; role: TenantRole; isActive: boolean; createdAt: string; branchIds: string[]; schedule: WorkWindow[]; givenNames?: string | null; familyNames?: string | null; email?: string | null; archivedAt?: string | null }
 export interface WorkerProfile { givenNames: string; familyNames: string; role: Exclude<TenantRole, 'owner'>; reactivate: boolean }
 export interface Membership { id: string; tenantId: string; userId: string; role: TenantRole; isActive: boolean; createdAt: string; deactivatedAt: string | null }
 export interface CreateEmployeeInput { userId: string; role: TenantRole }
 const role = oneOf('owner', 'pharmacist', 'cashier')
 const window = object<WorkWindow>({ dayOfWeek: weekday, startTime: wireTime, endTime: wireTime, endsNextDay: value => value === undefined ? undefined : boolean(value) })
 const optionalText = (value: unknown) => value === undefined ? undefined : nullable(text)(value)
-const summary = object<Employee>({ membershipId: uuid, userId: uuid, displayName: text, role, isActive: boolean, createdAt: utc, branchIds: array(uuid), schedule: array(window), givenNames: optionalText, familyNames: optionalText, email: optionalText })
+const summary = object<Employee>({ membershipId: uuid, userId: uuid, displayName: text, role, isActive: boolean, createdAt: utc, branchIds: array(uuid), schedule: array(window), givenNames: optionalText, familyNames: optionalText, email: optionalText, archivedAt: value => value === undefined ? null : nullable(utc)(value) })
+const personnel = object({ employees: array(summary), designations: array(designation), hasMore: boolean })
+export function personnelKey(tenantId: string, actorId: string, membershipId: string) {
+  return ['tenant', tenantId, 'personnel', actorId, membershipId] as const
+}
 const membership = object<Membership>({ id: uuid, tenantId: uuid, userId: uuid, role, isActive: boolean, createdAt: utc, deactivatedAt: nullable(utc) })
 export const sameId = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 export function canDeactivate(employee: Employee) { return employee.isActive && employee.role !== 'owner' }
@@ -26,10 +31,23 @@ function scoped(data: unknown, scope: BranchScope, target?: Employee) {
 export function employeesApi(http: HttpClient) {
   const root = (scope: BranchScope) => `/api/tenants/${uuid(scope.tenantId)}/employees`
   return {
-    async list(scope: BranchScope, offset = 0, limit = 20, signal?: AbortSignal) {
+    async personnel(scope: BranchScope, offset: number, q: string, signal?: AbortSignal) {
+      const query = new URLSearchParams({ offset: String(offset), limit: '20' })
+      if (q) query.set('q', q)
+      const result = personnel(await http.request(`/api/tenants/${uuid(scope.tenantId)}/personnel?${query}`, { signal }))
+      if (result.employees.length + result.designations.length > 20 ||
+        !uniqueIds(result.employees.map(row => row.membershipId)) || !uniqueIds(result.designations.map(row => row.id)) ||
+        result.employees.some(row => row.archivedAt || !uniqueIds(row.branchIds) || !validSchedule(row.schedule)) ||
+        result.designations.some(row => !sameId(row.tenantId, scope.tenantId) || !['pending', 'expired'].includes(row.status)))
+        throw new ApiError(0, 'client.unexpected_response')
+      return result
+    },
+    async list(scope: BranchScope, offset = 0, limit = 20, signal?: AbortSignal, membershipId?: string) {
       if (!Number.isInteger(offset) || offset < 0 || offset > 10000 || !Number.isInteger(limit) || limit < 1 || limit > 100) throw new RangeError('Invalid employee page')
-      const result = array(summary)(await http.request(`${root(scope)}?offset=${offset}&limit=${limit}`, { signal }))
+      const target = membershipId ? '&membershipId=' + uuid(membershipId) : ''
+      const result = array(summary)(await http.request(`${root(scope)}?offset=${offset}&limit=${limit}${target}`, { signal }))
       if (!uniqueIds(result.map(row => row.membershipId)) || result.some(row => !uniqueIds(row.branchIds) || !validSchedule(row.schedule))) throw new ApiError(0, 'client.unexpected_response')
+      if (membershipId && (result.length > 1 || result.some(row => !sameId(row.membershipId, membershipId)))) throw new ApiError(0, 'client.unexpected_response')
       return result
     },
     async create(scope: BranchScope, input: CreateEmployeeInput, signal?: AbortSignal) {
@@ -57,6 +75,10 @@ export function employeesApi(http: HttpClient) {
       const data = await http.request(`${root(scope)}/${uuid(employee.membershipId)}/deactivate`, { method: 'POST', body: {}, signal })
       try { const result = scoped(data, scope, employee); if (result.isActive || !result.deactivatedAt) throw new Error(); return result }
       catch { throw new ApiError(0, 'client.outcome_unknown', undefined, true) }
+    },
+    async archive(scope: BranchScope, employee: Employee, signal?: AbortSignal) {
+      const data = await http.request(`${root(scope)}/${uuid(employee.membershipId)}/archive`, { method: 'POST', body: {}, signal })
+      if (data !== undefined) throw new ApiError(0, 'client.outcome_unknown', undefined, true)
     },
   }
 }

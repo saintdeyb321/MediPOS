@@ -14,7 +14,11 @@ public sealed record OfflineSalePayload(
     [property: JsonRequired] Guid BranchId, [property: JsonRequired] Guid CashSessionId,
     [property: JsonRequired] IReadOnlyList<OfflineSaleLine> Lines,
     [property: JsonRequired] IReadOnlyList<OfflineSalePayment> Payments,
-    [property: JsonRequired] decimal TotalAmountSnapshot);
+    [property: JsonRequired] decimal TotalAmountSnapshot,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? MonetaryPolicy = null)
+{
+    public bool UsesCommercialCents() => MonetaryPolicy == "pen-cents";
+}
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record OfflineSaleLine(
@@ -73,6 +77,8 @@ public static class OfflineSalePayloadPolicy
 
     private static void Validate(OfflineSalePayload payload)
     {
+        if (payload.MonetaryPolicy is not (null or "pen-cents")) throw new ArgumentException("Unknown offline monetary policy.");
+        var commercialCents = payload.UsesCommercialCents();
         if (payload.BranchId == Guid.Empty || payload.CashSessionId == Guid.Empty || payload.Lines is null || payload.Payments is null ||
             payload.Lines.Count is 0 or > Sale.MaximumLines || payload.Payments.Count is 0 or > 5 || payload.Payments.Any(payment => payment is null) ||
             payload.TotalAmountSnapshot < 0 || payload.TotalAmountSnapshot > Sale.MaximumAmount || decimal.Round(payload.TotalAmountSnapshot, 4) != payload.TotalAmountSnapshot)
@@ -90,10 +96,15 @@ public static class OfflineSalePayloadPolicy
             _ = Price(line.PriceKind);
             var quantity = ProductUnit.ConvertExactly(line.Quantity, line.ConversionToBaseSnapshot);
             if (quantity <= 0 || quantity > SaleLine.MaximumQuantity || decimal.Round(quantity, 12) != quantity) throw new ArgumentException("Offline sale payload is inconsistent.");
-            total = checked(total + ExactMoney.MultiplyAndRoundToEven4(line.PresentationPriceVersion.HasValue ? line.Quantity : quantity, line.UnitPriceSnapshot));
+            var pricedQuantity = line.PresentationPriceVersion.HasValue ? line.Quantity : quantity;
+            if (commercialCents && !ExactMoney.IsCentAmount(line.UnitPriceSnapshot)) throw new ArgumentException("Offline price must be in cents.");
+            total = checked(total + (commercialCents
+                ? ExactMoney.MultiplyAndRoundToEven2(pricedQuantity, line.UnitPriceSnapshot)
+                : ExactMoney.MultiplyAndRoundToEven4(pricedQuantity, line.UnitPriceSnapshot)));
         }
         var inputs = PaymentInputs(payload);
-        if (inputs.Any(payment => !SalePayment.IsValidAmount(payment.Amount)) || inputs.Select(payment => payment.Method).Distinct().Count() != inputs.Count ||
+        if (inputs.Any(payment => !SalePayment.IsValidAmount(payment.Amount) || commercialCents && !ExactMoney.IsCentAmount(payment.Amount)) ||
+            inputs.Select(payment => payment.Method).Distinct().Count() != inputs.Count ||
             total != payload.TotalAmountSnapshot || inputs.Sum(payment => payment.Amount) != total) throw new ArgumentException("Offline sale payload is inconsistent.");
     }
 

@@ -13,8 +13,23 @@ public sealed class CatalogDirectoryReader(MediPosDbContext context, Presentatio
     DigemidCodeSearchOptions? digemidCodes = null) : ICatalogDirectoryReader
 {
     public async Task<IReadOnlyList<CategoryDetails>> CategoriesAsync(int offset, int limit, CancellationToken token) =>
-        (await context.Categories.AsNoTracking().Where(value => value.IsActive).OrderBy(value => value.Id).Skip(offset).Take(limit).ToListAsync(token).ConfigureAwait(false))
+        (await context.Categories.AsNoTracking().Where(value => value.IsActive && value.TenantId == null).OrderBy(value => value.Id).Skip(offset).Take(limit).ToListAsync(token).ConfigureAwait(false))
         .Select(CategoryDetails.From).ToArray();
+
+    public async Task<IReadOnlyList<CategoryDetails>> CommercialCategoriesAsync(Guid tenantId, int offset, int limit,
+        CancellationToken token, bool includeInactive = false, string search = "")
+    {
+        context.SelectTenant(tenantId);
+        var rows = context.Categories.AsNoTracking().Where(category => category.TenantId == tenantId || category.TenantId == null);
+        if (!includeInactive) rows = rows.Where(category => category.IsActive);
+        if (search.Length > 0)
+        {
+            var pattern = LiteralPattern(search);
+            rows = rows.Where(category => EF.Functions.ILike(category.Name, pattern, "\\"));
+        }
+        return (await rows.OrderBy(category => category.Name).ThenBy(category => category.Id).Skip(offset).Take(limit)
+            .ToListAsync(token).ConfigureAwait(false)).Select(CategoryDetails.From).ToArray();
+    }
     public async Task<IReadOnlyList<GlobalProductDetails>> GlobalProductsAsync(int offset, int limit, CancellationToken token, string search = "") =>
         (await GlobalPage(context.GlobalProducts.AsNoTracking(), offset, limit, search, SearchDigemidCode(search)).ToListAsync(token).ConfigureAwait(false))
         .Select(GlobalProductDetails.From).ToArray();

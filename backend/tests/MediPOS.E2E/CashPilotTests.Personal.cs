@@ -190,7 +190,8 @@ public sealed partial class CashPilotTests
         var dialog = page.GetByRole(AriaRole.Dialog, new() { Name = "Añadir empleado" });
         var save = dialog.GetByRole(AriaRole.Button, new() { Name = "Añadir empleado", Exact = true });
         await Expect(save).ToBeEnabledAsync();
-        await Expect(dialog.GetByRole(AriaRole.Checkbox, new() { Name = selectedBranch, Exact = true })).ToBeCheckedAsync();
+        var assignment = dialog.Locator(".employee-branch-menu");
+        await Expect(assignment.Locator("summary")).ToContainTextAsync(selectedBranch);
         await dialog.GetByLabel("Nombres", new() { Exact = true }).FillAsync(givenNames);
         await dialog.GetByLabel("Apellidos", new() { Exact = true }).FillAsync(familyNames);
         await dialog.GetByLabel("Gmail del integrante", new() { Exact = true }).FillAsync(email);

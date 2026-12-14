@@ -12,4 +12,4 @@ public interface IOperationalAccessReader
 
 public sealed record OperationalAccessSnapshot(
     bool UserExists, Membership? Membership, License? License,
-    bool BranchBelongsToTenant, bool BranchAssigned, IReadOnlyList<WorkSchedule> Schedule);
+    bool BranchBelongsToTenant, bool BranchAssigned, IReadOnlyList<WorkSchedule> Schedule, string? TradingName = null);

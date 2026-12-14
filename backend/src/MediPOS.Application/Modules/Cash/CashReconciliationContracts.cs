@@ -10,13 +10,18 @@ public sealed record CashSessionReconciliationDetails(Guid CashSessionId, Guid T
     decimal CountedCashAmount, decimal CashDifference, DateTimeOffset OpenedAt, DateTimeOffset ClosedAt, Guid ClosedByActorId)
 {
     public CashTransferTotals CashTransfers { get; init; } = CashTransferTotals.Zero;
+    public decimal CashRoundingAdjustment { get; init; }
     public static CashSessionReconciliationDetails From(CashSession session, CashSessionParty party, CashPaymentTotals totals, CashTransferTotals? transfers = null)
     {
         ArgumentNullException.ThrowIfNull(session);
         session.ValidateClosed();
+        var effectiveTransfers = transfers ?? CashTransferTotals.Zero;
         return new(session.Id, session.TenantId, party, session.OpeningAmount, totals, totals.NetSalesAmount(), session.ExpectedCashAmount!.Value,
             session.CountedCashAmount!.Value, session.CashDifference!.Value, session.OpenedAt, session.ClosedAt!.Value, session.ClosedByActorId!.Value)
-        { CashTransfers = transfers ?? CashTransferTotals.Zero };
+        {
+            CashTransfers = effectiveTransfers,
+            CashRoundingAdjustment = session.ExpectedCashAmount.Value - CashReconciliation.ExpectedCash(session.OpeningAmount, totals, effectiveTransfers),
+        };
     }
 }
 

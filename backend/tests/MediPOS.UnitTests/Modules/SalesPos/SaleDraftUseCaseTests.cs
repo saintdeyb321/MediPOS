@@ -111,7 +111,7 @@ public sealed class SaleDraftUseCaseTests
     }
 
     [Theory]
-    [InlineData(PriceKind.Retail, "42.5")]
+    [InlineData(PriceKind.Retail, "42.4")]
     [InlineData(PriceKind.Wholesale, "35")]
     public async Task ReplacementCopiesServerPricesAndConversionsAndReadRetainsSnapshots(PriceKind kind, string expected)
     {
@@ -252,7 +252,7 @@ public sealed class SaleDraftUseCaseTests
                 License.Create(TenantId, Now.AddDays(-1), Now.AddMonths(1), 3, LicenseStatus.Active, Membership.UserId, Now.AddDays(-1)),
                 true, true, [WorkSchedule.Create(TenantId, Membership.Id, TenantId, DayOfWeek.Tuesday, new(9, 0), new(18, 0))]));
             Cash.Session = new(Guid.NewGuid(), TenantId, BranchId, Membership.Id, 0m, Now, Membership.UserId);
-            Product = SaleDomainTests.Product(TenantId, 2.125m, 1.75m);
+            Product = SaleDomainTests.Product(TenantId, 2.12m, 1.75m);
             Unit = SaleDomainTests.Unit(Product, 10m);
             Products = new Products(Product); Units = new Units { Values = [Unit] };
             var resolver = new ResolveAccessContextHandler(Session, Access, new TenantDataContext());

@@ -6,6 +6,7 @@ using MediPOS.Application.Modules.IdentityAccess.OperationalAccess;
 using MediPOS.Application.Modules.TenancyLicensing;
 using MediPOS.Domain.Modules.AuditSupport;
 using MediPOS.Domain.Modules.Catalog;
+using MediPOS.SharedKernel;
 
 namespace MediPOS.Application.Modules.Catalog.ReplaceProductUnits;
 
@@ -70,6 +71,8 @@ public sealed class ProductUnitConfigurationHandler(IProductUnitConfigurationSto
                     !desired.Any(unit => unit.Id == price.UnitId && unit.IsActive)))
                     throw new ArgumentException("Price changes must refer to active presentations of the selected item.");
                 var priceById = prices.ToDictionary(price => price.UnitId);
+                if (prices.Any(price => !ExactMoney.IsCentAmount(price.Prices.Retail ?? 0) || !ExactMoney.IsCentAmount(price.Prices.Wholesale ?? 0)))
+                    throw new ApplicationErrorException(CatalogErrors.PricePrecision);
                 desired = desired.Select(unit => priceById.TryGetValue(unit.Id, out var price) ? unit.WithSalePrices(price.Prices) : unit).ToArray();
             }
         }

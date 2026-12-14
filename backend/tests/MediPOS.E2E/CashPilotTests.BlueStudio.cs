@@ -56,7 +56,7 @@ public sealed partial class CashPilotTests
                     """));
             if (!baseline && page.ViewportSize!.Width >= 1366) Assert.InRange(dimensions[0] - dimensions[1], 0, 1);
         }
-        await form.GetByLabel("Precio minorista por unidad base (S/)", new() { Exact = true }).FillAsync("1.2345");
+        await form.GetByLabel("Precio minorista por unidad base (S/)", new() { Exact = true }).FillAsync(baseline ? "1.2345" : "6,5");
         if (baseline)
         {
             await MeasureAsync(2);
@@ -102,13 +102,17 @@ public sealed partial class CashPilotTests
         await page.Keyboard.PressAsync("Escape");
         await Expect(Button(page, "Añadir Referencia RFA a mi botica")).ToBeFocusedAsync();
         await AdoptionFormAsync(page);
-        await form.GetByLabel("Precio minorista por unidad base (S/)", new() { Exact = true }).FillAsync("1.2345");
+        var retail = form.GetByLabel("Precio minorista por unidad base (S/)", new() { Exact = true });
+        await retail.FillAsync("1.2345");
+        await Expect(submit).ToBeDisabledAsync();
+        await Expect(form.GetByText("Usa un importe no negativo con hasta dos decimales.")).ToBeVisibleAsync();
+        await retail.FillAsync("6,5");
         var endpoint = $"/api/tenants/{owner.TenantId:D}/products/from-global";
         var response = await ResponseAsync(page, endpoint, submit.ClickAsync);
         Assert.Equal(201, response.Status);
         Assert.True(Guid.TryParse(response.Request.Headers["idempotency-key"], out _));
         var receipt = (await response.JsonAsync())!.Value;
-        Assert.Equal(1.2345m, receipt.GetProperty("retailPrice").GetDecimal());
+        Assert.Equal(6.50m, receipt.GetProperty("retailPrice").GetDecimal());
         Assert.Matches("^MP-[a-f0-9]{32}$", receipt.GetProperty("internalCode").GetString()!);
         await Expect(Button(page, "Producto guardado")).ToBeDisabledAsync();
     }

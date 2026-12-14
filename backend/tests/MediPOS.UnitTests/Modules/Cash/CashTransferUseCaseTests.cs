@@ -90,8 +90,8 @@ public sealed class CashTransferUseCaseTests
         var incoming = CashTransfer.Dispatch(donor, setup.Port.Session.BranchId, 20m, 20m, donor.OpenedByActorId, Clock.Now);
         incoming.Receive(setup.Port.Session, setup.Member.UserId, Clock.Now);
         setup.Port.Ledger = new([sale.Sale], sale.Payments, sale.Reversals, [incoming, setup.Port.Transfer]); // Existing outgoing 10.
-        var available = voided ? 110m : 111.1234m;
-        await ErrorAsync(CashTransferErrors.InsufficientCash, () => setup.Dispatch.HandleAsync(setup.Command() with { Amount = available + .0001m }, TestContext.Current.CancellationToken));
+        var available = voided ? 110m : 111.12m;
+        await ErrorAsync(CashTransferErrors.InsufficientCash, () => setup.Dispatch.HandleAsync(setup.Command() with { Amount = available + .01m }, TestContext.Current.CancellationToken));
         var result = await setup.Dispatch.HandleAsync(setup.Command() with { Amount = available }, TestContext.Current.CancellationToken);
         Assert.Equal(available, result.Amount);
         Assert.Equal(100m, setup.Port.Session.OpeningAmount);

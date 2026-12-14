@@ -28,7 +28,7 @@ it('separates structured local matches from other-branch stock and offers no rem
 })
 it('selects wholesale explicitly and preserves its exact configured base price in the cart', async () => {
   const fake = operationServer(); const normal = fake.fetcher.getMockImplementation()!
-  const product = { ...detail.product, businessProductId: id(10), quantityAvailableBase: n('20'), units: detail.units, wholesalePrice: n('0.1234') }
+  const product = { ...detail.product, businessProductId: id(10), quantityAvailableBase: n('20'), units: detail.units, wholesalePrice: n('0.12') }
   fake.fetcher.mockImplementation(async (path, init) => {
     if (String(path).includes('/operational-')) return json([])
     if (String(path).includes('/pos-products?')) return json([product])
@@ -40,7 +40,7 @@ it('selects wholesale explicitly and preserves its exact configured base price i
   fireEvent.click(await screen.findByRole('button', { name: 'Agregar ' + product.name }))
   fireEvent.change(await screen.findByRole('combobox', { name: 'Tipo de precio' }), { target: { value: 'wholesale' } })
   fireEvent.click(screen.getByRole('button', { name: 'Agregar al ticket: ' + product.name }))
-  const lines = addSelection([], select.mock.calls[0]![0]); expect(lines[0]?.priceKind).toBe('wholesale'); expect(lines[0]?.basePrice.literal).toBe('0.1234')
+  const lines = addSelection([], select.mock.calls[0]![0]); expect(lines[0]?.priceKind).toBe('wholesale'); expect(lines[0]?.basePrice.literal).toBe('0.12')
   expect(fake.writes()).toHaveLength(0)
 })
 it('uses server category/query pagination under the operational branch route and rejects a foreign tenant response', async () => {

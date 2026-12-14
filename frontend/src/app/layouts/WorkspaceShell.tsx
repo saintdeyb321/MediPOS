@@ -1,8 +1,9 @@
-import { WorkspaceOutboxSync } from '../../features/offline'
 import { useEffect, useRef, useState } from 'react'
-import { Outlet, useLocation, useNavigate } from 'react-router'
+import type { ReactNode } from 'react'
+import { useLocation, useNavigate, useParams } from 'react-router'
 import { PanelLeftClose, PanelLeftOpen, X } from 'lucide-react'
-import type { Workspace } from '../../features/access'
+import type { Branch, Workspace } from '../../features/access'
+import { LicenseExpiryNotice } from '../../features/tenants'
 import { IconButton } from '../../shared/ui/Button'
 import { Dialog } from '../../shared/ui/Dialog'
 import { Breadcrumbs } from '../../shared/ui/Breadcrumbs'
@@ -11,12 +12,16 @@ import { WorkspaceNavigation } from './WorkspaceNavigation'
 import { WorkspaceHeader } from './WorkspaceHeader'
 import './workspace.css'
 
-export function WorkspaceShell({ workspace }: { workspace: Workspace }) {
+export function WorkspaceShell({ workspace, branches, ready, children }: {
+  workspace: Workspace; branches: readonly Branch[]; ready: boolean; children: ReactNode
+}) {
   const mobile = useRef<HTMLDialogElement>(null)
   const [collapsed, setCollapsed] = useState(false)
   const navigate = useNavigate()
   const { pathname } = useLocation(); const content = useRef<HTMLElement>(null)
-  const relative = pathname.slice(workspace.base.length).replace(/^\//, '')
+  const { branchId } = useParams()
+  const routeBase = `/boticas/${workspace.tenantId}/sucursales/${branchId}`
+  const relative = pathname.slice(routeBase.length).replace(/^\//, '')
   const submodules: Record<string, { label: string; parent: string }> = {
     'transferencias/sencillo': { label: 'Transferencia de sencillo', parent: 'transferencias' },
     comisiones: { label: 'Reglas de comisiones', parent: 'reportes' },
@@ -44,19 +49,11 @@ export function WorkspaceShell({ workspace }: { workspace: Workspace }) {
     desktop.addEventListener('change', closeOnDesktop)
     return () => desktop.removeEventListener('change', closeOnDesktop)
   }, [])
-  useEffect(() => {
-    const shortcut = (event: KeyboardEvent) => {
-      const target = event.target
-      const editing = target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))
-      if (event.altKey && event.key.toLowerCase() === 'v' && !editing) {
-        event.preventDefault()
-        if (mobile.current?.open) mobile.current.close()
-        navigate(`${workspace.base}/ventas`)
-      }
-    }
-    window.addEventListener('keydown', shortcut)
-    return () => window.removeEventListener('keydown', shortcut)
-  }, [navigate, workspace.base])
+  function changeBranch(id: string) {
+    if (id === branchId || !branches.some(branch => branch.id === id)) return
+    const base = `/boticas/${workspace.tenantId}/sucursales/${id}`
+    void navigate(relative ? `${base}/${relative}` : base, { state: { branchSwitch: true } })
+  }
   function closeMenu() {
     if (mobile.current?.open) mobile.current.close()
   }
@@ -66,15 +63,18 @@ export function WorkspaceShell({ workspace }: { workspace: Workspace }) {
       <aside className={`desktop-sidebar navigation-rail${collapsed ? ' rail-collapsed' : ''}`}>
         <IconButton className="rail-toggle" label={collapsed ? 'Expandir navegación' : 'Contraer navegación'} title={collapsed ? 'Expandir navegación' : 'Contraer navegación'}
           aria-expanded={!collapsed} onClick={() => setCollapsed(value => !value)}>{collapsed ? <PanelLeftOpen size={19} /> : <PanelLeftClose size={19} />}</IconButton>
-        <WorkspaceNavigation workspace={workspace} activeSection={activeSection} collapsed={collapsed} />
+        <WorkspaceNavigation workspace={workspace} branches={branches} onBranchChange={changeBranch} activeSection={activeSection} collapsed={collapsed} />
       </aside>
       <Dialog dialogRef={mobile} label="Menú de MediPOS" className="mobile-navigation navigation-rail">
         <IconButton className="close-nav" label="Cerrar navegación" onClick={closeMenu}><X /></IconButton>
-        <WorkspaceNavigation workspace={workspace} activeSection={activeSection} onNavigate={closeMenu} />
+        <WorkspaceNavigation workspace={workspace} branches={branches} onBranchChange={changeBranch} activeSection={activeSection} onNavigate={closeMenu} />
       </Dialog>
       <div className="workspace">
-        <WorkspaceHeader workspace={workspace} openMenu={() => mobile.current?.showModal()} />
-        <WorkspaceOutboxSync /><main ref={content} id="contenido" tabIndex={-1} className="workspace-main">{submodule && <Breadcrumbs items={crumbs.slice(1)} />}<Outlet /></main>
+        <WorkspaceHeader workspace={workspace} ready={ready || workspace.branchId === branchId} openMenu={() => mobile.current?.showModal()} />
+        <main ref={content} id="contenido" tabIndex={-1} className="workspace-main" aria-busy={!ready}>
+          {ready && <LicenseExpiryNotice license={workspace.access.license} />}
+          {ready && submodule && <Breadcrumbs items={crumbs.slice(1)} />}{children}
+        </main>
         {relative !== 'ventas' && <footer className="workspace-footer"><span>MediPOS · Perú</span></footer>}
       </div>
     </div>

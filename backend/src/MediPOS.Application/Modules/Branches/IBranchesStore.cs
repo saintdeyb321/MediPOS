@@ -11,6 +11,8 @@ public interface IBranchesStore
     Task<Branch?> FindMainHubBranchAsync(Guid tenantId, CancellationToken cancellationToken);
     Task<int> CountBranchesAsync(Guid tenantId, CancellationToken cancellationToken);
     Task AddLegalEntityAsync(LegalEntity legalEntity, AuditLog audit, CancellationToken cancellationToken);
+    Task<bool> HasFiscalHistoryAsync(Guid tenantId, Guid id, CancellationToken token) => throw new NotSupportedException();
+    Task SaveLegalNameAsync(LegalEntity legalEntity, string expectedName, AuditLog audit, CancellationToken token) => throw new NotSupportedException();
     Task AddBranchAsync(Branch branch, AuditLog audit, CancellationToken cancellationToken);
     Task ReplaceMainHubAsync(Branch branch, AuditLog audit, CancellationToken cancellationToken);
 }

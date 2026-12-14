@@ -30,7 +30,7 @@ public sealed class ConfirmSaleUseCaseTests
     {
         var setup = new Setup();
         setup.Product.UpdatePrices(1000m, 900m); // Agreed draft price remains 2 PEN/base unit.
-        var result = await setup.Handler.HandleAsync(setup.Command(new(PaymentMethod.Cash, 1.3333m), new(PaymentMethod.Yape, 2.6667m)), TestContext.Current.CancellationToken);
+        var result = await setup.Handler.HandleAsync(setup.Command(new(PaymentMethod.Cash, 1.33m), new(PaymentMethod.Yape, 2.67m)), TestContext.Current.CancellationToken);
         Assert.Equal(4m, result.TotalAmount);
         Assert.Equal(2, result.Payments.Count);
         Assert.True(setup.Scope.Committed);
@@ -178,8 +178,8 @@ public sealed class ConfirmSaleUseCaseTests
             "precision" => [new(PaymentMethod.Cash, 4.00001m)],
             "method" => [new((PaymentMethod)99, 4m)],
             "duplicate" => [new(PaymentMethod.Cash, 2m), new(PaymentMethod.Cash, 2m)],
-            "less" => [new(PaymentMethod.Cash, 3.9999m)],
-            _ => new[] { new SalePaymentInput(PaymentMethod.Cash, 4.0001m) },
+            "less" => [new(PaymentMethod.Cash, 3.99m)],
+            _ => new[] { new SalePaymentInput(PaymentMethod.Cash, 4.01m) },
         };
         var error = await Assert.ThrowsAsync<ApplicationErrorException>(() => setup.Handler.HandleAsync(setup.Command() with { Payments = payments }, TestContext.Current.CancellationToken));
         Assert.Equal(code, error.Error.Code);
