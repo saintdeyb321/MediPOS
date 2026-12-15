@@ -108,6 +108,8 @@ public sealed class InventoryOpeningHandler(IRecoverableOperations operations, I
             foreach (var row in rows)
             {
                 var product = catalog[row.ProductCode];
+                if (!product.HasRequiredTraceability(row.BatchNumber, row.ExpirationDate))
+                    throw new ArgumentException("Opening is missing required traceability.");
                 document.AddLine(product.Id, row.QuantityBase, row.UnitCostBase, row.BatchNumber, row.ExpirationDate,
                     product.ProductType == ProductType.Medicine);
             }

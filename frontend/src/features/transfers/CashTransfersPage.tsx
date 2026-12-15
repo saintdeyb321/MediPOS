@@ -1,3 +1,4 @@
+import { invalidateWorkspaceReads } from '../../shared/api/workspaceFreshness'
 import { useCallback, useMemo, useState } from 'react'
 import { DataTable } from '../../shared/ui/DataTable'
 import { ArrowLeft, Banknote } from 'lucide-react'
@@ -44,6 +45,7 @@ function CashTransfersWorkspace() {
   const [dispatchOpen, setDispatchOpen] = useState(false)
   const read = useCallback((id: string, signal: AbortSignal) => { if (!api) throw new ApiError(0, 'client.https_required'); return api.read(w, id, signal) }, [api, w])
   const verified = useCallback((value: CashTransfer) => {
+    void invalidateWorkspaceReads(client, w.tenantId, [value.sourceBranchId, value.destinationBranchId], ['branch-overview'])
     void client.invalidateQueries({ predicate: query => query.queryKey[0] === 'tenant' && query.queryKey[1] === w.tenantId && ['cash-transfers', 'transfer-cash-status', 'transfer-cash-choices', 'current-cash', 'cash-status', 'active-cash'].includes(String(query.queryKey[3])) && (query.queryKey[3] === 'cash-transfers' || [value.sourceBranchId, value.destinationBranchId].includes(String(query.queryKey[2]))) })
   }, [client, w.tenantId])
   const tracked = useTrackedTransfer('cashTransfer', read, cashSettled, verified, undefined, {

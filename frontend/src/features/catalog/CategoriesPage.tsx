@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router'
 import { LayoutGrid, Tags } from 'lucide-react'
-import { ApiErrorState, useRuntime, useWorkspace } from '../access'
+import { ApiErrorState, useRuntime, useTenantWorkspace } from '../access'
 import { PageHeader } from '../../shared/ui/PageHeader'
 import { DataSection } from '../../shared/ui/DataSection'
 import { EmptyState } from '../../shared/ui/States'
@@ -22,13 +22,13 @@ import { useNavigationProtection } from '../../shared/ui/NavigationProtection'
 import './catalog.css'
 
 export function CategoriesPage() {
-  const w = useWorkspace()
+  const w = useTenantWorkspace()
   if (w.access.role !== 'owner') return <Panel role="alert">Categorías requiere acceso de propietario.</Panel>
   return <CategoryDirectory />
 }
 
 function CategoryDirectory() {
-  const w = useWorkspace()
+  const w = useTenantWorkspace()
   const { http } = useRuntime()
   const client = useQueryClient()
   const [draft, setDraft] = useState(''); const [search, setSearch] = useState(''); const [offset, setOffset] = useState(0)

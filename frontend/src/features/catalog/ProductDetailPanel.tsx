@@ -1,13 +1,14 @@
 import { MoneyField, QuantityField } from '../../shared/ui/NumericFields'
 import { useId, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Link } from 'react-router'
 import { Button } from '../../shared/ui/Button'
 import { Notice } from '../../shared/ui/Notice'
+import { DataTable } from '../../shared/ui/DataTable'
+import { ChooseOperationBranch } from '../branches/ChooseOperationBranch'
 import { TextField } from '../../shared/ui/TextField'
 import { FormFooter, FormGrid, FormSection, ReadOnlyFields } from '../../shared/ui/FormLayout'
-import { ApiErrorState, useRuntime, useWorkspace } from '../access'
-import { scopedKey } from '../../shared/api/contracts'
+import { ApiErrorState, useRuntime, useTenantWorkspace } from '../access'
+import { tenantKey } from '../../shared/api/contracts'
 import { ApiError } from '../../shared/api/http'
 import { commercialMoneyInput, decimalLabel, isCommercialMoney, multiply, roundEven2 } from '../../shared/api/decimal'
 import { catalogApi } from './api'
@@ -19,10 +20,10 @@ import type { WholesalePriceMode } from '../../shared/api/presentationPricing'
 import type { UnitFields } from './forms'
 import { MedicineView, PriceInputs } from './ProductFields'
 import type { CatalogWrite } from './useCatalogWrite'
+import { useAvailability } from './useAvailability'
 
 export type ProductTask = 'prices' | 'status' | 'units' | 'metadata'
 export function ProductDetailPanel({ detail, category, write, onEdit }: { detail: ProductDetail; category: string; write: CatalogWrite; onEdit: (task: ProductTask) => void }) {
-  const w = useWorkspace()
   const [tab, setTab] = useState<'data' | 'prices' | 'units' | 'stock'>('data')
   const p = detail.product
   return <section className="task-form" aria-label="Detalle del producto">
@@ -40,8 +41,28 @@ export function ProductDetailPanel({ detail, category, write, onEdit }: { detail
       <p>Precio minorista por presentación: {displayUnitPrice('retail', unit, p.retailPrice)} · Mayorista: {displayUnitPrice('wholesale', unit, p.wholesalePrice)}</p>
     </li>)}</ul>}
     <Button disabled={write.locked} onClick={() => onEdit('units')}>Configurar presentaciones</Button></>}
-    {tab === 'stock' && <><p>Las existencias y los vencimientos pertenecen a los lotes de cada sucursal.</p><Link className="button secondary" to={w.base + '/inventario'}>Consultar inventario de {w.branch.name}</Link><Link className="text-link" to={w.base + '/compras'}>Registrar recepción en Compras</Link></>}
+    {tab === 'stock' && <><ProductStockDetail id={p.id} />
+      {p.isActive && detail.units.some(unit => unit.isActive) &&
+        <ChooseOperationBranch path={`compras?nueva=1&producto=${p.id}`} action="Registrar recepción" />}
+    </>}
   </section>
+}
+
+function ProductStockDetail({ id }: { id: string }) {
+  const query = useAvailability({ ids: [id] }, true)
+  if (query.isError) return <ApiErrorState error={query.error} retry={() => void query.refetch()} />
+  if (query.isPending) return <p role="status">Consultando existencias por sucursal…</p>
+  const product = query.data?.[0]
+  if (!product) return <p>Existencias sin verificar.</p>
+  return <DataTable label="Existencias por sucursal">
+    <thead><tr><th scope="col">Sucursal</th><th scope="col" className="table-number">Físico (base)</th>
+      <th scope="col" className="table-number">Vendible (base)</th></tr></thead>
+    <tbody>{product.branches.map(branch => <tr key={branch.branchId}><th scope="row">{branch.branchName}</th>
+      <td className="table-number">{decimalLabel(branch.physicalStockBase)}</td><td className="table-number">{decimalLabel(branch.sellableStockBase)}</td>
+    </tr>)}</tbody>
+    <tfoot><tr><th scope="row">Todas las sucursales</th><td className="table-number">{decimalLabel(product.physicalStockBase)}</td>
+      <td className="table-number">{decimalLabel(product.sellableStockBase)}</td></tr></tfoot>
+  </DataTable>
 }
 function displayUnitPrice(kind: 'retail' | 'wholesale', unit: ProductUnit, legacy: JsonNumber | null) {
   const price = priceFor(kind, unit.presentationPrice, unit.conversionToBase, legacy)
@@ -52,7 +73,7 @@ function displayUnitPrice(kind: 'retail' | 'wholesale', unit: ProductUnit, legac
 
 export function EditPrices({ detail, write }: { detail: ProductDetail; write: CatalogWrite }) {
   const form = useId()
-  const w = useWorkspace(); const { http } = useRuntime(); const p = detail.product
+  const w = useTenantWorkspace(); const { http } = useRuntime(); const p = detail.product
   const [value, setValue] = useState({ retail: decimalLabel(p.retailPrice), wholesale: p.wholesalePrice ? decimalLabel(p.wholesalePrice) : '' })
   const input = prices(value)
   const requiresReview = !isCommercialMoney(p.retailPrice) || Boolean(p.wholesalePrice && !isCommercialMoney(p.wholesalePrice))
@@ -67,7 +88,7 @@ export function EditPrices({ detail, write }: { detail: ProductDetail; write: Ca
 }
 export function EditStatus({ detail, write }: { detail: ProductDetail; write: CatalogWrite }) {
   const form = useId()
-  const w = useWorkspace(); const { http } = useRuntime(); const p = detail.product
+  const w = useTenantWorkspace(); const { http } = useRuntime(); const p = detail.product
   return <form id={form} aria-label="Cambiar estado" onSubmit={event => { event.preventDefault(); if (http && !write.locked) void write.run('status', p.id, async signal => (await catalogApi(http).status(w, p.id, !p.isActive, signal)).id) }}>
     <p>Desactivar retira el producto de nuevas operaciones; no elimina su historial.</p>
     <p>{p.name} · {p.isActive ? 'Actualmente activo' : 'Actualmente inactivo'}</p>
@@ -75,9 +96,9 @@ export function EditStatus({ detail, write }: { detail: ProductDetail; write: Ca
   </form>
 }
 export function UnitEditor({ detail, write }: { detail: ProductDetail; write: CatalogWrite }) {
-  const w = useWorkspace(); const { http } = useRuntime()
+  const w = useTenantWorkspace(); const { http } = useRuntime()
   const [revisionInUse, setRevisionInUse] = useState<UnitConfiguration | null>(null)
-  const configuration = useQuery({ queryKey: scopedKey(w, 'unit-configuration', w.session.userId, w.access.membershipId, detail.product.id),
+  const configuration = useQuery({ queryKey: tenantKey(w, 'unit-configuration', w.session.userId, w.access.membershipId, detail.product.id),
     queryFn: ({ signal }) => { if (!http) throw new ApiError(0, 'client.https_required'); return catalogApi(http).unitConfiguration(w, detail.product.id, signal) },
     enabled: Boolean(http), retry: false, staleTime: 15_000, refetchOnWindowFocus: true })
   // A recovery GET must not replace the user's original intent or its optimistic version.
@@ -93,7 +114,7 @@ export function UnitEditor({ detail, write }: { detail: ProductDetail; write: Ca
 interface PriceFields { retail: string; mode: WholesalePriceMode; wholesale: string }
 function UnitConfigurationForm({ productId, configuration, write, onEdit }: { productId: string; configuration: UnitConfiguration; write: CatalogWrite; onEdit: () => void }) {
   const form = useId()
-  const w = useWorkspace(); const { http } = useRuntime()
+  const w = useTenantWorkspace(); const { http } = useRuntime()
   const [rows, setRows] = useState<UnitFields[]>(() => configuration.units.length ? configuration.units.map(unit => ({ id: unit.id, name: unit.name, conversion: decimalLabel(unit.conversionToBase), base: unit.isBaseUnit, active: unit.isActive })) : [{ name: '', conversion: '1', base: true, active: true }])
   const [originalPrices] = useState(() => Object.fromEntries(configuration.units.map(unit => [unit.id, {
     retail: unit.presentationPrice?.retail ? decimalLabel(unit.presentationPrice.retail) : '',

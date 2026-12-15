@@ -2,7 +2,7 @@ import { postDocument, postedDocument, recoverOperation } from '../../shared/api
 import type { OperationIntention } from '../../shared/api/operations'
 import { ApiError, HttpClient } from '../../shared/api/http'
 import { array, branchPath, dateOnly, decimal, nullable, object, requireScope, text, utc, uuid } from '../../shared/api/contracts'
-import type { BranchScope } from '../../shared/api/contracts'
+import type { BranchScope, TenantScope } from '../../shared/api/contracts'
 import type { JsonNumber } from '../../shared/api/exactJson'
 
 // Backend: Inventory/InventoryDirectoryQueries.cs, ProductStockDetails.
@@ -19,6 +19,8 @@ const lots = array(object<LotStock>({ inventoryLotId: uuid, businessProductId: u
 const expiring = array(object<ExpiringLot>({ inventoryLotId: uuid, branchId: uuid, businessProductId: uuid, productName: text, quantityAvailableBase: decimal, expirationDate: dateOnly, costValue: nullable(decimal), potentialSaleValue: decimal }))
 const adjustment = object<Adjustment>({ inventoryLotId: uuid, stockMovementId: uuid, before: decimal, after: decimal })
 const threshold = object<StockThreshold>({ id: uuid, tenantId: uuid, branchId: uuid, businessProductId: uuid, minimumStockBase: decimal, updatedAt: utc, updatedByActorId: uuid })
+const movement = object({ id: uuid, branchId: uuid, branchName: text, businessProductId: uuid, productName: text, kind: text,
+  quantityDeltaBase: decimal, occurredAt: utc })
 export function inventoryApi(http: HttpClient) {
   async function read<T>(scope: BranchScope, resource: string, decode: (data: unknown) => T, productId: string | undefined, offset: number, limit: number, signal?: AbortSignal) {
     if (!Number.isInteger(offset) || offset < 0 || offset > 10000 || !Number.isInteger(limit) || limit < 1 || limit > 100) throw new RangeError('Invalid paging')
@@ -32,6 +34,13 @@ export function inventoryApi(http: HttpClient) {
   }
   const openings = (scope: BranchScope) => branchPath(scope) + '/inventory/openings'
   return {
+    async movements(scope: TenantScope, branchId: string | null, offset: number, signal?: AbortSignal) {
+      const query = new URLSearchParams({ offset: String(offset), limit: '20' })
+      if (branchId) query.set('branchId', uuid(branchId))
+      const rows = array(movement)(await http.request(`/api/tenants/${uuid(scope.tenantId)}/inventory/movements?${query}`, { signal, exactNumbers: true }))
+      if (rows.length > 20 || branchId && rows.some(row => row.branchId !== branchId)) throw new ApiError(0, 'client.unexpected_response')
+      return rows
+    },
     async openingTemplate(scope: BranchScope, signal: AbortSignal) {
       const data = await http.request(openings(scope) + '/template', { responseType: 'blob', signal })
       if (!(data instanceof Blob)) throw new ApiError(0, 'client.unexpected_response')

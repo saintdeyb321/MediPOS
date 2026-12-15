@@ -1,26 +1,34 @@
-import { Link, Navigate, Route, Routes } from 'react-router'
+import { Link, Navigate, Route, Routes, useSearchParams } from 'react-router'
 import { SessionGate, LoginPage } from '../../features/auth'
 import { TenantSelection } from '../../features/tenants'
 import { BranchSelection } from '../../features/branches'
 import { DashboardPage } from '../../features/dashboard'
-import { PosPage } from '../../features/pos'
+import { GlobalPos, PosPage } from '../../features/pos'
 import { CashPage } from '../../features/cash'
 import { SettingsPage, TenantOnboardingPage } from '../../features/settings'
 import { ContingencyPage, OfflinePage } from '../../features/offline'
 import { OwnerDashboard } from '../../features/reporting'
-import { useWorkspace } from '../../features/access'
+import { useTenantWorkspace } from '../../features/access'
 import { WorkspaceLayout } from '../layouts/WorkspaceLayout'
 import { SelectionLayout } from '../layouts/SelectionLayout'
 import { PlatformLayout } from '../layouts/PlatformLayout'
 import { EntryRouter } from './EntryRouter'
 import { ModulePage } from './ModulePage'
 import { RouteChunk } from './RouteChunk'
-import { lazyRoute } from './lazyRoute'
+import { lazyEmbeddedRoute, lazyRoute } from './lazyRoute'
+import { Banknote, MapPin, Package } from 'lucide-react'
+import type { ReactNode } from 'react'
+import { ChooseOperationBranch } from '../../features/branches/ChooseOperationBranch'
+import { BranchOperationOverview } from '../../features/reporting/BranchOperationOverview'
+import { PageHeader } from '../../shared/ui/PageHeader'
+import { Panel } from '../../shared/ui/Panel'
+import { SectionTabs } from '../../shared/ui/SectionTabs'
 
 const CategoriesPage = lazyRoute(() => import('../../features/catalog/CategoriesPage').then(module => ({ default: module.CategoriesPage })))
-const ProductsPage = lazyRoute(() => import('../../features/catalog/ProductsPage').then(module => ({ default: module.ProductsPage })))
+const ProductsPage = lazyEmbeddedRoute(() => import('../../features/catalog/ProductsPage').then(module => ({ default: module.ProductsPage })))
 const PurchasesPage = lazyRoute(() => import('../../features/purchasing').then(module => ({ default: module.PurchasesPage })))
-const InventoryPage = lazyRoute(() => import('../../features/inventory').then(module => ({ default: module.InventoryPage })))
+const InventoryPage = lazyEmbeddedRoute(() => import('../../features/inventory').then(module => ({ default: module.InventoryPage })))
+const InventoryMovements = lazyRoute(() => import('../../features/inventory/InventoryMovements').then(module => ({ default: module.InventoryMovements })))
 const EmployeesPage = lazyRoute(() => import('../../features/employees/EmployeesPage').then(module => ({ default: module.EmployeesPage })))
 const CashTransfersPage = lazyRoute(() => import('../../features/transfers').then(module => ({ default: module.CashTransfersPage })))
 const TransfersPage = lazyRoute(() => import('../../features/transfers').then(module => ({ default: module.TransfersPage })))
@@ -34,8 +42,49 @@ function DashboardRoute() {
   return <DashboardPage metrics={<OwnerDashboard />} />
 }
 function AuditRedirect() {
-  const w = useWorkspace()
+  const w = useTenantWorkspace()
   return <Navigate to={`${w.base}/reportes?seccion=actividad`} replace />
+}
+function BranchRoute({ title, path, action, overview, children }: {
+  title: string; path: string; action: string; overview?: 'cash' | 'transfers'; children: ReactNode
+}) {
+  const w = useTenantWorkspace()
+  if (w.branch) return children
+  const icon = overview === 'cash' ? Banknote : MapPin
+  return <section className="operations">
+    <PageHeader icon={icon} title={title} />
+    <Panel className="operation-body">
+      {overview && <BranchOperationOverview kind={overview} />}
+      <ChooseOperationBranch path={path} action={action} />
+    </Panel>
+  </section>
+}
+function PosRoute() {
+  return useTenantWorkspace().branch ? <PosPage /> : <GlobalPos />
+}
+const productSections = [
+  { id: 'products', label: 'Mis productos' }, { id: 'global', label: 'Catálogo DIGEMID' },
+  { id: 'stock', label: 'Existencias' }, { id: 'movements', label: 'Movimientos' },
+] as const
+
+function ProductsRoute({ inventoryAlias = false }: { inventoryAlias?: boolean }) {
+  const w = useTenantWorkspace()
+  const [params, setParams] = useSearchParams()
+  if (w.access.role !== 'owner') return <RouteChunk>{inventoryAlias ? <InventoryPage /> : <ProductsPage />}</RouteChunk>
+  const mode = params.get('catalogo')
+  const section = mode === 'global' || mode === 'stock' || mode === 'movements' || mode === 'products'
+    ? mode : inventoryAlias ? 'stock' : 'products'
+  return <div className="operations">
+    <PageHeader icon={Package} title="Productos" />
+    <SectionTabs label="Secciones de productos" items={productSections} value={section} change={next => setParams(current => {
+      const result = new URLSearchParams(current)
+      result.set('catalogo', next)
+      return result
+    })}>
+      <RouteChunk>{section === 'stock' ? <InventoryPage embedded /> : section === 'movements'
+        ? <InventoryMovements key={w.branchId ?? 'global'} /> : <ProductsPage embedded />}</RouteChunk>
+    </SectionTabs>
+  </div>
 }
 
 export function AppRoutes() {
@@ -49,24 +98,24 @@ export function AppRoutes() {
         <Route path="/seleccionar-botica" element={<SelectionLayout><TenantSelection /></SelectionLayout>} />
         <Route path="/boticas/:tenantId/sucursales" element={<SelectionLayout><BranchSelection /></SelectionLayout>} />
         <Route path="/boticas/:tenantId/configuracion" element={<SelectionLayout><TenantOnboardingPage /></SelectionLayout>} />
-        <Route path="/boticas/:tenantId/sucursales/:branchId" element={<WorkspaceLayout />}>
+        <Route path="/boticas/:tenantId/:scope/:branchId" element={<WorkspaceLayout />}>
           <Route index element={<DashboardRoute />} />
-          <Route path="ventas" element={<PosPage />} />
-          <Route path="caja" element={<CashPage />} />
+          <Route path="ventas" element={<PosRoute />} />
+          <Route path="caja" element={<BranchRoute title="Arqueos y cajas" path="caja" action="Ir a la caja de la sucursal" overview="cash"><CashPage /></BranchRoute>} />
           <Route path="categorias" element={<RouteChunk><CategoriesPage /></RouteChunk>} />
-          <Route path="productos" element={<RouteChunk><ProductsPage /></RouteChunk>} />
+          <Route path="productos" element={<ProductsRoute />} />
           <Route path="compras" element={<RouteChunk><PurchasesPage /></RouteChunk>} />
-          <Route path="inventario" element={<RouteChunk><InventoryPage /></RouteChunk>} />
+          <Route path="inventario" element={<ProductsRoute inventoryAlias />} />
           <Route path="empleados" element={<RouteChunk><EmployeesPage /></RouteChunk>} />
-          <Route path="transferencias" element={<RouteChunk><TransfersPage /></RouteChunk>} />
-          <Route path="transferencias/sencillo" element={<RouteChunk><CashTransfersPage /></RouteChunk>} />
+          <Route path="transferencias" element={<BranchRoute title="Transferencias" path="transferencias" action="Gestionar transferencias de la sucursal" overview="transfers"><RouteChunk><TransfersPage /></RouteChunk></BranchRoute>} />
+          <Route path="transferencias/sencillo" element={<BranchRoute title="Transferencias de sencillo" path="transferencias/sencillo" action="Ir a transferencias de sencillo"><RouteChunk><CashTransfersPage /></RouteChunk></BranchRoute>} />
           <Route path="reportes" element={<RouteChunk><ReportsPage /></RouteChunk>} />
           <Route path="comisiones" element={<RouteChunk><CommissionsPage /></RouteChunk>} />
-          <Route path="notificaciones" element={<RouteChunk><NotificationsPage /></RouteChunk>} />
+          <Route path="notificaciones" element={<BranchRoute title="Notificaciones" path="notificaciones" action="Ver avisos de la sucursal"><RouteChunk><NotificationsPage /></RouteChunk></BranchRoute>} />
           <Route path="configuracion" element={<SettingsPage />} />
           <Route path="auditoria" element={<AuditRedirect />} />
-          <Route path="importacion" element={<RouteChunk><ImportPage /></RouteChunk>} />
-          <Route path="sincronizacion" element={<OfflinePage />} />
+          <Route path="importacion" element={<BranchRoute title="Importar productos desde Excel" path="importacion" action="Continuar a Importar Excel"><RouteChunk><ImportPage /></RouteChunk></BranchRoute>} />
+          <Route path="sincronizacion" element={<BranchRoute title="Contingencia" path="sincronizacion" action="Ir a contingencia de la sucursal"><OfflinePage /></BranchRoute>} />
           <Route path=":module" element={<ModulePage />} />
         </Route>
       </Route>

@@ -9,13 +9,14 @@ using MediPOS.Domain.Modules.Catalog;
 namespace MediPOS.Application.Modules.Catalog.CreateLocalBusinessProduct;
 
 // TenantId and ActorId must be supplied by the authenticated server caller.
-public sealed record CreateLocalBusinessProductCommand(Guid TenantId, string InternalCode, ProductType ProductType,
+public sealed record CreateLocalBusinessProductCommand(Guid TenantId, string? InternalCode, ProductType ProductType,
     string Name, Guid CategoryId, string BrandOrLaboratory, string? Barcode, MedicineInput? Medicine,
-    decimal RetailPrice, decimal? WholesalePrice, Guid ActorId, bool IsActive = true);
+    decimal RetailPrice, decimal? WholesalePrice, Guid ActorId, bool IsActive = true, string? Traceability = null);
 
 public sealed class CreateLocalBusinessProductHandler(
     IGlobalCatalogStore globalStore, IBusinessProductStore store, ITenantLicenseProvisioning provisioning, TimeProvider timeProvider, ITenantOperationAuthorizer authorization)
 {
+    public const string ReceiptKind = "product-local-v1";
     public async Task<BusinessProductDetails> HandleAsync(CreateLocalBusinessProductCommand command, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
@@ -36,9 +37,9 @@ public sealed class CreateLocalBusinessProductHandler(
         BusinessProduct product;
         try
         {
-            product = BusinessProduct.CreateLocal(command.TenantId, command.InternalCode, command.ProductType, command.Name,
+            product = BusinessProduct.CreateLocal(command.TenantId, command.InternalCode ?? BusinessSku.Generate(), command.ProductType, command.Name,
             command.CategoryId, command.BrandOrLaboratory, command.Barcode, command.Medicine?.ToData(),
-            command.RetailPrice, command.WholesalePrice, now, command.IsActive);
+            command.RetailPrice, command.WholesalePrice, now, command.IsActive, command.Traceability);
         }
         catch (ArgumentException) { throw new ApplicationErrorException(ApplicationErrors.InvalidRequest); }
         if (await globalStore.FindCommercialCategoryAsync(command.TenantId, product.CategoryId, cancellationToken).ConfigureAwait(false) is not { IsActive: true })

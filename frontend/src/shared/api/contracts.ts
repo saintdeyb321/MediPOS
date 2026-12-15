@@ -33,7 +33,8 @@ export function object<T>(shape: { [K in keyof T]: Decoder<T[K]> }): Decoder<T> 
   }
 }
 
-export interface BranchScope { tenantId: string; branchId: string }
+export interface TenantScope { tenantId: string }
+export interface BranchScope extends TenantScope { branchId: string }
 export function requireScope(actual: BranchScope, expected: BranchScope): void {
   if (uuid(actual.tenantId).toLowerCase() !== uuid(expected.tenantId).toLowerCase() ||
       uuid(actual.branchId).toLowerCase() !== uuid(expected.branchId).toLowerCase()) invalid()
@@ -43,3 +44,7 @@ export function branchPath(scope: BranchScope): string {
 }
 export const scopedKey = (scope: BranchScope, resource: string, ...parameters: readonly unknown[]) =>
   ['tenant', uuid(scope.tenantId), uuid(scope.branchId), resource, ...parameters] as const
+export const tenantKey = (scope: TenantScope, resource: string, ...parameters: readonly unknown[]) =>
+  ['tenant', uuid(scope.tenantId), 'administration', resource, ...parameters] as const
+export const consolidatedKey = (scope: TenantScope, resource: string, ...parameters: readonly unknown[]) =>
+  ['tenant', uuid(scope.tenantId), 'consolidated', resource, ...parameters] as const

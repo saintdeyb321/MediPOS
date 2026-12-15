@@ -18,14 +18,18 @@ public sealed class BusinessProduct
     public bool IsActive { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
     public MedicineData? Medicine { get; private set; }
+    public string? Traceability { get; private set; }
 
     public static BusinessProduct CreateLocal(Guid tenantId, string internalCode, ProductType productType, string name,
         Guid categoryId, string brandOrLaboratory, string? barcode, MedicineData? medicine,
-        decimal retailPrice, decimal? wholesalePrice, DateTimeOffset createdAt, bool isActive = true)
+        decimal retailPrice, decimal? wholesalePrice, DateTimeOffset createdAt, bool isActive = true, string? traceability = null)
     {
         if (tenantId == Guid.Empty)
             throw new ArgumentException("A tenant identifier is required.", nameof(tenantId));
         CatalogFields.ValidateReference(productType, categoryId, medicine);
+        if (traceability is not (null or "simple" or "lot" or "expiration" or "lot_and_expiration") ||
+            productType == ProductType.Medicine && traceability is not (null or "lot_and_expiration"))
+            throw new ArgumentException("Invalid traceability for this product type.", nameof(traceability));
         ValidatePrice(retailPrice);
         if (wholesalePrice.HasValue)
             ValidatePrice(wholesalePrice.Value);
@@ -40,6 +44,7 @@ public sealed class BusinessProduct
             BrandOrLaboratory = CatalogFields.Required(brandOrLaboratory, 200, nameof(brandOrLaboratory)),
             Barcode = CatalogFields.Optional(barcode, 128, nameof(barcode)),
             Medicine = medicine?.Copy(),
+            Traceability = traceability,
             RetailPrice = retailPrice,
             WholesalePrice = wholesalePrice,
             IsActive = isActive,
@@ -48,16 +53,20 @@ public sealed class BusinessProduct
     }
 
     public static BusinessProduct FromGlobal(Guid tenantId, GlobalProduct global, string internalCode,
-        decimal retailPrice, decimal? wholesalePrice, DateTimeOffset createdAt, bool isActive = true, string? barcode = null)
+        decimal retailPrice, decimal? wholesalePrice, DateTimeOffset createdAt, bool isActive = true, string? barcode = null, string? traceability = null)
     {
         ArgumentNullException.ThrowIfNull(global);
         if (!global.IsActive)
             throw new ArgumentException("An active global product is required.", nameof(global));
         var product = CreateLocal(tenantId, internalCode, global.ProductType, global.Name, global.CategoryId,
-            global.BrandOrLaboratory, barcode ?? global.Barcode, global.MedicineProfile?.Data, retailPrice, wholesalePrice, createdAt, isActive);
+            global.BrandOrLaboratory, barcode ?? global.Barcode, global.MedicineProfile?.Data, retailPrice, wholesalePrice, createdAt, isActive, traceability);
         product.GlobalProductId = global.Id;
         return product;
     }
+
+    public bool HasRequiredTraceability(string? batch, DateOnly? expiration) =>
+        (!(ProductType == ProductType.Medicine || Traceability is "lot" or "lot_and_expiration") || !string.IsNullOrWhiteSpace(batch)) &&
+        (!(ProductType == ProductType.Medicine || Traceability is "expiration" or "lot_and_expiration") || expiration.HasValue);
 
     public void CorrectLocalData(string name, Guid categoryId, string brandOrLaboratory, string? barcode, MedicineData? medicine)
     {

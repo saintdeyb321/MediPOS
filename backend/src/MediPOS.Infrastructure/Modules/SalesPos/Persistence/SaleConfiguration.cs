@@ -50,6 +50,9 @@ internal sealed class SaleConfiguration : IEntityTypeConfiguration<Sale>
         builder.Property(value => value.CreatedAt).HasColumnName("created_at").HasColumnType("timestamp with time zone");
         builder.Property(value => value.UpdatedAt).HasColumnName("updated_at").HasColumnType("timestamp with time zone");
         builder.Property(value => value.ConfirmedAt).HasColumnName("confirmed_at").HasColumnType("timestamp with time zone");
+        builder.Property<Guid?>("TicketLegalEntityId").HasColumnName("ticket_legal_entity_id");
+        builder.Property<string>("TicketLegalName").HasColumnName("ticket_legal_name");
+        builder.Property<string>("TicketRuc").HasColumnName("ticket_ruc");
         builder.Property(value => value.VoidedAt).HasColumnName("voided_at").HasColumnType("timestamp with time zone");
         builder.Property(value => value.VoidedByActorId).HasColumnName("voided_by_actor_id");
         builder.Property(value => value.VoidReason).HasColumnName("void_reason").HasMaxLength(Sale.MaximumVoidReasonLength);

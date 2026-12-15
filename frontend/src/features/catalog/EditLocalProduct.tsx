@@ -1,6 +1,6 @@
 import { BarcodeField } from '../../shared/ui/IdentityFields'
 import { useId, useState } from 'react'
-import { useRuntime, useWorkspace } from '../access'
+import { useRuntime, useTenantWorkspace } from '../access'
 import { catalogApi } from './api'
 import type { Category, ProductDetail } from './api'
 import type { CatalogWrite } from './useCatalogWrite'
@@ -13,7 +13,7 @@ import { FormFooter, FormGrid } from '../../shared/ui/FormLayout'
 
 export function EditLocalProduct({ detail, categories, write }: { detail: ProductDetail; categories: Category[]; write: CatalogWrite }) {
   const form = useId()
-  const w = useWorkspace(); const { http } = useRuntime(); const p = detail.product
+  const w = useTenantWorkspace(); const { http } = useRuntime(); const p = detail.product
   const [name, setName] = useState(p.name); const [brand, setBrand] = useState(p.brandOrLaboratory); const [barcode, setBarcode] = useState(p.barcode ?? ''); const [categoryId, setCategory] = useState(p.categoryId)
   const [medicine, setMedicine] = useState<MedicineFields>({ components: p.medicine?.components.map(c => ({ ...c })) ?? [{ ingredient: '', strengthNormalized: '' }], dosageForm: p.medicine?.dosageForm ?? '', route: p.medicine?.route ?? '', sanitaryRegistration: p.medicine?.sanitaryRegistration ?? '' })
   const [reviewed, setReviewed] = useState(false)

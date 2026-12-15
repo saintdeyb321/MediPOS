@@ -1,3 +1,4 @@
+import { invalidateWorkspaceReads } from '../../shared/api/workspaceFreshness'
 import { ApiError } from '../../shared/api/http'
 import { checkoutStorageKey, isTransportLoss, legacyConfirmationKey, posOfflineEnabled } from '../../shared/api/posOffline'
 import { OfflinePosFallback, lockOfflineAuthority, useAutomaticPosPreparation } from '../offline'
@@ -77,6 +78,7 @@ function PosWorkspace() {
   function openConfirmedSale(id: string) {
     setCart(emptyCart)
     setParameters({ sale: id }, { replace: true })
+    void invalidateWorkspaceReads(queries, w.tenantId, [w.branchId], ['stock-availability', 'home-dashboard', 'branch-overview'])
     for (const resource of ['stock', 'inventory-lots', 'inventory-expiring', 'product-search', 'current-cash']) {
       void queries.invalidateQueries({ queryKey: scopedKey(w, resource) })
     }

@@ -1,9 +1,8 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { Truck } from 'lucide-react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQueryClient } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router'
 import { ApiErrorState, isUuid, useRuntime, useWorkspace } from '../access'
-import { scopedKey } from '../../shared/api/contracts'
 import { ApiError } from '../../shared/api/http'
 import { Panel } from '../../shared/ui/Panel'
 import { TextField } from '../../shared/ui/TextField'
@@ -15,12 +14,12 @@ import { Modal } from '../../shared/ui/Modal'
 import { FormFooter, FormSection } from '../../shared/ui/FormLayout'
 import { purchasingApi } from './api'
 import type { Supplier } from './api'
+import { suppliersKey, useSuppliers } from './useSuppliers'
 
 export function SuppliersPanel({ selected, select, disabled, onBusyChange, receiptSupplierId }: { selected: Supplier | null; select: (supplier: Supplier | null) => void; disabled: boolean; onBusyChange: (busy: boolean) => void; receiptSupplierId?: string | null }) {
   const form = useId()
   const w = useWorkspace(); const { http } = useRuntime(); const [offset, setOffset] = useState(0)
   const client = useQueryClient()
-  const suppliersKey = scopedKey(w, 'suppliers', w.session.userId, w.access.membershipId)
   const [params, setParams] = useSearchParams(); const pending = params.has('supplierPending')
   const [name, setName] = useState(''); const [ruc, setRuc] = useState(''); const [contact, setContact] = useState('')
   const [busy, setBusy] = useState(false); const running = useRef(false); const [error, setError] = useState<unknown>(null)
@@ -28,14 +27,12 @@ export function SuppliersPanel({ selected, select, disabled, onBusyChange, recei
   const [created, setCreated] = useState<Supplier | null>(null); const [denied, setDenied] = useState(false)
   const [createOpen, setCreateOpen] = useState(false); const [directoryOpen, setDirectoryOpen] = useState(false)
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; controller.current?.abort() } }, [])
-  const rows = useQuery({ queryKey: [...suppliersKey, offset],
-    queryFn: ({ signal }) => { if (!http) throw new ApiError(0, 'client.https_required'); return purchasingApi(http).suppliers(w, offset, 20, signal) },
-    enabled: Boolean(http && (directoryOpen || pending)), retry: false, staleTime: 0, refetchOnWindowFocus: true })
+  const rows = useSuppliers(offset, directoryOpen || pending)
   function mark(value: boolean, requestId = '') { setParams(current => { const next = new URLSearchParams(current); if (value) next.set('supplierPending', requestId); else next.delete('supplierPending'); return next }, { replace: true }) }
   function acceptSupplier(supplier: Supplier) {
     setCreated(supplier); select(supplier); mark(false); setCreateOpen(false)
     setName(''); setRuc(''); setContact('')
-    void client.invalidateQueries({ queryKey: suppliersKey })
+    void client.invalidateQueries({ queryKey: suppliersKey(w) })
   }
   async function create() {
     if (!http || running.current || pending || disabled || denied || w.access.role !== 'owner' ||

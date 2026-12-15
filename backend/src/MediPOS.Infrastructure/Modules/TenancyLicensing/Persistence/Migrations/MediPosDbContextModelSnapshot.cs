@@ -422,6 +422,11 @@ namespace MediPOS.Infrastructure.Modules.TenancyLicensing.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("tenant_id");
 
+                    b.Property<string>("Traceability")
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)")
+                        .HasColumnName("traceability");
+
                     b.Property<uint>("Version")
                         .IsConcurrencyToken()
                         .ValueGeneratedOnAddOrUpdate()
@@ -4019,6 +4024,18 @@ namespace MediPOS.Infrastructure.Modules.TenancyLicensing.Persistence.Migrations
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid")
                         .HasColumnName("tenant_id");
+
+                    b.Property<Guid?>("TicketLegalEntityId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("ticket_legal_entity_id");
+
+                    b.Property<string>("TicketLegalName")
+                        .HasColumnType("text")
+                        .HasColumnName("ticket_legal_name");
+
+                    b.Property<string>("TicketRuc")
+                        .HasColumnType("text")
+                        .HasColumnName("ticket_ruc");
 
                     b.Property<decimal>("TotalAmount")
                         .HasPrecision(18, 4)

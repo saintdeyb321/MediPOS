@@ -1,5 +1,6 @@
 export { VolatileCartContext, emptyCart } from './volatileCart'
 export { PosPage } from './PosPage'
+export { GlobalPos } from './GlobalPos'
 export { salesApi } from './sales.api'
 export type { SaleState, SaleLine } from './sales.api'
 export { ticketsApi } from './tickets.api'

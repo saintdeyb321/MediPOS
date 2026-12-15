@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { UserRoundPlus } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
-import { ApiErrorState, isUuid, useRuntime, useWorkspace } from '../access'
+import { ApiErrorState, isUuid, useRuntime, useTenantWorkspace } from '../access'
 import type { Branch } from '../access'
 import { ApiError } from '../../shared/api/http'
 import { Button } from '../../shared/ui/Button'
@@ -17,7 +17,7 @@ import type { EmployeeOnboardingInput } from './EmployeeOnboardingForm'
 export type DesignationAction = { kind: 'add' } | { kind: 'edit' | 'revoke'; row: Designation }
 
 export function GmailDesignationsPanel({ branches, action, onClose }: { branches: Branch[]; action: DesignationAction | null; onClose: () => void }) {
-  const w = useWorkspace(); const { http } = useRuntime(); const client = useQueryClient()
+  const w = useTenantWorkspace(); const { http } = useRuntime(); const client = useQueryClient()
   const storageKey = `medipos.gmail-designation/${w.session.userId}/${w.tenantId}/${w.access.membershipId}`
   const [target, setTarget] = useState<DesignationTarget | null | false>(() => readPending(storageKey))
   const formId = useId()

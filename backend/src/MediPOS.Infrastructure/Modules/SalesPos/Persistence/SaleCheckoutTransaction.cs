@@ -213,6 +213,16 @@ internal sealed class SaleCheckoutTransaction(MediPosDbContext context) : ISaleC
             context.SalePayments.AddRange(payments);
             context.StockMovements.AddRange(movements);
             context.CommissionEntries.AddRange(commissions);
+            var fiscal = await (from branch in context.Branches
+                                join legal in context.LegalEntities on new { branch.TenantId, Id = branch.LegalEntityId }
+                                    equals new { legal.TenantId, legal.Id }
+                                where branch.TenantId == sale.TenantId && branch.Id == sale.BranchId
+                                select new { legal.Id, legal.LegalName, legal.Ruc })
+                .SingleAsync(cancellationToken).ConfigureAwait(false);
+            var saleEntry = context.Entry(sale);
+            saleEntry.Property<Guid?>("TicketLegalEntityId").CurrentValue = fiscal.Id;
+            saleEntry.Property<string>("TicketLegalName").CurrentValue = fiscal.LegalName;
+            saleEntry.Property<string>("TicketRuc").CurrentValue = fiscal.Ruc;
             context.AddAudit(audit, sale.TenantId, AuditAction.SaleConfirmed, sale.Id);
             try
             {

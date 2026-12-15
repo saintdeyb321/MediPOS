@@ -26,8 +26,12 @@ internal sealed class CashTransferTransaction(MediPosDbContext context) : ICashT
             DetachSession(sessionId);
             // Same cash row boundary as ConfirmSale, VoidSale and CloseCashSession. No tenant lock.
             var session = await LockCashAsync(tenantId, branchId, sessionId, cancellationToken).ConfigureAwait(false);
-            if (!await context.Branches.AnyAsync(b => b.TenantId == tenantId && b.Id == destinationBranchId, cancellationToken).ConfigureAwait(false))
+            var fiscal = await context.Branches.Where(b => b.TenantId == tenantId && (b.Id == branchId || b.Id == destinationBranchId))
+                .ToDictionaryAsync(b => b.Id, b => b.LegalEntityId, cancellationToken).ConfigureAwait(false);
+            if (!fiscal.TryGetValue(branchId, out var source) || !fiscal.TryGetValue(destinationBranchId, out var destination))
                 throw new ApplicationErrorException(CashTransferErrors.NotFound);
+            if (source != destination)
+                throw new ApplicationErrorException(new("cash_transfer.fiscal_identity_mismatch", ErrorCategory.Conflict, "Cash transfers require the same fiscal identity."));
             return new DispatchScope(context, owned, session, destinationBranchId);
         }
         catch (PostgresException error) when (IsConcurrent(error))

@@ -1,3 +1,4 @@
+import { invalidateWorkspaceReads } from '../../shared/api/workspaceFreshness'
 import { DatePicker } from '../../shared/ui/TemporalFields'
 import { MoneyField, QuantityField } from '../../shared/ui/NumericFields'
 import { useEffect, useRef, useState } from 'react'
@@ -18,7 +19,10 @@ import type { OpeningRow } from './api'
 
 const emptyRow = { productCode: '', quantity: '', cost: '', batch: '', expiration: '' }
 
-export function InventoryOpeningPanel({ blocked }: { blocked: boolean }) {
+export function InventoryOpeningPanel({ blocked, productCode, completed, pendingChange, requirements }: {
+  blocked: boolean; productCode?: string; completed?: () => void; pendingChange?: (pending: boolean) => void;
+  requirements?: { batch: boolean; expiration: boolean }
+}) {
   const workspace = useWorkspace()
   const { http } = useRuntime()
   const api = http && inventoryApi(http)
@@ -27,7 +31,7 @@ export function InventoryOpeningPanel({ blocked }: { blocked: boolean }) {
   const [rows, setRows] = useState<OpeningRow[]>([])
   const [workbook, setWorkbook] = useState(false)
   const [reference, setReference] = useState('')
-  const [manual, setManual] = useState(emptyRow)
+  const [manual, setManual] = useState(() => ({ ...emptyRow, productCode: productCode ?? '' }))
   const [reading, setReading] = useState(false)
   const [error, setError] = useState<unknown>(null)
   const [notice, setNotice] = useState('')
@@ -40,16 +44,18 @@ export function InventoryOpeningPanel({ blocked }: { blocked: boolean }) {
   const disabled = !api || denied || blocked || reading || posting.busy || Boolean(posting.pending)
   const quantity = decimalInput(manual.quantity, maximumQuantity, 12)
   const cost = decimalInput(manual.cost, maximumMoney, 4, true)
-  const manualDirty = Object.values(manual).some(Boolean)
-  const countReady = !workbook && !!manual.productCode.trim() && !!quantity && !!cost && rows.length < 200
+  const manualDirty = Object.entries(manual).some(([key, value]) => Boolean(value) && !(productCode && key === 'productCode'))
+  const countReady = !workbook && !!manual.productCode.trim() && !!quantity && !!cost && rows.length < 200 &&
+    (!requirements?.batch || Boolean(manual.batch.trim())) && (!requirements?.expiration || Boolean(manual.expiration))
   useNavigationProtection({ busy: reading || posting.busy, pending: Boolean(posting.pending) })
+  useEffect(() => { pendingChange?.(Boolean(posting.pending)) }, [pendingChange, posting.pending])
 
   function close() {
     setOpen(false)
     setRows([])
     setWorkbook(false)
     setReference('')
-    setManual(emptyRow)
+    setManual({ ...emptyRow, productCode: productCode ?? '' })
     if (!denied) setError(null)
   }
 
@@ -91,41 +97,35 @@ export function InventoryOpeningPanel({ blocked }: { blocked: boolean }) {
   function finish() {
     close()
     setNotice('Existencias iniciales registradas.')
+    void invalidateWorkspaceReads(queries, workspace.tenantId, [workspace.branchId], ['stock-availability', 'home-dashboard', 'branch-overview'])
     for (const resource of ['stock', 'inventory-lots', 'inventory-expiring', 'product-search']) {
       void queries.invalidateQueries({ queryKey: scopedKey(workspace, resource) })
     }
+    completed?.()
   }
 
-  return <>
-    <Button variant={posting.pending ? 'primary' : 'secondary'} disabled={!api || (blocked || denied) && !posting.pending}
-      data-recovery-focus={posting.pending ? true : undefined} onClick={() => { setNotice(''); setOpen(true) }}>
-      {posting.pending ? 'Revisar apertura pendiente' : 'Registrar existencias iniciales'}
-    </Button>
-    {!open && notice && <p role="status">{notice}</p>}
-    <Modal open={open} title="Apertura de existencias" size="lg" dockedActions onClose={close} onRecoveryClose={() => setOpen(false)}
-      busy={reading || posting.busy} recovery={Boolean(posting.pending)} trackNavigation={false}>
-    <div className="operation-body">
+  const fields = <div className="operation-body">
     <p>Registra el conteo por código del negocio y expresa cantidades y costos en unidades base.</p>
-    {!posting.pending && !workbook && <details><summary>Agregar filas manualmente</summary>
+    {!posting.pending && !workbook && <details open={productCode ? true : undefined}><summary>Agregar filas manualmente</summary>
       <p>Para medicamentos, indica el lote y el vencimiento.</p>
       <form onSubmit={event => {
         event.preventDefault()
         if (disabled || !countReady || !quantity || !cost) return
         setRows(current => [...current, { productCode: manual.productCode.trim(), quantityBase: quantity, unitCostBase: cost,
           batchNumber: manual.batch.trim() || null, expirationDate: manual.expiration || null }])
-        setManual(emptyRow)
+        setManual({ ...emptyRow, productCode: productCode ?? '' })
       }}>
         <fieldset disabled={disabled}><legend>Fila de apertura</legend><FormGrid columns={3}>
-          <TextField label="Código del producto" value={manual.productCode} maxLength={64} required onChange={event => setManual({ ...manual, productCode: event.target.value })} />
+          <TextField label="Código del producto" value={manual.productCode} readOnly={Boolean(productCode)} maxLength={64} required onChange={event => setManual({ ...manual, productCode: event.target.value })} />
           <QuantityField label="Cantidad inicial en unidades base" value={manual.quantity} maxLength={40} required onChange={event => setManual({ ...manual, quantity: event.target.value })} />
           <MoneyField allowZero internal label="Costo por unidad base" value={manual.cost} maxLength={24} required onChange={event => setManual({ ...manual, cost: event.target.value })} />
-          <TextField label="Lote de apertura" value={manual.batch} maxLength={128} onChange={event => setManual({ ...manual, batch: event.target.value })} />
-          <DatePicker label="Vencimiento del lote de apertura" min="0001-01-02" max="9999-12-30" value={manual.expiration} onChange={event => setManual({ ...manual, expiration: event.target.value })} />
+          <TextField label="Lote de apertura" required={requirements?.batch} value={manual.batch} maxLength={128} onChange={event => setManual({ ...manual, batch: event.target.value })} />
+          <DatePicker label="Vencimiento del lote de apertura" required={requirements?.expiration} min="0001-01-02" max="9999-12-30" value={manual.expiration} onChange={event => setManual({ ...manual, expiration: event.target.value })} />
           <Button type="submit" disabled={!countReady}>Agregar al conteo</Button>
         </FormGrid></fieldset>
       </form>
     </details>}
-    {!posting.pending && <div className="operation-actions">
+    {!productCode && !posting.pending && <div className="operation-actions">
       <TextField type="file" label="Archivo de existencias iniciales" accept=".xlsx" disabled={disabled || manualDirty || rows.length > 0}
         onChange={event => { const file = event.currentTarget.files?.[0]; if (file) void readFile(file); event.currentTarget.value = '' }} />
       <Button variant="secondary" disabled={disabled} onClick={() => void readFile()}>Descargar plantilla de existencias</Button>
@@ -152,6 +152,14 @@ export function InventoryOpeningPanel({ blocked }: { blocked: boolean }) {
       }}>Confirmar ingreso de existencias iniciales</Button></FormFooter>
     </>}
     </div>
-    </Modal>
+  if (productCode) return fields
+  return <>
+    <Button variant={posting.pending ? 'primary' : 'secondary'} disabled={!api || (blocked || denied) && !posting.pending}
+      data-recovery-focus={posting.pending ? true : undefined} onClick={() => { setNotice(''); setOpen(true) }}>
+      {posting.pending ? 'Revisar apertura pendiente' : 'Registrar existencias iniciales'}
+    </Button>
+    {!open && notice && <p role="status">{notice}</p>}
+    <Modal open={open} title="Apertura de existencias" size="lg" dockedActions onClose={close} onRecoveryClose={() => setOpen(false)}
+      busy={reading || posting.busy} recovery={Boolean(posting.pending)} trackNavigation={false}>{fields}</Modal>
   </>
 }

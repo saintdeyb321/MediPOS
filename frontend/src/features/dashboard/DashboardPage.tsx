@@ -1,13 +1,13 @@
 import { LayoutDashboard } from 'lucide-react'
 import type { ReactNode } from 'react'
-import { ApiErrorState, useWorkspace } from '../access'
+import { ApiErrorState, useTenantWorkspace } from '../access'
 import { useCashSession } from '../cash'
 import { PageHeader } from '../../shared/ui/PageHeader'
 import { Notice } from '../../shared/ui/Notice'
 import './dashboard.css'
 
 export function DashboardPage({ metrics }: { metrics?: ReactNode }) {
-  const w = useWorkspace()
+  const w = useTenantWorkspace()
   return <section className="home-compact"><div className="home-welcome"><PageHeader icon={LayoutDashboard} title="Inicio" eyebrow="" /></div>
     {w.access.role === 'owner' ? metrics : <BranchCashStatus />}
   </section>

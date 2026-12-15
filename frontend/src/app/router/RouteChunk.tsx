@@ -1,10 +1,11 @@
 import { Component, Suspense } from 'react'
 import type { ReactNode } from 'react'
-import { useLocation } from 'react-router'
+import { useLocation, useParams } from 'react-router'
 import { LoadingState } from '../../shared/ui/States'
 import { Notice } from '../../shared/ui/Notice'
 
 import { RouteAssetsError } from './lazyRoute'
+import { tenantModules } from '../navigation'
 
 class RouteAssetBoundary extends Component<{ children: ReactNode }, { error: unknown }> {
   state: { error: unknown } = { error: null }
@@ -22,7 +23,10 @@ class RouteAssetBoundary extends Component<{ children: ReactNode }, { error: unk
 
 export function RouteChunk({ children }: { children: ReactNode }) {
   const { pathname } = useLocation()
-  return <RouteAssetBoundary key={pathname}>
+  const { tenantId } = useParams()
+  const section = pathname.split('/')[5] ?? ''
+  const key = tenantId && tenantModules.has(section) ? `${tenantId}/${section}` : pathname
+  return <RouteAssetBoundary key={key}>
     <Suspense fallback={<LoadingState label="Abriendo sección…" />}>{children}</Suspense>
   </RouteAssetBoundary>
 }

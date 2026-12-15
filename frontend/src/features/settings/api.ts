@@ -7,7 +7,7 @@ const license = object({ tenantId: uuid, licenseId: uuid, status: oneOf('trial',
 export type LegalEntity = ReturnType<typeof legal>
 export type BranchDetails = ReturnType<typeof branch>
 export type LicenseDetails = ReturnType<typeof license>
-export type LegalInput = { legalName: string; ruc: string }
+export type LegalInput = { legalName: string; ruc: string; branchIds?: readonly string[] }
 export type BranchInput = { legalEntityId: string; name: string }
 export type TenantSettingsScope = { tenantId: string }
 export function settingsApi(http: HttpClient) {
@@ -17,13 +17,13 @@ export function settingsApi(http: HttpClient) {
   return {
     async license(w: TenantSettingsScope, signal?: AbortSignal) { const result = scoped(license(await http.request(root(w) + '/license', { signal, exactNumbers: true })), w); if (result.maxBranches < 1 || result.maxBranches > 5) throw new ApiError(0, 'client.unexpected_response'); return result },
     async legal(w: TenantSettingsScope, offset: number, signal?: AbortSignal) { const rows = array(legal)(await http.request(root(w) + '/legal-entities' + page(offset), { signal, exactNumbers: true })); if (rows.length > 20) throw new ApiError(0, 'client.unexpected_response'); return rows.map(row => scoped(row, w)) },
-    async correctLegal(w: TenantSettingsScope, previous: LegalEntity, legalName: string) {
+    async correctLegal(w: TenantSettingsScope, previous: LegalEntity, legalName: string, ruc: string, branchIds: readonly string[]) {
       const data = await http.request(root(w) + '/legal-entities/' + uuid(previous.id), {
-        method: 'PUT', body: { legalName, expectedName: previous.legalName, expectedRuc: previous.ruc }, exactNumbers: true,
+        method: 'PUT', body: { legalName, ruc, branchIds, expectedName: previous.legalName, expectedRuc: previous.ruc }, exactNumbers: true,
       })
       try {
         const row = scoped(legal(data), w)
-        if (row.id !== previous.id || row.ruc !== previous.ruc || row.legalName !== legalName) throw new Error('Invalid fiscal receipt')
+        if (row.id !== previous.id || row.ruc !== ruc || row.legalName !== legalName) throw new Error('Invalid fiscal receipt')
         return row
       } catch { throw new ApiError(0, 'client.outcome_unknown', undefined, true) }
     },

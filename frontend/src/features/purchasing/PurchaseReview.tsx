@@ -8,7 +8,7 @@ import { ApiError } from '../../shared/api/http'
 import { Button } from '../../shared/ui/Button'
 import { DateText } from '../../shared/ui/DateText'
 import type { PurchaseView } from './api'
-import { receiptTotal } from './receipt'
+import { receiptRequirements, receiptTotal } from './receipt'
 
 export function PurchaseReview({ view, disabled, confirm }: { view: PurchaseView; disabled: boolean; confirm: () => void }) {
   const w = useWorkspace(); const { http } = useRuntime()
@@ -18,7 +18,9 @@ export function PurchaseReview({ view, disabled, confirm }: { view: PurchaseView
     enabled: Boolean(http), retry: false, staleTime: 30_000, refetchOnWindowFocus: false })) })
   const ready = view.lines.length > 0 && products.every(row => row.isSuccess && !row.isError) && view.lines.every(line => {
     const product = products[ids.indexOf(line.businessProductId)]?.data?.product
-    return product?.isActive && (product.productType !== 'medicine' || Boolean(line.batchNumber?.trim() && line.expirationDate))
+    if (!product?.isActive) return false
+    const requirements = receiptRequirements(product)
+    return (!requirements.batch || Boolean(line.batchNumber?.trim())) && (!requirements.expiration || Boolean(line.expirationDate))
   })
   return <section aria-label="Recepción persistida"><h2>{view.purchase.status === 'confirmed' ? 'MERCADERÍA REGISTRADA' : 'Revisar recepción persistida'}</h2>
     <p>Referencia: {view.purchase.documentReference ?? 'Sin referencia'} · Estado: {view.purchase.status === 'confirmed' ? 'Confirmada' : 'Borrador'} · Creada <DateText value={view.purchase.createdAt} /></p>

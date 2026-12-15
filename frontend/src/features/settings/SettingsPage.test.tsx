@@ -11,10 +11,12 @@ installTestStructureStorage()
 it.each(['pharmacist', 'cashier'] as const)('denies configuration to %s before any directory request', role => {
   const fake = managementServer(); mountTransfers(fake, <SettingsPage />, '', { ...workspace, access: { ...workspace.access, role } }); expect(screen.getByText('Configuración requiere Owner.')).toBeInTheDocument(); expect(fake.fetcher).not.toHaveBeenCalled()
 })
-it('loads actual license and entity/branch relationships and disables creation at the server-derived branch limit', async () => {
+it('loads fiscal relationships and explains the branch limit before attempting a write', async () => {
   const fake = managementServer(); mountTransfers(fake, <SettingsPage />)
-  await pickSection('Plan y licencia'); await screen.findByText('Prueba gratuita'); await pickSection('Sucursales'); const row = await screen.findByText('Sede unitaria'); expect(within(row.closest('li')!).getByText('Entidad sintética unitaria')).toBeInTheDocument()
-  expect(screen.queryByRole('button', { name: 'Nueva sucursal' })).not.toBeInTheDocument(); expect(screen.getByText(/Límite de sucursales de la licencia alcanzado/)).toBeInTheDocument(); expect(fake.writes()).toHaveLength(0)
+  await pickSection('Licencia'); await screen.findByText('Vigente'); await pickSection('Sucursales'); const row = await screen.findByText('Sede unitaria'); expect(within(row.closest('tr')!).getByText('Entidad sintética unitaria')).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Añadir sucursal' }))
+  expect(await screen.findByRole('dialog', { name: 'Cupo de sucursales alcanzado' })).toBeVisible()
+  expect(fake.writes()).toHaveLength(0)
   expect(screen.queryByRole('button', { name: /Renovar|Activar|Editar|Eliminar/ })).not.toBeInTheDocument()
 })
 it('shows server-observed expiration and disables new fiscal records and branches', async () => {
@@ -23,13 +25,13 @@ it('shows server-observed expiration and disables new fiscal records and branche
   fake.management.license.expiresAt = workspace.access.evaluatedAtUtc
   mountTransfers(fake, <SettingsPage />)
   expect(await screen.findByText(/La licencia venció/)).toBeVisible()
-  expect(screen.getByRole('button', { name: 'Registrar otros datos fiscales' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Añadir RUC' })).toBeDisabled()
   await pickSection('Sucursales')
-  expect(screen.getByRole('button', { name: 'Nueva sucursal' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Añadir sucursal' })).toBeDisabled()
   expect(fake.writes()).toHaveLength(0)
 })
 async function pickSection(name: string) { fireEvent.click(await screen.findByRole('tab', { name })) }
-async function openLegal() { const open = await screen.findByRole('button', { name: 'Registrar otros datos fiscales' }); await waitFor(() => expect(open).toBeEnabled()); fireEvent.click(open) }
+async function openLegal() { const open = await screen.findByRole('button', { name: 'Añadir RUC' }); await waitFor(() => expect(open).toBeEnabled()); fireEvent.click(open) }
 async function prepareLegal() { fireEvent.change(screen.getByRole('textbox', { name: 'Razón social' }), { target: { value: 'Nueva entidad unitaria' } }); fireEvent.change(screen.getByRole('textbox', { name: 'RUC' }), { target: { value: '20123456786' } }) }
 it('sends only backend fields once and uses a valid response to close without redundant reads', async () => {
   const fake = managementServer(); mountTransfers(fake, <SettingsPage />); await openLegal(); const button = screen.getByRole('button', { name: 'Guardar datos fiscales' }); expect(button).toBeDisabled()
@@ -46,7 +48,7 @@ it('sends only backend fields once and uses a valid response to close without re
 })
 it('creates a branch only with an observed legal entity and permits no license changes', async () => {
   const fake = managementServer(); fake.management.license.maxBranches = 5; mountTransfers(fake, <SettingsPage />); await pickSection('Sucursales')
-  const open = screen.getByRole('button', { name: 'Nueva sucursal' }); await waitFor(() => expect(open).toBeEnabled()); fireEvent.click(open)
+  const open = screen.getByRole('button', { name: 'Añadir sucursal' }); await waitFor(() => expect(open).toBeEnabled()); fireEvent.click(open)
   fireEvent.change(screen.getByRole('textbox', { name: 'Nombre de la sucursal' }), { target: { value: 'Sucursal unitaria nueva' } }); expect(within(screen.getByRole('dialog', { name: 'Crear sucursal' })).getByText('UNIT-NO-FISCAL')).toBeInTheDocument(); fireEvent.click(screen.getByRole('button', { name: 'Crear sucursal' }))
   await screen.findByText('Sucursal creada.'); expect(await screen.findByText('Sucursal unitaria nueva')).toBeInTheDocument(); expect(fake.writes()).toHaveLength(1); expect(String(fake.writes()[0]![0])).toMatch(/\/branches$/); expect(fake.management.branches).toHaveLength(3)
 })
@@ -56,7 +58,7 @@ it('uses the same form to create fiscal data and a branch from management', asyn
   fake.management.branches = []
   mountTransfers(fake, <SettingsPage />)
   await pickSection('Sucursales')
-  const open = screen.getByRole('button', { name: 'Nueva sucursal' })
+  const open = screen.getByRole('button', { name: 'Añadir sucursal' })
   await waitFor(() => expect(open).toBeEnabled())
   fireEvent.click(open)
   await prepareLegal()

@@ -185,6 +185,8 @@ public sealed partial class TenantHttpTestState
                 "FindBranchAsync" => Task.FromResult(Branches.SingleOrDefault(value => value.Id == (Guid)a[1]!)),
                 "FindMainHubBranchAsync" => Task.FromResult(Branches.SingleOrDefault(value => value.IsMainHub)),
                 "CountBranchesAsync" => Task.FromResult(Branches.Count),
+                "CountOperationalRucsAsync" => Task.FromResult(Entities.Where(entity => Branches.Any(branch => branch.LegalEntityId == entity.Id)).Select(entity => entity.Ruc).Distinct().Count()),
+                "RucExistsAsync" => Task.FromResult(Entities.Any(entity => entity.Ruc == (string)a[1]! && entity.Id != (Guid?)a[2])),
                 "AddLegalEntityAsync" => Save(() => { Entities.Add((LegalEntity)a[0]!); Audits.Add((AuditLog)a[1]!); }),
                 "AddBranchAsync" => Save(() => { Branches.Add((Branch)a[0]!); Audits.Add((AuditLog)a[1]!); }),
                 _ => throw new NotSupportedException(method)

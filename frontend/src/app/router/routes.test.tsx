@@ -1,5 +1,5 @@
 import { focusManager, useQueryClient } from '@tanstack/react-query'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
@@ -12,10 +12,12 @@ import { HttpClient } from '../../shared/api/http'
 import { ApiError } from '../../shared/api/http'
 import { createMediPosService, useSession } from '../../features/access'
 import { offlineStorage } from '../../features/offline'
+import { refocus } from '../../test/refocus'
 
 const tenantId = '019a0162-0000-7000-8000-000000000002'
 const branchId = '019a0162-0000-7000-8000-000000000005'
 const workspace = `/boticas/${tenantId}/sucursales/${branchId}`
+beforeEach(() => localStorage.clear())
 // Commercial navigation doubles start after authority routing. EntryRouter.test
 // covers the real HTTP admission contract from /, including denial and failures.
 function mount(scenario: Scenario = 'owner', path = '/seleccionar-botica', overrides?: Partial<Runtime>) {
@@ -28,7 +30,8 @@ describe('F1 navigation and access boundaries', () => {
     const blocked = vi.spyOn(offlineStorage, 'lock').mockImplementation(() => new Promise<void>(() => undefined))
     try {
       const service = createPreviewService('owner'); const logout = vi.spyOn(service, 'logout'); const user = userEvent.setup()
-      mount('owner', workspace, { service }); await screen.findByRole('heading', { name: 'Inicio' })
+      mount('owner', workspace, { service })
+      await screen.findByRole('heading', { name: 'Inicio' }, { timeout: 5_000 })
       await user.click(screen.getByRole('button', { name: 'Cerrar sesión' }))
       await screen.findByRole('heading', { name: 'Ingresa a MediPOS' })
       expect(logout).toHaveBeenCalledTimes(1); expect(blocked).toHaveBeenCalledTimes(1)
@@ -36,7 +39,8 @@ describe('F1 navigation and access boundaries', () => {
   })
   it.each([['notificaciones', 'Notificaciones'], ['configuracion', 'Configuración'], ['auditoria', 'Reportes'], ['importacion', 'Importar productos desde Excel']])('connects block 08 route %s to its functional page', async (path, heading) => {
     mount('owner', workspace + '/' + path)
-    expect(await screen.findByRole('heading', { name: heading, level: 1 })).toBeInTheDocument()
+    const main = await screen.findByRole('main')
+    expect(await within(main).findByRole('heading', { name: heading, level: 1 })).toBeInTheDocument()
   })
   it.each(['configuracion', 'auditoria', 'importacion'])('guards block 08 Owner route %s for an ordinary cashier', async path => {
     mount('cashier', workspace + '/' + path)
@@ -46,10 +50,12 @@ describe('F1 navigation and access boundaries', () => {
   // Several async screens plus native user interactions; retain a bounded budget under build load.
   it('walks botica → branch → dashboard → POS shell → logout without creating a sale', async () => {
     const user = userEvent.setup(); mount()
-    await user.click(await screen.findByRole('link', { name: /sucursal principal/i }))
     expect(await screen.findByRole('heading', { name: 'Inicio' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Reportes' })).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: 'Cambiar sucursal' })).toHaveValue('global')
     await user.click(within(screen.getByRole('navigation', { name: 'Navegación principal' })).getByRole('link', { name: 'Punto de venta' }))
+    expect(await screen.findByText(/Vista global de las sucursales/)).toBeVisible()
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Cambiar sucursal' }), branchId)
     expect(await screen.findByRole('heading', { name: 'Punto de venta', level: 1 })).toBeInTheDocument()
     expect(screen.getByRole('main')).toHaveFocus()
     expect(screen.queryByRole('button', { name: /^cobrar$/i })).not.toBeInTheDocument()
@@ -74,12 +80,15 @@ describe('F1 navigation and access boundaries', () => {
     expect(await screen.findByRole('heading', { name: 'Esta sección requiere otro acceso' })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'Reportes' })).not.toBeInTheDocument()
   })
-  it('rechecks access after navigation and removes an Owner menu after a role change', async () => {
+  it('reuses access on navigation and removes an Owner menu after a focus recheck', async () => {
     const owner = createPreviewService('owner'); const cashier = createPreviewService('cashier')
     const access = vi.spyOn(owner, 'access'); mount('owner', workspace, { service: owner })
     await screen.findByRole('heading', { name: 'Inicio' })
     access.mockImplementation((...args) => cashier.access(...args))
     await userEvent.click(screen.getByRole('link', { name: 'Reportes' }))
+    await screen.findByRole('heading', { name: 'Reportes' })
+    expect(access).toHaveBeenCalledTimes(1)
+    await refocus()
     expect(await screen.findByRole('heading', { name: 'Esta sección requiere otro acceso' })).toBeInTheDocument()
     expect(access).toHaveBeenCalledTimes(2)
     expect(screen.queryByRole('link', { name: 'Reportes' })).not.toBeInTheDocument()
@@ -115,7 +124,7 @@ describe('F1 navigation and access boundaries', () => {
     await screen.findByRole('heading', { name: 'Inicio' })
     const menu = within(screen.getByRole('navigation', { name: 'Navegación principal' }))
     expect(menu.getByRole('link', { name: 'Inventario' })).toBeInTheDocument()
-    expect(menu.getByRole('link', { name: 'Compras' })).toBeInTheDocument()
+    expect(menu.getByRole('link', { name: 'Ingresos de mercadería' })).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'Reportes' })).not.toBeInTheDocument()
   })
   it('blocks operational content outside the assigned schedule', async () => {
@@ -125,8 +134,8 @@ describe('F1 navigation and access boundaries', () => {
     expect(screen.queryByRole('button', { name: 'Comprobar acceso de nuevo' })).not.toBeInTheDocument()
     expect(screen.queryByRole('navigation')).not.toBeInTheDocument()
   })
-  it('shows license suspension on the direct workspace URL', async () => {
-    mount('licenseDenied', workspace)
+  it.each([workspace, `/boticas/${tenantId}/vista/global`])('shows license suspension on the direct workspace URL %s', async path => {
+    mount('licenseDenied', path)
     expect(await screen.findByRole('dialog', { name: 'Licencia suspendida' })).toBeVisible()
     expect(screen.queryByRole('navigation')).not.toBeInTheDocument()
   })
@@ -230,8 +239,8 @@ describe('F1 navigation and access boundaries', () => {
     for (let i = 0; i < 6 && document.activeElement !== selection; i++) await user.tab()
     expect(selection).toHaveFocus()
     await user.keyboard('{Enter}')
-    expect(await screen.findByRole('heading', { name: 'Mis sucursales' })).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: /sucursal principal/i })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Inicio' })).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: 'Cambiar sucursal' })).toHaveValue('global')
     expect(document.querySelector('[aria-current="step"]')).toBeNull()
   })
   it('enters the unique authorized branch without selections and rechecks when opening the workspace', async () => {

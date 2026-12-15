@@ -36,13 +36,13 @@ public static partial class TenantEndpoints
             var input = await TenantHttp.Read<LegalEntityRequest>(c);
             if (!LegalEntity.IsValidRuc(input.Ruc))
                 throw new ApplicationErrorException(new("legal_entity.invalid_ruc", ErrorCategory.Validation, "The RUC check digit is invalid."));
-            return TenantHttp.Response(await handler.HandleAsync(new(TenantHttp.Tenant(c), input.LegalName, input.Ruc, TenantHttp.Actor(c)), c.RequestAborted), 201);
+            return TenantHttp.Response(await handler.HandleAsync(new(TenantHttp.Tenant(c), input.LegalName, input.Ruc, TenantHttp.Actor(c), input.BranchIds), c.RequestAborted), 201);
         }).Accepts<LegalEntityRequest>("application/json").Produces<LegalEntityDetails>(201).WithName("tenant.legal_entities.create");
         tenants.MapPut("/legal-entities/{entityId}", async (HttpContext c, CorrectLegalEntity handler) =>
         {
             var input = await TenantHttp.Read<LegalCorrectionRequest>(c);
             return TenantHttp.Response(await handler.HandleAsync(TenantHttp.Tenant(c), TenantHttp.Id(c, "entityId"), input.LegalName,
-                input.ExpectedName, input.ExpectedRuc, TenantHttp.Actor(c), c.RequestAborted));
+                input.ExpectedName, input.ExpectedRuc, TenantHttp.Actor(c), c.RequestAborted, input.Ruc, input.BranchIds));
         }).Accepts<LegalCorrectionRequest>("application/json").Produces<LegalEntityDetails>().WithName("tenant.legal_entities.correct");
         tenants.MapPost("/branches", async (HttpContext c, CreateBranchHandler handler) =>
         {
@@ -78,7 +78,7 @@ public static partial class TenantEndpoints
             new ProducesResponseTypeAttribute(typeof(ProblemDetails), 415), new ProducesResponseTypeAttribute(typeof(ProblemDetails), 429));
     }
 
-    public sealed record LegalEntityRequest([property: JsonRequired] string LegalName, [property: JsonRequired] string Ruc);
-    public sealed record LegalCorrectionRequest([property: JsonRequired] string LegalName, [property: JsonRequired] string ExpectedName, [property: JsonRequired] string ExpectedRuc);
+    public sealed record LegalEntityRequest([property: JsonRequired] string LegalName, [property: JsonRequired] string Ruc, IReadOnlyList<Guid>? BranchIds = null);
+    public sealed record LegalCorrectionRequest([property: JsonRequired] string LegalName, [property: JsonRequired] string ExpectedName, [property: JsonRequired] string ExpectedRuc, string? Ruc = null, IReadOnlyList<Guid>? BranchIds = null);
     public sealed record BranchRequest([property: JsonRequired] Guid LegalEntityId, [property: JsonRequired] string Name);
 }

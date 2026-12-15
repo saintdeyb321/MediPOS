@@ -5,6 +5,7 @@ import { useSearchParams } from 'react-router'
 import { isUuid, useRuntime, useWorkspace } from '../access'
 import { ApiError } from '../../shared/api/http'
 import { scopedKey } from '../../shared/api/contracts'
+import { invalidateWorkspaceReads } from '../../shared/api/workspaceFreshness'
 import { commercialMoneyInput, compare, maximumCashCount } from '../../shared/api/decimal'
 import { cashApi } from './api'
 import type { CashReconciliation, CashSessionStatus } from './api'
@@ -46,6 +47,7 @@ export function useCashClose() {
     void client.invalidateQueries({ queryKey: scopedKey({ tenantId, branchId }, 'current-cash') })
     void client.invalidateQueries({ queryKey: scopedKey({ tenantId, branchId }, 'active-cash') })
     void client.invalidateQueries({ queryKey: scopedKey({ tenantId, branchId }, 'closed-cash') })
+    void invalidateWorkspaceReads(client, tenantId, [branchId], ['branch-overview', 'home-dashboard'])
   }
   async function consult(selected = id) {
     const unresolved = latest.current.has('closingCash')

@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router'
 import { useRuntime, useWorkspace } from '../access'
 import { scopedKey } from '../../shared/api/contracts'
+import { invalidateWorkspaceReads } from '../../shared/api/workspaceFreshness'
 import { ApiError } from '../../shared/api/http'
 import { commercialMoneyInput } from '../../shared/api/decimal'
 import { cashApi } from './api'
@@ -38,7 +39,13 @@ export function useCashSession() {
   }
   async function refresh() {
     const result = await query.refetch()
-    if (result.data?.session && !result.isError) { if (parametersRef.current.has('cashPending')) cashMarker(false); setError(null) }
+    if (result.data?.session && !result.isError) {
+      if (parametersRef.current.has('cashPending')) {
+        cashMarker(false)
+        void invalidateWorkspaceReads(client, tenantId, [branchId], ['branch-overview', 'home-dashboard'])
+      }
+      setError(null)
+    }
     return result
   }
   async function open(text: string) {
@@ -55,6 +62,7 @@ export function useCashSession() {
       await client.cancelQueries({ queryKey, exact: true })
       if (controller.current.signal.aborted) return
       client.setQueryData(queryKey, { session: opened })
+      void invalidateWorkspaceReads(client, tenantId, [branchId], ['branch-overview', 'home-dashboard'])
       cashMarker(false)
     } catch (failure) {
       if (controller.current.signal.aborted) return

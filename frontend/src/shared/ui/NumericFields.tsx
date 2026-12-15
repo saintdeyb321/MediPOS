@@ -10,7 +10,7 @@ const maximumPercent = new JsonNumber('100')
 function NumberText({ validate, message, signed, value, error, ...props }: NumericProps & {
   validate: (value: string) => unknown; message: string; signed?: boolean
 }) {
-  return <TextField {...props} type="text" inputMode={signed ? 'text' : 'decimal'} value={value}
+  return <TextField fieldWidth="compact" {...props} type="text" inputMode={signed ? 'text' : 'decimal'} value={value}
     error={error ?? (value.trim() && !validate(value) ? message : undefined)}
     autoCapitalize="none" spellCheck={false} />
 }

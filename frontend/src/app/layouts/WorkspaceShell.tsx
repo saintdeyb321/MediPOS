@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { useLocation, useNavigate, useParams } from 'react-router'
+import { useLocation, useNavigate } from 'react-router'
 import { PanelLeftClose, PanelLeftOpen, X } from 'lucide-react'
-import type { Branch, Workspace } from '../../features/access'
+import type { Branch, TenantWorkspace } from '../../features/access'
 import { LicenseExpiryNotice } from '../../features/tenants'
 import { IconButton } from '../../shared/ui/Button'
 import { Dialog } from '../../shared/ui/Dialog'
@@ -12,20 +12,25 @@ import { WorkspaceNavigation } from './WorkspaceNavigation'
 import { WorkspaceHeader } from './WorkspaceHeader'
 import './workspace.css'
 
+const workspaceFilters: Readonly<Record<string, readonly string[]>> = {
+  productos: ['catalogo', 'catalogPage', 'globalPage', 'globalQ', 'categoria', 'estado', 'q'],
+  inventario: ['catalogo'],
+  empleados: ['employeeQ', 'employeePage', 'employee'],
+  configuracion: ['seccion'],
+}
+
 export function WorkspaceShell({ workspace, branches, ready, children }: {
-  workspace: Workspace; branches: readonly Branch[]; ready: boolean; children: ReactNode
+  workspace: TenantWorkspace; branches: readonly Branch[]; ready: boolean; children: ReactNode
 }) {
   const mobile = useRef<HTMLDialogElement>(null)
   const [collapsed, setCollapsed] = useState(false)
   const navigate = useNavigate()
-  const { pathname } = useLocation(); const content = useRef<HTMLElement>(null)
-  const { branchId } = useParams()
-  const routeBase = `/boticas/${workspace.tenantId}/sucursales/${branchId}`
-  const relative = pathname.slice(routeBase.length).replace(/^\//, '')
+  const { pathname, search } = useLocation(); const content = useRef<HTMLElement>(null)
+  const relative = pathname.slice(workspace.base.length).replace(/^\//, '')
   const submodules: Record<string, { label: string; parent: string }> = {
     'transferencias/sencillo': { label: 'Transferencia de sencillo', parent: 'transferencias' },
     comisiones: { label: 'Reglas de comisiones', parent: 'reportes' },
-    auditoria: { label: 'Historial de auditoría', parent: 'configuracion' },
+    auditoria: { label: 'Historial de actividad', parent: 'reportes' },
     importacion: { label: 'Importar productos', parent: 'productos' },
   }
   const submodule = submodules[relative]
@@ -50,27 +55,31 @@ export function WorkspaceShell({ workspace, branches, ready, children }: {
     return () => desktop.removeEventListener('change', closeOnDesktop)
   }, [])
   function changeBranch(id: string) {
-    if (id === branchId || !branches.some(branch => branch.id === id)) return
-    const base = `/boticas/${workspace.tenantId}/sucursales/${id}`
-    void navigate(relative ? `${base}/${relative}` : base, { state: { branchSwitch: true } })
+    if (!ready || id === (workspace.branchId ?? 'global')) return
+    const all = id === 'global'
+    if (all ? workspace.access.role !== 'owner' : !branches.some(branch => branch.id === id)) return
+    const base = `/boticas/${workspace.tenantId}/${all ? 'vista/global' : 'sucursales/' + id}`
+    const filters = workspaceFilters[relative] ?? []
+    const viewSearch = new URLSearchParams(Array.from(new URLSearchParams(search)).filter(([name]) => filters.includes(name)))
+    void navigate({ pathname: relative ? `${base}/${relative}` : base, search: viewSearch.toString() }, { state: { branchSwitch: true } })
   }
   function closeMenu() {
     if (mobile.current?.open) mobile.current.close()
   }
   return (
-    <div className={`app-shell${relative === 'ventas' ? ' app-shell-pos' : ''}`}>
+    <div className={`app-shell${relative === 'ventas' && workspace.branch ? ' app-shell-pos' : ''}${workspace.branch ? '' : ' app-shell-global'}`}>
       <a href="#contenido" className="skip-link">Saltar al contenido</a>
       <aside className={`desktop-sidebar navigation-rail${collapsed ? ' rail-collapsed' : ''}`}>
         <IconButton className="rail-toggle" label={collapsed ? 'Expandir navegación' : 'Contraer navegación'} title={collapsed ? 'Expandir navegación' : 'Contraer navegación'}
           aria-expanded={!collapsed} onClick={() => setCollapsed(value => !value)}>{collapsed ? <PanelLeftOpen size={19} /> : <PanelLeftClose size={19} />}</IconButton>
-        <WorkspaceNavigation workspace={workspace} branches={branches} onBranchChange={changeBranch} activeSection={activeSection} collapsed={collapsed} />
+        <WorkspaceNavigation workspace={workspace} branches={branches} onBranchChange={changeBranch} activeSection={activeSection} collapsed={collapsed} ready={ready} />
       </aside>
       <Dialog dialogRef={mobile} label="Menú de MediPOS" className="mobile-navigation navigation-rail">
         <IconButton className="close-nav" label="Cerrar navegación" onClick={closeMenu}><X /></IconButton>
-        <WorkspaceNavigation workspace={workspace} branches={branches} onBranchChange={changeBranch} activeSection={activeSection} onNavigate={closeMenu} />
+        <WorkspaceNavigation workspace={workspace} branches={branches} onBranchChange={changeBranch} activeSection={activeSection} ready={ready} onNavigate={closeMenu} />
       </Dialog>
       <div className="workspace">
-        <WorkspaceHeader workspace={workspace} ready={ready || workspace.branchId === branchId} openMenu={() => mobile.current?.showModal()} />
+        <WorkspaceHeader workspace={workspace} ready={ready} openMenu={() => mobile.current?.showModal()} />
         <main ref={content} id="contenido" tabIndex={-1} className="workspace-main" aria-busy={!ready}>
           {ready && <LicenseExpiryNotice license={workspace.access.license} />}
           {ready && submodule && <Breadcrumbs items={crumbs.slice(1)} />}{children}

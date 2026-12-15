@@ -40,6 +40,10 @@ function observedDeadline(boundary: unknown, evaluatedAt: unknown, startedAt?: n
 export function parseSession(data: unknown): Session {
   const value = object(data); assert(isUuid(value.userId))
   const result: Session = { userId: value.userId }
+  if (value.issuedAtUtc !== undefined) {
+    assert(optionalDate(value.issuedAtUtc))
+    result.issuedAtUtc = value.issuedAtUtc as string | null
+  }
   if (value.displayName !== undefined && value.displayName !== null) {
     assert(typeof value.displayName === 'string' && value.displayName.trim().length > 0)
     result.displayName = value.displayName

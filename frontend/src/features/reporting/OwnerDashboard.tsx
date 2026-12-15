@@ -1,4 +1,4 @@
-import { ApiErrorState, useWorkspace } from '../access'
+import { ApiErrorState, useTenantWorkspace } from '../access'
 import { MetricGrid } from '../../shared/ui/MetricCard'
 import { Notice } from '../../shared/ui/Notice'
 import { DateText } from '../../shared/ui/DateText'
@@ -7,15 +7,15 @@ import { useOwnerDailyDashboard } from './useOwnerDailyDashboard'
 import { CurrentOperationMetrics } from './CurrentOperationMetrics'
 
 export function OwnerDashboard() {
-  const w = useWorkspace()
-  return w.access.role === 'owner' ? <Metrics key={`${w.session.userId}/${w.access.membershipId}/${w.session.expiresAtUtc}/${w.tenantId}/${w.branchId}`} /> : null
+  const w = useTenantWorkspace()
+  return w.access.role === 'owner' ? <Metrics key={`${w.session.userId}/${w.access.membershipId}/${w.tenantId}/${w.branchId}`} /> : null
 }
 function Metrics() {
-  const w = useWorkspace()
+  const w = useTenantWorkspace()
   const dashboard = useOwnerDailyDashboard()
   const data = !dashboard.isError && dashboard.data?.kind === 'dashboard' ? dashboard.data.data : null
   return <section className="home-metrics" aria-label="Resumen de hoy">
-    <h2>Hoy en tu sucursal</h2>
+    <h2>{w.branch ? 'Hoy en tu sucursal' : 'Hoy en todas las sucursales'}</h2>
     {dashboard.isPending && <p role="status" className="data-caption">{dashboard.isFetching ? 'Consultando indicadores…' : 'Indicadores aún sin verificar.'}</p>}
     {dashboard.isFetching && !dashboard.isPending && <p role="status" className="data-caption">Actualizando indicadores; se muestra la última consulta verificada.</p>}
     {dashboard.isError && <ApiErrorState error={dashboard.error} retry={() => void dashboard.refetch()} title="No pudimos consultar los indicadores" />}
@@ -27,7 +27,7 @@ function Metrics() {
         ['Ventas confirmadas', decimalLabel(data.metrics.confirmedSaleCount)],
         ['Anulaciones de hoy', decimalLabel(data.metrics.voidedSaleCount)],
       ]} />
-      <h3>Operación actual · {w.branch.name}</h3>
+      <h3>Operación actual · {w.branch?.name ?? 'Todas las sucursales'}</h3>
       <CurrentOperationMetrics metrics={data.metrics} />
       <p className="data-caption">Actualizado <DateText value={data.generatedAtUtc} /></p>
     </>}

@@ -18,6 +18,7 @@ public static class CatalogAudit
         product.RetailPrice,
         product.WholesalePrice,
         product.IsActive,
+        product.Traceability,
         medicine = product.Medicine is { } data ? new
         {
             data.Components,

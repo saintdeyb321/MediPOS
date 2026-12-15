@@ -2,22 +2,28 @@ import { useNavigationProtection } from '../../shared/ui/NavigationProtection'
 import { useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router'
-import { isUuid, useRuntime, useWorkspace } from '../access'
+import { isUuid, useRuntime, useTenantWorkspace } from '../access'
 import { ApiError } from '../../shared/api/http'
-import { scopedKey } from '../../shared/api/contracts'
+import { tenantKey } from '../../shared/api/contracts'
 import { catalogApi } from './api'
 import type { ProductDetail } from './api'
 
 type Kind = 'create' | 'global' | 'prices' | 'status' | 'units' | 'metadata'
 export function useCatalogWrite(select: (id: string) => void, onConfirmed?: (detail: ProductDetail) => void) {
-  const w = useWorkspace(); const { http } = useRuntime(); const client = useQueryClient()
+  const w = useTenantWorkspace(); const { http } = useRuntime(); const client = useQueryClient()
   const [parameters, setParameters] = useSearchParams(); const latest = useRef(parameters)
-  const creationKey = `medipos-catalog-creation/${w.session.userId}/${w.tenantId}/${w.branchId}/${w.access.membershipId}`
+  const creationKey = `medipos-catalog-creation/${w.session.userId}/${w.tenantId}/${w.access.membershipId}`
+  const [legacy] = useState(() => w.branchId ? {
+    key: `medipos-catalog-creation/${w.session.userId}/${w.tenantId}/${w.branchId}/${w.access.membershipId}`,
+    branchId: w.branchId,
+  } : null)
   const [originalCode, setOriginalCode] = useState(() => {
-    try { return sessionStorage.getItem(creationKey) } catch { return null }
+    try { return sessionStorage.getItem(creationKey) ?? (legacy && sessionStorage.getItem(legacy.key)) } catch { return null }
   })
   const [expectedId, setExpectedId] = useState(() => parameters.get('catalogProduct'))
-  const receiptId = originalCode?.startsWith('receipt:') && isUuid(originalCode.slice(8)) ? originalCode.slice(8) : null
+  const receipt = originalCode?.startsWith('receipt:') ? originalCode.split(':') : []
+  const receiptId = isUuid(receipt[1]) ? receipt[1] : null
+  const receiptBranch = isUuid(receipt[2]) ? receipt[2] : legacy?.branchId
   useEffect(() => { latest.current = parameters }, [parameters])
   const [busy, setBusy] = useState(false); const running = useRef(false); const [denied, setDenied] = useState(false)
   const [error, setError] = useState<unknown>(null); const [notice, setNotice] = useState('')
@@ -32,24 +38,32 @@ export function useCatalogWrite(select: (id: string) => void, onConfirmed?: (det
     latest.current = next; setParameters(next, { replace: true })
   }
   function clearCreation() {
-    try { sessionStorage.removeItem(creationKey); setOriginalCode(null); return true }
+    try {
+      sessionStorage.removeItem(creationKey)
+      if (legacy && sessionStorage.getItem(legacy.key) === originalCode) sessionStorage.removeItem(legacy.key)
+      setOriginalCode(null); return true
+    }
     catch { setError(new ApiError(0, 'client.catalog_recovery_storage_unavailable')); return false }
   }
   async function refresh(id: string, signal?: AbortSignal) {
     if (!http) throw new ApiError(0, 'client.https_required')
     const api = catalogApi(http)
-    const result = await api.detail(w, id, signal)
+    const result = await api.ownerDetail(w, id, signal)
     if (!mounted.current || signal?.aborted) return
-    client.setQueryData(scopedKey(w, 'catalog-detail', w.session.userId, w.access.membershipId, id), result)
+    client.setQueryData(tenantKey(w, 'catalog-detail', w.session.userId, w.access.membershipId, id), result)
     let observed = result
     if (latest.current.get('catalogPending') === 'units') {
       const configuration = await api.unitConfiguration(w, id, signal)
       if (!mounted.current || signal?.aborted) return
-      client.setQueryData(scopedKey(w, 'unit-configuration', w.session.userId, w.access.membershipId, id), configuration)
+      client.setQueryData(tenantKey(w, 'unit-configuration', w.session.userId, w.access.membershipId, id), configuration)
       observed = { ...result, units: configuration.units }
     }
     setObserved(observed); select(id)
-    for (const resource of ['catalog-products', 'product-search']) void client.invalidateQueries({ queryKey: scopedKey(w, resource) })
+    for (const resource of ['catalog-products', 'catalog-lookup'])
+      void client.invalidateQueries({ queryKey: tenantKey(w, resource) })
+    void client.invalidateQueries({ predicate: query => query.queryKey[0] === 'tenant' && query.queryKey[1] === w.tenantId &&
+      ['stock-availability', 'product-search', 'pos-products', 'catalog-detail'].includes(String(query.queryKey[3])) &&
+      query.queryKey[2] !== 'administration' })
     return observed
   }
   async function run(kind: Kind, id: string | undefined, write: (signal: AbortSignal) => Promise<string>, code?: string) {
@@ -94,8 +108,10 @@ export function useCatalogWrite(select: (id: string) => void, onConfirmed?: (det
     running.current = true; setBusy(true); setObserved(null); setError(null); controller.current = new AbortController()
     try {
       if (receiptId) {
-        const receipt = await catalogApi(http).creationReceipt(w, receiptId, controller.current.signal)
-        id = receipt.id; setExpectedId(id); mark('global', id)
+        if (!receiptBranch) throw new ApiError(403, 'access.branch_required')
+        const local = receipt[3] === 'local'
+        const original = await catalogApi(http).creationReceipt({ tenantId: w.tenantId, branchId: receiptBranch }, receiptId, controller.current.signal, local)
+        id = original.id; setExpectedId(id); mark(local ? 'create' : 'global', id)
       }
       await refresh(id, controller.current.signal)
     } catch (failure) { if (mounted.current) setError(failure) }
@@ -111,6 +127,10 @@ export function useCatalogWrite(select: (id: string) => void, onConfirmed?: (det
     mark(null); onConfirmed?.(observed); setError(null); setNotice('El operador revisó el estado consultado y concilió la operación. No se repitió la escritura.')
   }
   useNavigationProtection({ busy, pending })
-  return { busy, pending, denied, error, notice, observed, run, consult, acknowledge, canAcknowledge, originalIdentified, locked: busy || pending || denied || !http }
+  function clearFeedback() {
+    if (running.current || pending) return
+    setError(null); setNotice(''); setObserved(null)
+  }
+  return { busy, pending, denied, error, notice, observed, run, consult, acknowledge, clearFeedback, canAcknowledge, originalIdentified, locked: busy || pending || denied || !http }
 }
 export type CatalogWrite = ReturnType<typeof useCatalogWrite>

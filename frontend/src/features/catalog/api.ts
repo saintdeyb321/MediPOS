@@ -1,6 +1,6 @@
 import { ApiError, HttpClient } from '../../shared/api/http'
-import { array, boolean, branchPath, decimal, nullable, object, oneOf, requireScope, text, uint, utc, uuid } from '../../shared/api/contracts'
-import type { BranchScope } from '../../shared/api/contracts'
+import { array, boolean, branchPath, decimal, nullable, object, oneOf, text, uint, utc, uuid } from '../../shared/api/contracts'
+import type { BranchScope, TenantScope } from '../../shared/api/contracts'
 import type { JsonNumber } from '../../shared/api/exactJson'
 import { optionalPresentationPrice } from '../../shared/api/presentationPricing'
 import type { PresentationPrice, PresentationPrices } from '../../shared/api/presentationPricing'
@@ -33,11 +33,13 @@ export interface MedicineInput { components: { ingredient: string; strengthNorma
 export interface Medicine extends MedicineInput { activeIngredients: string[]; normalizedStrength: string }
 export interface Category { id: string; name: string; isActive: boolean; createdAt: string; tenantId?: string | null }
 export interface GlobalProduct { id: string; productType: 'medicine' | 'retail'; name: string; categoryId: string; brandOrLaboratory: string; barcode: string | null; medicine: Medicine | null; digemidCode?: string }
-export interface BusinessProduct extends GlobalProduct { tenantId: string; globalProductId: string | null; internalCode: string; retailPrice: JsonNumber; wholesalePrice: JsonNumber | null; isActive: boolean; createdAt: string }
+const traceability = oneOf('simple', 'lot', 'expiration', 'lot_and_expiration')
+export type Traceability = ReturnType<typeof traceability>
+export interface BusinessProduct extends GlobalProduct { tenantId: string; globalProductId: string | null; internalCode: string; retailPrice: JsonNumber; wholesalePrice: JsonNumber | null; isActive: boolean; createdAt: string; traceability?: Traceability | null }
 export interface ProductDetail { product: BusinessProduct; units: ProductUnit[]; revision: string }
 export interface PricesInput { retailPrice: JsonNumber; wholesalePrice: JsonNumber | null }
-export interface LocalProductInput extends PricesInput { internalCode: string; productType: 'medicine' | 'retail'; name: string; categoryId: string; brandOrLaboratory: string; barcode: string | null; medicine: MedicineInput | null; isActive: boolean }
-export interface FromGlobalInput extends PricesInput { globalProductId: string; internalCode: string | null; isActive: boolean; barcode?: string | null }
+export interface LocalProductInput extends PricesInput { internalCode: string | null; productType: 'medicine' | 'retail'; name: string; categoryId: string; brandOrLaboratory: string; barcode: string | null; medicine: MedicineInput | null; isActive: boolean; traceability?: Traceability }
+export interface FromGlobalInput extends PricesInput { globalProductId: string; internalCode: string | null; isActive: boolean; barcode?: string | null; traceability?: Traceability }
 export type UnitInput = Omit<ProductUnit, 'id' | 'presentationPrice'>
 export interface UnitConfiguration { version: number; units: ProductUnit[]; presentationPricingEnabled?: boolean }
 export interface UnitPriceChange { unitId: string; prices: PresentationPrices }
@@ -47,7 +49,8 @@ const medicine = nullable(object<Medicine>({ components: array(object({ ingredie
   route: nullable(text), sanitaryRegistration: nullable(text), activeIngredients: array(text), normalizedStrength: text }))
 const globalShape = { id: uuid, productType: oneOf('medicine', 'retail'), name: text, categoryId: uuid, brandOrLaboratory: text, barcode: nullable(text), medicine }
 export const businessProduct = object<BusinessProduct>({ ...globalShape, tenantId: uuid, globalProductId: nullable(uuid), internalCode: text,
-  retailPrice: decimal, wholesalePrice: nullable(decimal), isActive: boolean, createdAt: utc })
+  retailPrice: decimal, wholesalePrice: nullable(decimal), isActive: boolean, createdAt: utc,
+  traceability: value => value === undefined ? undefined : nullable(traceability)(value) })
 const detail = object<ProductDetail>({ product: businessProduct, units: array(productUnit), revision: text })
 const category = object<Category>({ id: uuid, name: text, isActive: boolean, createdAt: utc,
   tenantId: value => value === undefined ? undefined : nullable(uuid)(value) })
@@ -66,21 +69,21 @@ export function globalCatalogQuery(offset: number, limit: number, search: string
   return query
 }
 
-function scopedProduct(data: unknown, scope: BranchScope, id?: string) {
+function scopedProduct(data: unknown, scope: TenantScope, id?: string) {
   const result = businessProduct(data)
-  requireScope({ tenantId: result.tenantId, branchId: scope.branchId }, scope)
+  if (result.tenantId.toLowerCase() !== uuid(scope.tenantId).toLowerCase()) throw new ApiError(0, 'client.unexpected_response')
   if (id && result.id.toLowerCase() !== id.toLowerCase()) throw new ApiError(0, 'client.unexpected_response')
   return result
 }
 export function catalogApi(http: HttpClient) {
-  const root = (scope: BranchScope) => `/api/tenants/${uuid(scope.tenantId)}`
+  const root = (scope: TenantScope) => `/api/tenants/${uuid(scope.tenantId)}`
   async function readPos(scope: BranchScope, query: URLSearchParams, limit: number, signal?: AbortSignal) {
     const rows = array(product)(await http.request(`${branchPath(scope)}/pos-products?${query}`, { signal, exactNumbers: true }))
     if (rows.length > limit || new Set(rows.map(row => row.businessProductId.toLowerCase())).size !== rows.length)
       throw new ApiError(0, 'client.unexpected_response')
     return rows
   }
-  async function write(scope: BranchScope, path: string, body: unknown, method: 'POST' | 'PUT', signal?: AbortSignal, id?: string, intention?: OperationIntention) {
+  async function write(scope: TenantScope, path: string, body: unknown, method: 'POST' | 'PUT', signal?: AbortSignal, id?: string, intention?: OperationIntention) {
     const data = await http.request(root(scope) + path, { method, body, signal, exactNumbers: true, intention })
     try { return scopedProduct(data, scope, id) } catch { throw new ApiError(0, 'client.outcome_unknown', undefined, true) }
   }
@@ -108,7 +111,7 @@ export function catalogApi(http: HttpClient) {
       if (rows.some(row => row.tenantId && row.tenantId !== scope.tenantId)) throw new ApiError(0, 'client.unexpected_response')
       return rows
     },
-    async list(scope: BranchScope, offset = 0, limit = 50, signal?: AbortSignal, filters?: CatalogProductFilters) {
+    async list(scope: TenantScope, offset = 0, limit = 50, signal?: AbortSignal, filters?: CatalogProductFilters) {
       const query = page(offset, limit)
       if (filters?.text.trim()) query.set('q', filters.text.trim())
       if (filters?.categoryId) query.set('categoryId', uuid(filters.categoryId))
@@ -116,7 +119,7 @@ export function catalogApi(http: HttpClient) {
       const data = array(businessProduct)(await http.request(`${root(scope)}/products?${query}`, { signal, exactNumbers: true }))
       return data.map(item => scopedProduct(item, scope))
     },
-    async categories(scope: BranchScope, offset = 0, limit = 100, signal?: AbortSignal, directory?: { search: string; includeInactive: boolean }) {
+    async categories(scope: TenantScope, offset = 0, limit = 100, signal?: AbortSignal, directory?: { search: string; includeInactive: boolean }) {
       const query = page(offset, limit)
       if (directory?.search) query.set('q', directory.search)
       if (directory?.includeInactive) query.set('estado', 'todos')
@@ -124,7 +127,7 @@ export function catalogApi(http: HttpClient) {
       if (rows.some(row => row.tenantId && row.tenantId !== scope.tenantId)) throw new ApiError(0, 'client.unexpected_response')
       return rows
     },
-    async saveCategory(scope: BranchScope, name: string, isActive: boolean, observed?: Category) {
+    async saveCategory(scope: TenantScope, name: string, isActive: boolean, observed?: Category) {
       const path = root(scope) + '/categories' + (observed ? '/' + uuid(observed.id) : '')
       const body = observed ? { name, isActive, expected: { name: observed.name, isActive: observed.isActive } } : { name }
       const data = await http.request(path, { method: observed ? 'PUT' : 'POST', body })
@@ -134,31 +137,36 @@ export function catalogApi(http: HttpClient) {
         return row
       } catch { throw new ApiError(0, 'client.outcome_unknown', undefined, true) }
     },
-    async global(scope: BranchScope, offset = 0, limit = 50, signal?: AbortSignal, search = '') {
+    async global(scope: TenantScope, offset = 0, limit = 50, signal?: AbortSignal, search = '') {
       return parseGlobalCatalog(await http.request(`${root(scope)}/global-products?${globalCatalogQuery(offset, limit, search)}`, { signal, exactNumbers: true }))
     },
     async detail(scope: BranchScope, id: string, signal?: AbortSignal) {
       const result = detail(await http.request(`${branchPath(scope)}/products/${uuid(id)}`, { signal, exactNumbers: true }))
       scopedProduct(result.product, scope, id); return result
     },
-    create: (scope: BranchScope, input: LocalProductInput, signal?: AbortSignal) => write(scope, '/products/local', input, 'POST', signal),
+    async ownerDetail(scope: TenantScope, id: string, signal?: AbortSignal) {
+      const result = detail(await http.request(`${root(scope)}/products/${uuid(id)}`, { signal, exactNumbers: true }))
+      scopedProduct(result.product, scope, id); return result
+    },
+    create: (scope: TenantScope, input: LocalProductInput, signal?: AbortSignal, intention?: { id: string; branchId: string }) =>
+      write(scope, '/products/local', input, 'POST', signal, undefined, intention),
     fromGlobal: (scope: BranchScope, input: FromGlobalInput, signal?: AbortSignal, requestId?: string) =>
       write(scope, '/products/from-global', input, 'POST', signal, undefined, requestId ? { id: uuid(requestId), branchId: scope.branchId } : undefined),
-    async creationReceipt(scope: BranchScope, requestId: string, signal?: AbortSignal) {
-      return scopedProduct(await recoverOperation(http, scope, requestId, 'product-adoption-v1', signal), scope)
+    async creationReceipt(scope: BranchScope, requestId: string, signal?: AbortSignal, local = false) {
+      return scopedProduct(await recoverOperation(http, scope, requestId, local ? 'product-local-v1' : 'product-adoption-v1', signal), scope)
     },
-    correctLocal: (scope: BranchScope, id: string, input: { expectedRevision: string; name: string; categoryId: string; brandOrLaboratory: string; barcode: string | null; medicine: MedicineInput | null }, signal?: AbortSignal) => write(scope, `/products/${uuid(id)}/local-data`, input, 'PUT', signal, id),
-    prices: (scope: BranchScope, id: string, input: PricesInput, signal?: AbortSignal) => write(scope, `/products/${uuid(id)}/prices`, input, 'PUT', signal, id),
-    status: (scope: BranchScope, id: string, isActive: boolean, signal?: AbortSignal) => write(scope, `/products/${uuid(id)}/status`, { isActive }, 'PUT', signal, id),
-    async unitConfiguration(scope: BranchScope, id: string, signal?: AbortSignal) {
+    correctLocal: (scope: TenantScope, id: string, input: { expectedRevision: string; name: string; categoryId: string; brandOrLaboratory: string; barcode: string | null; medicine: MedicineInput | null }, signal?: AbortSignal) => write(scope, `/products/${uuid(id)}/local-data`, input, 'PUT', signal, id),
+    prices: (scope: TenantScope, id: string, input: PricesInput, signal?: AbortSignal) => write(scope, `/products/${uuid(id)}/prices`, input, 'PUT', signal, id),
+    status: (scope: TenantScope, id: string, isActive: boolean, signal?: AbortSignal) => write(scope, `/products/${uuid(id)}/status`, { isActive }, 'PUT', signal, id),
+    async unitConfiguration(scope: TenantScope, id: string, signal?: AbortSignal) {
       return unitConfiguration(await http.request(`${root(scope)}/products/${uuid(id)}/unit-configuration`, { signal, exactNumbers: true }))
     },
-    async configureUnits(scope: BranchScope, id: string, expectedVersion: number, units: UnitChange[], signal?: AbortSignal, presentationPrices?: UnitPriceChange[]) {
+    async configureUnits(scope: TenantScope, id: string, expectedVersion: number, units: UnitChange[], signal?: AbortSignal, presentationPrices?: UnitPriceChange[]) {
       if (!Number.isInteger(expectedVersion) || expectedVersion <= 0 || expectedVersion > 4294967295) throw new ApiError(400, 'request.invalid')
       const data = await http.request(`${root(scope)}/products/${uuid(id)}/unit-configuration`, { method: 'PUT', body: { expectedVersion, units, ...(presentationPrices?.length ? { presentationPrices } : {}) }, signal, exactNumbers: true })
       try { return unitConfiguration(data) } catch { throw new ApiError(0, 'client.outcome_unknown', undefined, true) }
     },
-    async initializeUnits(_scope: BranchScope, _id: string, _units: UnitInput[], _signal?: AbortSignal): Promise<ProductUnit[]> {
+    async initializeUnits(_scope: TenantScope, _id: string, _units: UnitInput[], _signal?: AbortSignal): Promise<ProductUnit[]> {
       void [_scope, _id, _units, _signal]
       // Compatibility guard: callers must obtain a version and use configureUnits. Never fallback to old PUT.
       throw new ApiError(409, 'catalog.units_legacy_write_blocked')

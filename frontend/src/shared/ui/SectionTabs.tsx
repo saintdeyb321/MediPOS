@@ -7,7 +7,7 @@ export function SectionTabs<T extends string>({ label, items, value, change, chi
   const id = useId()
   const buttons = useRef(new Map<T, HTMLButtonElement>())
   return <>
-    <div className="segmented-control" role="tablist" aria-label={label}>{items.map((item, index) => <button
+    <div className="segmented-control section-tabs" role="tablist" aria-label={label} aria-orientation="horizontal">{items.map((item, index) => <button
       className="button quiet" type="button" role="tab" key={item.id} id={`${id}-${item.id}`} aria-controls={`${id}-panel`}
       aria-selected={value === item.id} tabIndex={value === item.id ? 0 : -1}
       ref={element => { if (element) buttons.current.set(item.id, element); else buttons.current.delete(item.id) }}
@@ -18,6 +18,6 @@ export function SectionTabs<T extends string>({ label, items, value, change, chi
         if (!tab) return
         event.preventDefault(); change(tab.id); buttons.current.get(tab.id)?.focus()
       }}>{item.label}</button>)}</div>
-    <div id={`${id}-panel`} role="tabpanel" aria-labelledby={`${id}-${value}`} tabIndex={0}>{children}</div>
+    <div className="section-tab-panel" id={`${id}-panel`} role="tabpanel" aria-labelledby={`${id}-${value}`} tabIndex={0}>{children}</div>
   </>
 }

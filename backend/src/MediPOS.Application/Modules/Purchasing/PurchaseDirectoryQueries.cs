@@ -13,15 +13,32 @@ public interface IPurchaseDirectoryReader
 {
     Task<IReadOnlyList<SupplierDetails>> SuppliersAsync(Guid tenantId, int offset, int limit, CancellationToken token);
     Task<PurchaseView?> PurchaseAsync(Guid tenantId, Guid branchId, Guid purchaseId, CancellationToken token);
+    Task<IReadOnlyList<PurchaseDetails>> HistoryAsync(Guid tenantId, Guid? branchId, int offset, int limit, CancellationToken token) =>
+        throw new NotSupportedException();
 }
 public sealed class PurchaseDirectoryQueries(IPurchaseDirectoryReader reader, ITenantOperationAuthorizer authorization)
 {
-    public async Task<IReadOnlyList<SupplierDetails>> SuppliersAsync(Guid tenantId, Guid branchId, int offset, int limit, CancellationToken token)
+    public async Task<IReadOnlyList<PurchaseDetails>> HistoryAsync(Guid tenantId, Guid? branchId, int offset, int limit, CancellationToken token)
+    {
+        if (branchId == Guid.Empty || offset is < 0 or > 10_000 || limit is < 1 or > 100)
+            throw new ApplicationErrorException(ApplicationErrors.InvalidRequest);
+        var operation = branchId.HasValue ? TenantOperation.Purchasing : TenantOperation.Administration;
+        await authorization.RequireAsync(tenantId, branchId, null, operation, token);
+        var result = await reader.HistoryAsync(tenantId, branchId, offset, limit, token);
+        await authorization.RequireAsync(tenantId, branchId, null, operation, token);
+        return result;
+    }
+    public Task<IReadOnlyList<SupplierDetails>> SuppliersAsync(Guid tenantId, Guid branchId, int offset, int limit, CancellationToken token) =>
+        ReadSuppliersAsync(tenantId, branchId, TenantOperation.Purchasing, offset, limit, token);
+    public Task<IReadOnlyList<SupplierDetails>> OwnerSuppliersAsync(Guid tenantId, int offset, int limit, CancellationToken token) =>
+        ReadSuppliersAsync(tenantId, null, TenantOperation.Administration, offset, limit, token);
+
+    private async Task<IReadOnlyList<SupplierDetails>> ReadSuppliersAsync(Guid tenantId, Guid? branchId, TenantOperation operation, int offset, int limit, CancellationToken token)
     {
         if (offset is < 0 or > 10_000 || limit is < 1 or > 100) throw new ApplicationErrorException(ApplicationErrors.InvalidRequest);
-        await authorization.RequireAsync(tenantId, branchId, null, TenantOperation.Purchasing, token).ConfigureAwait(false);
+        await authorization.RequireAsync(tenantId, branchId, null, operation, token).ConfigureAwait(false);
         var result = await reader.SuppliersAsync(tenantId, offset, limit, token).ConfigureAwait(false);
-        await authorization.RequireAsync(tenantId, branchId, null, TenantOperation.Purchasing, token).ConfigureAwait(false);
+        await authorization.RequireAsync(tenantId, branchId, null, operation, token).ConfigureAwait(false);
         return result;
     }
     public async Task<PurchaseView> PurchaseAsync(Guid tenantId, Guid branchId, Guid purchaseId, CancellationToken token)

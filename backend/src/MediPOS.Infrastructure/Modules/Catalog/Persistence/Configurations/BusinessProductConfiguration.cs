@@ -11,6 +11,7 @@ internal sealed class BusinessProductConfiguration : IEntityTypeConfiguration<Bu
 
     public void Configure(EntityTypeBuilder<BusinessProduct> builder)
     {
+        builder.Property(value => value.Traceability).HasColumnName("traceability").HasMaxLength(24);
         builder.ToTable("business_products", table =>
         {
             table.HasCheckConstraint("ck_business_products_type", "product_type IN ('medicine', 'retail')");

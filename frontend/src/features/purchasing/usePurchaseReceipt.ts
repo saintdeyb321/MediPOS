@@ -1,3 +1,4 @@
+import { invalidateWorkspaceReads } from '../../shared/api/workspaceFreshness'
 import { useNavigationProtection } from '../../shared/ui/NavigationProtection'
 import { useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
@@ -37,6 +38,7 @@ export function usePurchaseReceipt() {
     latest.current = next; setParams(next, { replace: true })
   }
   function invalidateStock() {
+    void invalidateWorkspaceReads(client, w.tenantId, [w.branchId], ['stock-availability', 'home-dashboard', 'branch-overview', 'purchase-history'])
     for (const resource of ['stock', 'inventory-lots', 'inventory-expiring', 'product-search']) void client.invalidateQueries({ queryKey: scopedKey(w, resource) })
   }
   function clearCreation(requestId: string, purchaseId: string) {

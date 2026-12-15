@@ -17,7 +17,7 @@ export type EmployeeOnboardingInput = Omit<DesignationInput, 'intentionId'>
 export function EmployeeOnboardingForm({ id, branches, branchId, disabled, initial, onSubmit }: {
   id: string
   branches: readonly Branch[]
-  branchId: string
+  branchId: string | null
   disabled: boolean
   initial?: Designation
   onSubmit: (input: EmployeeOnboardingInput) => void
@@ -26,7 +26,7 @@ export function EmployeeOnboardingForm({ id, branches, branchId, disabled, initi
   const [surname, setSurname] = useState(initial?.familyNames ?? '')
   const [email, setEmail] = useState(initial?.email ?? '')
   const [role, setRole] = useState<EmployeeOnboardingInput['role']>(initial?.role ?? 'cashier')
-  const [selected, setSelected] = useState(initial?.branches ?? [branchId])
+  const [selected, setSelected] = useState(initial?.branches ?? (branchId ? [branchId] : []))
   const [shifts, setShifts] = useState(() => initial?.windows.length ? groupWindows(initial.windows) : [newShift()])
   const [attempt, setAttempt] = useState(0)
   const form = useRef<HTMLFormElement>(null)

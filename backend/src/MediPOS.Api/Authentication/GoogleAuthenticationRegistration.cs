@@ -219,7 +219,7 @@ public static class GoogleAuthenticationRegistration
             var now = clock.GetUtcNow();
             var displayName = session.Properties?.GetString(ServerSessionTicketStore.DisplayNameProperty);
             return Results.Json(new SessionDetails(user.UserId, session.Properties?.ExpiresUtc, now,
-                store.PrivilegedExpiry(context), settings.PreauthorizedEmployeeInvitations, displayName, store.IsCommercialOwner(context)));
+                store.PrivilegedExpiry(context), settings.PreauthorizedEmployeeInvitations, displayName, store.IsCommercialOwner(context), session.Properties?.IssuedUtc));
         })
             .RequireAuthorization().WithName("medipos.auth.me");
         if (extendedPrivilegedSessions)
@@ -248,7 +248,7 @@ public static class GoogleAuthenticationRegistration
     private sealed record SessionDetails(Guid? UserId, DateTimeOffset? ExpiresAtUtc, DateTimeOffset ServerTimeUtc,
         [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] DateTimeOffset? ActivityExpiresAtUtc,
         [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] bool PreauthorizedEmployeeInvitations,
-        string? DisplayName, bool CommercialOwnerActivity);
+        string? DisplayName, bool CommercialOwnerActivity, DateTimeOffset? IssuedAtUtc);
 
     private static async Task<bool> AllowsActivityAsync(HttpContext context, Guid userId, bool commercialOwner)
     {

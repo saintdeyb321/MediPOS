@@ -149,7 +149,8 @@ export function useSettingsCreation(scope: TenantSettingsScope, userId: string, 
           result = 'legalName' in fields ? await api.createLegal(scope, fields, signal) : await api.createBranch(scope, fields, signal)
         } catch (failure) {
           if (!signal.aborted && failure instanceof ApiError && !failure.outcomeUnknown &&
-            ([400, 401, 403, 404, 413, 415, 429].includes(failure.status) || failure.code === 'branch.limit_reached'))
+            ([400, 401, 403, 404, 413, 415, 429].includes(failure.status) ||
+              ['branch.limit_reached', 'legal_entity.duplicate_ruc', 'legal_entity.ruc_limit', 'legal_entity.branch_assigned'].includes(failure.code)))
             persist({ entityId: current?.entityId })
           throw failure
         }

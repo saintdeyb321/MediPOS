@@ -1,3 +1,21 @@
+## Ejecución activa · B02
+
+- HEAD `b93f3218496a98c8e07f03e5660fd76f492f21b2`. Diff multisucursal preservado, 88 archivos rastreados modificados al inicio.
+- A, B y C cerrados en L2 con Playwright y PostgreSQL 18.4 efímero. C aprobado a tres anchos, con foco y pestañas por teclado.
+- POS global, estructura fiscal y snapshots, SKU, apertura, recepción, movimientos e historial instalados. C conserva el scroll de tablas dentro de su región.
+- L1 A 52 Vitest y B 113 Vitest aprobados. DEV 5434 VerifyFull, esquema 53 y 6.437 referencias conservadas. Chrome controla `index-C0FH_2mx.js` bajo `/sw.js`.
+- Reasignar una sede con RUC vigente exige una transición fiscal aprobada. Las transferencias nuevas requieren la misma entidad fiscal.
+- El piloto focal confirmó replay del SKU y de la recepción, compra múltiple, dos lotes y movimientos únicos. La aceptación comercial autenticada en DEV corresponde al operador. Producción NO-GO.
+
+## Consolidación multisucursal · Candidato DEV instalado
+
+- Base limpia `b93f3218496a98c8e07f03e5660fd76f492f21b2`.
+- Vista global Owner, rutas compatibles, caché por autoridad, existencias exactas y continuación hacia recepción comprobadas. Las constancias conservan su sede.
+- Referencia MigPOS `a1f0675c09f383cfed71fda80ad16ae4f14892d5` consultada. En Productos, Categorías y Comisiones, los GET de botica por cambio de sede pasaron de 1, 1 y 2 a cero. Cada módulo pasó de un remontaje a cero. La admisión fue un GET por destino en el recorrido y hubo cero recargas de documento.
+- Playwright .NET y PostgreSQL 18 efímero confirmaron el consolidado de 3.625000000001 y una recepción en la sede elegida con el mismo producto. El consolidado pasó a 4.625000000001. También comprobaron el aislamiento entre boticas y la restricción del Cajero por sede y horario. Validación visual de 320 a 1366 px.
+- DEV con `index-B552onHh.js`, 34 archivos comprobados, readiness 200, directorio anónimo 401 y SW activo. PostgreSQL VerifyFull 5434 conserva 51 migraciones, las 6.437 referencias DIGEMID y los conteos comerciales.
+- Pendiente la revisión manual autenticada de DEV. [Evidencia](VALIDATION.md#consolidación-multisucursal). Producción NO-GO.
+
 ## Auditoría Owner · Bloque 1
 
 - Base local `27c2c04a4e05c2ce948fdd3b5fa759809a1533de` con cambios PEN y vigencia preservados. GitNexus permanece 88 commits atrás.

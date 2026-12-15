@@ -2,7 +2,7 @@ import { useNavigationProtection } from '../../shared/ui/NavigationProtection'
 import { useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router'
-import { useRuntime, useWorkspace } from '../access'
+import { useRuntime, useTenantWorkspace } from '../access'
 import { ApiError } from '../../shared/api/http'
 import { employeesApi, personnelKey, sameId } from './api'
 import type { Employee, WorkerProfile } from './api'
@@ -11,7 +11,7 @@ import { resetOwnWorkspace } from './accessReset'
 
 type Kind = 'branches' | 'schedule' | 'deactivate' | 'profile' | 'archive'
 export function useEmployeeWrite(offset: number) {
-  const w = useWorkspace(); const { http } = useRuntime(); const client = useQueryClient()
+  const w = useTenantWorkspace(); const { http } = useRuntime(); const client = useQueryClient()
   const directory = personnelKey(w.tenantId, w.session.userId, w.access.membershipId)
   const [params, setParams] = useSearchParams(); const latest = useRef(params)
   useEffect(() => { latest.current = params }, [params])

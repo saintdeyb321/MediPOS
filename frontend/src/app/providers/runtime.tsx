@@ -2,14 +2,14 @@ import { useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query'
 import type { Session } from '../../features/access'
-import { AuthContext, RuntimeContext } from '../../features/access'
+import { AuthContext, RuntimeContext, sessionAudience } from '../../features/access'
 import type { Runtime } from '../../features/access'
 import { subscribeToGlobalCatalog } from '../../shared/api/globalCatalogFreshness'
 function SessionBoundary({ runtime, children }: { runtime: Runtime; children: ReactNode }) {
   const queryClient = useQueryClient()
   const [expired, setExpired] = useState(runtime.initiallyExpired ?? false)
   useEffect(() => {
-    const identity = (session: Session | null | undefined) => session ? session.userId + '/' + (session.expiresAtUtc ?? '') : null
+    const identity = (session: Session | null | undefined) => sessionAudience(session)?.join('/') ?? null
     let audience = identity(queryClient.getQueryData<Session | null>(['session']))
     return queryClient.getQueryCache().subscribe(event => {
       if (event.type !== 'updated' || event.query.queryKey[0] !== 'session' || event.action.type !== 'success') return
@@ -44,13 +44,13 @@ function SessionBoundary({ runtime, children }: { runtime: Runtime; children: Re
       if (!session?.activityExpiresAtUtc) return
       let activityPath = '/auth/activity'
       if (session.commercialOwnerActivity) {
-        const match = /^\/boticas\/([^/]+)\/(?:configuracion$|sucursales\/([^/]+))/.exec(window.location.pathname)
+        const match = /^\/boticas\/([^/]+)\/(?:configuracion$|sucursales\/([^/]+)|vista\/global(?:\/|$))/.exec(window.location.pathname)
         if (!match?.[1]) return
         const scope = new URLSearchParams({ tenantId: match[1] })
         if (match[2]) scope.set('branchId', match[2])
         activityPath += '?' + scope
       }
-      const sessionKey = session.userId + '/' + session.expiresAtUtc + activityPath
+      const sessionKey = sessionAudience(session)?.join('/') + activityPath
       const now = performance.now()
       if (sessionKey === lastSessionKey && now - lastSignalAt < 60_000) return
       lastSessionKey = sessionKey

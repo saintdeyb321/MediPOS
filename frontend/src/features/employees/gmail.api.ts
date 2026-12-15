@@ -1,6 +1,6 @@
 import { ApiError, HttpClient } from '../../shared/api/http'
 import { array, boolean, nullable, object, oneOf, text, utc, uuid } from '../../shared/api/contracts'
-import type { BranchScope } from '../../shared/api/contracts'
+import type { TenantScope } from '../../shared/api/contracts'
 import { weekday, wireTime } from './schedule'
 import type { WorkWindow } from './schedule'
 
@@ -25,7 +25,7 @@ const branchKey = (ids: string[]) => ids.map(id => id.toLowerCase()).sort().join
 const windowKey = (windows: WorkWindow[]) => windows.map(row =>
   [row.dayOfWeek, row.startTime.replace(/\.0+$/, ''), row.endTime.replace(/\.0+$/, ''), Boolean(row.endsNextDay)].join('/')).sort().join('|')
 
-export function gmailApi(http: HttpClient, scope: BranchScope) {
+export function gmailApi(http: HttpClient, scope: TenantScope) {
   const tenant = uuid(scope.tenantId)
   const root = '/api/tenants/' + tenant + '/employee-gmail-designations'
   function read(data: unknown): Designation {

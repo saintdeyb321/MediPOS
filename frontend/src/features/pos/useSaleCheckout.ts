@@ -1,3 +1,4 @@
+import { invalidateWorkspaceReads } from '../../shared/api/workspaceFreshness'
 import { checkoutStorageKey, legacyConfirmationKey, posOfflineEnabled } from '../../shared/api/posOffline'
 import { requireReconciledOutbox } from '../offline'
 import { useEffect, useRef, useState } from 'react'
@@ -40,6 +41,7 @@ export function useSaleCheckout(draft: DraftController) {
       draft.markCheckout(false); setError(null)
       setNotice(state.status === 'confirmed' ? 'Venta confirmada en el servidor. Consulta su ticket interno; no repitas el cobro.' : 'La venta está anulada. No puede cobrarse de nuevo.')
       // Refresh only this branch's commercial reads; no mutation is retried.
+      void invalidateWorkspaceReads(client, tenantId, [branchId], ['stock-availability', 'home-dashboard', 'branch-overview'])
       for (const resource of ['product-search', 'current-cash', 'stock']) {
         void client.invalidateQueries({ queryKey: scopedKey({ tenantId, branchId }, resource) })
       }

@@ -321,6 +321,10 @@ public sealed class BranchApplicationTests
     private sealed class RecordingStore(Guid tenantId, List<string>? events = null) : IBranchesStore
     {
         public List<LegalEntity> LegalEntities { get; } = [];
+        public Task<int> CountOperationalRucsAsync(Guid requestedTenantId, CancellationToken token) =>
+            Task.FromResult(LegalEntities.Where(entity => Branches.Any(branch => branch.LegalEntityId == entity.Id)).Select(entity => entity.Ruc).Distinct().Count());
+        public Task<bool> RucExistsAsync(Guid requestedTenantId, string ruc, Guid? exceptId, CancellationToken token) =>
+            Task.FromResult(LegalEntities.Any(row => row.TenantId == requestedTenantId && row.Ruc == ruc && row.Id != exceptId));
         public List<Branch> Branches { get; } = [];
         public List<AuditLog> Audits { get; } = [];
         public Action? BeforeInsert { get; set; }

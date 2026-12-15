@@ -1,3 +1,4 @@
+import { invalidateWorkspaceReads } from '../../shared/api/workspaceFreshness'
 import { useNavigationProtection } from '../../shared/ui/NavigationProtection'
 import { useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
@@ -24,6 +25,7 @@ export function useInventoryWrite() {
       const saved = await write(controller.current.signal, requestId)
       if (!mounted.current) return
       setResult(saved); mark(null)
+      void invalidateWorkspaceReads(client, w.tenantId, [w.branchId], ['stock-availability', 'home-dashboard', 'branch-overview'])
       for (const resource of ['stock', 'inventory-lots', 'inventory-expiring', 'product-search']) void client.invalidateQueries({ queryKey: scopedKey(w, resource) })
       return true
     } catch (failure) {
@@ -41,7 +43,7 @@ export function useInventoryWrite() {
       const saved = await inventoryApi(http).recover(w, requestId, kind, abort.signal)
       const target = params.get('inventoryTarget')
       if (('stockMovementId' in saved ? saved.inventoryLotId : saved.businessProductId) !== target) throw new ApiError(0, 'client.unexpected_response')
-      if (mounted.current) { setResult(saved); mark(null); for (const resource of ['stock', 'inventory-lots', 'inventory-expiring', 'product-search']) void client.invalidateQueries({ queryKey: scopedKey(w, resource) }) }
+      if (mounted.current) { setResult(saved); mark(null); void invalidateWorkspaceReads(client, w.tenantId, [w.branchId], ['stock-availability', 'home-dashboard', 'branch-overview']); for (const resource of ['stock', 'inventory-lots', 'inventory-expiring', 'product-search']) void client.invalidateQueries({ queryKey: scopedKey(w, resource) }) }
     } catch (failure) { if (mounted.current) setError(failure) }
     finally { running.current = false; if (mounted.current) setBusy(false) }
   }

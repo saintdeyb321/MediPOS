@@ -54,7 +54,7 @@ public sealed class PurchaseLine
             throw new ArgumentException("A valid, active product belonging to the purchase is required.");
         if (Quantity <= 0 || UnitCost < 0 || ConversionToBaseSnapshot <= 0 || BaseQuantity <= 0)
             throw new ArgumentException("Invalid purchase line quantities or cost.");
-        if (product.ProductType == ProductType.Medicine && (BatchNumber is null || ExpirationDate is null))
-            throw new ArgumentException("Medicine receipt requires batch and expiration date.");
+        if (!product.HasRequiredTraceability(BatchNumber, ExpirationDate))
+            throw new ArgumentException("Receipt is missing the product's required batch or expiration date.");
     }
 }

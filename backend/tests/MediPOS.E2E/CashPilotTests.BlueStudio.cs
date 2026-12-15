@@ -212,7 +212,7 @@ public sealed partial class CashPilotTests
         await OpenAsync(commercial, workspace + "/caja");
         await CheckTaskAsync(commercial, "Abrir caja", "Abrir caja en esta sucursal", "Confirmar apertura");
         await OpenAsync(commercial, workspace + "/configuracion");
-        await CheckTaskAsync(commercial, "Registrar otros datos fiscales", "Registrar datos del negocio", "Guardar datos fiscales");
+        await CheckTaskAsync(commercial, "Añadir RUC", "Registrar datos del negocio", "Guardar datos fiscales");
         await OpenAsync(commercial, workspace + "/transferencias");
         await Button(commercial, "Nueva transferencia").ClickAsync();
         await Expect(Button(commercial, "Enviar solicitud de mercadería")).ToBeVisibleAsync();

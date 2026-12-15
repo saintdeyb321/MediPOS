@@ -9,7 +9,7 @@ export const navigation: NavigationItem[] = [
   { id: 'productos', label: 'Productos', description: 'Catálogo, precios y presentaciones versionadas', icon: Package, roles: ['owner'], section: 'operation', availability: 'implemented' },
   { id: 'categorias', label: 'Categorías', description: 'Categorías globales y productos de la botica', icon: Boxes, roles: ['owner'], section: 'management', availability: 'implemented' },
   { id: 'inventario', label: 'Inventario', description: 'Stock, lotes, vencimientos y ajustes autorizados', icon: Boxes, roles: ['owner', 'pharmacist'], section: 'operation', availability: 'implemented' },
-  { id: 'compras', label: 'Compras', description: 'Registrar recepción, revisar y confirmar mercadería', icon: ClipboardList, roles: ['owner', 'pharmacist'], section: 'operation', availability: 'implemented' },
+  { id: 'compras', label: 'Ingresos de mercadería', description: 'Registrar recepción, revisar y confirmar mercadería', icon: ClipboardList, roles: ['owner', 'pharmacist'], section: 'operation', availability: 'implemented' },
   { id: 'caja', label: 'Caja', description: 'Apertura, movimientos, cierre y conciliación', icon: Banknote, roles: ['owner', 'pharmacist', 'cashier'], section: 'operation', availability: 'implemented' },
   { id: 'transferencias', label: 'Transferencias', description: 'Mercadería y sencillo entre sucursales autorizadas', icon: ArrowLeftRight, roles: ['owner', 'pharmacist', 'cashier'], section: 'operation', availability: 'implemented' },
   { id: 'notificaciones', label: 'Notificaciones', description: 'Alertas y lecturas de tu membresía', icon: Bell, roles: ['owner', 'pharmacist', 'cashier'], section: 'operation', availability: 'implemented' },
@@ -20,3 +20,5 @@ export const navigation: NavigationItem[] = [
   { id: 'configuracion', label: 'Configuración', description: 'Datos fiscales, sucursales, plan y licencia', icon: Settings2, roles: ['owner'], section: 'management', availability: 'implemented' },
 ]
 export const availableNavigation = (role: TenantRole) => navigation.filter(item => item.roles.includes(role))
+
+export const tenantModules = new Set(['productos', 'categorias', 'comisiones', 'empleados', 'configuracion'])

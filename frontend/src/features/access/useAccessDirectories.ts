@@ -1,14 +1,14 @@
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import type { Branch, OperationalAccess, Session } from './contracts'
-import { isUuid } from './contracts'
+import { isUuid, sessionAudience } from './contracts'
 import { useRuntime } from './useSession'
 import { ApiError } from '../../shared/api/http'
 
 export function useTenantDirectory(session: Session | null | undefined, chooser = false) {
   const { service } = useRuntime()
   return useInfiniteQuery({
-    queryKey: ['tenants', session?.userId, session?.expiresAtUtc],
+    queryKey: ['tenants', ...sessionAudience(session) ?? []],
     initialPageParam: undefined as string | undefined,
     queryFn: ({ pageParam, signal }) => service.tenants(pageParam, signal),
     getNextPageParam: page => page.nextAfterTenantId ?? undefined,
@@ -37,7 +37,7 @@ export function useLicenseBoundary(deadline: number | undefined, recheck: () => 
 }
 
 export function branchDirectoryKey(tenantId: string, session: Session | null | undefined) {
-  return ['tenant', tenantId, 'branches', session?.userId, session?.expiresAtUtc] as const
+  return ['tenant', tenantId, 'branches', ...sessionAudience(session) ?? []] as const
 }
 
 export function useBranchDirectory(tenantId: string, session: Session | null | undefined, freshOnEntry = false) {
@@ -54,11 +54,15 @@ export function useBranchDirectory(tenantId: string, session: Session | null | u
 export function useTenantAccess(tenantId: string, session: Session | null | undefined, enabled = true) {
   const { service } = useRuntime()
   return useQuery({
-    queryKey: ['tenant', tenantId, 'tenant-access', session?.userId, session?.expiresAtUtc],
+    queryKey: workspaceAccessKey(tenantId, null, session),
     queryFn: ({ signal }) => service.access(tenantId, null, signal),
     enabled: Boolean(session) && isUuid(tenantId) && enabled,
-    staleTime: 0, refetchOnMount: 'always', refetchInterval: 60_000, refetchOnReconnect: 'always',
+    staleTime: 15_000, gcTime: 90_000, refetchInterval: 60_000, refetchOnWindowFocus: 'always', refetchOnReconnect: 'always',
   })
+}
+
+export function workspaceAccessKey(tenantId: string, branchId: string | null, session: Session | null | undefined) {
+  return ['tenant', tenantId, branchId ?? 'tenant-access', 'access', ...sessionAudience(session) ?? []] as const
 }
 
 export function verifiedAccess(result: OperationalAccess | undefined, session: Session | null | undefined, tenantId: string, branchId: string | null) {

@@ -1,14 +1,14 @@
 import { useQuery } from '@tanstack/react-query'
-import { useRuntime, useWorkspace } from '../access'
+import { useRuntime, useTenantWorkspace } from '../access'
 import { ApiError } from '../../shared/api/http'
 import { catalogApi } from './api'
 import type { Category } from './api'
-import type { Workspace } from '../access'
+import type { TenantWorkspace } from '../access'
 
-export const categoryDirectoryKey = (w: Workspace) => ['tenant', w.tenantId, 'catalog-categories', w.session.userId, w.access.membershipId] as const
+export const categoryDirectoryKey = (w: TenantWorkspace) => ['tenant', w.tenantId, 'catalog-categories', w.session.userId, w.access.membershipId] as const
 
 export function useCategories() {
-  const w = useWorkspace()
+  const w = useTenantWorkspace()
   const { http } = useRuntime()
   return useQuery({ queryKey: [...categoryDirectoryKey(w), 'selection'], queryFn: async ({ signal }) => {
     if (!http) throw new ApiError(0, 'client.https_required')

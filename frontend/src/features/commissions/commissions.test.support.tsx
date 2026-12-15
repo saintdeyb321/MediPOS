@@ -8,6 +8,7 @@ export function commissionServer() {
   const state = { configuration: { isConfigured: false, isEnabled: false, updatedAt: null, updatedByActorId: null } as Configuration, rules: [] as Rule[], reject: 0, lose: '', concurrent: false }
   fake.fetcher.mockImplementation(async (path, init) => {
     const url = new URL(String(path), 'https://unit.test'); const method = init?.method ?? 'GET'
+    if (method === 'GET' && url.pathname === `/api/tenants/${workspace.tenantId}/products`) return json([detail.product])
     if (method !== 'GET' && (url.pathname.includes('/commissions/') || url.pathname.endsWith('/commission-rule')) && state.reject) return json({ code: 'commissions.concurrent_change' }, state.reject)
     if (url.pathname.endsWith('/commissions/settings')) {
       if (method === 'GET') return json(state.configuration)

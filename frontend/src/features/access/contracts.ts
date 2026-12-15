@@ -1,6 +1,7 @@
 // F1 subset of the B8.7 HTTP contracts. UUIDs select resources, never identity or permission.
 export type TenantRole = 'owner' | 'pharmacist' | 'cashier'
-export interface Session { userId: string; displayName?: string; expiresAtUtc?: string | null; serverTimeUtc?: string; activityExpiresAtUtc?: string; commercialOwnerActivity?: boolean; preauthorizedEmployeeInvitations?: boolean }
+export interface Session { userId: string; displayName?: string; issuedAtUtc?: string | null; expiresAtUtc?: string | null; serverTimeUtc?: string; activityExpiresAtUtc?: string; commercialOwnerActivity?: boolean; preauthorizedEmployeeInvitations?: boolean }
+export const sessionAudience = (session: Session | null | undefined) => session ? [session.userId, session.issuedAtUtc ?? null] as const : null
 export type LicenseState = 'current' | 'expiring' | 'expired' | 'suspended' | 'scheduled' | 'restricted'
 export interface LicenseAccess { state: LicenseState; startsAt: string | null; expiresAt: string | null; daysUntilExpiry: number | null }
 export interface TenantSummary { tenantId: string; tradingName: string; role: TenantRole; license: LicenseAccess; licenseDeadline?: number }

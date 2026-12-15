@@ -114,7 +114,6 @@
   .team-directory .task-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .team-directory .task-tabs .button { min-inline-size: 0; padding-inline: var(--space-2); white-space: normal; }
 }
-.data-section .data-table .table-action .button { white-space: nowrap; }
 .report-result { padding-block: var(--space-3); }
 .report-directory .data-section-toolbar, .platform-directory .data-section-toolbar { border-block-end: 1px solid var(--border); }
 .inventory-page-totals { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); color: var(--text-muted); font-size: var(--text-sm); }
@@ -146,12 +145,15 @@
   vertical-align: middle;
 }
 .data-table[data-density="compact"] { --data-cell-block: var(--data-cell-compact); }
-.data-table thead th { color: var(--text-muted); background: var(--section-fill); font-size: var(--text-sm); font-weight: 650; }
+.data-table :is(thead, tfoot) th { color: var(--text-muted); background: var(--section-fill); font-size: var(--text-sm); font-weight: 650; }
+.data-table tfoot td { background: var(--section-fill); font-weight: 650; }
+.data-table tbody th[scope="row"] { font-weight: 600; }
 .data-table tbody tr:is(:hover,:focus-within) { background: var(--row-hover); }
 .data-table tbody tr:last-child > :is(th, td) { border-block-end: 0; }
 .data-table td:first-child { font-weight: 600; }
 .data-table :is(th,td).table-number { text-align: end; font-variant-numeric: tabular-nums; }
 .data-table :is(th,td).table-action { width: 1%; text-align: end; }
+.data-table .table-action .button { max-inline-size: 100%; white-space: nowrap; text-align: center; }
 .data-table caption:not(.sr-only), .data-table-footer { padding: var(--space-2) var(--data-cell-inline); text-align: start; font-size: var(--text-sm); color: var(--text-muted); }
 .data-table-footer:not(:empty) { border-block-start: 1px solid var(--divider); }
 .page-controls { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-2); align-items: center; justify-content: flex-end; }

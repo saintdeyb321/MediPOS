@@ -26,14 +26,17 @@ public sealed partial class CashPilotTests
         var workspace = $"/boticas/{tenant:D}/sucursales/{first:D}";
         await Expect(ownerPage).ToHaveURLAsync(host.Origin + workspace);
         await GoToAsync(ownerPage, host.Origin + workspace + "/configuracion");
-        await Button(ownerPage, "Nueva sucursal").ClickAsync();
+        await ownerPage.GetByRole(AriaRole.Tab, new() { Name = "Sucursales", Exact = true }).ClickAsync();
+        await Button(ownerPage, "Añadir sucursal").ClickAsync();
         var dialog = ownerPage.GetByRole(AriaRole.Dialog, new() { Name = "Crear sucursal", Exact = true });
         await dialog.GetByLabel("Nombre de la sucursal", new() { Exact = true }).FillAsync("Secundaria RFA");
         var secondResponse = await ResponseAsync(ownerPage, api + "/branches", dialog.GetByRole(AriaRole.Button, new() { Name = "Crear sucursal", Exact = true }).ClickAsync);
         Assert.Equal(201, secondResponse.Status);
         var second = (await secondResponse.JsonAsync())!.Value.GetProperty("id").GetGuid();
-        await Expect(ownerPage.GetByText("Límite de sucursales de la licencia alcanzado.", new() { Exact = true })).ToBeVisibleAsync();
-        await Expect(Button(ownerPage, "Nueva sucursal")).ToHaveCountAsync(0);
+        await Button(ownerPage, "Añadir sucursal").ClickAsync();
+        var capacity = ownerPage.GetByRole(AriaRole.Dialog, new() { Name = "Cupo de sucursales alcanzado", Exact = true });
+        await Expect(capacity).ToBeVisibleAsync();
+        await capacity.PressAsync("Escape");
         Guid legal;
         await using (var verify = database.CreateContext(tenant))
         {

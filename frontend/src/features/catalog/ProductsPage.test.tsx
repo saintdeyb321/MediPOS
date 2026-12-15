@@ -41,6 +41,7 @@ function server() {
     }
     if (path.includes('/categories?')) return state.failCategories ? json({ code: 'server.unavailable' }, 503) : json([{ id: id('8'), name: 'Categoría unitaria', isActive: true, createdAt: timestamp }])
     if (path.includes('/global-products?')) return json(state.globals)
+    if (path.includes('/inventory/availability?')) return json({ tenantId, branchId, products: [] })
     if (path.includes('/products?')) {
       if (state.failList) return json({ code: 'server.unavailable' }, 503)
       const params = new URL(path, 'https://unit.test').searchParams
@@ -53,7 +54,7 @@ function server() {
     }
     if (method === 'POST' && path.endsWith('/products/local')) {
       const data = parseExactJson(String(init?.body)) as LocalProductInput
-      const created: BusinessProduct = { ...data, id: id('20'), tenantId, globalProductId: null, createdAt: timestamp, medicine: data.medicine ? { ...data.medicine, activeIngredients: data.medicine.components.map(row => row.ingredient), normalizedStrength: data.medicine.components.map(row => row.strengthNormalized).join(' + ') } : null }
+      const created: BusinessProduct = { ...data, internalCode: data.internalCode ?? 'MP-TEST-SERVER', id: id('20'), tenantId, globalProductId: null, createdAt: timestamp, medicine: data.medicine ? { ...data.medicine, activeIngredients: data.medicine.components.map(row => row.ingredient), normalizedStrength: data.medicine.components.map(row => row.strengthNormalized).join(' + ') } : null }
       state.products.push(created)
       if (state.loseCreate) throw new TypeError('Unit-test lost response')
       return json(created, 201)
@@ -270,7 +271,7 @@ it('shows an empty global catalog honestly and associates a selected reference w
   const businessReads = () => fake.fetcher.mock.calls.filter(([path]) => String(path).includes('/products?')).length
   const before = businessReads()
   fake.state.globals = [{ ...record, id: id('90'), name: 'Referencia unitaria' }]
-  await refocus()
+  await refocus(30_001)
   fireEvent.click(await screen.findByRole('button', { name: 'Añadir Referencia unitaria a mi botica' }))
   expect(businessReads()).toBe(before)
   const form = within(screen.getByRole('dialog', { name: 'Añadir producto a mi botica' }))
@@ -359,7 +360,7 @@ it('retains uncertain creation across reload and never resends it automatically'
     return screen.getByRole('button', { name: 'Continuar tras conciliación verificada' })
   }
   expect(await reconcile('Producto unitario', 'UNIT')).toBeDisabled()
-  const detailPath = `/api/tenants/${tenantId}/branches/${branchId}/products/${id('20')}`
+  const detailPath = `/api/tenants/${tenantId}/products/${id('20')}`
   const defaultFetch = fake.fetcher.getMockImplementation()!
   let resolveDetail!: () => void
   let failConsult!: (response: Response) => void
@@ -379,7 +380,7 @@ it('retains uncertain creation across reload and never resends it automatically'
   fireEvent.click(screen.getByRole('button', { name: 'Cerrar Detalle del producto' }))
   const consult = screen.getByRole('button', { name: 'Consultar producto de la operación' })
   const create = screen.getByRole('button', { name: 'Nuevo producto' })
-  const storageKey = `medipos-catalog-creation/${workspace.session.userId}/${tenantId}/${branchId}/${workspace.access.membershipId}`
+  const storageKey = `medipos-catalog-creation/${workspace.session.userId}/${tenantId}/${workspace.access.membershipId}`
   const reviewedProduct = /Producto consultado: Nuevo producto unitario · Código UNIT-NEW/
   fireEvent.click(consult)
   await waitFor(() => expect(reads).toBe(2))

@@ -23,7 +23,10 @@ internal sealed class InternalTicketReader(MediPosDbContext context) : IInternal
                       select new InternalTicketSnapshot(sale,
                           context.SalePayments.Where(payment => payment.TenantId == tenantId && payment.SaleId == sale.Id)
                               .OrderBy(payment => payment.Method).ThenBy(payment => payment.Id).Take(6).ToArray(),
-                          new InternalTicketCurrentDisplay(tenant.Id, tenant.TradingName, legal.Id, legal.LegalName, legal.Ruc,
+                          new InternalTicketCurrentDisplay(tenant.Id, tenant.TradingName,
+                              EF.Property<Guid?>(sale, "TicketLegalEntityId") ?? legal.Id,
+                              EF.Property<string>(sale, "TicketLegalName") ?? legal.LegalName,
+                              EF.Property<string>(sale, "TicketRuc") ?? legal.Ruc,
                               branch.Id, branch.Name, member.Id, user.Id, user.DisplayName)))
             .AsSingleQuery().SingleOrDefaultAsync(cancellationToken).ConfigureAwait(false);
     }

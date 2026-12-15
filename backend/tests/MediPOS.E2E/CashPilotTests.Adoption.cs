@@ -39,7 +39,7 @@ public sealed partial class CashPilotTests
         try
         {
             await GoToAsync(page, host.Origin + workspace + "/productos");
-            await Button(page, "Catálogo global").ClickAsync();
+            await page.GetByRole(AriaRole.Tab, new() { Name = "Catálogo DIGEMID", Exact = true }).ClickAsync();
             var form = await AdoptionFormAsync(page);
             await Expect(form.GetByLabel("Código interno", new() { Exact = true })).ToHaveCountAsync(0);
             await Expect(form.GetByText("Medicamentos RFA", new() { Exact = true })).ToBeVisibleAsync();

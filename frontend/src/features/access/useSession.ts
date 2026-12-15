@@ -1,7 +1,7 @@
 import { posOfflineEnabled } from '../../shared/api/posOffline'
 import { useContext } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { AuthContext, RuntimeContext, WorkspaceContext } from './contexts'
+import { AuthContext, RuntimeContext, TenantWorkspaceContext, WorkspaceContext } from './contexts'
 export function useRuntime() {
   const value = useContext(RuntimeContext)
   if (!value) throw new Error('Runtime provider missing')
@@ -10,6 +10,13 @@ export function useRuntime() {
 export function useWorkspace() {
   const value = useContext(WorkspaceContext)
   if (!value) throw new Error('Workspace provider missing')
+  return value
+}
+export function useTenantWorkspace() {
+  const tenant = useContext(TenantWorkspaceContext)
+  const branch = useContext(WorkspaceContext)
+  const value = tenant ?? branch
+  if (!value) throw new Error('Tenant workspace provider missing')
   return value
 }
 export const useAuthState = () => useContext(AuthContext)

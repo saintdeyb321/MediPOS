@@ -1,4 +1,5 @@
 using System.Data;
+using MediPOS.Application.Errors;
 using MediPOS.Application.Modules.Transfers;
 using MediPOS.Domain.Modules.AuditSupport;
 using MediPOS.Domain.Modules.Transfers;
@@ -14,12 +15,14 @@ internal sealed class TransferRequestStore(MediPosDbContext context) : ITransfer
     {
         context.SelectTenant(tenantId);
         var branches = await context.Branches.AsNoTracking().Where(b => b.TenantId == tenantId && (b.Id == sourceBranchId || b.Id == destinationBranchId))
-            .ToDictionaryAsync(b => b.Id, b => b.Name, cancellationToken).ConfigureAwait(false);
+            .ToDictionaryAsync(b => b.Id, b => b, cancellationToken).ConfigureAwait(false);
+        if (branches.Count == 2 && branches[sourceBranchId].LegalEntityId != branches[destinationBranchId].LegalEntityId)
+            throw new ApplicationErrorException(TransferErrors.FiscalIdentityMismatch);
         var products = await context.BusinessProducts.AsNoTracking().Where(p => p.TenantId == tenantId && productIds.Contains(p.Id))
             .ToArrayAsync(cancellationToken).ConfigureAwait(false);
         var units = await context.ProductUnits.AsNoTracking().Where(u => u.TenantId == tenantId && unitIds.Contains(u.Id) && productIds.Contains(u.BusinessProductId))
             .ToArrayAsync(cancellationToken).ConfigureAwait(false);
-        return new(branches.Count == 2, products, units, branches.GetValueOrDefault(sourceBranchId, ""), branches.GetValueOrDefault(destinationBranchId, ""));
+        return new(branches.Count == 2, products, units, branches.GetValueOrDefault(sourceBranchId)?.Name ?? "", branches.GetValueOrDefault(destinationBranchId)?.Name ?? "");
     }
     public async Task CreateAsync(Transfer transfer, TransferEvent requested, AuditLog audit, CancellationToken cancellationToken)
     {

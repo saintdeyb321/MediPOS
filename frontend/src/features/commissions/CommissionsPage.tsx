@@ -2,10 +2,10 @@ import { useMemo, useState } from 'react'
 import { DataTable } from '../../shared/ui/DataTable'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
-import { ApiErrorState, useRuntime, useWorkspace } from '../access'
+import { ApiErrorState, useRuntime, useTenantWorkspace } from '../access'
 import { ProductLabel, ProductLookup } from '../catalog'
 import { ApiError } from '../../shared/api/http'
-import { scopedKey } from '../../shared/api/contracts'
+import { tenantKey } from '../../shared/api/contracts'
 import { decimalLabel } from '../../shared/api/decimal'
 import { Button } from '../../shared/ui/Button'
 import { BadgePercent } from 'lucide-react'
@@ -27,12 +27,12 @@ import { CommissionRecovery } from './CommissionRecovery'
 import '../../shared/styles/operations.css'
 
 export function CommissionsPage() {
-  const w = useWorkspace()
+  const w = useTenantWorkspace()
   if (w.access.role !== 'owner') return <Notice tone="warning">Configurar comisiones requiere Owner con acceso vigente.</Notice>
-  return <CommissionsWorkspace key={`${w.session.userId}/${w.access.membershipId}/${w.tenantId}/${w.branchId}`} />
+  return <CommissionsWorkspace key={`${w.session.userId}/${w.access.membershipId}/${w.tenantId}`} />
 }
 function CommissionsWorkspace() {
-  const w = useWorkspace(); const { http } = useRuntime(); const api = useMemo(() => http ? commissionsApi(http) : null, [http])
+  const w = useTenantWorkspace(); const { http } = useRuntime(); const api = useMemo(() => http ? commissionsApi(http) : null, [http])
   const [product, setProduct] = useState(''); const [productName, setProductName] = useState(''); const [inactive, setInactive] = useState(true); const [offset, setOffset] = useState(0); const [reconciled, setReconciled] = useState(false); const [recoveryOffset, setRecoveryOffset] = useState(0)
   const [ruleOpen, setRuleOpen] = useState(false); const [settingsOpen, setSettingsOpen] = useState(false); const [deactivation, setDeactivation] = useState<Rule | null>(null)
   const [ruleHidden, setRuleHidden] = useState(false); const [deactivationHidden, setDeactivationHidden] = useState(false)
@@ -41,8 +41,8 @@ function CommissionsWorkspace() {
     if (action === 'rule') { setRuleOpen(false); setRuleHidden(false) }
     if (action === 'deactivate') { setDeactivation(null); setDeactivationHidden(false) }
   })
-  const configuration = useQuery({ queryKey: scopedKey(w, 'commissions-settings', w.session.userId, w.access.membershipId), queryFn: ({ signal }) => { if (!api) throw new ApiError(0, 'client.https_required'); return api.settings(w, signal) }, enabled: Boolean(api), retry: false, staleTime: 0, refetchOnWindowFocus: true })
-  const rules = useQuery({ queryKey: scopedKey(w, 'commission-rules', w.session.userId, w.access.membershipId, product, inactive, offset), queryFn: ({ signal }) => { if (!api) throw new ApiError(0, 'client.https_required'); return api.rules(w, product || undefined, inactive, offset, 20, signal) }, enabled: Boolean(api), retry: false, staleTime: 0, refetchOnWindowFocus: true })
+  const configuration = useQuery({ queryKey: tenantKey(w, 'commissions-settings', w.session.userId, w.access.membershipId), queryFn: ({ signal }) => { if (!api) throw new ApiError(0, 'client.https_required'); return api.settings(w, signal) }, enabled: Boolean(api), retry: false, staleTime: 30_000, refetchOnWindowFocus: true })
+  const rules = useQuery({ queryKey: tenantKey(w, 'commission-rules', w.session.userId, w.access.membershipId, product, inactive, offset), queryFn: ({ signal }) => { if (!api) throw new ApiError(0, 'client.https_required'); return api.rules(w, product || undefined, inactive, offset, 20, signal) }, enabled: Boolean(api), retry: false, staleTime: 30_000, refetchOnWindowFocus: true })
   return <div className="operations"><PageHeader title="Comisiones" icon={BadgePercent} eyebrow="" action={<Link className="button secondary" to={w.base + '/reportes?tipo=comisiones'}>Ver comisiones devengadas</Link>} />
     {write.error != null && <ApiErrorState error={write.error} title="No pudimos completar el cambio de comisión" />}{write.notice && <p role="status">{write.notice}</p>}
     {write.pending && <Panel><div className="operation-body"><h2>Cambio pendiente de conciliación</h2><p>Consulta el cambio original antes de intentar otro. Que los valores coincidan no basta para confirmar que terminó.</p>
@@ -54,7 +54,7 @@ function CommissionsWorkspace() {
       {write.pending === 'deactivate' && <p>Una desactivación incierta solo se concilia al observar inactiva la misma revisión original; no basta otra regla ni una lectura todavía activa.</p>}
     </div></Panel>}
     <DataSection className="commission-directory"
-      toolbar={<FilterBar label="Reglas y revisiones"><ProductLookup disabled={write.locked} onSelect={value => { setProduct(value.product.id); setProductName(value.product.name); setOffset(0) }} />{product && <Button variant="quiet" disabled={write.locked} onClick={() => { setProduct(''); setProductName(''); setOffset(0) }}>Quitar filtro de reglas · {productName}</Button>}<label><input type="checkbox" checked={inactive} disabled={write.locked} onChange={event => { setInactive(event.target.checked); setOffset(0) }} /> Incluir reglas inactivas e historial</label>
+      toolbar={<FilterBar label="Reglas y revisiones"><ProductLookup administrative disabled={write.locked} onSelect={value => { setProduct(value.product.id); setProductName(value.product.name); setOffset(0) }} />{product && <Button variant="quiet" disabled={write.locked} onClick={() => { setProduct(''); setProductName(''); setOffset(0) }}>Quitar filtro de reglas · {productName}</Button>}<label><input type="checkbox" checked={inactive} disabled={write.locked} onChange={event => { setInactive(event.target.checked); setOffset(0) }} /> Incluir reglas inactivas e historial</label>
         <Button disabled={write.locked || !api} onClick={() => { setRuleHidden(false); setRuleOpen(true) }}>Nueva regla</Button>
       </FilterBar>}
       footer={<PageControls offset={offset} count={rules.isError ? undefined : rules.data?.length} busy={write.busy || rules.isFetching} change={setOffset} />}>
@@ -86,5 +86,5 @@ function CommissionsWorkspace() {
 }
 
 function RuleProduct({ rule }: { rule: Rule }) {
-  return rule.productName === undefined ? <ProductLabel id={rule.businessProductId} /> : rule.productName ?? 'Producto no disponible'
+  return rule.productName === undefined ? <ProductLabel administrative id={rule.businessProductId} /> : rule.productName ?? 'Producto no disponible'
 }

@@ -1,16 +1,16 @@
 import { compare, zero } from '../../shared/api/decimal'
 import { ApiError, HttpClient } from '../../shared/api/http'
 import { uuid } from '../../shared/api/contracts'
-import type { BranchScope } from '../../shared/api/contracts'
+import type { TenantScope } from '../../shared/api/contracts'
 import { reportDecoders } from './contracts'
 import type { ReportResult } from './contracts'
 import { exportBody, reportQuery } from './filters'
 import type { ReportFilters } from './filters'
 
 export function reportsApi(http: HttpClient) {
-  const root = (scope: BranchScope) => `/api/tenants/${uuid(scope.tenantId)}/reports`
+  const root = (scope: TenantScope) => `/api/tenants/${uuid(scope.tenantId)}/reports`
   return {
-    async read(scope: BranchScope, filters: ReportFilters, signal?: AbortSignal): Promise<ReportResult> {
+    async read(scope: TenantScope, filters: ReportFilters, signal?: AbortSignal): Promise<ReportResult> {
       const data = reportDecoders[filters.kind](await http.request(`${root(scope)}/${filters.kind}?${reportQuery(filters)}`, { signal, exactNumbers: true }))
       const same = (a: string | null, b: string | null) => a?.toLowerCase() === b?.toLowerCase()
       if (!same(data.tenantId, scope.tenantId) || 'branchId' in data && !same(data.branchId, filters.branchId || null) || 'offset' in data && (data.offset !== filters.offset || data.limit !== 20) || 'rows' in data && data.rows.length > 20) throw new ApiError(0, 'client.unexpected_response')
@@ -31,7 +31,7 @@ export function reportsApi(http: HttpClient) {
       }
       return { kind: filters.kind, data } as ReportResult
     },
-    async export(scope: BranchScope, filters: ReportFilters, format: 'pdf' | 'xlsx', signal?: AbortSignal) {
+    async export(scope: TenantScope, filters: ReportFilters, format: 'pdf' | 'xlsx', signal?: AbortSignal) {
       const result = await http.request(`${root(scope)}/exports`, { method: 'POST', body: exportBody(filters, format), signal, responseType: 'blob', timeoutMs: 35_000 })
       const expected = format === 'pdf' ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
       if (!(result instanceof Blob) || result.type !== expected || result.size === 0 || result.size > 10 * 1024 * 1024) throw new ApiError(0, 'client.unexpected_response')

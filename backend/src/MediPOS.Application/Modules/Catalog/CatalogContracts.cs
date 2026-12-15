@@ -55,9 +55,9 @@ public sealed record GlobalProductDetails(Guid Id, ProductType ProductType, stri
 
 public sealed record BusinessProductDetails(Guid Id, Guid TenantId, Guid? GlobalProductId, string InternalCode,
     string Name, ProductType ProductType, Guid CategoryId, string BrandOrLaboratory, string? Barcode,
-    decimal RetailPrice, decimal? WholesalePrice, bool IsActive, DateTimeOffset CreatedAt, MedicineData? Medicine)
+    decimal RetailPrice, decimal? WholesalePrice, bool IsActive, DateTimeOffset CreatedAt, MedicineData? Medicine, string? Traceability = null)
 {
     public static BusinessProductDetails From(BusinessProduct product) => new(product.Id, product.TenantId, product.GlobalProductId,
         product.InternalCode, product.Name, product.ProductType, product.CategoryId, product.BrandOrLaboratory, product.Barcode,
-        product.RetailPrice, product.WholesalePrice, product.IsActive, product.CreatedAt, product.Medicine);
+        product.RetailPrice, product.WholesalePrice, product.IsActive, product.CreatedAt, product.Medicine, product.Traceability);
 }

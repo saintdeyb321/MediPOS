@@ -1,3 +1,4 @@
+import { invalidateWorkspaceReads } from '../../shared/api/workspaceFreshness'
 import { useEffect, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router'
@@ -29,6 +30,7 @@ export function WorkspaceOutboxSync() {
         const changed = await synchronizeOutbox(scope, service, http, abort.signal)
         if (!abort.signal.aborted) {
           await read()
+          if (changed) await invalidateWorkspaceReads(client, tenantId, [branchId], ['stock-availability', 'home-dashboard', 'branch-overview'])
           if (changed) await client.invalidateQueries({ predicate: q => q.queryKey[0] === 'tenant' && q.queryKey[1] === tenantId && q.queryKey[2] === branchId && ['stock', 'inventory-lots', 'product-search', 'current-cash'].includes(String(q.queryKey[3])) })
         }
       } catch { if (!abort.signal.aborted) setState(previous => previous.key === key ? { ...previous, failed: true } : { key, pending: 0, conflict: 0, failed: true }) }

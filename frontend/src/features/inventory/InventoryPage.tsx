@@ -3,8 +3,8 @@ import { DataTable } from '../../shared/ui/DataTable'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
 import { Boxes, X } from 'lucide-react'
-import { ApiErrorState, useRuntime, useWorkspace } from '../access'
-import { InlineProductLookup, ProductLabel } from '../catalog'
+import { ApiErrorState, useRuntime, useTenantWorkspace, useWorkspace } from '../access'
+import { InlineProductLookup, ProductLabel, useAvailability } from '../catalog'
 import type { ProductChoice } from '../catalog'
 import { scopedKey } from '../../shared/api/contracts'
 import { compare, decimalLabel, zero } from '../../shared/api/decimal'
@@ -26,14 +26,16 @@ import type { LotStock } from './api'
 import { useInventoryWrite } from './useInventoryWrite'
 import { InventoryOpeningPanel } from './InventoryOpeningPanel'
 import { AdjustmentForm, MinimumForm } from './InventoryForms'
+import { GlobalInventory } from './GlobalInventory'
 import '../../shared/styles/operations.css'
 
-export function InventoryPage() {
-  const w = useWorkspace()
+export function InventoryPage({ embedded = false }: { embedded?: boolean }) {
+  const w = useTenantWorkspace()
   if (!['owner', 'pharmacist'].includes(w.access.role)) return <Notice tone="warning">Inventario requiere Owner o Pharmacist con acceso operacional vigente.</Notice>
-  return <InventoryWorkspace key={`${w.session.userId}/${w.access.membershipId}/${w.tenantId}/${w.branchId}`} />
+  if (!w.branch) return <GlobalInventory embedded={embedded} />
+  return <InventoryWorkspace embedded={embedded} key={`${w.session.userId}/${w.access.membershipId}/${w.tenantId}/${w.branchId}`} />
 }
-function InventoryWorkspace() {
+function InventoryWorkspace({ embedded }: { embedded: boolean }) {
   const w = useWorkspace(); const { http } = useRuntime(); const write = useInventoryWrite()
   const [mode, setMode] = useState<'stock' | 'lots' | 'expiring'>('stock'); const [offset, setOffset] = useState(0)
   const [product, setProduct] = useState<ProductChoice | null>(null); const [lot, setLot] = useState<LotStock | null>(null)
@@ -44,6 +46,8 @@ function InventoryWorkspace() {
   const key = (resource: string) => scopedKey(w, resource, w.session.userId, w.access.membershipId, product?.id, offset)
   const api = () => { if (!http) throw new ApiError(0, 'client.https_required'); return inventoryApi(http) }
   const stock = useQuery({ queryKey: key('stock'), queryFn: ({ signal }) => api().stock(w, product?.id, offset, 20, signal), enabled: Boolean(http && mode === 'stock'), retry: false, staleTime: 0, refetchOnWindowFocus: true })
+  const sellable = useAvailability({ ids: stock.data?.map(row => row.businessProductId) ?? [] }, false, mode === 'stock' && w.access.role === 'owner')
+  const sellableById = new Map(!sellable.isError ? sellable.data?.map(row => [row.businessProductId, row.sellableStockBase]) : [])
   const lots = useQuery({ queryKey: key('inventory-lots'), queryFn: ({ signal }) => api().lots(w, product?.id, offset, 20, signal), enabled: Boolean(http && mode === 'lots'), retry: false, staleTime: 0, refetchOnWindowFocus: true })
   const expiring = useQuery({ queryKey: key('inventory-expiring'), queryFn: ({ signal }) => api().expiring(w, product?.id, offset, 20, signal), enabled: Boolean(http && mode === 'expiring'), retry: false, staleTime: 0, refetchOnWindowFocus: true })
   const current = mode === 'stock' ? stock : mode === 'lots' ? lots : expiring
@@ -54,7 +58,8 @@ function InventoryWorkspace() {
     setProduct(value); setOffset(0); setLot(null)
   }
   const reception = w.base + '/compras?nueva=1&origen=inventario'
-  return <div className="operations"><PageHeader icon={Boxes} eyebrow="" title="Inventario" action={<Link className="button primary" to={reception}>Registrar recepción</Link>} />
+  return <div className="operations">{embedded ? <div className="operation-actions"><Link className="button primary" to={reception}>Registrar recepción</Link></div>
+    : <PageHeader icon={Boxes} eyebrow="" title="Inventario" action={<Link className="button primary" to={reception}>Registrar recepción</Link>} />}
     {!http && <Notice tone="warning">Inventario requiere conexión HTTPS real.</Notice>}
     {write.error != null && <ApiErrorState error={write.error} title="No pudimos completar la operación de inventario" />}
     {write.pending && !write.recoverable && <p role="alert">Solicitud anterior sin constancia consultable. Conserva su referencia y concilia con soporte antes de otra escritura.</p>}
@@ -94,8 +99,11 @@ function InventoryWorkspace() {
         description={offset > 0 ? 'Vuelve a la página anterior.' : product ? 'Quita el filtro para buscar en toda la sucursal.'
           : mode === 'stock' ? 'Registra una recepción de compra para incorporar los primeros productos.'
           : mode === 'lots' ? 'Los lotes aparecerán al registrar una recepción con existencias.' : 'Aquí aparecen lotes con saldo positivo que vencen en los próximos 30 días, según la hora de Lima.'} />}
-      {mode === 'stock' && Boolean(stock.data?.length) && !stock.isError && <DataTable label="Tabla de existencias"><thead><tr><th scope="col">Producto</th><th scope="col" className="table-number">Disponible (base)</th></tr></thead>
-          <tbody>{stock.data?.map(row => <tr key={row.businessProductId}><td><ProductLabel name={row.productName} id={row.businessProductId} onSelect={!product && !write.busy && !write.pending ? filterProduct : undefined} /></td><td className="table-number">{decimalLabel(row.quantityAvailableBase)}</td></tr>)}</tbody></DataTable>}
+      {mode === 'stock' && Boolean(stock.data?.length) && !stock.isError && <DataTable label="Tabla de existencias"><thead><tr><th scope="col">Producto</th><th scope="col" className="table-number">Físico (base)</th>
+          {w.access.role === 'owner' && <th scope="col" className="table-number">Vendible (base)</th>}</tr></thead>
+          <tbody>{stock.data?.map(row => <tr key={row.businessProductId}><td><ProductLabel name={row.productName} id={row.businessProductId} onSelect={!product && !write.busy && !write.pending ? filterProduct : undefined} /></td><td className="table-number">{decimalLabel(row.quantityAvailableBase)}</td>
+            {w.access.role === 'owner' && <td className="table-number">{sellableById.has(row.businessProductId) ? decimalLabel(sellableById.get(row.businessProductId)!) : 'Sin verificar'}</td>}
+          </tr>)}</tbody></DataTable>}
       {mode === 'lots' && Boolean(lots.data?.length) && !lots.isError && <DataTable label="Tabla de lotes"><thead><tr><th scope="col">Producto</th><th scope="col">Lote y vencimiento</th><th scope="col" className="table-number">Disponible (base)</th><th scope="col" className="table-action">Acción</th></tr></thead>
           <tbody>{lots.data?.map(row => <tr key={row.inventoryLotId}><td><ProductLabel name={row.productName} id={row.businessProductId} onSelect={!product && !write.busy && !write.pending ? filterProduct : undefined} /></td>
             <td><strong>{row.batchNumber ?? 'Sin número de lote'}</strong><LotExpiry value={row.expirationDate} today={today} /></td>

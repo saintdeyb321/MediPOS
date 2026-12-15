@@ -25,7 +25,7 @@ public sealed partial class CashPilotTests
         await GetAsync(host, employee, path + "/template", 403, trace.Http);
         trace.Enter("OPENING_FORM");
         await GoToAsync(page, workspace);
-        await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Inventario", Exact = true })).ToBeVisibleAsync();
+        await Expect(page.GetByRole(AriaRole.Tab, new() { Name = "Existencias", Exact = true, Selected = true })).ToBeVisibleAsync();
         await Expect(page).ToHaveURLAsync(workspace);
         var openingDialog = page.GetByRole(AriaRole.Dialog, new() { Name = "Apertura de existencias", Exact = true });
         var pendingOpening = Button(page, "Revisar apertura pendiente");

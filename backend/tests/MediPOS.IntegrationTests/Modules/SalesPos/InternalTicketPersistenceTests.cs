@@ -95,6 +95,7 @@ public sealed class InternalTicketPersistenceTests(PostgreSqlFixture fixture)
         {
             await admin.Database.ExecuteSqlInterpolatedAsync($"UPDATE business_products SET name = 'Nombre nuevo' WHERE id = {rows.ProductId}", TestContext.Current.CancellationToken);
             await admin.Database.ExecuteSqlInterpolatedAsync($"UPDATE branches SET name = 'Sucursal actual' WHERE id = {tenant.Identity.BranchId}", TestContext.Current.CancellationToken);
+            await admin.Database.ExecuteSqlInterpolatedAsync($"UPDATE legal_entities SET legal_name = 'Nombre fiscal actual', ruc = '20123456786' WHERE id = {tenant.LegalEntityId}", TestContext.Current.CancellationToken);
             await admin.Database.ExecuteSqlInterpolatedAsync($"UPDATE tenants SET trading_name = 'Botica actual' WHERE tenant_id = {tenant.TenantId}", TestContext.Current.CancellationToken);
             await admin.Database.ExecuteSqlInterpolatedAsync($"UPDATE users SET display_name = 'Vendedor actual' WHERE id = {tenant.Identity.UserId}", TestContext.Current.CancellationToken);
         }
@@ -103,6 +104,8 @@ public sealed class InternalTicketPersistenceTests(PostgreSqlFixture fixture)
         Assert.Equal(before.Lines, after.Lines);
         Assert.Equal(before.Payments, after.Payments);
         Assert.Equal(before.TicketNumber, after.TicketNumber);
+        Assert.Equal((before.CurrentDisplayData.LegalEntityId, before.CurrentDisplayData.LegalName, before.CurrentDisplayData.Ruc),
+            (after.CurrentDisplayData.LegalEntityId, after.CurrentDisplayData.LegalName, after.CurrentDisplayData.Ruc));
         Assert.Equal(35m, after.TotalAmount);
         var line = Assert.Single(after.Lines);
         Assert.Equal((2m, 20m, 10m, 1.75m, "wholesale", "BASE_UNIT"), (line.Quantity, line.BaseQuantity, line.ConversionToBase, line.UnitPrice, line.PriceKind, line.UnitPriceBasis));

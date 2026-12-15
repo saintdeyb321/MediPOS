@@ -1,5 +1,40 @@
 # RFA2 · Validación conductual y persistencia
 
+## B02 activo · Gestión comercial integrada
+
+Base `b93f3218496a98c8e07f03e5660fd76f492f21b2`, diff multisucursal preservado. Playwright .NET usó Chrome, API HTTPS y PostgreSQL 18.4 efímero con identidades sintéticas firmadas.
+
+| Circuito | Resultado |
+|---|---|
+| A | POS global con stock vendible y aviso, sin controles de cobro. Selector lateral conserva el shell al pasar a la sede. RUC inválido y razón social numérica rechazados; dos RUC, identidad compartida, corrección previa, duplicación y conflicto de asociación comprobados. La venta retuvo la razón social y RUC de su sede tras un cambio fiscal simulado. |
+| B | Alta local con SKU automático, inicio sin stock, configuración de presentación, apertura de perecedero desde Productos y movimiento persistido. La recepción normal conserva el mismo producto, actualiza la sede elegida y deja intacta la otra. Una compra múltiple incluyó venta general y dos lotes de medicamento. Repetir las claves del alta y de la compra devolvió las constancias originales sin duplicar filas ni movimientos. El medicamento sin trazabilidad fue rechazado. |
+| C | Estado seleccionado distinguible, cambio con flechas, foco restituido al cerrar el modal y reflow a 1366×768, 768×1024 y 390×844. Se comprobó el modal también a 320×640. |
+
+L1 de los consumidores afectados: 52 Vitest para A, 113 para B, TypeScript, ESLint, Vite y .NET. Vite advirtió que el chunk de entrada supera el umbral de 500 kB. [Piloto A/B](../../../backend/obj/b02-activo/release.xml) · [Replay y compra múltiple](../../../backend/obj/b02-activo/recovery-b.xml) · [Piloto visual C](../../../backend/obj/b02-activo/visual.xml).
+
+DEV conserva dos boticas, 6.437 referencias y perfiles DIGEMID y los conteos comerciales observados. Se aplicaron `20261215183752_CaptureTicketFiscalIdentity` y `20261215185042_ProductStockTraceability`. El SQL incorpora cuatro columnas opcionales sin actualizar filas anteriores. Se verificaron 1.795 archivos de la copia fría por SHA-256, se arrancó la copia de recuperación en 55434 y se ensayó allí el salto 51→53 antes de aplicarlo en 5434. Se comprobaron FORCE RLS, permisos de las columnas nuevas, TLS VerifyFull, readiness 200, directorio anónimo 401 y 39 archivos de la compilación servida. Chrome confirmó `index-C0FH_2mx.js` bajo `/sw.js`. [Recuperación](../../../backend/obj/b02-activo/recovery.txt) · [Lectura DEV](../../../backend/obj/b02-activo/dev-after.txt) · [Instalación](../../../backend/obj/b02-activo/dev-install.txt) · [Chrome DEV](../../../backend/obj/b02-activo/dev-browser.log).
+
+La reasignación de una sede con RUC vigente queda reservada a una transición fiscal que preserve la historia. Los traslados internos nuevos requieren la misma entidad fiscal. La aceptación comercial autenticada corresponde al operador. Producción NO-GO.
+
+## Consolidación multisucursal
+
+Base `b93f3218496a98c8e07f03e5660fd76f492f21b2` con cambios locales. Chrome mediante Playwright .NET verificó la pantalla contra API HTTPS y PostgreSQL 18.4 efímero, con identidades OIDC sintéticas firmadas. Se midió cada cambio de sede con los mismos filtros, observando peticiones y comparando los nodos de los controles antes y después.
+
+| Módulo | GET de admisión antes → después | GET de datos de botica antes → después | Remontajes antes → después | Recargas |
+|---|---:|---:|---:|---:|
+| Productos | 1 → 1 | 1 → 0 | 1 → 0 | 0 → 0 |
+| Categorías | 1 → 1 | 1 → 0 | 1 → 0 | 0 → 0 |
+| Comisiones | 1 → 1 | 2 → 0 | 1 → 0 | 0 → 0 |
+
+Productos hace un GET agrupado adicional para mostrar las existencias de la sede elegida. El filtro de catálogo conserva el valor y el mismo control al alternar sede y Vista global. [Medición del candidato](../../../backend/obj/run77-multisite/measurement.xml).
+
+- El Owner entró por defecto a Vista global. La proyección de un producto comercial devolvió cantidades físicas de 1.125000000001 y 2.5, con consolidado físico y vendible de 3.625000000001. Al desactivar el producto conservó el físico y presentó cero vendible. Un Owner de otra botica recibió 403 al solicitar la primera y su propia proyección no devolvió el producto ajeno. [Comparación con la base](../../../backend/obj/run77-multisite/baseline-final.xml).
+- El Cajero ingresó al POS de su sede, recibió rechazo al abrir la otra, al abrir directamente la Vista global y al consultar disponibilidad de Owner. Tras quitar su horario en el clúster efímero, la recarga mostró la restricción correspondiente. Los enlaces directos a sede y Vista global mostraron el modal de suspensión en las pruebas de rutas. [Pruebas de suspensión](../../../backend/obj/run77-multisite/license-routes.log).
+- El detalle mostró ambas sucursales. El Owner configuró la presentación, eligió la sede y confirmó una recepción con el mismo producto. La sede elegida pasó de 2.5 a 3.5, la otra mantuvo 1.125000000001 y el consolidado pasó a 4.625000000001. El directorio conservó una sola fila. Se comprobaron el formulario y la ausencia de desbordamiento horizontal a 1366, 768, 390 y 320 px. [Playwright](../../../backend/obj/run77-multisite/measurement.xml) · [Escritorio](../../../backend/obj/run77-multisite/multisite-formulario-1366.png) · [Móvil](../../../backend/obj/run77-multisite/multisite-formulario-390.png).
+- DEV en `https://localhost:7243` sirve `index-B552onHh.js`. Chrome confirmó `/sw.js` y la caché `medipos-shell-87692fe4da0a249f2ab9`. Readiness 200, directorio anónimo 401 y 34 archivos cotejados por SHA-256. PostgreSQL DEV en 5434, clúster `7715467208234314412`, TLS 1.3 con VerifyFull y 51 migraciones. Las lecturas SQL de antes y después son idénticas. Conservan dos boticas, 6.437 referencias y perfiles DIGEMID, y en RUN-77 dos productos, dos presentaciones, una caja histórica, una licencia, una entidad fiscal, dos sucursales y una membresía activa. [Instalación](../../../backend/obj/run77-multisite/dev-install.txt) · [Chrome DEV](../../../backend/obj/run77-multisite/dev-browser.log) · [SQL de conservación](../../../backend/obj/run77-multisite/dev-after.txt).
+
+L1 pasó TypeScript, Vite, ESLint de archivos modificados, compilación .NET y Vitest focalizado. La aplicación instalada fue verificada desde el acceso público. El recorrido autenticado se ejecutó en la instancia efímera con el mismo bundle. La revisión manual autenticada de DEV permanece pendiente. Producción NO-GO.
+
 ## Acceso por vigencia de licencia
 
 Base `27c2c04a4e05c2ce948fdd3b5fa759809a1533de` con el corte local PEN preservado. El directorio proyecta las fechas y el estado efectivo con un único lector por página de membresías activas. Materializa la página autorizada antes de consultar las licencias con el alcance RLS existente. Los selectores y el workspace usan ese estado o la evaluación vigente de acceso. El límite se revalida con los relojes del servidor y el tiempo transcurrido del navegador. No hubo cambio de esquema ni privilegios.

@@ -7,6 +7,7 @@ public static class TransferErrors
     public static readonly ApplicationError NotFound = new("transfer.not_found", ErrorCategory.NotFound, "Transfer was not found in this tenant.");
     public static readonly ApplicationError InvalidTransition = new("transfer.invalid_transition", ErrorCategory.Conflict, "Transfer state does not allow this action.");
     public static readonly ApplicationError SameBranches = new("transfer.same_branches", ErrorCategory.Validation, "Source and destination must differ.");
+    public static readonly ApplicationError FiscalIdentityMismatch = new("transfer.fiscal_identity_mismatch", ErrorCategory.Conflict, "Internal transfers require the same fiscal identity.");
     public static readonly ApplicationError Forbidden = new("transfer.forbidden_action", ErrorCategory.Forbidden, "Current operational permission does not allow this transfer action.");
     public static readonly ApplicationError InvalidLines = new("transfer.invalid_lines", ErrorCategory.Validation, "Bounded distinct active product/presentation lines with exact positive quantities are required.");
     public static readonly ApplicationError InvalidAllocation = new("transfer.invalid_allocation", ErrorCategory.Validation, "Allocation must match this transfer, source lot, product and positive quantity.");

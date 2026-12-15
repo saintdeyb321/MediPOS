@@ -3,7 +3,7 @@ import { DataTable } from '../../shared/ui/DataTable'
 import { useQuery } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router'
 import { UsersRound, UserRound, LayoutGrid, List } from 'lucide-react'
-import { ApiErrorState, isUuid, roleLabels, useBranchDirectory, useRuntime, useWorkspace } from '../access'
+import { ApiErrorState, isUuid, roleLabels, useBranchDirectory, useRuntime, useTenantWorkspace } from '../access'
 import { ApiError } from '../../shared/api/http'
 import { Button } from '../../shared/ui/Button'
 import { Notice } from '../../shared/ui/Notice'
@@ -28,12 +28,12 @@ import type { DesignationAction } from './GmailDesignationsPanel'
 import '../../shared/styles/operations.css'
 
 export function EmployeesPage() {
-  const w = useWorkspace()
+  const w = useTenantWorkspace()
   if (w.access.role !== 'owner') return <Notice tone="warning">Administrar empleados requiere Owner con acceso vigente.</Notice>
-  return <EmployeesWorkspace key={`${w.session.userId}/${w.access.membershipId}/${w.tenantId}/${w.branchId}`} />
+  return <EmployeesWorkspace key={`${w.session.userId}/${w.access.membershipId}/${w.tenantId}`} />
 }
 function EmployeesWorkspace() {
-  const w = useWorkspace(); const { http } = useRuntime(); const [params, setParams] = useSearchParams()
+  const w = useTenantWorkspace(); const { http } = useRuntime(); const [params, setParams] = useSearchParams()
   const rawOffset = params.get('employeePage') ?? '0'
   const offset = /^\d{1,5}$/.test(rawOffset) && Number(rawOffset) <= 10000 && Number(rawOffset) % 20 === 0 ? Number(rawOffset) : 0
   const selected = params.get('employee') ?? ''; const write = useEmployeeWrite(offset)

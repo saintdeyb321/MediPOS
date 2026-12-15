@@ -3,9 +3,9 @@ import { DataTable } from '../../shared/ui/DataTable'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router'
 import { BarChart3 } from 'lucide-react'
-import { ApiErrorState, branchDirectoryKey, useRuntime, useWorkspace } from '../access'
+import { ApiErrorState, sessionAudience, useBranchDirectory, useRuntime, useTenantWorkspace } from '../access'
 import { ApiError } from '../../shared/api/http'
-import { scopedKey } from '../../shared/api/contracts'
+import { consolidatedKey, scopedKey } from '../../shared/api/contracts'
 import { Button } from '../../shared/ui/Button'
 import { PageHeader } from '../../shared/ui/PageHeader'
 import { PageControls } from '../../shared/ui/PageControls'
@@ -26,7 +26,7 @@ import { AuditPage } from '../audit'
 import '../../shared/styles/operations.css'
 
 export function ReportsPage() {
-  const w = useWorkspace()
+  const w = useTenantWorkspace()
   const [params, setParams] = useSearchParams()
   if (w.access.role !== 'owner') return <Panel role="alert" className="state-block"><h1>Esta sección requiere otro acceso</h1><p>Reportes y comisiones requieren Owner con acceso vigente.</p><Link className="button secondary" to={w.base}>Volver al inicio</Link></Panel>
   const tab = params.get('seccion') === 'actividad' ? 'actividad' : 'consultas'
@@ -40,11 +40,11 @@ const filterSignature = (filters: Filters) => validFilters(filters)
   ? filters.kind + '?' + reportQuery({ ...filters, offset: 0 }) : null
 
 function ReportsWorkspace() {
-  const w = useWorkspace(); const { http, service } = useRuntime(); const api = useMemo(() => http ? reportsApi(http) : null, [http])
+  const w = useTenantWorkspace(); const { http } = useRuntime(); const api = useMemo(() => http ? reportsApi(http) : null, [http])
   const day = todayLima(new Date(w.access.evaluatedAtUtc))
   const [params] = useSearchParams()
   const [selection, setSelection] = useState<Filters>(() => ({
-    ...initialFilters(w.branchId), kind: params.get('tipo') === 'comisiones' ? 'commissions' : 'overview',
+    ...initialFilters(w.branchId ?? ''), kind: params.get('tipo') === 'comisiones' ? 'commissions' : 'overview',
   }))
   const [editedDates, setEditedDates] = useState(false)
   const draft = useMemo(() => editedDates ? selection : { ...selection, from: day, to: day }, [editedDates, selection, day])
@@ -53,7 +53,7 @@ function ReportsWorkspace() {
   const applied = saved.filters
   const [exporting, setExporting] = useState(false); const [exportError, setExportError] = useState<unknown>(null); const [exportNotice, setExportNotice] = useState(''); const controller = useRef<AbortController | null>(null); const busy = useRef(false)
   useEffect(() => () => controller.current?.abort(), [])
-  const branches = useQuery({ queryKey: branchDirectoryKey(w.tenantId, w.session), queryFn: ({ signal }) => service.branches(w.tenantId, signal), enabled: Boolean(http), retry: false, staleTime: 30_000, refetchOnWindowFocus: false })
+  const branches = useBranchDirectory(http ? w.tenantId : '', w.session)
   const verifiedBranches = branches.isSuccess ? branches.data : []
   const complete = branches.isSuccess && verifiedBranches.length < 100
   const scopeVerified = draft.branchId === w.branchId ||
@@ -66,14 +66,15 @@ function ReportsWorkspace() {
     return () => window.clearTimeout(timer)
   }, [api, draft, exporting, relativeDay, scopeVerified, settled, signature])
   const ready = Boolean(api) && settled && scopeVerified
+  const keyArguments = [...sessionAudience(w.session)!, w.access.membershipId, ready ? signature : null, ready ? applied.offset : 0, ready ? relativeDay : null] as const
   const query = useQuery({
-    queryKey: scopedKey(w, 'owner-report', w.session.userId, w.session.expiresAtUtc, w.access.membershipId,
-      ready ? signature : null, ready ? applied.offset : 0, ready ? relativeDay : null),
+    queryKey: applied.branchId ? scopedKey({ ...w, branchId: applied.branchId }, 'owner-report', ...keyArguments)
+      : consolidatedKey(w, 'owner-report', ...keyArguments),
     queryFn: ({ signal }) => { if (!api) throw new ApiError(0, 'client.https_required'); return api.read(w, applied, signal) },
     enabled: ready, retry: false, staleTime: 30_000, refetchOnWindowFocus: cached => cached.state.status === 'success',
   })
   const branchName = (id: string) => verifiedBranches.find(branch => branch.id === id)?.name ??
-    (id === w.branchId ? w.branch.name : 'Sucursal no disponible en el directorio')
+    (id === w.branchId ? w.branch?.name : undefined) ?? 'Sucursal no disponible en el directorio'
   const view = ready && !query.isError && !query.isFetching && query.data ? reportView(query.data, branchName) : null
   function changeFilters(value: Partial<Filters>) {
     if (value.from !== undefined || value.to !== undefined) setEditedDates(true)

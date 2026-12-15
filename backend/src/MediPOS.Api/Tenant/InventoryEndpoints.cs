@@ -13,6 +13,19 @@ public static partial class TenantEndpoints
 {
     private static void MapInventory(RouteGroupBuilder tenants)
     {
+        tenants.MapGet("/inventory/movements", async (HttpContext c, InventoryDirectoryQueries queries) =>
+            TenantHttp.Response(await queries.MovementsAsync(TenantHttp.Tenant(c), TenantHttp.OptionalId(c, "branchId"),
+                TenantHttp.OptionalId(c, "productId"), TenantHttp.Offset(c), TenantHttp.Limit(c), c.RequestAborted)))
+            .Produces<IReadOnlyList<InventoryMovement>>().WithName("tenant.inventory.movements").WithQuery<MovementQuery>();
+        tenants.MapGet("/inventory/availability", async (HttpContext c, InventoryDirectoryQueries queries) =>
+        {
+            var input = TenantHttp.Query(c, "productIds");
+            if (input is { Length: > 1849 }) throw new HttpBoundaryException(400, "api.invalid_query");
+            var ids = input is null ? [] : input.Split(',').Select(TenantHttp.ParseId).ToArray();
+            return TenantHttp.Response(await queries.AvailabilityAsync(TenantHttp.Tenant(c), TenantHttp.OptionalId(c, "branchId"),
+                ids, TenantHttp.Query(c, "q") ?? "", TenantHttp.Offset(c), TenantHttp.BoundedCount(c, "limit", 50, 1, 50),
+                TenantHttp.Query(c, "activeOnly") == "true", c.RequestAborted));
+        }).Produces<InventoryAvailability>().WithName("tenant.inventory.availability").WithQuery<AvailabilityQuery>();
         const string openings = "/branches/{branchId}/inventory/openings";
         tenants.MapGet(openings + "/template", async (HttpContext c, IInventoryOpeningWorkbook workbook, ITenantOperationAuthorizer authorization) =>
         {
@@ -57,4 +70,6 @@ public static partial class TenantEndpoints
     }
     public sealed record StockAdjustmentRequest([property: JsonRequired] decimal QuantityDeltaBase, [property: JsonRequired] string Reason);
     public sealed record StockThresholdRequest([property: JsonRequired] decimal MinimumStockBase);
+    public sealed record AvailabilityQuery(Guid? BranchId, string? ProductIds, string? Q, int Offset = 0, int Limit = 50, bool ActiveOnly = false);
+    public sealed record MovementQuery(Guid? BranchId, Guid? ProductId, int Offset = 0, int Limit = 50);
 }

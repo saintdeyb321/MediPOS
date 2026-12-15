@@ -19,7 +19,7 @@ export function RuleForm({ locked, save }: { locked: boolean; save: (productId: 
   const dateError = start !== null && end !== null && end <= start
     ? 'La fecha final debe ser posterior al inicio.' : undefined
   return <section className="task-form" aria-label="Nueva regla de comisión"><fieldset className="task-fieldset task-form" disabled={locked}>
-    <ProductLookup disabled={locked} onSelect={setProduct} />{product && <p>Producto consultado: {product.product.name}</p>}
+    <ProductLookup administrative disabled={locked} onSelect={setProduct} />{product && <p>Producto consultado: {product.product.name}</p>}
     <FormSection title="Importe y vigencia" columns={2}>
     <SelectField id="commission-type" label="Tipo de regla" value={type} onChange={event => setType(event.target.value as RuleInput['ruleType'])}><option value="fixed">Fijo por unidad base vendida (PEN)</option><option value="percentage">Porcentaje del importe neto de la línea</option></SelectField>
     {type === 'fixed' ? <MoneyField internal label="Comisión fija PEN por unidad base" {...valueProps} />

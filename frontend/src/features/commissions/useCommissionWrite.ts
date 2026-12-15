@@ -1,14 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
-import { isUuid, useRuntime, useWorkspace } from '../access'
+import { isUuid, useRuntime, useTenantWorkspace } from '../access'
 import { ApiError } from '../../shared/api/http'
 import { commissionsApi } from './api'
 import type { Configuration, Rule, RuleInput } from './api'
 
 type Action = 'settings' | 'rule' | 'deactivate'
 export function useCommissionWrite(onVerified: (action: Action) => void) {
-  const w = useWorkspace(); const { http } = useRuntime(); const client = useQueryClient(); const api = useMemo(() => http ? commissionsApi(http) : null, [http])
+  const w = useTenantWorkspace(); const { http } = useRuntime(); const client = useQueryClient(); const api = useMemo(() => http ? commissionsApi(http) : null, [http])
   const [params, setParams] = useSearchParams(); const latest = useRef(params); useEffect(() => { latest.current = params }, [params])
   const [busy, setBusy] = useState(false); const running = useRef(false); const [denied, setDenied] = useState(false); const abort = useRef<AbortController | null>(null); const mounted = useRef(true)
   const [error, setError] = useState<unknown>(null); const [notice, setNotice] = useState(''); const [observed, setObserved] = useState<{ settings?: Configuration; rules?: Rule[] } | null>(null)

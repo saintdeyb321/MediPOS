@@ -5,7 +5,7 @@ import { isEmail, isGmail, isRuc } from './identityInput'
 type IdentityProps = Omit<ComponentProps<typeof TextField>, 'value' | 'type' | 'inputMode'> & { value: string }
 
 export function RucField({ value, error, ...props }: IdentityProps) {
-  return <TextField {...props} type="text" inputMode="numeric" autoComplete="off" spellCheck={false}
+  return <TextField fieldWidth="compact" {...props} type="text" inputMode="numeric" autoComplete="off" spellCheck={false}
     value={value} error={error ?? (value.trim() && !isRuc(value) ? 'Ingresa los 11 dígitos del RUC.' : undefined)} />
 }
 

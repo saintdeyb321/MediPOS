@@ -34,6 +34,22 @@ internal sealed class BranchesStore(MediPosDbContext context) : IBranchesStore
         return context.Branches.CountAsync(branch => branch.TenantId == tenantId, cancellationToken);
     }
 
+    public Task<bool> RucExistsAsync(Guid tenantId, string ruc, Guid? exceptId, CancellationToken token)
+    {
+        context.SelectTenant(tenantId);
+        return context.LegalEntities.AnyAsync(row => row.TenantId == tenantId && row.Ruc == ruc &&
+            (!exceptId.HasValue || row.Id != exceptId), token);
+    }
+
+    public Task<int> CountOperationalRucsAsync(Guid tenantId, CancellationToken token)
+    {
+        context.SelectTenant(tenantId);
+        return (from branch in context.Branches
+                join legal in context.LegalEntities on new { branch.TenantId, Id = branch.LegalEntityId } equals new { legal.TenantId, legal.Id }
+                where branch.TenantId == tenantId
+                select legal.Ruc).Distinct().CountAsync(token);
+    }
+
     public Task<Branch?> FindMainHubBranchAsync(Guid tenantId, CancellationToken cancellationToken)
     {
         context.SelectTenant(tenantId);
@@ -77,13 +93,14 @@ internal sealed class BranchesStore(MediPosDbContext context) : IBranchesStore
             """).SingleAsync(token);
     }
 
-    public async Task SaveLegalNameAsync(LegalEntity legalEntity, string expectedName, AuditLog audit, CancellationToken token)
+    public async Task SaveFiscalIdentityAsync(LegalEntity legalEntity, string expectedName, string expectedRuc, AuditLog audit, CancellationToken token)
     {
         context.SelectTenant(legalEntity.TenantId);
         RequireProvisioningTransaction();
         var updated = await context.LegalEntities.Where(row => row.TenantId == legalEntity.TenantId && row.Id == legalEntity.Id &&
-                row.LegalName == expectedName && row.Ruc == legalEntity.Ruc)
-            .ExecuteUpdateAsync(set => set.SetProperty(row => row.LegalName, legalEntity.LegalName), token);
+                row.LegalName == expectedName && row.Ruc == expectedRuc)
+            .ExecuteUpdateAsync(set => set.SetProperty(row => row.LegalName, legalEntity.LegalName)
+                .SetProperty(row => row.Ruc, legalEntity.Ruc), token);
         if (updated != 1) throw new ApplicationErrorException(new("legal_entity.changed", ErrorCategory.Conflict, "Fiscal details have changed."));
         context.AddAudit(audit, legalEntity.TenantId, AuditAction.LegalEntityCorrected, legalEntity.Id);
         await context.SaveAuditedChangesAsync(token);

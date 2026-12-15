@@ -339,7 +339,7 @@ public sealed partial class CashPilotTests
         trace.Pass();
         trace.Start("ASSOCIATION", "FORM");
         await GoToAsync(page, workspace + "/productos");
-        await Button(page, "Catálogo global").ClickAsync();
+        await page.GetByRole(AriaRole.Tab, new() { Name = "Catálogo DIGEMID", Exact = true }).ClickAsync();
         var linkedId = await AssociateCatalogReferenceAsync(host, page, directory, reference, trace);
         await PutCatalogAsync(host, browser, directory + $"/{linkedId:D}/local-data",
             new { expectedRevision = "0", name = "No permitido", categoryId = category, brandOrLaboratory = "Marca P5" }, 409, "catalog.global_reference_locked");

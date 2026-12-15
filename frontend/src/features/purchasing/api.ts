@@ -2,10 +2,10 @@ import { postDocument, postedDocument, recoverOperation } from '../../shared/api
 import type { OperationIntention } from '../../shared/api/operations'
 import { ApiError, HttpClient } from '../../shared/api/http'
 import { array, boolean, branchPath, dateOnly, decimal, nullable, object, oneOf, text, utc, uuid } from '../../shared/api/contracts'
-import type { BranchScope } from '../../shared/api/contracts'
+import type { BranchScope, TenantScope } from '../../shared/api/contracts'
 import type { JsonNumber } from '../../shared/api/exactJson'
 
-// PurchasingEndpoints + PurchaseDirectoryQueries + ReplacePurchaseLinesHandler. No general purchase directory.
+// PurchasingEndpoints + PurchaseDirectoryQueries + ReplacePurchaseLinesHandler.
 export interface Supplier { id: string; name: string; ruc: string | null; contact: string | null; isActive: boolean; createdAt: string }
 export interface SupplierInput { name: string; ruc: string | null; contact: string | null }
 export interface Purchase { id: string; branchId: string; supplierId: string | null; documentReference: string | null; status: 'draft' | 'confirmed'; createdAt: string; confirmedAt: string | null; createdByActorId: string; confirmedByActorId: string | null }
@@ -29,8 +29,15 @@ async function write<T>(http: HttpClient, path: string, method: 'POST' | 'PUT', 
   try { return decode(data) } catch { throw new ApiError(0, 'client.outcome_unknown', undefined, true) }
 }
 export function purchasingApi(http: HttpClient) {
-  const root = (scope: BranchScope) => `/api/tenants/${uuid(scope.tenantId)}`
+  const root = (scope: TenantScope) => `/api/tenants/${uuid(scope.tenantId)}`
   return {
+    async history(scope: TenantScope, branchId: string | null, offset: number, signal?: AbortSignal) {
+      const query = purchasePage(offset, 20)
+      if (branchId) query.set('branchId', uuid(branchId))
+      const rows = array(purchase)(await http.request(`${root(scope)}/purchases/history?${query}`, { signal, exactNumbers: true }))
+      if (rows.length > 20 || branchId && rows.some(row => row.branchId !== branchId)) throw new ApiError(0, 'client.unexpected_response')
+      return rows
+    },
     receive: (scope: BranchScope, supplierId: string | null, documentReference: string | null, lines: { line: PurchaseLineInput; expectedProductVersion: number }[], id: string, signal: AbortSignal) =>
       postDocument(http, scope, '/purchase-receipts', { supplierId, documentReference, lines }, id, signal),
     async recoverReceipt(scope: BranchScope, id: string, signal: AbortSignal) {
@@ -40,6 +47,9 @@ export function purchasingApi(http: HttpClient) {
     async recoverCreation(scope: BranchScope, id: string, signal?: AbortSignal) { return scoped(await recoverOperation(http, scope, id, 'purchase-draft', signal), scope) },
     async suppliers(scope: BranchScope, offset = 0, limit = 20, signal?: AbortSignal) {
       return array(supplier)(await http.request(`${branchPath(scope)}/suppliers?${purchasePage(offset, limit)}`, { signal, exactNumbers: true }))
+    },
+    async ownerSuppliers(scope: TenantScope, offset = 0, limit = 20, signal?: AbortSignal) {
+      return array(supplier)(await http.request(`${root(scope)}/suppliers?${purchasePage(offset, limit)}`, { signal, exactNumbers: true }))
     },
     createSupplier: (scope: BranchScope, input: SupplierInput, signal?: AbortSignal, intention?: OperationIntention) => write(http, root(scope) + '/suppliers', 'POST', input, supplier, signal, intention),
     create: (scope: BranchScope, supplierId: string | null, documentReference: string | null, signal: AbortSignal, intention: OperationIntention) =>

@@ -8,6 +8,14 @@ namespace MediPOS.Infrastructure.Modules.Purchasing.Persistence;
 
 internal sealed class PurchaseDirectoryReader(MediPosDbContext context) : IPurchaseDirectoryReader
 {
+    public async Task<IReadOnlyList<PurchaseDetails>> HistoryAsync(Guid tenantId, Guid? branchId, int offset, int limit, CancellationToken token)
+    {
+        context.SelectTenant(tenantId);
+        var rows = await context.Purchases.AsNoTracking().Where(row => row.TenantId == tenantId &&
+            (!branchId.HasValue || row.BranchId == branchId))
+            .OrderByDescending(row => row.CreatedAt).ThenByDescending(row => row.Id).Skip(offset).Take(limit).ToArrayAsync(token);
+        return rows.Select(PurchaseDetails.From).ToArray();
+    }
     public async Task<IReadOnlyList<SupplierDetails>> SuppliersAsync(Guid tenantId, int offset, int limit, CancellationToken token)
     {
         context.SelectTenant(tenantId);

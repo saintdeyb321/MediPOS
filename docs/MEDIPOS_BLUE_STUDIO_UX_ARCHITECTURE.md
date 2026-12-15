@@ -79,6 +79,12 @@ Distribuye los campos con las rejillas compartidas según el ancho útil del con
 
 ## 3. UAX2 — Productos e Inventario (pantallas patrón)
 
+El selector lateral del Owner reúne Vista global y las sucursales autorizadas. El cambio de ámbito conserva el módulo y los filtros de botica. Las operaciones iniciadas desde Vista global muestran un selector de sede junto a su acción. Los subtotales de inventario muestran físico y vendible en unidades base y ofrecen detalle por sucursal. Mientras se verifica el destino o falta una lectura válida, el valor se presenta como «Sin verificar».
+
+En el POS, el selector lateral es el único control de ámbito. Vista global permite buscar productos y consultar el stock vendible consolidado. El aviso indica que se debe elegir una sede para vender. En Productos, Owner encuentra catálogo privado, DIGEMID, Existencias y Movimientos. Ingresos de mercadería reúne registro, historial y proveedores.
+
+Las primitivas dimensionan el contenido según el espacio útil. Los campos breves permiten ancho compacto y los nombres y observaciones conservan espacio para envolver. Los modales usan cabecera azul, cuerpo suave con secciones blancas y acciones centradas en el orden principal y Cancelar. Tablas y fichas alinean etiquetas y valores, y los datos numéricos se alinean a la derecha.
+
 El editor de un dato reutiliza la primitiva correspondiente y deja el payload en su módulo. Importes, porcentajes y cantidades usan los límites exactos de la operación. Fechas y horas usan calendarios y relojes nativos. En Personal, los días y las franjas se editan con la misma composición para alta y mantenimiento. Una excepción de precisión mantiene su valor exacto y queda bajo una opción avanzada cuando el control nativo trabaja en minutos.
 
 ### Productos: directorio y catálogo

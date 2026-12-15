@@ -2,9 +2,9 @@ import { DateTimePicker } from '../../shared/ui/TemporalFields'
 import { useState } from 'react'
 import { DataTable } from '../../shared/ui/DataTable'
 import { useQuery } from '@tanstack/react-query'
-import { ApiErrorState, useRuntime, useWorkspace } from '../access'
+import { ApiErrorState, sessionAudience, useRuntime, useTenantWorkspace } from '../access'
 import { ApiError } from '../../shared/api/http'
-import { dateOnly, scopedKey } from '../../shared/api/contracts'
+import { dateOnly, tenantKey } from '../../shared/api/contracts'
 import { Button } from '../../shared/ui/Button'
 import { TextField } from '../../shared/ui/TextField'
 import { ShieldCheck } from 'lucide-react'
@@ -21,9 +21,9 @@ import type { AuditFilters } from './api'
 import '../../shared/styles/operations.css'
 
 export function AuditPage({ embedded = false }: { embedded?: boolean }) {
-  const w = useWorkspace()
+  const w = useTenantWorkspace()
   if (w.access.role !== 'owner') return <Panel role="alert"><h1>Esta sección requiere otro acceso</h1><p>Auditoría requiere Owner.</p></Panel>
-  return <AuditWorkspace embedded={embedded} key={`${w.session.userId}/${w.access.membershipId}/${w.tenantId}/${w.branchId}`} />
+  return <AuditWorkspace embedded={embedded} key={`${w.session.userId}/${w.access.membershipId}/${w.tenantId}`} />
 }
 const limaClock = new Intl.DateTimeFormat('sv-SE', {
   timeZone: 'America/Lima', year: 'numeric', month: '2-digit', day: '2-digit',
@@ -41,7 +41,7 @@ function fromLima(input: string) {
 }
 
 function AuditWorkspace({ embedded }: { embedded: boolean }) {
-  const w = useWorkspace()
+  const w = useTenantWorkspace()
   const { http } = useRuntime()
   const [draft, setDraft] = useState(() => {
     const end = Math.ceil(Date.parse(w.access.evaluatedAtUtc) / 60_000) * 60_000
@@ -51,7 +51,7 @@ function AuditWorkspace({ embedded }: { embedded: boolean }) {
   const [applied, setApplied] = useState(filters)
   const [selectedId, setSelected] = useState<string | null>(null)
   const query = useQuery({
-    queryKey: scopedKey(w, 'audit', w.session.userId, w.session.expiresAtUtc, w.access.membershipId, applied),
+    queryKey: tenantKey(w, 'audit', ...sessionAudience(w.session)!, w.access.membershipId, applied),
     queryFn: ({ signal }) => {
       if (!http) throw new ApiError(0, 'client.https_required')
       return auditApi(http).list(w, applied, signal)

@@ -1,6 +1,6 @@
 import { ApiError, HttpClient } from '../../shared/api/http'
 import { array, boolean, nullable, object, oneOf, text, utc, uuid } from '../../shared/api/contracts'
-import type { BranchScope } from '../../shared/api/contracts'
+import type { TenantScope } from '../../shared/api/contracts'
 import type { TenantRole } from '../access'
 import { timeInput, validSchedule, weekday, wireTime } from './schedule'
 import type { WorkWindow } from './schedule'
@@ -23,15 +23,15 @@ const membership = object<Membership>({ id: uuid, tenantId: uuid, userId: uuid, 
 export const sameId = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 export function canDeactivate(employee: Employee) { return employee.isActive && employee.role !== 'owner' }
 function uniqueIds(ids: readonly string[]) { const normalized = ids.map(id => uuid(id).toLowerCase()); return new Set(normalized).size === normalized.length }
-function scoped(data: unknown, scope: BranchScope, target?: Employee) {
+function scoped(data: unknown, scope: TenantScope, target?: Employee) {
   const result = membership(data)
   if (!sameId(result.tenantId, uuid(scope.tenantId)) || target && (!sameId(result.id, target.membershipId) || !sameId(result.userId, target.userId) || result.role !== target.role)) throw new ApiError(0, 'client.unexpected_response')
   return result
 }
 export function employeesApi(http: HttpClient) {
-  const root = (scope: BranchScope) => `/api/tenants/${uuid(scope.tenantId)}/employees`
+  const root = (scope: TenantScope) => `/api/tenants/${uuid(scope.tenantId)}/employees`
   return {
-    async personnel(scope: BranchScope, offset: number, q: string, signal?: AbortSignal) {
+    async personnel(scope: TenantScope, offset: number, q: string, signal?: AbortSignal) {
       const query = new URLSearchParams({ offset: String(offset), limit: '20' })
       if (q) query.set('q', q)
       const result = personnel(await http.request(`/api/tenants/${uuid(scope.tenantId)}/personnel?${query}`, { signal }))
@@ -42,7 +42,7 @@ export function employeesApi(http: HttpClient) {
         throw new ApiError(0, 'client.unexpected_response')
       return result
     },
-    async list(scope: BranchScope, offset = 0, limit = 20, signal?: AbortSignal, membershipId?: string) {
+    async list(scope: TenantScope, offset = 0, limit = 20, signal?: AbortSignal, membershipId?: string) {
       if (!Number.isInteger(offset) || offset < 0 || offset > 10000 || !Number.isInteger(limit) || limit < 1 || limit > 100) throw new RangeError('Invalid employee page')
       const target = membershipId ? '&membershipId=' + uuid(membershipId) : ''
       const result = array(summary)(await http.request(`${root(scope)}?offset=${offset}&limit=${limit}${target}`, { signal }))
@@ -50,33 +50,33 @@ export function employeesApi(http: HttpClient) {
       if (membershipId && (result.length > 1 || result.some(row => !sameId(row.membershipId, membershipId)))) throw new ApiError(0, 'client.unexpected_response')
       return result
     },
-    async create(scope: BranchScope, input: CreateEmployeeInput, signal?: AbortSignal) {
+    async create(scope: TenantScope, input: CreateEmployeeInput, signal?: AbortSignal) {
       // No arbitrary identity input may bypass the invitation's Google acceptance and Owner approval.
       void scope; void input; void signal
       throw new ApiError(409, 'membership.invitation_required')
     },
-    async profile(scope: BranchScope, employee: Employee, profile: WorkerProfile, signal?: AbortSignal) {
+    async profile(scope: TenantScope, employee: Employee, profile: WorkerProfile, signal?: AbortSignal) {
       const data = await http.request(`${root(scope)}/${uuid(employee.membershipId)}/worker`, { method: 'PUT', body: profile, signal })
       if (data !== undefined) throw new ApiError(0, 'client.outcome_unknown', undefined, true)
     },
-    async branches(scope: BranchScope, employee: Employee, branchIds: string[], availableIds: readonly string[], signal?: AbortSignal) {
+    async branches(scope: TenantScope, employee: Employee, branchIds: string[], availableIds: readonly string[], signal?: AbortSignal) {
       if (!employee.isActive || !uniqueIds(branchIds) || branchIds.some(id => !availableIds.some(available => sameId(id, available)))) throw new ApiError(400, 'employees.invalid_branches')
       const data = await http.request(`${root(scope)}/${uuid(employee.membershipId)}/branches`, { method: 'PUT', body: { branchIds }, signal })
       if (data !== undefined) throw new ApiError(0, 'client.outcome_unknown', undefined, true)
     },
-    async schedule(scope: BranchScope, employee: Employee, windows: WorkWindow[], signal?: AbortSignal) {
+    async schedule(scope: TenantScope, employee: Employee, windows: WorkWindow[], signal?: AbortSignal) {
       if (!employee.isActive || !validSchedule(windows)) throw new ApiError(400, 'employees.invalid_schedule')
       const data = await http.request(`${root(scope)}/${uuid(employee.membershipId)}/schedule`, { method: 'PUT', body: { windows: windows.map(row => ({ dayOfWeek: row.dayOfWeek, startTime: timeInput(row.startTime)!, endTime: timeInput(row.endTime)!, ...(row.endsNextDay ? { endsNextDay: true } : {}) })) }, signal })
       if (data !== undefined) throw new ApiError(0, 'client.outcome_unknown', undefined, true)
     },
-    async deactivate(scope: BranchScope, employee: Employee, signal?: AbortSignal) {
+    async deactivate(scope: TenantScope, employee: Employee, signal?: AbortSignal) {
       // No count from a paginated snapshot can make Owner deactivation safe without a server invariant.
       if (!canDeactivate(employee)) throw new ApiError(409, 'employees.owner_deactivation_blocked')
       const data = await http.request(`${root(scope)}/${uuid(employee.membershipId)}/deactivate`, { method: 'POST', body: {}, signal })
       try { const result = scoped(data, scope, employee); if (result.isActive || !result.deactivatedAt) throw new Error(); return result }
       catch { throw new ApiError(0, 'client.outcome_unknown', undefined, true) }
     },
-    async archive(scope: BranchScope, employee: Employee, signal?: AbortSignal) {
+    async archive(scope: TenantScope, employee: Employee, signal?: AbortSignal) {
       const data = await http.request(`${root(scope)}/${uuid(employee.membershipId)}/archive`, { method: 'POST', body: {}, signal })
       if (data !== undefined) throw new ApiError(0, 'client.outcome_unknown', undefined, true)
     },

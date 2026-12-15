@@ -25,8 +25,17 @@ public sealed class LegalEntity
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         name = name.Trim();
-        if (name.Length > 256 || name.Any(char.IsControl)) throw new ArgumentException("Invalid legal name.", nameof(name));
+        if (!IsValidName(name)) throw new ArgumentException("Invalid legal name.", nameof(name));
         LegalName = name;
+    }
+
+    public static bool IsValidName(string? name) => name?.Trim() is { Length: > 0 and <= 256 } value &&
+        !value.Any(char.IsControl) && !value.All(character => char.IsDigit(character) || char.IsWhiteSpace(character));
+
+    public void CorrectRuc(string ruc)
+    {
+        if (!IsValidRuc(ruc)) throw new ArgumentException("Invalid RUC.", nameof(ruc));
+        Ruc = ruc.Trim();
     }
 
     public static LegalEntity Create(Guid tenantId, string legalName, string ruc, DateTimeOffset createdAt)

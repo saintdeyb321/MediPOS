@@ -10,7 +10,7 @@ namespace MediPOS.Application.Modules.Catalog.CreateBusinessProductFromGlobal;
 
 // TenantId and ActorId come from authenticated server context; internal commands grant no authorization themselves.
 public sealed record CreateBusinessProductFromGlobalCommand(Guid TenantId, Guid GlobalProductId, string? InternalCode,
-    decimal RetailPrice, decimal? WholesalePrice, Guid ActorId, bool IsActive = true, string? Barcode = null);
+    decimal RetailPrice, decimal? WholesalePrice, Guid ActorId, bool IsActive = true, string? Barcode = null, string? Traceability = null);
 
 public sealed class CreateBusinessProductFromGlobalHandler(
     IGlobalCatalogStore globalStore, IBusinessProductStore store, ITenantLicenseProvisioning provisioning, TimeProvider timeProvider, ITenantOperationAuthorizer authorization)
@@ -42,9 +42,9 @@ public sealed class CreateBusinessProductFromGlobalHandler(
         BusinessProduct product;
         try
         {
-            var code = command.InternalCode ?? "MP-" + Guid.CreateVersion7().ToString("N");
+            var code = command.InternalCode ?? BusinessSku.Generate();
             product = BusinessProduct.FromGlobal(command.TenantId, global, code,
-            command.RetailPrice, command.WholesalePrice, now, command.IsActive, command.Barcode);
+                command.RetailPrice, command.WholesalePrice, now, command.IsActive, command.Barcode, command.Traceability);
         }
         catch (ArgumentException) { throw new ApplicationErrorException(ApplicationErrors.InvalidRequest); }
         if (await store.InternalCodeExistsAsync(command.TenantId, product.InternalCode, cancellationToken).ConfigureAwait(false))

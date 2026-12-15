@@ -38,8 +38,8 @@ public static class SupplierUblRules
         Require(receipts.All(value => value is not null && value.Quantity > 0 &&
             (value.BatchNumber is null || value.BatchNumber.Length is > 0 and <= 128 && value.BatchNumber == value.BatchNumber.Trim() && !value.BatchNumber.Any(char.IsControl))), "receipt_invalid");
         Require(receipts.Sum(value => value.Quantity) == quantity, "receipt_quantity_mismatch");
-        if (product.ProductType == ProductType.Medicine)
-            Require(receipts.All(value => !string.IsNullOrWhiteSpace(value.BatchNumber) && value.ExpirationDate.HasValue), "medicine_receipt_required");
+        Require(receipts.All(value => product.HasRequiredTraceability(value.BatchNumber, value.ExpirationDate)),
+            product.ProductType == ProductType.Medicine ? "medicine_receipt_required" : "receipt_invalid");
         foreach (var value in receipts) _ = unit.ToBaseQuantity(value.Quantity);
     }
     public static string Json<T>(T value) => JsonSerializer.Serialize(value);
