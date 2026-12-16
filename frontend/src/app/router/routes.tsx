@@ -16,13 +16,12 @@ import { EntryRouter } from './EntryRouter'
 import { ModulePage } from './ModulePage'
 import { RouteChunk } from './RouteChunk'
 import { lazyEmbeddedRoute, lazyRoute } from './lazyRoute'
-import { Banknote, MapPin, Package } from 'lucide-react'
+import { Banknote, MapPin } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { ChooseOperationBranch } from '../../features/branches/ChooseOperationBranch'
 import { BranchOperationOverview } from '../../features/reporting/BranchOperationOverview'
 import { PageHeader } from '../../shared/ui/PageHeader'
 import { Panel } from '../../shared/ui/Panel'
-import { SectionTabs } from '../../shared/ui/SectionTabs'
 
 const CategoriesPage = lazyRoute(() => import('../../features/catalog/CategoriesPage').then(module => ({ default: module.CategoriesPage })))
 const ProductsPage = lazyEmbeddedRoute(() => import('../../features/catalog/ProductsPage').then(module => ({ default: module.ProductsPage })))
@@ -62,29 +61,14 @@ function BranchRoute({ title, path, action, overview, children }: {
 function PosRoute() {
   return useTenantWorkspace().branch ? <PosPage /> : <GlobalPos />
 }
-const productSections = [
-  { id: 'products', label: 'Mis productos' }, { id: 'global', label: 'Catálogo DIGEMID' },
-  { id: 'stock', label: 'Existencias' }, { id: 'movements', label: 'Movimientos' },
-] as const
-
 function ProductsRoute({ inventoryAlias = false }: { inventoryAlias?: boolean }) {
   const w = useTenantWorkspace()
-  const [params, setParams] = useSearchParams()
+  const [params] = useSearchParams()
   if (w.access.role !== 'owner') return <RouteChunk>{inventoryAlias ? <InventoryPage /> : <ProductsPage />}</RouteChunk>
   const mode = params.get('catalogo')
-  const section = mode === 'global' || mode === 'stock' || mode === 'movements' || mode === 'products'
-    ? mode : inventoryAlias ? 'stock' : 'products'
-  return <div className="operations">
-    <PageHeader icon={Package} title="Productos" />
-    <SectionTabs label="Secciones de productos" items={productSections} value={section} change={next => setParams(current => {
-      const result = new URLSearchParams(current)
-      result.set('catalogo', next)
-      return result
-    })}>
-      <RouteChunk>{section === 'stock' ? <InventoryPage embedded /> : section === 'movements'
-        ? <InventoryMovements key={w.branchId ?? 'global'} /> : <ProductsPage embedded />}</RouteChunk>
-    </SectionTabs>
-  </div>
+  if (mode === 'movements') return <RouteChunk><InventoryMovements key={w.branchId ?? 'global'} /></RouteChunk>
+  if (inventoryAlias || mode === 'stock') return <RouteChunk><InventoryPage /></RouteChunk>
+  return <RouteChunk><ProductsPage /></RouteChunk>
 }
 
 export function AppRoutes() {

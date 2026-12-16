@@ -6,16 +6,25 @@ namespace MediPOS.Application.Modules.Branches;
 
 public interface IBranchDirectoryReader
 {
-    Task<IReadOnlyList<BranchDetails>> BranchesAsync(Guid tenantId, Guid? assignedMembershipId, int offset, int limit, CancellationToken token);
+    Task<IReadOnlyList<BranchDetails>> BranchesAsync(Guid tenantId, Guid? assignedMembershipId, int offset, int limit, CancellationToken token, bool includeInactive = false);
     Task<IReadOnlyList<LegalEntityDetails>> LegalEntitiesAsync(Guid tenantId, int offset, int limit, CancellationToken token);
     Task<LicenseDetails> LicenseAsync(Guid tenantId, CancellationToken token);
 }
 
 public sealed class BranchDirectoryQueries(IBranchDirectoryReader reader, ITenantOperationAuthorizer authorization)
 {
-    public async Task<IReadOnlyList<BranchDetails>> BranchesAsync(Guid tenantId, int offset, int limit, CancellationToken token)
+    public async Task<IReadOnlyList<BranchDetails>> BranchesAsync(Guid tenantId, int offset, int limit, CancellationToken token, bool includeInactive = false)
     {
         ValidatePage(offset, limit);
+        if (includeInactive)
+        {
+            var owner = await authorization.RequireAsync(tenantId, null, null, TenantOperation.Administration, token);
+            var directory = await reader.BranchesAsync(tenantId, null, offset, limit, token, includeInactive: true);
+            var verified = await authorization.RequireAsync(tenantId, null, null, TenantOperation.Administration, token);
+            if (verified.MembershipId != owner.MembershipId)
+                throw new ApplicationErrorException(new("access.context_changed", ErrorCategory.Forbidden, "Access changed during the query."));
+            return directory;
+        }
         var access = await authorization.IdentifyForBranchLookupAsync(tenantId, null, TenantOperation.ProductSearch, token).ConfigureAwait(false);
         var result = await reader.BranchesAsync(tenantId, access.Role == Domain.Modules.IdentityAccess.TenantRole.Owner ? null : access.MembershipId, offset, limit, token).ConfigureAwait(false);
         var current = await authorization.IdentifyForBranchLookupAsync(tenantId, null, TenantOperation.ProductSearch, token).ConfigureAwait(false);

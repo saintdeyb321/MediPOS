@@ -23,6 +23,8 @@ public sealed class SetMainHubBranchHandler(IBranchesStore store, ITenantLicense
             ?? throw new ApplicationErrorException(ApplicationErrors.BranchNotFound);
         if (branch.TenantId != command.TenantId)
             throw new ApplicationErrorException(ApplicationErrors.TenantScopeConflict);
+        if (!branch.IsActive)
+            throw new ApplicationErrorException(new("access.branch_inactive", ErrorCategory.Conflict, "The branch is inactive."));
         var currentHub = await store.FindMainHubBranchAsync(command.TenantId, cancellationToken).ConfigureAwait(false);
         var before = AuditTrail.MainHub(currentHub?.Id);
         MainHubSelection.Move(currentHub, branch);

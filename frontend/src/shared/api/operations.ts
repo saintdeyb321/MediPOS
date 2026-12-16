@@ -1,5 +1,5 @@
 import { branchPath, object, text, uuid } from './contracts'
-import type { BranchScope } from './contracts'
+import type { BranchScope, TenantScope } from './contracts'
 import { parseExactJson } from './exactJson'
 import { ApiError, HttpClient } from './http'
 
@@ -9,9 +9,15 @@ export async function postDocument(http: HttpClient, scope: BranchScope, path: s
   try { return postedDocument(response) } catch { throw new ApiError(0, 'client.outcome_unknown', undefined, true) }
 }
 
-export interface OperationIntention { id: string; branchId: string }
+export interface OperationIntention { id: string; branchId?: string }
 export async function recoverOperation(http: HttpClient, scope: BranchScope, id: string, kind: string, signal?: AbortSignal): Promise<unknown> {
-  const receipt = object({ requestId: uuid, kind: text, resultJson: text })(await http.request(`${branchPath(scope)}/operations/${uuid(id)}`, { signal }))
+  return readReceipt(http, `${branchPath(scope)}/operations/${uuid(id)}`, id, kind, signal)
+}
+export async function recoverCatalogOperation(http: HttpClient, scope: TenantScope, id: string, kind: string, signal?: AbortSignal): Promise<unknown> {
+  return readReceipt(http, `/api/tenants/${uuid(scope.tenantId)}/catalog/operations/${uuid(id)}`, id, kind, signal)
+}
+async function readReceipt(http: HttpClient, path: string, id: string, kind: string, signal?: AbortSignal) {
+  const receipt = object({ requestId: uuid, kind: text, resultJson: text })(await http.request(path, { signal }))
   if (receipt.requestId.toLowerCase() !== id.toLowerCase() || receipt.kind !== kind) throw new ApiError(0, 'client.unexpected_response')
   return parseExactJson(receipt.resultJson)
 }

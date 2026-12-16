@@ -4,7 +4,7 @@ import type { BranchScope, TenantScope } from '../../shared/api/contracts'
 import type { JsonNumber } from '../../shared/api/exactJson'
 import { optionalPresentationPrice } from '../../shared/api/presentationPricing'
 import type { PresentationPrice, PresentationPrices } from '../../shared/api/presentationPricing'
-import { recoverOperation } from '../../shared/api/operations'
+import { recoverCatalogOperation, recoverOperation } from '../../shared/api/operations'
 import type { OperationIntention } from '../../shared/api/operations'
 
 // Backend: SearchProducts/IProductSearchStore.cs, ReplaceProductUnits/ProductUnitDetails.
@@ -55,7 +55,7 @@ const detail = object<ProductDetail>({ product: businessProduct, units: array(pr
 const category = object<Category>({ id: uuid, name: text, isActive: boolean, createdAt: utc,
   tenantId: value => value === undefined ? undefined : nullable(uuid)(value) })
 export const parseGlobalCatalog = array(object<GlobalProduct>({ ...globalShape, digemidCode: value => value === undefined ? undefined : text(value) }))
-export type CatalogProductFilters = { text: string; categoryId: string; status: 'all' | 'active' | 'inactive' }
+export type CatalogProductFilters = { text: string; categoryId: string; status: 'all' | 'active' | 'inactive'; type?: 'retail' | 'medicine' }
 
 function page(offset: number, limit: number) {
   if (!Number.isInteger(offset) || offset < 0 || offset > 10000 || !Number.isInteger(limit) || limit < 1 || limit > 100) throw new RangeError('Invalid catalog page')
@@ -116,6 +116,7 @@ export function catalogApi(http: HttpClient) {
       if (filters?.text.trim()) query.set('q', filters.text.trim())
       if (filters?.categoryId) query.set('categoryId', uuid(filters.categoryId))
       if (filters && filters.status !== 'all') query.set('status', filters.status)
+      if (filters?.type) query.set('type', filters.type)
       const data = array(businessProduct)(await http.request(`${root(scope)}/products?${query}`, { signal, exactNumbers: true }))
       return data.map(item => scopedProduct(item, scope))
     },
@@ -148,12 +149,15 @@ export function catalogApi(http: HttpClient) {
       const result = detail(await http.request(`${root(scope)}/products/${uuid(id)}`, { signal, exactNumbers: true }))
       scopedProduct(result.product, scope, id); return result
     },
-    create: (scope: TenantScope, input: LocalProductInput, signal?: AbortSignal, intention?: { id: string; branchId: string }) =>
+    create: (scope: TenantScope, input: LocalProductInput, signal?: AbortSignal, intention?: OperationIntention) =>
       write(scope, '/products/local', input, 'POST', signal, undefined, intention),
-    fromGlobal: (scope: BranchScope, input: FromGlobalInput, signal?: AbortSignal, requestId?: string) =>
+    fromGlobal: (scope: TenantScope & { branchId?: string }, input: FromGlobalInput, signal?: AbortSignal, requestId?: string) =>
       write(scope, '/products/from-global', input, 'POST', signal, undefined, requestId ? { id: uuid(requestId), branchId: scope.branchId } : undefined),
     async creationReceipt(scope: BranchScope, requestId: string, signal?: AbortSignal, local = false) {
       return scopedProduct(await recoverOperation(http, scope, requestId, local ? 'product-local-v1' : 'product-adoption-v1', signal), scope)
+    },
+    async tenantCreationReceipt(scope: TenantScope, requestId: string, signal?: AbortSignal, local = false) {
+      return scopedProduct(await recoverCatalogOperation(http, scope, requestId, local ? 'product-local-v1' : 'product-adoption-v1', signal), scope)
     },
     correctLocal: (scope: TenantScope, id: string, input: { expectedRevision: string; name: string; categoryId: string; brandOrLaboratory: string; barcode: string | null; medicine: MedicineInput | null }, signal?: AbortSignal) => write(scope, `/products/${uuid(id)}/local-data`, input, 'PUT', signal, id),
     prices: (scope: TenantScope, id: string, input: PricesInput, signal?: AbortSignal) => write(scope, `/products/${uuid(id)}/prices`, input, 'PUT', signal, id),

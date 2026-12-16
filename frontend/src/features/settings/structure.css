@@ -25,3 +25,10 @@
   .structure-first .structure-first-fields > fieldset > * + * { margin-block-start: 0; }
   .structure-first .form-footer > .button { width: 100%; }
 }
+.structure-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr)); gap: var(--space-3); padding: 0; margin: 0; list-style: none; }
+.structure-card { display: grid; align-content: start; gap: var(--space-2); height: 100%; padding: var(--space-3); }
+.structure-card-heading { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-2); }
+.structure-card-heading > svg { color: var(--primary); }
+.structure-card h3, .structure-card p { margin: 0; overflow-wrap: anywhere; }
+.structure-card p { color: var(--muted); font-size: var(--text-sm); }
+.structure-card-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }

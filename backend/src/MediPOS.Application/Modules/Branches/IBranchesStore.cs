@@ -17,4 +17,8 @@ public interface IBranchesStore
     Task<int> CountOperationalRucsAsync(Guid tenantId, CancellationToken token) => throw new NotSupportedException();
     Task AddBranchAsync(Branch branch, AuditLog audit, CancellationToken cancellationToken);
     Task ReplaceMainHubAsync(Branch branch, AuditLog audit, CancellationToken cancellationToken);
+    Task<Branch?> LockBranchAsync(Guid tenantId, Guid branchId, CancellationToken token) => throw new NotSupportedException();
+    Task<bool> HasAnotherActiveBranchAsync(Guid tenantId, Guid branchId, CancellationToken token) => throw new NotSupportedException();
+    Task<bool> HasPendingBranchOperationsAsync(Guid tenantId, Guid branchId, CancellationToken token) => throw new NotSupportedException();
+    Task SaveBranchAsync(Branch branch, AuditLog audit, CancellationToken token) => throw new NotSupportedException();
 }

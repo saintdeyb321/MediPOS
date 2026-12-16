@@ -15,7 +15,7 @@ internal sealed class BusinessProductConfiguration : IEntityTypeConfiguration<Bu
         builder.ToTable("business_products", table =>
         {
             table.HasCheckConstraint("ck_business_products_type", "product_type IN ('medicine', 'retail')");
-            table.HasCheckConstraint("ck_business_products_text", "length(btrim(internal_code)) > 0 AND internal_code = btrim(internal_code) AND length(btrim(name)) > 0 AND length(btrim(brand_or_laboratory)) > 0 AND (barcode IS NULL OR length(btrim(barcode)) > 0)");
+            table.HasCheckConstraint("ck_business_products_text", "length(btrim(internal_code)) > 0 AND internal_code = btrim(internal_code) AND length(btrim(name)) > 0 AND (product_type = 'retail' OR length(btrim(brand_or_laboratory)) > 0) AND (barcode IS NULL OR length(btrim(barcode)) > 0)");
             table.HasCheckConstraint("ck_business_products_prices", "retail_price >= 0 AND (wholesale_price IS NULL OR wholesale_price >= 0)");
             table.HasCheckConstraint("ck_business_products_normalization", PharmaNormalizationConstraint.ForColumns("medicine_"));
             table.HasCheckConstraint("ck_business_products_retail_normalization", "product_type = 'medicine' OR medicine_equivalence_key IS NULL");

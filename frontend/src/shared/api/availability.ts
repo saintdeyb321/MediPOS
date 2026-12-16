@@ -1,11 +1,12 @@
-import { array, decimal, nullable, object, text, uuid } from './contracts'
+import { array, decimal, nullable, object, oneOf, text, uuid } from './contracts'
 import type { TenantScope } from './contracts'
 import { ApiError, HttpClient } from './http'
 import { compare, zero } from './decimal'
 
 const quantities = { physicalStockBase: decimal, sellableStockBase: decimal }
 const branch = object({ branchId: uuid, branchName: text, ...quantities })
-const product = object({ businessProductId: uuid, productName: text, internalCode: text, ...quantities, branches: array(branch) })
+const product = object({ businessProductId: uuid, productName: text, internalCode: text, ...quantities, branches: array(branch),
+  retailPrice: value => value == null ? null : decimal(value), productType: value => value == null ? null : oneOf('retail', 'medicine')(value) })
 const availability = object({ tenantId: uuid, branchId: nullable(uuid), products: array(product) })
 export type ProductAvailability = ReturnType<typeof product>
 

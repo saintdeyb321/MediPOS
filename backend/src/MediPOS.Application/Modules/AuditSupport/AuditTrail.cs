@@ -61,6 +61,8 @@ public static class AuditTrail
 
     public static string MainHub(Guid? branchId) => JsonSerializer.Serialize(new { branchId }, JsonOptions);
 
+    public static string BranchState(Branch branch) => JsonSerializer.Serialize(new { branch.Name, branch.IsActive, branch.Revision }, JsonOptions);
+
     public static string MembershipState(Membership membership) => JsonSerializer.Serialize(new
     {
         userId = membership.UserId,

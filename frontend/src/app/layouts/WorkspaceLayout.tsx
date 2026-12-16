@@ -115,9 +115,9 @@ function WorkspaceForSession({ state, identity }: { state: ReturnType<typeof use
       {back}
       <Panel className="state-block" role="alert">
         <span className="state-icon warning"><ShieldCheck aria-hidden="true" /></span>
-        <h1>Tu acceso está restringido</h1>
+        <h1>{access.data.code === 'access.branch_inactive' ? 'Sucursal inactiva' : 'Tu acceso está restringido'}</h1>
         <p>{accessMessage(global && context?.role !== 'owner' ? 'access.role_denied' : access.data.isAllowed ? 'access.context_changed' : access.data.code, context?.role)}</p>
-        <Button variant="secondary" onClick={() => { if (!branch) void branches.refetch(); void access.refetch() }}>Comprobar acceso de nuevo</Button>
+        {access.data.code !== 'access.branch_inactive' && <Button variant="secondary" onClick={() => { if (!branch) void branches.refetch(); void access.refetch() }}>Comprobar acceso de nuevo</Button>}
       </Panel>
     </SelectionLayout>
   )

@@ -337,3 +337,10 @@
   .page-toolbar, .page-toolbar-fields { align-items: stretch; }
   .page-toolbar > *, .page-toolbar-fields > * { width: 100%; }
 }
+.toast-region { position: fixed; z-index: 120; inset: max(.75rem, env(safe-area-inset-top)) max(.75rem, env(safe-area-inset-right)) auto auto; width: min(24rem, calc(100vw - 1.5rem)); margin: 0; padding: 0; border: 0; overflow: visible; background: transparent; color: inherit; pointer-events: none; }
+.toast-surface { pointer-events: auto; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: .65rem; padding: .45rem .55rem .45rem .8rem; border: 1px solid var(--border); border-inline-start-width: 4px; border-radius: var(--radius-md); background: var(--surface); box-shadow: var(--shadow-popover); font-size: .875rem; overflow-wrap: anywhere; }
+.toast-success { border-inline-start-color: var(--success, #21844b); }
+.toast-warning { border-inline-start-color: var(--warning, #9a5b04); }
+.toast-error { border-inline-start-color: var(--danger, #b42318); }
+.directory-filters { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
+.directory-filters > :first-child { flex: 1 1 14rem; }

@@ -2,12 +2,13 @@ using MediPOS.Application.Errors;
 using MediPOS.Application.Modules.Catalog.ReplaceProductUnits;
 using MediPOS.Application.Modules.IdentityAccess.OperationalAccess;
 using MediPOS.Application.Modules.IdentityAccess.Authentication;
+using MediPOS.Domain.Modules.Catalog;
 
 namespace MediPOS.Application.Modules.Catalog;
 
 public sealed record CatalogProductView(BusinessProductDetails Product, IReadOnlyList<ProductUnitDetails> Units, string Revision = "");
 public enum CatalogProductStatus { All, Active, Inactive }
-public sealed record CatalogProductFilters(string Text = "", Guid? CategoryId = null, CatalogProductStatus Status = CatalogProductStatus.All)
+public sealed record CatalogProductFilters(string Text = "", Guid? CategoryId = null, CatalogProductStatus Status = CatalogProductStatus.All, ProductType? Type = null)
 {
     public const int MaximumTextLength = 128;
 }

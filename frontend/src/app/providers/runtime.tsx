@@ -5,6 +5,7 @@ import type { Session } from '../../features/access'
 import { AuthContext, RuntimeContext, sessionAudience } from '../../features/access'
 import type { Runtime } from '../../features/access'
 import { subscribeToGlobalCatalog } from '../../shared/api/globalCatalogFreshness'
+import { ToastProvider } from '../../shared/ui/ToastProvider'
 function SessionBoundary({ runtime, children }: { runtime: Runtime; children: ReactNode }) {
   const queryClient = useQueryClient()
   const [expired, setExpired] = useState(runtime.initiallyExpired ?? false)
@@ -74,6 +75,6 @@ export function RuntimeProvider({ runtime, children }: { runtime: Runtime; child
   useEffect(() => () => { void client.cancelQueries(); client.clear() }, [client])
   useEffect(() => subscribeToGlobalCatalog(client), [client])
   return <RuntimeContext.Provider value={runtime}><QueryClientProvider client={client}>
-    <SessionBoundary runtime={runtime}>{children}</SessionBoundary>
+    <SessionBoundary runtime={runtime}><ToastProvider>{children}</ToastProvider></SessionBoundary>
   </QueryClientProvider></RuntimeContext.Provider>
 }

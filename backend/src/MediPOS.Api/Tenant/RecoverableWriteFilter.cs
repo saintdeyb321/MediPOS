@@ -23,7 +23,8 @@ public sealed class RecoverableWriteFilter(string kind) : IEndpointFilter
         if (!c.Request.Headers.TryGetValue("Idempotency-Key", out var keys)) return await next(context);
         if (keys.Count != 1) throw new HttpBoundaryException(400, "api.invalid_identifier");
         var requestId = TenantHttp.ParseId(keys[0]);
-        var branchId = c.Request.RouteValues.ContainsKey("branchId") ? TenantHttp.Branch(c) : TenantHttp.ParseId(c.Request.Headers["X-MediPOS-Branch"].ToString());
+        var tenantCatalog = kind is "product-adoption-v1" or "product-local-v1" && !c.Request.Headers.ContainsKey("X-MediPOS-Branch");
+        Guid? branchId = tenantCatalog ? null : c.Request.RouteValues.ContainsKey("branchId") ? TenantHttp.Branch(c) : TenantHttp.ParseId(c.Request.Headers["X-MediPOS-Branch"].ToString());
         var maximum = kind == "product-import" ? 5 * 1024 * 1024 : TenantHttp.MaximumBodyBytes;
         var buffer = new byte[maximum + 1];
         var count = await c.Request.Body.ReadAtLeastAsync(buffer, buffer.Length, false, c.RequestAborted);
@@ -36,8 +37,8 @@ public sealed class RecoverableWriteFilter(string kind) : IEndpointFilter
         object? response = null;
         try
         {
-            var receipt = await c.RequestServices.GetRequiredService<IRecoverableOperations>().ExecuteAsync(TenantHttp.Tenant(c), branchId, requestId, kind, payloadHash,
-                async token =>
+            var operations = c.RequestServices.GetRequiredService<IRecoverableOperations>();
+            async Task<string> Invoke(CancellationToken token)
                 {
                     if (kind == "adjustment")
                     {
@@ -49,7 +50,10 @@ public sealed class RecoverableWriteFilter(string kind) : IEndpointFilter
                     if (response is not IValueHttpResult value || response is IStatusCodeHttpResult status && status.StatusCode >= 400)
                         throw new InvalidOperationException("Recoverable writes require a successful typed JSON result.");
                     return JsonSerializer.Serialize(value.Value, TenantHttp.Json);
-                }, c.RequestAborted);
+                }
+            var receipt = branchId.HasValue
+                ? await operations.ExecuteAsync(TenantHttp.Tenant(c), branchId.Value, requestId, kind, payloadHash, Invoke, c.RequestAborted)
+                : await operations.ExecuteCatalogAsync(TenantHttp.Tenant(c), requestId, kind, payloadHash, Invoke, c.RequestAborted);
             return response ?? Results.Text(receipt.ResultJson, "application/json", statusCode: ReplayStatus(kind));
         }
         finally { c.Request.Body = originalBody; }

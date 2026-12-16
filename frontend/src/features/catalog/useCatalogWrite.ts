@@ -108,9 +108,12 @@ export function useCatalogWrite(select: (id: string) => void, onConfirmed?: (det
     running.current = true; setBusy(true); setObserved(null); setError(null); controller.current = new AbortController()
     try {
       if (receiptId) {
-        if (!receiptBranch) throw new ApiError(403, 'access.branch_required')
         const local = receipt[3] === 'local'
-        const original = await catalogApi(http).creationReceipt({ tenantId: w.tenantId, branchId: receiptBranch }, receiptId, controller.current.signal, local)
+        const api = catalogApi(http)
+        if (receipt[2] !== 'tenant' && !receiptBranch) throw new ApiError(403, 'access.branch_required')
+        const original = receipt[2] === 'tenant'
+          ? await api.tenantCreationReceipt(w, receiptId, controller.current.signal, local)
+          : await api.creationReceipt({ tenantId: w.tenantId, branchId: receiptBranch! }, receiptId, controller.current.signal, local)
         id = original.id; setExpectedId(id); mark(local ? 'create' : 'global', id)
       }
       await refresh(id, controller.current.signal)

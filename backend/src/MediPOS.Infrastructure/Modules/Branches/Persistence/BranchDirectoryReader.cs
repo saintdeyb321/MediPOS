@@ -7,13 +7,15 @@ namespace MediPOS.Infrastructure.Modules.Branches.Persistence;
 
 internal sealed class BranchDirectoryReader(MediPosDbContext context) : IBranchDirectoryReader
 {
-    public async Task<IReadOnlyList<BranchDetails>> BranchesAsync(Guid tenantId, Guid? assignedMembershipId, int offset, int limit, CancellationToken token)
+    public async Task<IReadOnlyList<BranchDetails>> BranchesAsync(Guid tenantId, Guid? assignedMembershipId, int offset, int limit, CancellationToken token, bool includeInactive = false)
     {
         context.SelectTenant(tenantId);
         return await context.Branches.AsNoTracking()
-            .Where(branch => !assignedMembershipId.HasValue || context.MembershipBranches.Any(assignment => assignment.MembershipId == assignedMembershipId && assignment.BranchId == branch.Id))
+            .Where(branch => branch.TenantId == tenantId && (includeInactive || branch.IsActive) &&
+                (!assignedMembershipId.HasValue || context.MembershipBranches.Any(assignment => assignment.MembershipId == assignedMembershipId && assignment.BranchId == branch.Id)))
             .OrderBy(branch => branch.Id).Skip(offset).Take(limit)
-            .Select(branch => new BranchDetails(branch.Id, branch.TenantId, branch.LegalEntityId, branch.Name, branch.IsMainHub, branch.CreatedAt)).ToListAsync(token).ConfigureAwait(false);
+            .Select(branch => new BranchDetails(branch.Id, branch.TenantId, branch.LegalEntityId, branch.Name, branch.IsMainHub, branch.CreatedAt,
+                branch.IsActive, branch.Revision)).ToListAsync(token).ConfigureAwait(false);
     }
     public async Task<IReadOnlyList<LegalEntityDetails>> LegalEntitiesAsync(Guid tenantId, int offset, int limit, CancellationToken token)
     {

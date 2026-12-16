@@ -37,6 +37,7 @@ public sealed class SetMembershipBranchesHandler(
         {
             var branch = await branchesStore.FindBranchAsync(command.TenantId, branchId, cancellationToken).ConfigureAwait(false)
                 ?? throw new ApplicationErrorException(ApplicationErrors.BranchNotFound);
+            if (!branch.IsActive) throw new ApplicationErrorException(new("access.branch_inactive", ErrorCategory.Conflict, "The branch is inactive."));
             assignments.Add(MembershipBranch.Create(command.TenantId, membership.Id, membership.TenantId, branch.Id, branch.TenantId));
         }
         var beforeIds = await store.FindBranchAssignmentsAsync(command.TenantId, membership.Id, cancellationToken).ConfigureAwait(false);

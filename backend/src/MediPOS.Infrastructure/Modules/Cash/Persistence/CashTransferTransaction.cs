@@ -26,7 +26,7 @@ internal sealed class CashTransferTransaction(MediPosDbContext context) : ICashT
             DetachSession(sessionId);
             // Same cash row boundary as ConfirmSale, VoidSale and CloseCashSession. No tenant lock.
             var session = await LockCashAsync(tenantId, branchId, sessionId, cancellationToken).ConfigureAwait(false);
-            var fiscal = await context.Branches.Where(b => b.TenantId == tenantId && (b.Id == branchId || b.Id == destinationBranchId))
+            var fiscal = await context.Branches.Where(b => b.TenantId == tenantId && b.IsActive && (b.Id == branchId || b.Id == destinationBranchId))
                 .ToDictionaryAsync(b => b.Id, b => b.LegalEntityId, cancellationToken).ConfigureAwait(false);
             if (!fiscal.TryGetValue(branchId, out var source) || !fiscal.TryGetValue(destinationBranchId, out var destination))
                 throw new ApplicationErrorException(CashTransferErrors.NotFound);

@@ -100,11 +100,13 @@ public static class TenantOpenApi
     }
 
     public class Page { [Range(0, 10000)] public int? Offset { get; init; } [Range(1, 100)] public int? Limit { get; init; } }
+    public sealed class BranchDirectoryPage : Page { public bool? IncludeInactive { get; init; } }
     public sealed class CatalogProducts : Page
     {
         [MaxLength(CatalogProductFilters.MaximumTextLength)] public string? Q { get; init; }
         public Guid? CategoryId { get; init; }
         public CatalogProductStatus? Status { get; init; }
+        public MediPOS.Domain.Modules.Catalog.ProductType? Type { get; init; }
     }
     public sealed class MyTenants { public Guid? AfterTenantId { get; init; } [Range(1, 100)] public int? Limit { get; init; } }
     public sealed class Branch { public Guid? BranchId { get; init; } }

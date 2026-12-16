@@ -35,6 +35,8 @@ public sealed class ReplacePurchaseLinesHandler(IPurchasingStore store, IBusines
         var purchase = await PurchasingValidation.LockAsync(command.TenantId, command.PurchaseId, branchId, store, cancellationToken).ConfigureAwait(false);
         await authorization.RequireAsync(command.TenantId, purchase.BranchId, command.ActorId, TenantOperation.Purchasing, cancellationToken).ConfigureAwait(false);
         PurchasingValidation.RequireDraft(purchase);
+        if (await store.HasSupplierInvoiceAsync(command.TenantId, purchase.Id, cancellationToken).ConfigureAwait(false))
+            throw new ApplicationErrorException(new("purchase.invoice_lines_locked", ErrorCategory.Conflict, "Lines are bound to the reviewed supplier invoice."));
         var reviewed = await store.FindLinesAsync(command.TenantId, purchase.Id, cancellationToken).ConfigureAwait(false);
         PurchaseRevision.Require(purchase.Id, reviewed.Select(PurchaseLineDetails.From), command.ExpectedRevision);
         var lines = new List<PurchaseLine>(command.Lines.Count);

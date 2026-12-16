@@ -90,7 +90,7 @@ public sealed class GmailDesignation(IGmailDesignationStore store, IIdentityAcce
         }
 
         foreach (var id in branchIds)
-            if (await branches.FindBranchAsync(tenant, id, token).ConfigureAwait(false) is null)
+            if (await branches.FindBranchAsync(tenant, id, token).ConfigureAwait(false) is not { IsActive: true })
                 throw new ApplicationErrorException(ApplicationErrors.BranchNotFound);
 
         var now = clock.GetUtcNow();
@@ -164,7 +164,7 @@ public sealed class GmailDesignation(IGmailDesignationStore store, IIdentityAcce
         foreach (var id in row.Branches)
         {
             var branch = await branches.FindBranchAsync(tenant, id, token).ConfigureAwait(false);
-            if (branch is null || branch.TenantId != tenant) return null;
+            if (branch is not { IsActive: true } || branch.TenantId != tenant) return null;
         }
 
         var now = clock.GetUtcNow();

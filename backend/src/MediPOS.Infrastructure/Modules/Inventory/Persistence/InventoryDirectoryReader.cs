@@ -4,6 +4,7 @@ using MediPOS.Application.Modules.Catalog;
 using MediPOS.Infrastructure.Modules.Catalog.Persistence;
 using MediPOS.Infrastructure.Persistence;
 using MediPOS.Domain.Modules.Inventory;
+using MediPOS.Domain.Modules.Catalog;
 using Microsoft.EntityFrameworkCore;
 
 namespace MediPOS.Infrastructure.Modules.Inventory.Persistence;
@@ -33,7 +34,7 @@ internal sealed class InventoryDirectoryReader(MediPosDbContext context) : IInve
         var products = context.BusinessProducts.AsNoTracking().Where(product => productIds.Length == 0 || productIds.Contains(product.Id));
         var page = CatalogDirectoryReader.ProductPage(products, tenantId, offset, limit,
             new(search, Status: activeOnly ? CatalogProductStatus.Active : CatalogProductStatus.All));
-        var branches = context.Branches.AsNoTracking().Where(branch => branch.TenantId == tenantId && (!branchId.HasValue || branch.Id == branchId));
+        var branches = context.Branches.AsNoTracking().Where(branch => branch.TenantId == tenantId && branch.IsActive && (!branchId.HasValue || branch.Id == branchId));
         var lots = context.InventoryLots.AsNoTracking().Where(lot => page.Select(product => product.Id).Contains(lot.BusinessProductId));
         var balances = OperationalInventoryQueries.Stock(lots, products, new(tenantId, branchId, today));
         var rows = await (from product in page
@@ -44,13 +45,14 @@ internal sealed class InventoryDirectoryReader(MediPosDbContext context) : IInve
                           orderby product.Id, branch.Name, branch.Id
                           select new
                           {
-                              product.Id, product.Name, product.InternalCode, Branch = branch.Id, BranchName = branch.Name,
+                              product.Id, product.Name, product.InternalCode, product.RetailPrice, product.ProductType, Branch = branch.Id, BranchName = branch.Name,
                               Physical = (decimal?)balance.PhysicalStockBase ?? 0m,
                               Sellable = (decimal?)balance.SellableStockBase ?? 0m,
                           }).ToArrayAsync(token).ConfigureAwait(false);
-        return rows.GroupBy(row => new { row.Id, row.Name, row.InternalCode }).Select(product => new ProductAvailability(product.Key.Id, product.Key.Name,
+        return rows.GroupBy(row => new { row.Id, row.Name, row.InternalCode, row.RetailPrice, row.ProductType }).Select(product => new ProductAvailability(product.Key.Id, product.Key.Name,
             product.Sum(row => row.Physical), product.Sum(row => row.Sellable),
-            product.Select(row => new BranchAvailability(row.Branch, row.BranchName, row.Physical, row.Sellable)).ToArray(), product.Key.InternalCode)).ToArray();
+            product.Select(row => new BranchAvailability(row.Branch, row.BranchName, row.Physical, row.Sellable)).ToArray(), product.Key.InternalCode,
+            product.Key.RetailPrice, ProductTypeCodes.ToCode(product.Key.ProductType))).ToArray();
     }
     public async Task<IReadOnlyList<ProductStockDetails>> StockAsync(Guid tenantId, Guid branchId, Guid? productId, int offset, int limit, CancellationToken token)
     {

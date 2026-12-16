@@ -23,7 +23,8 @@ public static class EvaluateOperationalAccess
     private static readonly TimeZoneInfo Lima = TimeZoneInfo.FindSystemTimeZoneById("America/Lima");
 
     public static OperationalAccessResult Evaluate(
-        Guid userId, Guid tenantId, Guid? branchId, DateTimeOffset at, OperationalAccessSnapshot snapshot, bool closureExport = false)
+        Guid userId, Guid tenantId, Guid? branchId, DateTimeOffset at, OperationalAccessSnapshot snapshot, bool closureExport = false,
+        bool historicalReceipt = false)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         if (!snapshot.UserExists || userId == Guid.Empty)
@@ -58,6 +59,8 @@ public static class EvaluateOperationalAccess
             return OperationalAccessResult.Denied("access.role_denied", context);
         if (branchId.HasValue && !snapshot.BranchBelongsToTenant)
             return OperationalAccessResult.Denied("access.branch_denied", context);
+        if (branchId.HasValue && !snapshot.BranchIsActive && !closureExport && !historicalReceipt)
+            return OperationalAccessResult.Denied("access.branch_inactive", context);
         if (membership.Role == TenantRole.Owner)
             return new OperationalAccessResult(true, "access.allowed", context);
         if (!branchId.HasValue)

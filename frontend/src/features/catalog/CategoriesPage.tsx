@@ -1,14 +1,14 @@
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router'
-import { LayoutGrid, Tags } from 'lucide-react'
-import { ApiErrorState, useRuntime, useTenantWorkspace } from '../access'
+import { Pencil, Plus, Tags } from 'lucide-react'
+import { ApiErrorState, errorMessage, useRuntime, useTenantWorkspace } from '../access'
 import { PageHeader } from '../../shared/ui/PageHeader'
 import { DataSection } from '../../shared/ui/DataSection'
 import { EmptyState } from '../../shared/ui/States'
 import { Panel } from '../../shared/ui/Panel'
 import { Badge } from '../../shared/ui/Badge'
-import { Button } from '../../shared/ui/Button'
+import { Button, IconButton } from '../../shared/ui/Button'
 import { Modal } from '../../shared/ui/Modal'
 import { PageControls } from '../../shared/ui/PageControls'
 import { SmartSearch, TextField } from '../../shared/ui/TextField'
@@ -19,6 +19,7 @@ import { catalogApi } from './api'
 import type { Category } from './api'
 import { useDebouncedCommit } from '../../shared/ui/useDebouncedCommit'
 import { useNavigationProtection } from '../../shared/ui/NavigationProtection'
+import { useToast } from '../../shared/ui/toastContext'
 import './catalog.css'
 
 export function CategoriesPage() {
@@ -31,6 +32,8 @@ function CategoryDirectory() {
   const w = useTenantWorkspace()
   const { http } = useRuntime()
   const client = useQueryClient()
+  const toast = useToast()
+  const [includeInactive, setIncludeInactive] = useState(false)
   const [draft, setDraft] = useState(''); const [search, setSearch] = useState(''); const [offset, setOffset] = useState(0)
   const [editor, setEditor] = useState<{ observed?: Category; name: string; active: boolean } | null>(null)
   const [error, setError] = useState<unknown>(); const [busy, setBusy] = useState(false); const [uncertain, setUncertain] = useState(false)
@@ -38,8 +41,8 @@ function CategoryDirectory() {
   const key = categoryDirectoryKey(w)
   const api = http ? catalogApi(http) : null
   useDebouncedCommit(draft.trim(), search, () => { setSearch(draft.trim()); setOffset(0) }, Boolean(api))
-  const categories = useQuery({ queryKey: [...key, search, offset],
-    queryFn: ({ signal }) => api!.categories(w, offset, 20, signal, { search, includeInactive: true }), enabled: Boolean(api) })
+  const categories = useQuery({ queryKey: [...key, search, offset, includeInactive],
+    queryFn: ({ signal }) => api!.categories(w, offset, 20, signal, { search, includeInactive }), enabled: Boolean(api) })
   function edit(observed?: Category) { setError(undefined); setEditor({ observed, name: observed?.name ?? '', active: observed?.isActive ?? true }) }
   async function save() {
     if (!api || !editor?.name.trim() || busy || uncertain) return
@@ -47,8 +50,10 @@ function CategoryDirectory() {
     try {
       await api.saveCategory(w, editor.name.trim(), editor.active, editor.observed)
       await refreshCategories(); setEditor(null)
+      toast('success', 'Categoría guardada.')
     } catch (failure) {
-      setError(failure); setUncertain(failure instanceof ApiError && failure.outcomeUnknown)
+      if (failure instanceof ApiError && failure.outcomeUnknown) { setError(failure); setUncertain(true) }
+      else toast('error', errorMessage(failure) ?? 'No pudimos guardar la categoría.')
     } finally { setBusy(false) }
   }
   async function refreshCategories() {
@@ -67,10 +72,11 @@ function CategoryDirectory() {
       if (found) { await refreshCategories(); setUncertain(false); setEditor(null); setError(undefined) }
     } catch (failure) { setError(failure) } finally { setBusy(false) }
   }
-  return <section className="catalog-page"><PageHeader icon={LayoutGrid} title="Categorías"
-    action={<Button disabled={!api || uncertain} onClick={() => edit()}>Nueva categoría</Button>} />
-    <DataSection toolbar={<SmartSearch label="Buscar categorías" placeholder="Nombre de categoría" value={draft} maxLength={128}
-      onChange={event => setDraft(event.target.value)} onClear={() => setDraft('')} />}
+  return <section className="catalog-page"><PageHeader icon={Tags} eyebrow="" title="Categorías"
+    action={<Button disabled={!api || uncertain} onClick={() => edit()}><Plus size={17} aria-hidden="true" />Nueva categoría</Button>} />
+    <DataSection toolbar={<div className="directory-filters"><SmartSearch label="Buscar categorías" placeholder="Nombre de categoría" value={draft} maxLength={128}
+      onChange={event => setDraft(event.target.value)} onClear={() => setDraft('')} />
+      <label className="form-choice"><input type="checkbox" checked={includeInactive} onChange={event => { setIncludeInactive(event.target.checked); setOffset(0) }} /> Mostrar inactivas</label></div>}
       footer={<PageControls offset={offset} count={categories.data?.length} busy={categories.isFetching} change={setOffset} />}>
       {!http ? <p>Se requiere una conexión HTTPS con MediPOS.</p>
       : categories.isError ? <ApiErrorState error={categories.error} retry={() => void categories.refetch()} />
@@ -81,8 +87,8 @@ function CategoryDirectory() {
         <Tags size={20} aria-hidden="true" />
         <h2><Link className="selectable-surface-action" to={w.base + '/productos?categoria=' + category.id}>{category.name}</Link></h2>
         <Badge tone={category.isActive ? 'success' : 'neutral'}>{category.isActive ? 'Activa' : 'Inactiva'}</Badge>
-        {category.tenantId === w.tenantId && <Button className="selectable-surface-control" variant="quiet" onClick={() => edit(category)}
-          aria-label={`Editar ${category.name}`}>Editar</Button>}
+        {category.tenantId === w.tenantId && <IconButton className="selectable-surface-control" onClick={() => edit(category)}
+          label={`Editar ${category.name}`}><Pencil size={17} aria-hidden="true" /></IconButton>}
       </Panel></li>)}</ul>}</DataSection>
     {editor && <Modal open title={editor.observed ? 'Editar categoría' : 'Nueva categoría'} icon={Tags} onClose={() => setEditor(null)} busy={busy} recovery={uncertain}
       cancelLabel="Cancelar" footer={uncertain ? <Button onClick={() => void verify()}>Consultar resultado</Button> :

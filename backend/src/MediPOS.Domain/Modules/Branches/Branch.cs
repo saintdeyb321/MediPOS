@@ -11,6 +11,8 @@ public sealed class Branch
     public Guid LegalEntityId { get; private set; }
     public string Name { get; private set; } = string.Empty;
     public bool IsMainHub { get; private set; }
+    public bool IsActive { get; private set; } = true;
+    public int Revision { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
 
     public static Branch Create(
@@ -47,6 +49,20 @@ public sealed class Branch
         };
     }
 
-    public void MarkAsMainHub() => IsMainHub = true;
+    public void Maintain(string name, bool isActive)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        if (name.Length > 256) throw new ArgumentOutOfRangeException(nameof(name));
+        if (!isActive && IsMainHub) throw new InvalidOperationException("The main hub must be active.");
+        Name = name.Trim();
+        IsActive = isActive;
+        Revision = checked(Revision + 1);
+    }
+
+    public void MarkAsMainHub()
+    {
+        if (!IsActive) throw new InvalidOperationException("The main hub must be active.");
+        IsMainHub = true;
+    }
     public void ClearMainHub() => IsMainHub = false;
 }

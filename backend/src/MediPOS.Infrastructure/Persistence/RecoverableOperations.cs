@@ -42,18 +42,39 @@ internal sealed class RecoverableOperations(MediPosDbContext db, ITenantOperatio
     public Task<OperationReceipt> ReadExportPartsAsync(Guid tenantId, Guid branchId, Guid requestId, CancellationToken token) =>
         ReadCoreAsync(tenantId, branchId, requestId, parts: true, token);
 
+    public async Task<OperationReceipt> ReadCatalogAsync(Guid tenantId, Guid requestId, CancellationToken token)
+    {
+        var access = await authorization.RequireAsync(tenantId, null, RequireActor(), TenantOperation.Administration, token);
+        db.SelectTenant(tenantId);
+        var row = await db.Set<OperationReceiptRow>().AsNoTracking().SingleOrDefaultAsync(x => x.TenantId == tenantId &&
+            x.BranchId == null && x.ActorId == access.UserId && x.MembershipId == access.MembershipId && x.RequestId == requestId, token) ?? throw Missing();
+        var current = await authorization.RequireAsync(tenantId, null, access.UserId, TenantOperation.Administration, token);
+        if (current.MembershipId != access.MembershipId) throw Missing();
+        return new(row.RequestId, row.Kind, row.ResultJson);
+    }
+
     private async Task<OperationReceipt> ReadCoreAsync(Guid tenantId, Guid branchId, Guid requestId, bool parts, CancellationToken token)
     {
-        var access = await authorization.RequireAsync(tenantId, branchId, RequireActor(),
+        var access = await authorization.RequireReceiptAsync(tenantId, branchId, RequireActor(),
             parts ? TenantOperation.ExportParts : TenantOperation.ProductSearch, token);
         db.SelectTenant(tenantId);
         var row = await db.Set<OperationReceiptRow>().AsNoTracking().SingleOrDefaultAsync(x => x.TenantId == tenantId && x.BranchId == branchId && x.ActorId == access.UserId && x.MembershipId == access.MembershipId && x.RequestId == requestId, token) ?? throw Missing();
         if (parts != (row.Kind == TenantExportParts.ReceiptKind)) throw Missing();
-        var current = await authorization.RequireAsync(tenantId, branchId, access.UserId, Policy(row.Kind), token);
+        var current = await authorization.RequireReceiptAsync(tenantId, branchId, access.UserId, Policy(row.Kind), token);
         if (current.MembershipId != row.MembershipId) throw Missing();
         return new(row.RequestId, row.Kind, row.ResultJson);
     }
     public async Task<OperationReceipt> ExecuteAsync(Guid tenantId, Guid branchId, Guid requestId, string kind, string payloadHash,
+        Func<CancellationToken, Task<string>> execute, CancellationToken token) =>
+        await ExecuteCoreAsync(tenantId, branchId, requestId, kind, payloadHash, execute, token);
+
+    public Task<OperationReceipt> ExecuteCatalogAsync(Guid tenantId, Guid requestId, string kind, string payloadHash,
+        Func<CancellationToken, Task<string>> execute, CancellationToken token) =>
+        kind is CreateLocalBusinessProductHandler.ReceiptKind or CreateBusinessProductFromGlobalHandler.ReceiptKind
+            ? ExecuteCoreAsync(tenantId, null, requestId, kind, payloadHash, execute, token)
+            : throw new ApplicationErrorException(ApplicationErrors.InvalidRequest);
+
+    private async Task<OperationReceipt> ExecuteCoreAsync(Guid tenantId, Guid? branchId, Guid requestId, string kind, string payloadHash,
         Func<CancellationToken, Task<string>> execute, CancellationToken token)
     {
         if (requestId == Guid.Empty || payloadHash.Length != 64) throw new ApplicationErrorException(ApplicationErrors.InvalidRequest);

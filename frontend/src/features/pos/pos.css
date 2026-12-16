@@ -175,3 +175,5 @@
   .mobile-cart-link strong { margin-inline-start: auto; font-variant-numeric: tabular-nums; }
   .cart-panel .mobile-cart-back { display: inline-flex; align-self: flex-start; margin: var(--space-2) var(--space-4); }
 }
+.pos-global-cards { display: grid; gap: var(--space-2); padding: 0; margin: 0; list-style: none; }
+.pos-global-card { cursor: default; text-align: start; }

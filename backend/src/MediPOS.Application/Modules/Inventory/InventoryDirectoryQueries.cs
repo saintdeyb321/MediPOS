@@ -8,7 +8,7 @@ public sealed record ProductStockDetails(Guid BusinessProductId, decimal Quantit
 public sealed record LotStockDetails(Guid InventoryLotId, Guid BusinessProductId, string? BatchNumber, DateOnly? ExpirationDate, decimal QuantityAvailableBase, string? ProductName = null);
 public sealed record BranchAvailability(Guid BranchId, string BranchName, decimal PhysicalStockBase, decimal SellableStockBase);
 public sealed record ProductAvailability(Guid BusinessProductId, string ProductName, decimal PhysicalStockBase, decimal SellableStockBase,
-    IReadOnlyList<BranchAvailability> Branches, string InternalCode);
+    IReadOnlyList<BranchAvailability> Branches, string InternalCode, decimal? RetailPrice = null, string? ProductType = null);
 public sealed record InventoryAvailability(Guid TenantId, Guid? BranchId, IReadOnlyList<ProductAvailability> Products);
 public sealed record InventoryMovement(Guid Id, Guid BranchId, string BranchName, Guid BusinessProductId, string ProductName,
     string Kind, decimal QuantityDeltaBase, DateTimeOffset OccurredAt);

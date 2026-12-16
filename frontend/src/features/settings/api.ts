@@ -2,10 +2,13 @@ import { array, boolean, object, oneOf, text, uint, utc, uuid } from '../../shar
 import { ApiError, HttpClient } from '../../shared/api/http'
 
 const legal = object({ id: uuid, tenantId: uuid, legalName: text, ruc: text, createdAt: utc })
-const branch = object({ id: uuid, tenantId: uuid, legalEntityId: uuid, name: text, isMainHub: boolean, createdAt: utc })
+const branchFields = { id: uuid, tenantId: uuid, legalEntityId: uuid, name: text, isMainHub: boolean, createdAt: utc }
+const branch = object(branchFields)
+const managedBranch = object({ ...branchFields, isActive: boolean, revision: uint })
 const license = object({ tenantId: uuid, licenseId: uuid, status: oneOf('trial', 'active', 'grace', 'suspended', 'cancelled', 'purge_pending', 'purged'), startsAt: utc, expiresAt: utc, maxBranches: uint })
 export type LegalEntity = ReturnType<typeof legal>
 export type BranchDetails = ReturnType<typeof branch>
+export type ManagedBranch = ReturnType<typeof managedBranch>
 export type LicenseDetails = ReturnType<typeof license>
 export type LegalInput = { legalName: string; ruc: string; branchIds?: readonly string[] }
 export type BranchInput = { legalEntityId: string; name: string }
@@ -32,6 +35,22 @@ export function settingsApi(http: HttpClient) {
       try {
         const row = scoped(branch(data), w)
         if (row.id !== id || !row.isMainHub) throw new Error('Invalid branch receipt')
+        return row
+      } catch { throw new ApiError(0, 'client.outcome_unknown', undefined, true) }
+    },
+    async branchAdministration(w: TenantSettingsScope, signal?: AbortSignal) {
+      const rows = array(managedBranch)(await http.request(root(w) + '/branches?offset=0&limit=100&includeInactive=true', { signal, exactNumbers: true }))
+      if (rows.length > 100) throw new ApiError(0, 'client.unexpected_response')
+      return rows.map(row => scoped(row, w))
+    },
+    async maintainBranch(w: TenantSettingsScope, previous: ManagedBranch, name: string, isActive: boolean) {
+      const data = await http.request(root(w) + '/branches/' + uuid(previous.id), {
+        method: 'PUT', body: { name, isActive, expectedRevision: previous.revision }, exactNumbers: true,
+      })
+      try {
+        const row = scoped(managedBranch(data), w)
+        if (row.id !== previous.id || row.name !== name || row.isActive !== isActive || row.revision !== previous.revision + 1)
+          throw new Error('Invalid branch receipt')
         return row
       } catch { throw new ApiError(0, 'client.outcome_unknown', undefined, true) }
     },

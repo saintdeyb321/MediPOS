@@ -32,8 +32,8 @@ function CartItem({ line, disabled, change, remove }: { line: CartLine; disabled
     </details>
   </li>
 }
-export function SaleCartPanel({ lines, total, error, change, disabled, message }: {
-  lines: CartLine[]; total: JsonNumber | null; error: string | null; change: (lines: CartLine[]) => void; disabled: boolean; message: string
+export function SaleCartPanel({ lines, total, error, change, disabled, message, readOnly = false }: {
+  lines: CartLine[]; total: JsonNumber | null; error: string | null; change: (lines: CartLine[]) => void; disabled: boolean; message: string; readOnly?: boolean
 }) {
   return (
     <Panel id="carrito" tabIndex={-1} className="cart-panel" aria-labelledby="cart-title">
@@ -43,7 +43,7 @@ export function SaleCartPanel({ lines, total, error, change, disabled, message }
       {lines.length ? <ul className="cart-list">{lines.map((line, index) => <CartItem key={lineKey(line)} line={line} disabled={disabled}
         change={updated => change(lines.map((current, at) => at === index ? updated : current))}
         remove={() => change(lines.filter((_, at) => at !== index))} />)}</ul> :
-        <p className="cart-empty">Agrega productos desde el buscador.</p>}
+        <p className="cart-empty">{readOnly ? 'Selecciona una sucursal para preparar una venta.' : 'Agrega productos desde el buscador.'}</p>}
       <CheckoutSummary total={total} />
       <a className="button quiet mobile-cart-back" href="#buscador-pos" onClick={event => { event.preventDefault(); document.getElementById('buscador-pos')?.focus() }}>Volver al buscador</a>
     </Panel>

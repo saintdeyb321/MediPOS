@@ -1,3 +1,11 @@
+## Ejecución activa · B03
+
+- Base local `b61d3e6ecf985419148c3ff2ca39d2ab53b8f36a`; sin cambios rastreados al inicio. Se preservaron los dos borradores B03 sin seguimiento.
+- L1 75 Vitest aprobadas, TypeScript, ESLint y compilación .NET correctos. A–E pasaron las comprobaciones focalizadas en Playwright y PostgreSQL 18.4 efímero con Owner sintético, incluidos XML y pedido manual por interfaz.
+- B03 está instalado en DEV 5434 VerifyFull con 55 migraciones y los conteos comerciales conservados, incluidas 6.437 referencias DIGEMID. HTTPS 7243 sirve `index-qoSUiQx9.js`, con los 38 archivos cotejados por SHA-256. El lanzador `backend/obj/b03/start-dev.ps1` verificó ese bundle y readiness 200 en Windows PowerShell 5.1.
+- La recuperación física cotejó 1.795 archivos SHA-256. El clon 55434 verificó restauración en 53 y aplicación 53→55 antes de intervenir DEV. RLS forzado en las cinco tablas comprobadas, ocho guardas y dos referencias de custodia diferidas verificadas.
+- Chrome verificó con el Owner real de Boticas SAS las tarjetas de Categorías, las dos pestañas de Productos, el formulario de venta general y resultados DIGEMID para paracetamol. El selector definitivo corrigió el desbordamiento de «Usar» y pasó la adopción a 390 px con persistencia en PostgreSQL efímero. Tras activar el frontend definitivo, Chrome mostraba el acceso Google y la sesión como terminada. La prueba comercial con escrituras queda pendiente del operador para B02 y B03. Producción NO-GO.
+
 ## Ejecución activa · B02
 
 - HEAD `b93f3218496a98c8e07f03e5660fd76f492f21b2`. Diff multisucursal preservado, 88 archivos rastreados modificados al inicio.

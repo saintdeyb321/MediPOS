@@ -13,11 +13,11 @@ it.each(['pharmacist', 'cashier'] as const)('denies configuration to %s before a
 })
 it('loads fiscal relationships and explains the branch limit before attempting a write', async () => {
   const fake = managementServer(); mountTransfers(fake, <SettingsPage />)
-  await pickSection('Licencia'); await screen.findByText('Vigente'); await pickSection('Sucursales'); const row = await screen.findByText('Sede unitaria'); expect(within(row.closest('tr')!).getByText('Entidad sintética unitaria')).toBeInTheDocument()
-  fireEvent.click(screen.getByRole('button', { name: 'Añadir sucursal' }))
-  expect(await screen.findByRole('dialog', { name: 'Cupo de sucursales alcanzado' })).toBeVisible()
+  await pickSection('Licencia'); await screen.findByText('Vigente'); await pickSection('Sucursales'); const row = await screen.findByText('Sede unitaria'); expect(within(row.closest('li')!).getByText('Entidad sintética unitaria')).toBeInTheDocument()
+  const add = screen.getByRole('button', { name: 'Añadir sucursal' }); await waitFor(() => expect(add).toBeEnabled()); fireEvent.click(add)
+  expect(await screen.findByRole('alert')).toHaveTextContent('Alcanzaste el cupo disponible.')
   expect(fake.writes()).toHaveLength(0)
-  expect(screen.queryByRole('button', { name: /Renovar|Activar|Editar|Eliminar/ })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /Renovar|Activar|Eliminar/ })).not.toBeInTheDocument()
 })
 it('shows server-observed expiration and disables new fiscal records and branches', async () => {
   const fake = managementServer()

@@ -16,8 +16,11 @@ public sealed class ResolveAccessContextHandler(
         InactiveExportRelease? release, CancellationToken cancellationToken) =>
         ResolveAsync(tenantId, branchId, serverInstant, release, cancellationToken);
 
+    internal Task<OperationalAccessResult> HandleReceiptAsync(Guid tenantId, Guid branchId, DateTimeOffset serverInstant, CancellationToken cancellationToken) =>
+        ResolveAsync(tenantId, branchId, serverInstant, null, cancellationToken, historicalReceipt: true);
+
     private async Task<OperationalAccessResult> ResolveAsync(Guid tenantId, Guid? branchId, DateTimeOffset serverInstant,
-        InactiveExportRelease? release, CancellationToken cancellationToken)
+        InactiveExportRelease? release, CancellationToken cancellationToken, bool historicalReceipt = false)
     {
         var userId = authenticatedUser.UserId;
         if (!userId.HasValue || userId == Guid.Empty)
@@ -26,6 +29,6 @@ public sealed class ResolveAccessContextHandler(
         var snapshot = await reader.ReadAsync(userId.Value, tenantId, branchId, cancellationToken).ConfigureAwait(false);
         var closureExport = release is not null && release.TenantId == tenantId &&
             release.OwnerId == userId.Value && serverInstant < release.ExpiresAt;
-        return EvaluateOperationalAccess.Evaluate(userId.Value, tenantId, branchId, serverInstant, snapshot, closureExport);
+        return EvaluateOperationalAccess.Evaluate(userId.Value, tenantId, branchId, serverInstant, snapshot, closureExport, historicalReceipt);
     }
 }

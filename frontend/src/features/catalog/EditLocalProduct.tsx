@@ -18,12 +18,12 @@ export function EditLocalProduct({ detail, categories, write }: { detail: Produc
   const [medicine, setMedicine] = useState<MedicineFields>({ components: p.medicine?.components.map(c => ({ ...c })) ?? [{ ingredient: '', strengthNormalized: '' }], dosageForm: p.medicine?.dosageForm ?? '', route: p.medicine?.route ?? '', sanitaryRegistration: p.medicine?.sanitaryRegistration ?? '' })
   const [reviewed, setReviewed] = useState(false)
   const clinical = p.productType === 'medicine' ? medicineInput(medicine) : null
-  const valid = !p.globalProductId && Boolean(detail.revision) && required(name, 256) && required(brand, 200) && barcode.trim().length <= 128 && categories.some(c => c.id === categoryId && c.isActive) && (p.productType !== 'medicine' || Boolean(clinical))
+  const valid = !p.globalProductId && Boolean(detail.revision) && required(name, 256) && brand.trim().length <= 200 && barcode.trim().length <= 128 && categories.some(c => c.id === categoryId && c.isActive) && (p.productType !== 'medicine' || required(brand, 200) && Boolean(clinical))
   return <form id={form} className="task-form" aria-label="Corregir producto local" onSubmit={event => { event.preventDefault(); if (http && valid && reviewed) { setReviewed(false); void write.run('metadata', p.id, async signal => (await catalogApi(http).correctLocal(w, p.id, { expectedRevision: detail.revision, name: name.trim(), categoryId, brandOrLaboratory: brand.trim(), barcode: barcode.trim() || null, medicine: clinical }, signal)).id) } }}>
     <p>Corrección documentada del producto local. No cambia precios, tipo, código interno, referencias globales ni snapshots comerciales históricos. No convierte dosis ni declara equivalencia terapéutica.</p>
     <fieldset className="task-fieldset" disabled={write.locked || Boolean(p.globalProductId)} onChange={() => setReviewed(false)}><FormGrid>
       <TextField label="Nombre del producto" value={name} maxLength={256} onChange={e => setName(e.target.value)} />
-      <TextField label="Marca o laboratorio documentado" value={brand} maxLength={200} onChange={e => setBrand(e.target.value)} />
+      <TextField label={p.productType === 'medicine' ? 'Laboratorio o fabricante' : 'Marca (opcional)'} required={p.productType === 'medicine'} value={brand} maxLength={200} onChange={e => setBrand(e.target.value)} />
       <BarcodeField label="Código de barras" value={barcode} maxLength={128} onChange={e => setBarcode(e.target.value)} />
       <label>Categoría<select aria-label="Categoría del producto local" value={categoryId} onChange={e => setCategory(e.target.value)}>{categories.filter(c => c.isActive).map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
       {p.productType === 'medicine' && <div className="form-span"><MedicineFieldsForm value={medicine} change={setMedicine} disabled={write.locked} /></div>}

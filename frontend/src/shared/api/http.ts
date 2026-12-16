@@ -86,7 +86,7 @@ export class HttpClient {
     this.listeners.add(listener)
     return () => { this.listeners.delete(listener) }
   }
-  async request(path: string, options: { method?: 'GET' | 'POST' | 'PUT'; body?: unknown; xlsxBody?: Blob; officialCsvBody?: Blob; officialXlsxBody?: Blob; signal?: AbortSignal; exactNumbers?: boolean; responseType?: 'blob'; binary?: BinaryResponse; timeoutMs?: number; idempotencyKey?: string; intention?: { id: string; branchId: string } } = {}): Promise<unknown> {
+  async request(path: string, options: { method?: 'GET' | 'POST' | 'PUT'; body?: unknown; xlsxBody?: Blob; xmlBody?: File; officialCsvBody?: Blob; officialXlsxBody?: Blob; signal?: AbortSignal; exactNumbers?: boolean; responseType?: 'blob'; binary?: BinaryResponse; timeoutMs?: number; idempotencyKey?: string; intention?: { id: string; branchId?: string } } = {}): Promise<unknown> {
     // Deliberately relative-only: production uses a single HTTPS origin, not a configurable API host.
     if (!/^\/(api|auth|platform)\//.test(path) || path.includes('\\') || /[\r\n]/.test(path)) throw new ApiError(0, 'client.invalid_path')
     if (window.location.protocol !== 'https:') throw new ApiError(0, 'client.https_required')
@@ -99,16 +99,20 @@ export class HttpClient {
     if (options.idempotencyKey !== undefined && (method !== 'POST' || !['/platform/tenants', '/platform/tenants/with-owner'].includes(path) ||
       !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(options.idempotencyKey) ||
       options.idempotencyKey === '00000000-0000-0000-0000-000000000000')) throw new ApiError(0, 'client.invalid_request')
-    if (options.intention && (method === 'GET' || !/^[0-9a-f-]{36}$/i.test(options.intention.id) || !/^[0-9a-f-]{36}$/i.test(options.intention.branchId))) throw new ApiError(0, 'client.invalid_request')
+    if (options.intention && (method === 'GET' || !/^[0-9a-f-]{36}$/i.test(options.intention.id) ||
+      options.intention.branchId !== undefined && !/^[0-9a-f-]{36}$/i.test(options.intention.branchId))) throw new ApiError(0, 'client.invalid_request')
     if (method === 'GET' && options.body !== undefined) throw new ApiError(0, 'client.invalid_request')
     // B1.6 accepts raw XLSX bytes only, bounded before CSRF or network I/O.
     if (options.xlsxBody !== undefined && (method !== 'POST' || options.body !== undefined || !(options.xlsxBody instanceof Blob) || options.xlsxBody.size < 1 || options.xlsxBody.size > 5 * 1024 * 1024)) throw new ApiError(0, 'client.invalid_request')
     const official = options.officialXlsxBody ?? options.officialCsvBody
+    if (options.xmlBody !== undefined && (method !== 'POST' || !url.pathname.endsWith('/supplier-ubl-imports') ||
+      options.xlsxBody || official || options.body !== undefined || !(options.xmlBody instanceof File) ||
+      options.xmlBody.size < 1 || options.xmlBody.size > 5 * 1024 * 1024 || options.xmlBody.name.length > 180)) throw new ApiError(0, 'client.invalid_request')
     if (official !== undefined && (method !== 'POST' || url.pathname !== '/platform/official-catalog/imports' ||
       options.xlsxBody !== undefined || options.body !== undefined || (options.officialCsvBody !== undefined && options.officialXlsxBody !== undefined) ||
       !(official instanceof Blob) || official.size < 1 || official.size > 16 * 1024 * 1024)) throw new ApiError(0, 'client.invalid_request')
     // Encode before CSRF/network I/O. Never round an unsafe JS number into a request.
-    const body = official ?? options.xlsxBody ?? (options.body === undefined ? undefined : stringifyExactJson(options.body))
+    const body = official ?? options.xlsxBody ?? options.xmlBody ?? (options.body === undefined ? undefined : stringifyExactJson(options.body))
     const timeoutMs = options.timeoutMs ?? 15_000
     if (!Number.isInteger(timeoutMs) || timeoutMs < 1000 || timeoutMs > 60_000) throw new ApiError(0, 'client.invalid_request')
     const timeout = AbortSignal.timeout(timeoutMs)
@@ -118,10 +122,14 @@ export class HttpClient {
     try {
       const headers = new Headers({ Accept: binary ? binary.mediaType + ', application/problem+json' : options.responseType === 'blob' ? 'application/pdf, application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/problem+json' : 'application/json' })
       if (options.idempotencyKey !== undefined) headers.set('Idempotency-Key', options.idempotencyKey)
-      if (options.intention) { headers.set('Idempotency-Key', options.intention.id); headers.set('X-MediPOS-Branch', options.intention.branchId) }
+      if (options.intention) {
+        headers.set('Idempotency-Key', options.intention.id)
+        if (options.intention.branchId) headers.set('X-MediPOS-Branch', options.intention.branchId)
+      }
       if (method !== 'GET') {
         headers.set('X-CSRF-TOKEN', await this.csrf(signal))
         if (options.body !== undefined) headers.set('Content-Type', 'application/json')
+        if (options.xmlBody) { headers.set('Content-Type', 'application/xml'); headers.set('X-MediPOS-File-Name', encodeURIComponent(options.xmlBody.name)) }
         if (options.officialCsvBody !== undefined) headers.set('Content-Type', 'text/csv; charset=utf-8')
         if (options.xlsxBody !== undefined || options.officialXlsxBody !== undefined) headers.set('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
       }

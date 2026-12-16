@@ -106,16 +106,19 @@ public sealed partial class CashPilotTests
         return result.GetProperty("body");
     }
 
-    private static async Task<JsonElement> FoundationRequestAsync(IPage page, string path, string method = "GET", object? body = null, string? key = null, Guid? branch = null)
+    private static async Task<JsonElement> FoundationRequestAsync(IPage page, string path, string method = "GET", object? body = null, string? key = null, Guid? branch = null, string? csrfToken = null)
     {
         var raw = await page.EvaluateAsync<string>("""
             async input => {
               if (!input.path.startsWith('/') || input.path.startsWith('//')) throw new Error('Non-local test request');
               const headers = { 'Content-Type': 'application/json' };
               if (input.method !== 'GET') {
-                const csrf = await fetch('/auth/csrf', { redirect: 'error' });
-                if (!csrf.ok) return JSON.stringify({ status: csrf.status, body: {} });
-                headers['X-CSRF-TOKEN'] = (await csrf.json()).requestToken;
+                if (input.csrfToken) headers['X-CSRF-TOKEN'] = input.csrfToken;
+                else {
+                  const csrf = await fetch('/auth/csrf', { redirect: 'error' });
+                  if (!csrf.ok) return JSON.stringify({ status: csrf.status, body: {} });
+                  headers['X-CSRF-TOKEN'] = (await csrf.json()).requestToken;
+                }
                 if (input.key) headers['Idempotency-Key'] = input.key;
                 if (input.branch) headers['X-MediPOS-Branch'] = input.branch;
               }
@@ -123,7 +126,7 @@ public sealed partial class CashPilotTests
                 body: input.method === 'GET' ? undefined : input.bodyJson });
               return JSON.stringify({ status: response.status, replayed: response.headers.get('Idempotency-Replayed'), body: response.status === 204 ? null : await response.json() });
             }
-            """, new { path, method, bodyJson = JsonSerializer.Serialize(body), key, branch = branch?.ToString("D") });
+            """, new { path, method, bodyJson = JsonSerializer.Serialize(body), key, branch = branch?.ToString("D"), csrfToken });
         using var parsed = JsonDocument.Parse(raw);
         return parsed.RootElement.Clone();
     }

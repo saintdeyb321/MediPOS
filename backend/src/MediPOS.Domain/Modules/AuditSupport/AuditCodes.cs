@@ -16,7 +16,7 @@ public enum AuditAction
     SupplierUblImported, SupplierUblReviewed, SupplierUblRejected, SupplierUblConverted, SupplierUblFileRejected,
     BusinessProductDataCorrected,
     InitialOwnerInvited, InitialOwnerClaimed, InitialOwnerRevoked,
-    CatalogProductImportInterrupted, InventoryOpened, MembershipWorkerUpdated, CategoryMaintained, LegalEntityCorrected,
+    CatalogProductImportInterrupted, InventoryOpened, MembershipWorkerUpdated, CategoryMaintained, LegalEntityCorrected, BranchMaintained,
 }
 
 public enum AuditEntityType { ElectronicSeries, ElectronicDocument, Tenant, License, LegalEntity, Branch, Membership, BusinessProduct, Purchase, InventoryLot, ImportJob, CashSession, Sale, Transfer, CashTransfer, TenantCommissionSettings, CommissionRule, BranchStockThreshold, SyncDevice, OfflineSaleConflict, SupplierUblImport, EmployeeInvitation, InitialOwnerInvitation, InventoryOpening, Category }
@@ -48,6 +48,7 @@ public static class AuditCodes
         AuditAction.CategoryMaintained => "category.maintained",
         AuditAction.BranchCreated => "branch.created",
         AuditAction.BranchMainHubChanged => "branch.main_hub_changed",
+        AuditAction.BranchMaintained => "branch.maintained",
         AuditAction.MembershipCreated => "membership.created",
         AuditAction.EmployeeInvitationCreated => "employee_invitation.created",
         AuditAction.EmployeeInvitationAccepted => "employee_invitation.accepted",
@@ -113,6 +114,7 @@ public static class AuditCodes
         "category.maintained" => AuditAction.CategoryMaintained,
         "branch.created" => AuditAction.BranchCreated,
         "branch.main_hub_changed" => AuditAction.BranchMainHubChanged,
+        "branch.maintained" => AuditAction.BranchMaintained,
         "membership.created" => AuditAction.MembershipCreated,
         "employee_invitation.created" => AuditAction.EmployeeInvitationCreated,
         "employee_invitation.accepted" => AuditAction.EmployeeInvitationAccepted,
@@ -164,7 +166,7 @@ public static class AuditCodes
         AuditAction.LicenseRenewed or AuditAction.LicenseSuspended or AuditAction.LicenseReactivated => AuditEntityType.License,
         AuditAction.LegalEntityCreated or AuditAction.LegalEntityCorrected => AuditEntityType.LegalEntity,
         AuditAction.CategoryMaintained => AuditEntityType.Category,
-        AuditAction.BranchCreated or AuditAction.BranchMainHubChanged => AuditEntityType.Branch,
+        AuditAction.BranchCreated or AuditAction.BranchMainHubChanged or AuditAction.BranchMaintained => AuditEntityType.Branch,
         AuditAction.EmployeeInvitationCreated or AuditAction.EmployeeInvitationAccepted or AuditAction.EmployeeInvitationApproved or AuditAction.EmployeeInvitationRevoked => AuditEntityType.EmployeeInvitation,
         AuditAction.MembershipCreated or AuditAction.MembershipBranchesReplaced or
             AuditAction.MembershipScheduleReplaced or AuditAction.MembershipDeactivated or AuditAction.MembershipWorkerUpdated => AuditEntityType.Membership,

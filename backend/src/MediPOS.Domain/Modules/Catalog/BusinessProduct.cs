@@ -41,7 +41,7 @@ public sealed class BusinessProduct
             ProductType = productType,
             Name = CatalogFields.Required(name, 256, nameof(name)),
             CategoryId = categoryId,
-            BrandOrLaboratory = CatalogFields.Required(brandOrLaboratory, 200, nameof(brandOrLaboratory)),
+            BrandOrLaboratory = CheckBrand(productType, brandOrLaboratory),
             Barcode = CatalogFields.Optional(barcode, 128, nameof(barcode)),
             Medicine = medicine?.Copy(),
             Traceability = traceability,
@@ -73,7 +73,7 @@ public sealed class BusinessProduct
         if (GlobalProductId is not null) throw new ArgumentException("Correct local products only.");
         CatalogFields.ValidateReference(ProductType, categoryId, medicine);
         var checkedName = CatalogFields.Required(name, 256, nameof(name));
-        var checkedBrand = CatalogFields.Required(brandOrLaboratory, 200, nameof(brandOrLaboratory));
+        var checkedBrand = CheckBrand(ProductType, brandOrLaboratory);
         var checkedBarcode = CatalogFields.Optional(barcode, 128, nameof(barcode));
         Name = checkedName; CategoryId = categoryId; BrandOrLaboratory = checkedBrand; Barcode = checkedBarcode; Medicine = medicine?.Copy();
     }
@@ -89,6 +89,10 @@ public sealed class BusinessProduct
         WholesalePrice = wholesalePrice;
         return true;
     }
+
+    private static string CheckBrand(ProductType type, string brand) => type == ProductType.Medicine
+        ? CatalogFields.Required(brand, 200, nameof(brand))
+        : CatalogFields.Optional(brand, 200, nameof(brand)) ?? string.Empty;
 
     public bool SetStatus(bool isActive)
     {

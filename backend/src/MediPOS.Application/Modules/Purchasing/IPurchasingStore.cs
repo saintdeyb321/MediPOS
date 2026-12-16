@@ -13,6 +13,7 @@ public interface IPurchasingStore
     Task<Guid?> FindPurchaseBranchAsync(Guid tenantId, Guid purchaseId, CancellationToken cancellationToken);
     Task<Purchase?> LockPurchaseAsync(Guid tenantId, Guid purchaseId, Guid branchId, CancellationToken cancellationToken);
     Task<IReadOnlyList<PurchaseLine>> FindLinesAsync(Guid tenantId, Guid purchaseId, CancellationToken cancellationToken);
+    Task<bool> HasSupplierInvoiceAsync(Guid tenantId, Guid purchaseId, CancellationToken token) => Task.FromResult(false);
     Task ReplaceLinesAsync(Purchase purchase, IReadOnlyList<PurchaseLine> lines, CancellationToken cancellationToken);
     Task SaveConfirmationAsync(Purchase purchase, AuditLog audit, CancellationToken cancellationToken);
     Task<IReadOnlyList<Purchase>> FindByDocumentReferenceAsync(Guid tenantId, string reference, CancellationToken cancellationToken);

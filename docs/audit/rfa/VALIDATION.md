@@ -1,5 +1,23 @@
 # RFA2 · Validación conductual y persistencia
 
+## B03 · Refactorización operativa
+
+Base `b61d3e6ecf985419148c3ff2ca39d2ab53b8f36a` con cambios locales. L1 completó TypeScript, ESLint, compilación .NET y 75 pruebas Vitest focalizadas. Después del ajuste DIGEMID volvieron a pasar las 25 de Productos. El piloto consolidado Playwright .NET pasó con Chrome, PostgreSQL 18.4 efímero y sesión Owner sintética. El manifiesto de assets probado es `70b86e91cd13d8072242ea9b23fa8980737b3bf61a7d52aac8d166cc09f6b634`.
+
+| Bloque | Prueba focal | Evidencia y alcance pendiente |
+|---|---|---|
+| A | PASS | Configuración 16/16 Vitest, incluido cupo como aviso, errores HTTP y conciliación de altas. En Playwright, el primer dato obligatorio recibió foco, el toast se mantuvo enfocado más de tres segundos y caducó después. Capturas de Producto, POS y recepción a 1366 y 390 px. |
+| B | PASS | Edición y desactivación por interfaz. La sede salió de la consulta operativa y del stock global y conservó el movimiento histórico. Se comprobaron URL directa, denegación del alta de dispositivo de contingencia, reactivación, revisión obsoleta, sede principal, caja abierta y botica ajena. Carrera de escritura y sincronización de una cola offline existente quedan NOT_RUN. |
+| C | PASS | Alta de venta general sin marca ni sucursal, SKU del servidor y constancia repetible. Se configuró una presentación y se registraron existencias posteriormente. Alta de medicamento por API y adopción DIGEMID por interfaz a 390 px con persistencia del vínculo. La primera siembra de la referencia sintética se corrigió para respetar la política de categorías globales. Alta individual con existencias desde interfaz y concurrencia de SKU quedan NOT_RUN en el piloto integrado. |
+| D | PASS | XML y pedido manual por interfaz. Se verificaron rechazo de receptor distinto y DTD, recarga del mismo XML, sugerencia exacta, revisión, conversión repetible, dos lotes de factura y dos lotes manuales, enlaces de procedencia y saldo PostgreSQL. Factura mixta y correspondencias ambiguas quedan NOT_RUN. Se conserva Ingresos para completar la paridad. |
+| E | PASS | Precio base S/ 3.50, tarjeta única, stock consolidado y cobro bloqueado en vista global. Venta por sucursal queda NOT_RUN en el piloto B03. |
+
+DEV en `medipos_dev`, 5434 TLS VerifyFull. Migraciones `20261216000103_AddOperationalBranchLifecycle` y `20261216000923_AddTenantCatalogReceipts`, esquema 53→55. Recuperación comprobada en el clon local 55434 y copia fría de 1.795 archivos cotejada con SHA-256. RLS forzado en las cinco tablas comprobadas de sucursales, constancias y UBL, ocho guardas activas y dos referencias de custodia diferidas. Conteos antes y después iguales para ambas boticas y 6.437 referencias y perfiles DIGEMID. HTTPS 7243 sirve `index-qoSUiQx9.js`. Readiness 200, 38 hashes cotejados por HTTPS y API 401 en contexto de mismo origen sin sesión. La primera comprobación esperaba 401 sin contexto de origen y activó la recuperación de B02. La reinstalación acreditó el 403 esperado con origen omitido y el 401 sin sesión bajo el contexto admitido. La activación final de assets mantuvo el esquema 55.
+
+**Owner real en DEV.** Chrome leyó Categorías y Productos en Boticas SAS, abrió el formulario de venta general y consultó paracetamol en DIGEMID. En esa consulta la acción «Usar» de la tabla quedaba fuera del ancho visible. El selector se adaptó a tarjetas y pasó en el piloto aislado. Tras activar el frontend definitivo, Chrome mostraba el acceso Google y la sesión como terminada. La aceptación comercial con escrituras queda pendiente del operador.
+
+La auditoría NuGet detectó CVE-2026-128145 en componentes de .NET del entorno. La compilación aislada usó los paquetes ya bloqueados en caché con auditoría de restauración desactivada solo en la invocación local. Evidencia en `backend/obj/b03/acceptance-final.xml`, `vitest-final.log`, `dev-frontend-effective.txt`, `dev-https-hashes.txt` y `b03-*.png`, incluidas las capturas DIGEMID a 390 y 1366 px. Producción NO-GO. [Aviso de seguridad de Microsoft](https://github.com/advisories/GHSA-jhxf-6qff-p2jg)
+
 ## B02 activo · Gestión comercial integrada
 
 Base `b93f3218496a98c8e07f03e5660fd76f492f21b2`, diff multisucursal preservado. Playwright .NET usó Chrome, API HTTPS y PostgreSQL 18.4 efímero con identidades sintéticas firmadas.

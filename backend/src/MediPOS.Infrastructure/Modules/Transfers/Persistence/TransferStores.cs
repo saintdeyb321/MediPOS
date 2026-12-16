@@ -14,7 +14,7 @@ internal sealed class TransferRequestStore(MediPosDbContext context) : ITransfer
         IReadOnlyList<Guid> productIds, IReadOnlyList<Guid> unitIds, CancellationToken cancellationToken)
     {
         context.SelectTenant(tenantId);
-        var branches = await context.Branches.AsNoTracking().Where(b => b.TenantId == tenantId && (b.Id == sourceBranchId || b.Id == destinationBranchId))
+        var branches = await context.Branches.AsNoTracking().Where(b => b.TenantId == tenantId && b.IsActive && (b.Id == sourceBranchId || b.Id == destinationBranchId))
             .ToDictionaryAsync(b => b.Id, b => b, cancellationToken).ConfigureAwait(false);
         if (branches.Count == 2 && branches[sourceBranchId].LegalEntityId != branches[destinationBranchId].LegalEntityId)
             throw new ApplicationErrorException(TransferErrors.FiscalIdentityMismatch);

@@ -11,6 +11,8 @@ public interface ITenantOperationAuthorizer
 {
     Task<AccessContext> RequireAsync(Guid tenantId, Guid? branchId, Guid? actorId, TenantOperation operation, CancellationToken token);
     Task<AccessContext> IdentifyForBranchLookupAsync(Guid tenantId, Guid? actorId, TenantOperation operation, CancellationToken token);
+    Task<AccessContext> RequireReceiptAsync(Guid tenantId, Guid branchId, Guid actorId, TenantOperation operation, CancellationToken token) =>
+        RequireAsync(tenantId, branchId, actorId, operation, token);
 }
 
 public sealed record InactiveExportRelease(Guid TenantId, Guid OwnerId, DateTimeOffset ExpiresAt);
@@ -23,7 +25,11 @@ public sealed class TenantOperationAuthorizer(ResolveAccessContextHandler resolv
     public Task<AccessContext> IdentifyForBranchLookupAsync(Guid tenantId, Guid? actorId, TenantOperation operation, CancellationToken token) =>
         ResolveAsync(tenantId, null, actorId, operation, true, token);
 
-    private async Task<AccessContext> ResolveAsync(Guid tenantId, Guid? branchId, Guid? actorId, TenantOperation operation, bool lookup, CancellationToken token)
+    public Task<AccessContext> RequireReceiptAsync(Guid tenantId, Guid branchId, Guid actorId, TenantOperation operation, CancellationToken token) =>
+        ResolveAsync(tenantId, branchId, actorId, operation, false, token, receipt: true);
+
+    private async Task<AccessContext> ResolveAsync(Guid tenantId, Guid? branchId, Guid? actorId, TenantOperation operation, bool lookup, CancellationToken token,
+        bool receipt = false)
     {
         token.ThrowIfCancellationRequested();
         if (!Enum.IsDefined(operation) || branchId == Guid.Empty)
@@ -31,6 +37,7 @@ public sealed class TenantOperationAuthorizer(ResolveAccessContextHandler resolv
         var now = clock.GetUtcNow();
         var result = operation == TenantOperation.ExportParts
             ? await resolver.HandleExportAsync(tenantId, branchId, now, release, token).ConfigureAwait(false)
+            : receipt ? await resolver.HandleReceiptAsync(tenantId, branchId!.Value, now, token).ConfigureAwait(false)
             : await resolver.HandleAsync(tenantId, branchId, now, token).ConfigureAwait(false);
         if (result.Context is null || (!result.IsAllowed && !(lookup && result.Code == "access.branch_required")))
             throw Denied(result.Code);

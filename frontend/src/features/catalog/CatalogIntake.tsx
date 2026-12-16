@@ -28,7 +28,7 @@ export function CatalogIntake({ detail, origin, branchId, change, complete, pend
   const { service } = useRuntime()
   const branches = useBranchDirectory(w.tenantId, w.session)
   const rows = branches.isSuccess ? branches.data : []
-  const selected = rows.find(row => row.id === branchId) ?? (!branchId && rows.length === 1 ? rows[0] : undefined)
+  const selected = rows.find(row => row.id === (branchId || w.branchId)) ?? (!branchId && rows.length === 1 ? rows[0] : undefined)
   const target = selected?.id ?? ''
   const access = useQuery({
     queryKey: workspaceAccessKey(w.tenantId, target, w.session),

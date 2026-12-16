@@ -50,7 +50,8 @@ public static partial class TenantEndpoints
         tenants.MapGet("/products", async (HttpContext c, CatalogDirectoryQueries queries) =>
         {
             var filters = new CatalogProductFilters(TenantHttp.Query(c, "q") ?? "", TenantHttp.OptionalId(c, "categoryId"),
-                TenantHttp.Choice(c, "status", CatalogProductStatus.All));
+                TenantHttp.Choice(c, "status", CatalogProductStatus.All),
+                TenantHttp.Query(c, "type") is null ? null : TenantHttp.Choice(c, "type", ProductType.Retail));
             var products = await queries.ProductsAsync(TenantHttp.Tenant(c), TenantHttp.Offset(c), TenantHttp.Limit(c), c.RequestAborted, filters);
             return TenantHttp.Response(products.Select(ProductResponse.From).ToArray());
         }).Produces<ProductResponse[]>().WithName("tenant.products.list").WithQuery<TenantOpenApi.CatalogProducts>();

@@ -181,6 +181,7 @@ public static class DependencyInjection
         services.AddScoped<CreateLegalEntityHandler>();
         services.AddScoped<CreateBranchHandler>();
         services.AddScoped<SetMainHubBranchHandler>();
+        services.AddScoped<MaintainBranchHandler>();
         services.AddScoped<IIdentityAccessStore, IdentityAccessStore>();
         services.AddScoped<InitialOwnerInvitationStore>();
         services.AddScoped<MediPOS.Application.Modules.IdentityAccess.Invitations.IInitialOwnerInvitationStore>(provider => provider.GetRequiredService<InitialOwnerInvitationStore>());

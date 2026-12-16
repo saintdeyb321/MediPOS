@@ -77,13 +77,12 @@ internal sealed class ProductSearchStore(MediPosDbContext context, PresentationP
         if (otherIds.Length > 0)
         {
             using var otherBranches = Activities.StartActivity("search.other-branches");
-            // Branch currently has no inactive state; all existing same-tenant branches are operational.
             other = await (from lot in context.InventoryLots.AsNoTracking()
                            join product in context.BusinessProducts.AsNoTracking()
                                on new { lot.TenantId, Id = lot.BusinessProductId } equals new { product.TenantId, product.Id }
                            join branch in context.Branches.AsNoTracking()
                                on new { lot.TenantId, Id = lot.BranchId } equals new { branch.TenantId, branch.Id }
-                           where lot.TenantId == tenantId && lot.BranchId != branchId && otherIds.Contains(product.Id) &&
+                           where lot.TenantId == tenantId && branch.IsActive && lot.BranchId != branchId && otherIds.Contains(product.Id) &&
                                product.IsActive && lot.QuantityAvailableBase > 0 &&
                                (product.ProductType == ProductType.Retail || lot.ExpirationDate >= today)
                            group lot by new { lot.TenantId, branch.Id, branch.Name, ProductId = product.Id } into availability

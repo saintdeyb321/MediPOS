@@ -78,6 +78,7 @@ public sealed class CatalogDirectoryReader(MediPosDbContext context, Presentatio
         int offset, int limit, CatalogProductFilters filters)
     {
         var rows = products.Where(product => product.TenantId == tenantId);
+        if (filters.Type is { } type) rows = rows.Where(product => product.ProductType == type);
         if (filters.CategoryId is { } category) rows = rows.Where(product => product.CategoryId == category);
         if (filters.Status != CatalogProductStatus.All)
         {
@@ -89,6 +90,7 @@ public sealed class CatalogDirectoryReader(MediPosDbContext context, Presentatio
             var pattern = LiteralPattern(filters.Text);
             rows = rows.Where(product => EF.Functions.ILike(product.Name, pattern, "\\") ||
                 EF.Functions.ILike(product.InternalCode, pattern, "\\") ||
+                (product.Barcode != null && EF.Functions.ILike(product.Barcode, pattern, "\\")) ||
                 EF.Functions.ILike(product.BrandOrLaboratory, pattern, "\\") ||
                 (product.Medicine != null && EF.Property<string[]>(product.Medicine, "_activeIngredients")
                     .Any(ingredient => EF.Functions.ILike(ingredient, pattern, "\\"))));

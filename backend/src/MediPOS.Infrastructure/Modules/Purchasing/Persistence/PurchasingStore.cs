@@ -8,6 +8,11 @@ namespace MediPOS.Infrastructure.Modules.Purchasing.Persistence;
 
 internal sealed class PurchasingStore(MediPosDbContext context) : IPurchasingStore
 {
+    public Task<bool> HasSupplierInvoiceAsync(Guid tenantId, Guid purchaseId, CancellationToken token)
+    {
+        context.SelectTenant(tenantId);
+        return context.SupplierUblImports.AnyAsync(row => row.TenantId == tenantId && row.RelatedPurchaseId == purchaseId, token);
+    }
     public async Task<Supplier?> FindSupplierAsync(Guid tenantId, Guid supplierId, CancellationToken cancellationToken)
     {
         context.SelectTenant(tenantId);

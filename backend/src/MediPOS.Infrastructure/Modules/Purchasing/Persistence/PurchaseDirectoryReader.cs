@@ -28,6 +28,7 @@ internal sealed class PurchaseDirectoryReader(MediPosDbContext context) : IPurch
         var purchase = await context.Purchases.AsNoTracking().SingleOrDefaultAsync(value => value.Id == purchaseId && value.BranchId == branchId, token).ConfigureAwait(false);
         if (purchase is null) return null;
         var lines = await context.PurchaseLines.AsNoTracking().Where(value => value.PurchaseId == purchaseId).OrderBy(value => value.Id).ToListAsync(token).ConfigureAwait(false);
-        return new(PurchaseDetails.From(purchase), lines.Select(PurchaseLineDetails.From).ToArray());
+        var fromSupplierInvoice = await context.SupplierUblImports.AnyAsync(row => row.TenantId == tenantId && row.RelatedPurchaseId == purchaseId, token);
+        return new(PurchaseDetails.From(purchase), lines.Select(PurchaseLineDetails.From).ToArray(), fromSupplierInvoice);
     }
 }

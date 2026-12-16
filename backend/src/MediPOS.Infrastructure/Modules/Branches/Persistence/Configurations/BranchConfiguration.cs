@@ -9,7 +9,11 @@ internal sealed class BranchConfiguration : IEntityTypeConfiguration<Branch>
 {
     public void Configure(EntityTypeBuilder<Branch> builder)
     {
-        builder.ToTable("branches", table => table.HasCheckConstraint("ck_branches_name", "name ~ '[^[:space:]]'"));
+        builder.ToTable("branches", table =>
+        {
+            table.HasCheckConstraint("ck_branches_name", "name ~ '[^[:space:]]'");
+            table.HasCheckConstraint("ck_branches_main_hub_active", "NOT is_main_hub OR is_active");
+        });
         builder.HasKey(branch => branch.Id);
         builder.HasAlternateKey(branch => new { branch.TenantId, branch.Id });
         builder.Property(branch => branch.Id).HasColumnName("id").ValueGeneratedNever();
@@ -17,6 +21,8 @@ internal sealed class BranchConfiguration : IEntityTypeConfiguration<Branch>
         builder.Property(branch => branch.LegalEntityId).HasColumnName("legal_entity_id");
         builder.Property(branch => branch.Name).HasColumnName("name").IsRequired();
         builder.Property(branch => branch.IsMainHub).HasColumnName("is_main_hub");
+        builder.Property(branch => branch.IsActive).HasColumnName("is_active").HasDefaultValue(true).ValueGeneratedNever();
+        builder.Property(branch => branch.Revision).HasColumnName("revision").HasDefaultValue(0);
         builder.Property(branch => branch.CreatedAt).HasColumnName("created_at").HasColumnType("timestamp with time zone");
         builder.HasOne<Tenant>().WithMany().HasForeignKey(branch => branch.TenantId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<LegalEntity>().WithMany()

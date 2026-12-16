@@ -29,15 +29,15 @@ const workspace: Workspace = { tenantId, branchId, tenantName: 'Negocio unitario
 function json(data: unknown, status = 200) { return new Response(stringifyExactJson(data), { status, headers: { 'Content-Type': 'application/json' } }) }
 function server() {
   const state = { products: [{ ...record }], units: [base, box], unitVersion: 17, presentationPricingEnabled: false, loseUnits: false, globals: [] as GlobalProduct[], loseCreate: false, losePrices: false, rejectStatus: false, failList: false, failCategories: false,
-    adoptionReceipts: new Map<string, BusinessProduct>(), loseAdoption: false, missingReceipt: false }
+    receipts: new Map<string, { product: BusinessProduct; kind: string }>(), loseAdoption: false, missingReceipt: false }
   const fetcher = vi.fn<typeof fetch>().mockImplementation(async (input, init) => {
     const path = String(input); const method = init?.method ?? 'GET'
     if (path === '/auth/csrf') return json({ requestToken: 'unit-csrf' })
     if (method === 'GET' && path.includes('/operations/')) {
       const requestId = path.split('/').at(-1)!
-      const result = state.adoptionReceipts.get(requestId)
+      const result = state.receipts.get(requestId)
       return !result || state.missingReceipt ? json({ code: 'operation.not_observed' }, 404)
-        : json({ requestId, kind: 'product-adoption-v1', resultJson: stringifyExactJson(result) })
+        : json({ requestId, kind: result.kind, resultJson: stringifyExactJson(result.product) })
     }
     if (path.includes('/categories?')) return state.failCategories ? json({ code: 'server.unavailable' }, 503) : json([{ id: id('8'), name: 'Categoría unitaria', isActive: true, createdAt: timestamp }])
     if (path.includes('/global-products?')) return json(state.globals)
@@ -46,8 +46,8 @@ function server() {
       if (state.failList) return json({ code: 'server.unavailable' }, 503)
       const params = new URL(path, 'https://unit.test').searchParams
       const offset = Number(params.get('offset')); const limit = Number(params.get('limit'))
-      const q = params.get('q')?.toLowerCase(); const category = params.get('categoryId'); const status = params.get('status')
-      return json(state.products.filter(row => (!category || row.categoryId === category) &&
+      const q = params.get('q')?.toLowerCase(); const category = params.get('categoryId'); const status = params.get('status'); const type = params.get('type')
+      return json(state.products.filter(row => (!category || row.categoryId === category) && (!type || row.productType === type) &&
         (!status || status === 'all' || row.isActive === (status === 'active')) &&
         (!q || [row.name, row.internalCode, row.brandOrLaboratory, ...(row.medicine?.activeIngredients ?? [])].some(field => field.toLowerCase().includes(q))))
         .slice(offset, offset + limit))
@@ -56,6 +56,7 @@ function server() {
       const data = parseExactJson(String(init?.body)) as LocalProductInput
       const created: BusinessProduct = { ...data, internalCode: data.internalCode ?? 'MP-TEST-SERVER', id: id('20'), tenantId, globalProductId: null, createdAt: timestamp, medicine: data.medicine ? { ...data.medicine, activeIngredients: data.medicine.components.map(row => row.ingredient), normalizedStrength: data.medicine.components.map(row => row.strengthNormalized).join(' + ') } : null }
       state.products.push(created)
+      state.receipts.set(new Headers(init?.headers).get('Idempotency-Key')!, { product: created, kind: 'product-local-v1' })
       if (state.loseCreate) throw new TypeError('Unit-test lost response')
       return json(created, 201)
     }
@@ -64,7 +65,7 @@ function server() {
       const source = state.globals.find(row => row.id === data.globalProductId)!
       const created = { ...source, ...data, internalCode: data.internalCode ?? 'MP-TEST-SERVER', barcode: data.barcode ?? source.barcode, id: id('20'), tenantId, createdAt: timestamp }
       state.products.push(created)
-      state.adoptionReceipts.set(new Headers(init?.headers).get('Idempotency-Key')!, created)
+      state.receipts.set(new Headers(init?.headers).get('Idempotency-Key')!, { product: created, kind: 'product-adoption-v1' })
       if (state.loseAdoption) throw new TypeError('Synthetic lost adoption acknowledgement')
       return json(created, 201)
     }
@@ -118,8 +119,12 @@ function mount(fake: ReturnType<typeof server>, search = '', context = workspace
   const view = render(tree(context))
   return { ...view, changeContext: (current: Workspace) => view.rerender(tree(current)) }
 }
-function showList() { fireEvent.click(screen.getByRole('button', { name: 'Lista' })) }
-async function selectProduct() { showList(); fireEvent.click(await screen.findByRole('button', { name: 'Ver Producto unitario' })); return screen.findByRole('region', { name: 'Detalle del producto' }) }
+async function selectProduct() { fireEvent.click(await screen.findByRole('button', { name: 'Ver Producto unitario' })); return screen.findByRole('region', { name: 'Detalle del producto' }) }
+async function openDigemid() {
+  fireEvent.click(screen.getByRole('tab', { name: 'Medicamentos' }))
+  fireEvent.click(screen.getByRole('button', { name: /^Añadir medicamento$/ }))
+  return within(await screen.findByRole('dialog', { name: 'Añadir medicamento' }))
+}
 async function openTask(task: 'prices' | 'units' | 'status') {
   const detail = within(await selectProduct())
   if (task === 'prices') fireEvent.click(detail.getByRole('button', { name: 'Precios' }))
@@ -131,14 +136,14 @@ function fillPrice(form: ReturnType<typeof within>, value: string) {
   fireEvent.change(form.getByRole('textbox', { name: 'Precio minorista por unidad base (S/)' }), { target: { value } })
 }
 async function fillLocal(type: 'retail' | 'medicine' = 'retail') {
-  const button = screen.getByRole('button', { name: 'Nuevo producto' })
-  await waitFor(() => expect(button).toBeEnabled()); fireEvent.click(button)
-  const form = within(await screen.findByRole('dialog', { name: 'Nuevo producto' }))
-  fireEvent.change(form.getByRole('textbox', { name: 'Código interno' }), { target: { value: 'UNIT-NEW' } })
-  fireEvent.change(form.getByRole('combobox', { name: 'Tipo de producto' }), { target: { value: type } })
-  fireEvent.change(form.getByRole('textbox', { name: 'Nombre del producto' }), { target: { value: 'Nuevo producto unitario' } })
+  if (type === 'medicine') {
+    const digemid = await openDigemid()
+    fireEvent.click(digemid.getByRole('button', { name: 'Registrar manualmente' }))
+  } else fireEvent.click(screen.getByRole('button', { name: 'Añadir producto' }))
+  const form = within(await screen.findByRole('dialog', { name: type === 'medicine' ? 'Añadir medicamento' : 'Añadir producto' }))
+  fireEvent.change(await form.findByRole('textbox', { name: 'Nombre del producto' }), { target: { value: 'Nuevo producto unitario' } })
   fireEvent.change(form.getByRole('combobox', { name: 'Categoría' }), { target: { value: id('8') } })
-  fireEvent.change(form.getByRole('textbox', { name: 'Marca o laboratorio documentado' }), { target: { value: 'Marca documentada unitaria' } })
+  if (type === 'medicine') fireEvent.change(form.getByRole('textbox', { name: 'Laboratorio o fabricante' }), { target: { value: 'Fabricante unitario' } })
   if (type === 'retail') fillPrice(form, '1.23')
   return form
 }
@@ -149,9 +154,9 @@ function expectNoCreationIntent(fake: ReturnType<typeof server>) {
 }
 it('lists real-shaped records without inventing stock and reads presentations/prices from the scoped detail', async () => {
   const fake = server(); mount(fake)
-  showList()
-  expect(await screen.findByRole('cell', { name: 'Categoría unitaria' })).toBeInTheDocument()
-  expect(screen.getByRole('cell', { name: /Venta general/ })).toBeInTheDocument()
+  const name = await screen.findByRole('button', { name: 'Ver Producto unitario' })
+  expect(await within(name.closest('li')!).findByText('Categoría unitaria')).toBeInTheDocument()
+  expect(screen.getByRole('tab', { name: 'Venta general' })).toHaveAttribute('aria-selected', 'true')
   const detail = within(await selectProduct())
   fireEvent.click(detail.getByRole('button', { name: 'Presentaciones' }))
   expect(detail.getByText(/Precio minorista por presentación: S\/ 10.00/)).toBeInTheDocument()
@@ -164,7 +169,7 @@ it('lists real-shaped records without inventing stock and reads presentations/pr
 })
 it('paginates with backend offset/limit and preserves true empty pages', async () => {
   const fake = server(); fake.state.products = Array.from({ length: 51 }, (_, index) => ({ ...record, id: id(String(100 + index)), name: `Fila unitaria ${index}` }))
-  mount(fake); showList()
+  mount(fake)
   await screen.findByRole('button', { name: 'Ver Fila unitaria 0' })
   fireEvent.click(screen.getByRole('button', { name: 'Página siguiente' }))
   await screen.findByRole('button', { name: 'Ver Fila unitaria 50' })
@@ -178,18 +183,19 @@ it('finds products beyond the original page, combines server filters and resets 
   mount(fake)
   await screen.findByRole('button', { name: 'Ver Fila unitaria 0' })
   expect(screen.queryByRole('button', { name: 'Ver Fila unitaria 50' })).not.toBeInTheDocument()
-  fireEvent.click(screen.getByRole('button', { name: 'Página siguiente' }))
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Mostrar inactivos' }))
+  await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('estado=all'))
+  fireEvent.click(await screen.findByRole('button', { name: 'Página siguiente' }))
   await screen.findByRole('button', { name: 'Ver Fila unitaria 50' })
   const reads = () => fake.fetcher.mock.calls.map(([path]) => String(path)).filter(path => path.includes('/products?'))
   const count = reads().length
   fireEvent.change(screen.getByRole('searchbox', { name: 'Buscar en mis productos' }), { target: { value: '%_' } })
   fireEvent.change(screen.getByRole('combobox', { name: 'Categoría' }), { target: { value: id('8') } })
-  fireEvent.change(screen.getByRole('combobox', { name: 'Estado' }), { target: { value: 'inactive' } })
   expect(reads()).toHaveLength(count)
-  await waitFor(() => expect(reads().at(-1)).toContain(`offset=0&limit=50&q=%25_&categoryId=${id('8')}&status=inactive`))
+  await waitFor(() => expect(reads().at(-1)).toContain(`offset=0&limit=50&q=%25_&categoryId=${id('8')}&type=retail`))
   await screen.findByRole('button', { name: 'Ver Fila unitaria 50' })
   expect(screen.queryByRole('navigation', { name: 'Paginación' })).not.toBeInTheDocument()
-  fireEvent.change(screen.getByRole('combobox', { name: 'Estado' }), { target: { value: 'active' } })
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Mostrar inactivos' }))
   await screen.findByText('Sin coincidencias en mis productos')
   fireEvent.click(screen.getByRole('button', { name: 'Restablecer filtros' }))
   await screen.findByRole('button', { name: 'Ver Fila unitaria 0' })
@@ -224,11 +230,10 @@ it('aborts the previous filter and keeps administrative filters out of the globa
   fireEvent.change(search, { target: { value: 'unitario' } })
   await screen.findByRole('button', { name: 'Ver Producto unitario' })
   expect(obsolete?.aborted).toBe(true)
-  fireEvent.click(screen.getByRole('button', { name: 'Catálogo global' }))
-  await screen.findByText('No hay productos globales en esta página.')
+  const digemid = await openDigemid()
+  await digemid.findByText('Sin coincidencias')
   const global = fake.fetcher.mock.calls.find(([path]) => String(path).includes('/global-products?'))
   expect(String(global?.[0]).split('?')[1]).toBe('offset=0&limit=50')
-  expect(screen.queryByRole('button', { name: 'Nuevo producto' })).not.toBeInTheDocument()
   expect(fake.writes()).toHaveLength(0)
 })
 
@@ -245,17 +250,20 @@ it('creates a local general product only when saved, serializes exact prices and
   expect(fake.writes()[0]?.[1]?.body).toContain('"medicine":null')
   expect(new Headers(fake.writes()[0]?.[1]?.headers).get('X-CSRF-TOKEN')).toBe('unit-csrf')
   expect(await form.findByRole('button', { name: 'Producto guardado' })).toBeDisabled()
-  expect(fake.state.products.find(row => row.internalCode === 'UNIT-NEW')?.name).toBe('Nuevo producto unitario')
-  expect(screen.getByRole('button', { name: 'Configurar presentaciones del producto guardado' })).toBeEnabled()
+  expect(fake.state.products.find(row => row.internalCode === 'MP-TEST-SERVER')?.name).toBe('Nuevo producto unitario')
+  expect(fake.state.products[1]?.brandOrLaboratory).toBe('')
+  expect(new Headers(fake.writes()[0]?.[1]?.headers).has('X-MediPOS-Branch')).toBe(false)
+  expect(form.getByRole('button', { name: 'Configurar presentaciones' })).toBeEnabled()
 })
 it('requires structured documented medicine fields and preserves microgram/spelling payloads', async () => {
   const fake = server(); mount(fake); const form = await fillLocal('medicine')
-  expect(form.getByRole('button', { name: 'Guardar producto' })).toBeDisabled()
+  fireEvent.click(form.getByRole('button', { name: 'Guardar producto' }))
+  expectNoCreationIntent(fake)
   fireEvent.change(form.getByRole('textbox', { name: 'Principio activo 1' }), { target: { value: 'Ingrediente sintético de prueba' } })
   fireEvent.change(form.getByRole('textbox', { name: 'Concentración documentada 1' }), { target: { value: '25 µg' } })
   fireEvent.change(form.getByRole('textbox', { name: 'Forma farmacéutica' }), { target: { value: 'Forma de prueba' } })
   fillPrice(form, '1.23')
-  expect(form.getByRole('button', { name: 'Guardar producto' })).toBeDisabled()
+  fireEvent.click(form.getByRole('button', { name: 'Guardar producto' }))
   expectNoCreationIntent(fake)
   fireEvent.click(form.getByRole('checkbox', { name: /Verifiqué los atributos del medicamento/ }))
   expectNoCreationIntent(fake)
@@ -266,15 +274,11 @@ it('requires structured documented medicine fields and preserves microgram/spell
 })
 it('shows an empty global catalog honestly and associates a selected reference without inventory writes', async () => {
   const fake = server(); mount(fake)
-  fireEvent.click(screen.getByRole('button', { name: 'Catálogo global' }))
-  await screen.findByText('No hay productos globales en esta página.')
-  const businessReads = () => fake.fetcher.mock.calls.filter(([path]) => String(path).includes('/products?')).length
-  const before = businessReads()
+  const form = await openDigemid()
+  await form.findByText('Sin coincidencias')
   fake.state.globals = [{ ...record, id: id('90'), name: 'Referencia unitaria' }]
   await refocus(30_001)
-  fireEvent.click(await screen.findByRole('button', { name: 'Añadir Referencia unitaria a mi botica' }))
-  expect(businessReads()).toBe(before)
-  const form = within(screen.getByRole('dialog', { name: 'Añadir producto a mi botica' }))
+  fireEvent.click(await form.findByRole('button', { name: 'Usar Referencia unitaria' }))
   expect(form.queryByRole('textbox', { name: 'Código interno' })).not.toBeInTheDocument()
   expect(form.getByText('Categoría unitaria')).toBeVisible()
   fillPrice(form, '2.00')
@@ -298,9 +302,8 @@ it('keeps the published product type when the profile and category name are unav
   const fake = server()
   fake.state.globals = [{ ...record, id: id('90'), categoryId: id('91'), productType: 'medicine', name: 'Referencia sin ficha', medicine: null }]
   mount(fake)
-  fireEvent.click(screen.getByRole('button', { name: 'Catálogo global' }))
-  fireEvent.click(await screen.findByRole('button', { name: 'Añadir Referencia sin ficha a mi botica' }))
-  const dialog = within(screen.getByRole('dialog', { name: 'Añadir producto a mi botica' }))
+  const dialog = await openDigemid()
+  fireEvent.click(await dialog.findByRole('button', { name: 'Usar Referencia sin ficha' }))
   expect(dialog.getByText('Tipo de producto').nextElementSibling).toHaveTextContent('Medicamento')
   expect(dialog.queryByText('Registro sanitario')).not.toBeInTheDocument()
   expectNoCreationIntent(fake)
@@ -309,112 +312,67 @@ it('recovers the automatic SKU from its original receipt after reload without an
   const fake = server(); fake.state.globals = [{ ...record, id: id('90'), name: 'Referencia recuperable' }]
   fake.state.loseAdoption = true
   const view = mount(fake)
-  fireEvent.click(screen.getByRole('button', { name: 'Catálogo global' }))
-  fireEvent.click(await screen.findByRole('button', { name: 'Añadir Referencia recuperable a mi botica' }))
-  const form = within(screen.getByRole('dialog', { name: 'Añadir producto a mi botica' }))
+  const form = await openDigemid()
+  fireEvent.click(await form.findByRole('button', { name: 'Usar Referencia recuperable' }))
   fillPrice(form, '2.35')
   fireEvent.click(form.getByRole('button', { name: 'Añadir producto' }))
-  await screen.findByText('No pudimos completar la operación de catálogo')
+  await form.findByRole('heading', { name: 'Operación pendiente de conciliación' })
   expect(fake.writes()).toHaveLength(1)
   view.unmount(); mount(fake)
   fake.state.missingReceipt = true
   fireEvent.click(screen.getByRole('button', { name: 'Consultar producto de la operación' }))
   await waitFor(() => expect(fake.fetcher.mock.calls.some(([path]) => String(path).includes('/operations/'))).toBe(true))
-  expect(screen.getByRole('button', { name: 'Nuevo producto' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Añadir producto' })).toBeDisabled()
   expect(fake.writes()).toHaveLength(1)
   fake.state.missingReceipt = false
   await waitFor(() => expect(screen.getByRole('button', { name: 'Consultar producto de la operación' })).toBeEnabled())
   fireEvent.click(screen.getByRole('button', { name: 'Consultar producto de la operación' }))
   await screen.findAllByText(/Producto consultado: Referencia recuperable · Código MP-TEST-SERVER/)
   expect(fake.writes()).toHaveLength(1)
-  expect(screen.getByRole('button', { name: 'Nuevo producto' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Añadir producto' })).toBeDisabled()
 })
-it('retains uncertain creation across reload and never resends it automatically', async () => {
-  const fake = server(); fake.state.loseCreate = true; const view = mount(fake); const form = await fillLocal()
+it('recovers an uncertain local creation only through its original receipt', async () => {
+  const fake = server()
+  fake.state.loseCreate = true
+  const view = mount(fake)
+  const form = await fillLocal()
   fireEvent.click(form.getByRole('button', { name: 'Guardar producto' }))
-  await screen.findByText('No pudimos completar la operación de catálogo')
-  const search = screen.getByTestId('location').textContent!
-  expect(search).toContain('catalogPending=create')
-  const pendingTitle = 'Operación pendiente de conciliación'
-  expect(screen.getAllByText(pendingTitle, { exact: true })).toHaveLength(1)
-  const creationDialog = () => within(screen.getByRole('dialog', { name: 'Nuevo producto' }))
-  expect(creationDialog().getByRole('heading', { name: pendingTitle })).toBeVisible()
-  fireEvent.click(creationDialog().getByRole('button', { name: /^Volver a la página$/ }))
-  expect(screen.queryByRole('dialog', { name: 'Nuevo producto' })).not.toBeInTheDocument()
-  expect(screen.getAllByText(pendingTitle, { exact: true })).toHaveLength(1)
-  fireEvent.click(screen.getByRole('button', { name: 'Revisar solicitud pendiente sin reenviar' }))
-  expect(creationDialog().getByRole('button', { name: 'Guardar producto' })).toBeDisabled()
-  expect(creationDialog().getByRole('heading', { name: pendingTitle })).toBeVisible()
+  const title = 'Operación pendiente de conciliación'
+  await form.findByRole('heading', { name: title })
   expect(screen.getByTestId('location')).toHaveTextContent('catalogPending=create')
+  expect(screen.getAllByText(title, { exact: true })).toHaveLength(1)
+  fireEvent.click(form.getByRole('button', { name: /^Volver a la página$/ }))
+  expect(screen.queryByRole('dialog', { name: 'Añadir producto' })).not.toBeInTheDocument()
+  expect(screen.getAllByText(title, { exact: true })).toHaveLength(1)
+  fireEvent.click(screen.getByRole('button', { name: 'Revisar solicitud pendiente sin reenviar' }))
+  expect(form.getByRole('button', { name: 'Guardar producto' })).toBeDisabled()
   expect(fake.writes()).toHaveLength(1)
-  view.unmount(); mount(fake)
-  expect(screen.getByRole('button', { name: 'Nuevo producto' })).toBeDisabled()
-  showList(); await screen.findByRole('button', { name: 'Ver Nuevo producto unitario' })
-  const reconcile = async (name: string, code: string) => {
-    fireEvent.click(screen.getByRole('button', { name: 'Ver ' + name }))
-    fireEvent.click(screen.getByRole('button', { name: 'Cerrar Detalle del producto' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Consultar producto de la operación' }))
-    await screen.findAllByText(new RegExp('Producto consultado: ' + name))
-    fireEvent.change(screen.getByRole('textbox', { name: 'Código interno de la solicitud original' }), { target: { value: code } })
-    fireEvent.click(screen.getByRole('checkbox', { name: /Verifiqué el código/ }))
-    return screen.getByRole('button', { name: 'Continuar tras conciliación verificada' })
-  }
-  expect(await reconcile('Producto unitario', 'UNIT')).toBeDisabled()
-  const detailPath = `/api/tenants/${tenantId}/products/${id('20')}`
-  const defaultFetch = fake.fetcher.getMockImplementation()!
-  let resolveDetail!: () => void
-  let failConsult!: (response: Response) => void
-  const detailInFlight = new Promise<void>(resolve => { resolveDetail = resolve })
-  const consultInFlight = new Promise<Response>(resolve => { failConsult = resolve })
-  let reads = 0
-  fake.fetcher.mockImplementation(async (input, init) => {
-    if (String(input) === detailPath && init?.method === 'GET') {
-      reads++
-      if (reads === 1) await detailInFlight
-      if (reads === 2) return consultInFlight
-    }
-    return defaultFetch(input, init)
-  })
-  fireEvent.click(screen.getByRole('button', { name: 'Ver Nuevo producto unitario' }))
-  await waitFor(() => expect(reads).toBe(1))
+  const search = screen.getByTestId('location').textContent!
+  view.unmount()
+  mount(fake, search)
+  fireEvent.click(await screen.findByRole('button', { name: 'Ver Producto unitario' }))
   fireEvent.click(screen.getByRole('button', { name: 'Cerrar Detalle del producto' }))
   const consult = screen.getByRole('button', { name: 'Consultar producto de la operación' })
-  const create = screen.getByRole('button', { name: 'Nuevo producto' })
-  const storageKey = `medipos-catalog-creation/${workspace.session.userId}/${tenantId}/${workspace.access.membershipId}`
-  const reviewedProduct = /Producto consultado: Nuevo producto unitario · Código UNIT-NEW/
+  fake.state.missingReceipt = true
   fireEvent.click(consult)
-  await waitFor(() => expect(reads).toBe(2))
-  await act(async () => { resolveDetail(); await detailInFlight })
-  expect(screen.queryByText(reviewedProduct)).not.toBeInTheDocument()
-  expect(consult).toBeDisabled()
-  expect(create).toBeDisabled()
-  expect(sessionStorage.getItem(storageKey)).toBe('UNIT-NEW')
-  failConsult(json({ code: 'server.unavailable' }, 503))
-  await screen.findByText('No pudimos completar la operación de catálogo')
-  expect(screen.queryByText(reviewedProduct)).not.toBeInTheDocument()
-  expect(create).toBeDisabled()
-  expect(sessionStorage.getItem(storageKey)).toBe('UNIT-NEW')
-
+  await waitFor(() => expect(fake.fetcher.mock.calls.some(([path]) => String(path).includes('/catalog/operations/'))).toBe(true))
+  await waitFor(() => expect(consult).toBeEnabled())
+  expect(screen.queryByRole('button', { name: 'Continuar tras conciliación verificada' })).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Añadir producto' })).toBeDisabled()
+  fake.state.missingReceipt = false
   fireEvent.click(consult)
-  const recoveryPanel = within(consult.parentElement!)
-  await recoveryPanel.findByText(reviewedProduct)
-  expect(reads).toBe(3)
-  const original = screen.getByRole('button', { name: 'Continuar tras conciliación verificada' })
-  const codeLabel = 'Código interno de la solicitud original'
-  expect(screen.getAllByLabelText(codeLabel)).toHaveLength(1)
-  const code = screen.getByRole('textbox', { name: codeLabel })
-  const reviewed = screen.getByRole('checkbox', { name: /Verifiqué el código/ })
+  await screen.findByText(/Producto consultado: Nuevo producto unitario · Código MP-TEST-SERVER/)
+  const confirm = screen.getByRole('button', { name: 'Continuar tras conciliación verificada' })
+  const code = screen.getByRole('textbox', { name: 'Código interno de la solicitud original' })
+  const verification = screen.getByRole('checkbox', { name: /Verifiqué el código/ })
   fireEvent.change(code, { target: { value: 'UNIT' } })
-  fireEvent.click(reviewed)
-  expect(original).toBeDisabled()
-  fireEvent.change(code, { target: { value: 'UNIT-NEW' } })
-  expect(original).toBeDisabled()
-  fireEvent.click(reviewed)
-  expect(original).toBeEnabled()
-  expect(sessionStorage.getItem(storageKey)).toBe('UNIT-NEW')
-  fireEvent.click(original)
-  await waitFor(() => expect(create).toBeEnabled())
-  expect(sessionStorage.getItem(storageKey)).toBeNull()
+  fireEvent.click(verification)
+  expect(confirm).toBeDisabled()
+  fireEvent.change(code, { target: { value: 'MP-TEST-SERVER' } })
+  expect(confirm).toBeDisabled()
+  fireEvent.click(verification)
+  fireEvent.click(confirm)
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Añadir producto' })).toBeEnabled())
   expect(screen.getByTestId('location')).not.toHaveTextContent('catalogPending')
   expect(fake.writes()).toHaveLength(1)
 })
@@ -544,7 +502,7 @@ it('shows list failures rather than inventing an empty catalog', async () => {
 })
 it('keeps missing categories distinct from a successful empty catalog and blocks an unreviewed local creation', async () => {
   const fake = server(); fake.state.failCategories = true; mount(fake)
-  fireEvent.click(screen.getByRole('button', { name: 'Nuevo producto' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Añadir producto' }))
   await screen.findByText('No pudimos consultar las categorías')
   expect(screen.queryByRole('form', { name: 'Crear producto local' })).not.toBeInTheDocument()
   expect(fake.writes()).toHaveLength(0)
@@ -552,7 +510,7 @@ it('keeps missing categories distinct from a successful empty catalog and blocks
 it('handles a definitive authorization rejection without changing status or retrying', async () => {
   const fake = server(); fake.state.rejectStatus = true; mount(fake); await openTask('status')
   fireEvent.click(screen.getByRole('button', { name: 'Desactivar producto' }))
-  await screen.findByText('No pudimos completar la operación de catálogo')
+  await screen.findByRole('alert')
   expect(screen.getByRole('button', { name: 'Desactivar producto' })).toBeDisabled()
   expect(fake.state.products[0]?.isActive).toBe(true)
   expect(fake.writes()).toHaveLength(1)
@@ -562,7 +520,7 @@ it('clears the selected product and form across tenant changes instead of displa
   const nextTenant = id('99')
   fake.state.products = [{ ...record, tenantId: nextTenant, name: 'Producto del otro contexto' }]
   const next: Workspace = { ...workspace, tenantId: nextTenant, branch: { ...workspace.branch, tenantId: nextTenant }, access: { ...workspace.access, tenantId: nextTenant } }
-  view.changeContext(next); showList()
+  view.changeContext(next)
   expect(screen.queryByRole('region', { name: 'Detalle del producto' })).not.toBeInTheDocument()
   await screen.findByRole('button', { name: 'Ver Producto del otro contexto' })
   expect(screen.queryByRole('button', { name: 'Ver Producto unitario' })).not.toBeInTheDocument()
@@ -575,7 +533,7 @@ it('does not apply late detail responses after selecting another product', async
     if (String(input).endsWith(`/products/${record.id}`)) { signal = init?.signal; await new Promise<void>(resolve => { release = resolve }) }
     return original(input, init)
   })
-  mount(fake); showList(); fireEvent.click(await screen.findByRole('button', { name: 'Ver Producto unitario' }))
+  mount(fake); fireEvent.click(await screen.findByRole('button', { name: 'Ver Producto unitario' }))
   await waitFor(() => expect(signal).toBeDefined())
   fireEvent.click(screen.getByRole('button', { name: 'Ver Otro producto unitario' }))
   await screen.findByRole('heading', { name: 'Otro producto unitario' })

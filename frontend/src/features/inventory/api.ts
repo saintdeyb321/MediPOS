@@ -34,11 +34,12 @@ export function inventoryApi(http: HttpClient) {
   }
   const openings = (scope: BranchScope) => branchPath(scope) + '/inventory/openings'
   return {
-    async movements(scope: TenantScope, branchId: string | null, offset: number, signal?: AbortSignal) {
+    async movements(scope: TenantScope, branchId: string | null, offset: number, signal?: AbortSignal, productId?: string) {
       const query = new URLSearchParams({ offset: String(offset), limit: '20' })
       if (branchId) query.set('branchId', uuid(branchId))
+      if (productId) query.set('productId', uuid(productId))
       const rows = array(movement)(await http.request(`/api/tenants/${uuid(scope.tenantId)}/inventory/movements?${query}`, { signal, exactNumbers: true }))
-      if (rows.length > 20 || branchId && rows.some(row => row.branchId !== branchId)) throw new ApiError(0, 'client.unexpected_response')
+      if (rows.length > 20 || rows.some(row => branchId && row.branchId !== branchId || productId && row.businessProductId !== productId)) throw new ApiError(0, 'client.unexpected_response')
       return rows
     },
     async openingTemplate(scope: BranchScope, signal: AbortSignal) {

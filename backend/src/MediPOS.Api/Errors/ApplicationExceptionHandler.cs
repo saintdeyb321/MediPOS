@@ -2,6 +2,8 @@ using MediPOS.Application.Errors;
 using MediPOS.SharedKernel;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace MediPOS.Api.Errors;
 
@@ -16,6 +18,9 @@ public sealed class ApplicationExceptionHandler(IProblemDetailsService problemDe
         var traceId = GetTraceId(httpContext);
         var failure = exception as ApplicationErrorException;
         var boundary = exception as HttpBoundaryException;
+        if ((exception is DbUpdateException update ? update.InnerException : exception) is PostgresException
+            { SqlState: PostgresErrorCodes.CheckViolation, ConstraintName: "ck_operational_branch_active" })
+            boundary = new HttpBoundaryException(409, "access.branch_inactive");
         var status = boundary?.StatusCode ?? (failure?.Error.Category switch
         {
             ErrorCategory.Validation => StatusCodes.Status400BadRequest,

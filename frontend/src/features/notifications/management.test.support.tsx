@@ -30,7 +30,10 @@ export function managementServer() {
       return json({ isAllowed: true, code: 'access.allowed', context: { ...workspace.access, branchId: null } })
     if (p.endsWith('/license')) return json(management.license)
     if (p.endsWith('/legal-entities') || p.endsWith('/branches')) {
-      const isLegal = p.endsWith('/legal-entities'); if (method === 'GET') return management.delay ?? json((isLegal ? management.legal : management.branches).slice(offset, offset + Number(url.searchParams.get('limit') ?? 20)))
+      const isLegal = p.endsWith('/legal-entities'); if (method === 'GET') {
+        const rows = isLegal ? management.legal : management.branches.map(branch => ({ ...branch, isActive: true, revision: 0 }))
+        return management.delay ?? json(rows.slice(offset, offset + Number(url.searchParams.get('limit') ?? 20)))
+      }
       const data = parseExactJson(String(init?.body)); const common = { id: id(540), tenantId: workspace.tenantId, createdAt: time }
       const result = isLegal ? { ...common, ...(data as LegalInput) } : { ...common, ...(data as BranchInput), isMainHub: false }
       if ('legalName' in result) management.legal.push(result); else management.branches.push(result)

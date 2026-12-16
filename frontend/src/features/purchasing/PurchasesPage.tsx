@@ -29,13 +29,13 @@ import { PurchaseHistory } from './PurchaseHistory'
 import { SectionTabs } from '../../shared/ui/SectionTabs'
 import '../../shared/styles/operations.css'
 
-export function PurchasesPage() {
+export function PurchasesPage({ embedded = false }: { embedded?: boolean } = {}) {
   const w = useTenantWorkspace()
   if (!['owner', 'pharmacist'].includes(w.access.role)) return <Notice tone="warning">Compras requiere Owner o Pharmacist con acceso operacional vigente.</Notice>
   if (!w.branch) return <GlobalPurchases />
-  return <PurchasesWorkspace key={`${w.session.userId}/${w.access.membershipId}/${w.tenantId}/${w.branchId}`} />
+  return <PurchasesWorkspace embedded={embedded} key={`${w.session.userId}/${w.access.membershipId}/${w.tenantId}/${w.branchId}`} />
 }
-function PurchasesWorkspace() {
+function PurchasesWorkspace({ embedded }: { embedded: boolean }) {
   const w = useWorkspace(); const receipt = usePurchaseReceipt()
   const [parameters] = useSearchParams()
   const productParameter = parameters.get('producto')
@@ -49,7 +49,7 @@ function PurchasesWorkspace() {
   const [supplier, setSupplier] = useState<Supplier | null>(null); const [reference, setReference] = useState('')
   const [supplierBusy, setSupplierBusy] = useState(false)
   const [edit, setEdit] = useState(false); const [reconciled, setReconciled] = useState(false)
-  const [starting, setStarting] = useState(() => parameters.get('nueva') === '1')
+  const [starting, setStarting] = useState(() => (embedded && !parameters.has('purchase')) || parameters.get('nueva') === '1')
   const [directory, setDirectory] = useState(false)
   const [directorySection, setDirectorySection] = useState<'search' | 'history'>('search')
   const [directEditorVersion, setDirectEditorVersion] = useState(0)
@@ -86,7 +86,7 @@ function PurchasesWorkspace() {
   const legacySearch = Boolean(receipt.pending && !receipt.creationPending && !receipt.id)
   return <div className="operations">
     {editor && !receipt.pending && !supplierPending && <Button variant="quiet" disabled={!canLeave} onClick={() => setDirectory(true)}><ArrowLeft size={16} aria-hidden="true" />Volver a compras</Button>}
-    <PageHeader icon={ClipboardList} eyebrow="" focusOnChange title={editor ? receipt.id ? 'Recepción' : 'Nueva recepción' : 'Ingresos de mercadería'}
+    <PageHeader icon={ClipboardList} eyebrow="" focusOnChange title={editor ? receipt.id ? 'Recepción' : 'Nueva recepción' : embedded ? 'Recepciones' : 'Ingresos de mercadería'}
       action={!editor && <>
         {parameters.get('origen') === 'inventario' && canLeave && <Link className="button secondary" to={w.base + '/inventario'}>Volver a inventario</Link>}
         <Button disabled={receipt.locked || supplierBusy || supplierPending || directLocked || directDenied} onClick={startNew}>Nueva recepción</Button>
@@ -134,8 +134,8 @@ function PurchasesWorkspace() {
       </div>
     </form></Panel>}
     {view && <Panel><div className="operation-body">{!(view.purchase.status === 'draft' && (edit || !view.lines.length)) && <PurchaseReview key={view.purchase.id} view={view} disabled={receipt.locked || directLocked} confirm={() => void receipt.confirm()} />}
-      {view.purchase.status === 'draft' && view.lines.length > 0 && !edit && <Button variant="secondary" disabled={receipt.locked || directLocked} onClick={() => setEdit(true)}>Editar conjunto de líneas del borrador</Button>}
-      {view.purchase.status === 'draft' && (view.lines.length === 0 || edit) && <ReceiptEditor key={view.purchase.id} initialProductId={initialProductId} disabled={receipt.locked || directLocked} replacing={view.lines.length > 0} save={lines => { void receipt.save(lines)?.then(saved => { if (saved) setEdit(false) }) }} />}
+      {!view.fromSupplierInvoice && view.purchase.status === 'draft' && view.lines.length > 0 && !edit && <Button variant="secondary" disabled={receipt.locked || directLocked} onClick={() => setEdit(true)}>Editar líneas del borrador</Button>}
+      {!view.fromSupplierInvoice && view.purchase.status === 'draft' && (view.lines.length === 0 || edit) && <ReceiptEditor key={view.purchase.id} initialProductId={initialProductId} disabled={receipt.locked || directLocked} replacing={view.lines.length > 0} save={lines => { void receipt.save(lines)?.then(saved => { if (saved) setEdit(false) }) }} />}
     </div></Panel>}
       </EditorLayout>
     </div>

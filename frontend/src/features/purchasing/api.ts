@@ -11,7 +11,7 @@ export interface SupplierInput { name: string; ruc: string | null; contact: stri
 export interface Purchase { id: string; branchId: string; supplierId: string | null; documentReference: string | null; status: 'draft' | 'confirmed'; createdAt: string; confirmedAt: string | null; createdByActorId: string; confirmedByActorId: string | null }
 export interface PurchaseLineInput { businessProductId: string; productUnitId: string; quantity: JsonNumber; unitCost: JsonNumber; batchNumber: string | null; expirationDate: string | null }
 export interface PurchaseLine { id: string; businessProductId: string; quantity: JsonNumber; unitNameSnapshot: string; conversionToBaseSnapshot: JsonNumber; baseQuantity: JsonNumber; unitCost: JsonNumber; batchNumber: string | null; expirationDate: string | null }
-export interface PurchaseView { purchase: Purchase; lines: PurchaseLine[]; revision: string }
+export interface PurchaseView { purchase: Purchase; lines: PurchaseLine[]; revision: string; fromSupplierInvoice?: boolean }
 const supplier = object<Supplier>({ id: uuid, name: text, ruc: nullable(text), contact: nullable(text), isActive: boolean, createdAt: utc })
 const purchase = object<Purchase>({ id: uuid, branchId: uuid, supplierId: nullable(uuid), documentReference: nullable(text), status: oneOf('draft', 'confirmed'), createdAt: utc, confirmedAt: nullable(utc), createdByActorId: uuid, confirmedByActorId: nullable(uuid) })
 const line = object<PurchaseLine>({ id: uuid, businessProductId: uuid, quantity: decimal, unitNameSnapshot: text, conversionToBaseSnapshot: decimal, baseQuantity: decimal, unitCost: decimal, batchNumber: nullable(text), expirationDate: nullable(dateOnly) })
@@ -55,7 +55,7 @@ export function purchasingApi(http: HttpClient) {
     create: (scope: BranchScope, supplierId: string | null, documentReference: string | null, signal: AbortSignal, intention: OperationIntention) =>
       write(http, branchPath(scope) + '/purchases', 'POST', { supplierId: supplierId === null ? null : uuid(supplierId), documentReference }, data => scoped(data, scope), signal, intention),
     async read(scope: BranchScope, id: string, signal?: AbortSignal): Promise<PurchaseView> {
-      const result = object({ purchase, lines: array(line), revision: text })(await http.request(`${branchPath(scope)}/purchases/${uuid(id)}`, { signal, exactNumbers: true }))
+      const result = object({ purchase, lines: array(line), revision: text, fromSupplierInvoice: value => value === undefined ? false : boolean(value) })(await http.request(`${branchPath(scope)}/purchases/${uuid(id)}`, { signal, exactNumbers: true }))
       scoped(result.purchase, scope, id); return result
     },
     lines: (scope: BranchScope, id: string, lines: PurchaseLineInput[], expectedRevision: string, signal?: AbortSignal) =>

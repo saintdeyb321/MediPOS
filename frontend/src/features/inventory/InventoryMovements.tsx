@@ -14,15 +14,15 @@ const kindLabels: Record<string, string> = {
   sale_reversal: 'Anulación', transfer_dispatch: 'Despacho', transfer_receipt: 'Recepción de traslado',
 }
 
-export function InventoryMovements() {
+export function InventoryMovements({ productId }: { productId?: string } = {}) {
   const w = useTenantWorkspace()
   const { http } = useRuntime()
   const [offset, setOffset] = useState(0)
-  const audience = [...sessionAudience(w.session)!, w.access.membershipId, offset]
+  const audience = [...sessionAudience(w.session)!, w.access.membershipId, offset, productId ?? 'all']
   const query = useQuery({
     queryKey: w.branchId ? scopedKey({ ...w, branchId: w.branchId }, 'stock-movements', ...audience)
       : consolidatedKey(w, 'stock-movements', ...audience),
-    queryFn: ({ signal }) => inventoryApi(http!).movements(w, w.branchId, offset, signal),
+    queryFn: ({ signal }) => inventoryApi(http!).movements(w, w.branchId, offset, signal, productId),
     enabled: Boolean(http && w.viewReady !== false && w.access.role === 'owner'),
   })
   return <DataSection footer={<PageControls offset={offset} count={query.data?.length} busy={query.isFetching} change={setOffset} />}>
