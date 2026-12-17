@@ -7,8 +7,9 @@ import type { JsonNumber } from '../../shared/api/exactJson'
 
 // Backend: Inventory/InventoryDirectoryQueries.cs, ProductStockDetails.
 const optionalName = (value: unknown) => value === undefined ? undefined : nullable(text)(value)
-export interface ProductStock { businessProductId: string; productName?: string | null; quantityAvailableBase: JsonNumber }
-const stock = array(object<ProductStock>({ businessProductId: uuid, productName: optionalName, quantityAvailableBase: decimal }))
+export interface ProductStock { businessProductId: string; productName?: string | null; quantityAvailableBase: JsonNumber; physicalQuantityBase?: JsonNumber | null }
+const stock = array(object<ProductStock>({ businessProductId: uuid, productName: optionalName, quantityAvailableBase: decimal,
+  physicalQuantityBase: value => value === undefined ? undefined : nullable(decimal)(value) }))
 export interface LotStock { inventoryLotId: string; businessProductId: string; productName?: string | null; batchNumber: string | null; expirationDate: string | null; quantityAvailableBase: JsonNumber; reservedQuantityBase?: JsonNumber; sellableQuantityBase?: JsonNumber }
 export interface ExpiringLot { inventoryLotId: string; branchId: string; businessProductId: string; productName: string; quantityAvailableBase: JsonNumber; expirationDate: string; costValue: JsonNumber | null; potentialSaleValue: JsonNumber }
 export interface OpeningRow { productCode: string; quantityBase: JsonNumber; unitCostBase: JsonNumber; batchNumber: string | null; expirationDate: string | null }

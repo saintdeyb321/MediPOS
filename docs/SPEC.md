@@ -106,7 +106,7 @@ Initial Owner onboarding by email (SA1–SA2): the independently approved platfo
 
 ### Inventory, purchasing, batches
 - **FR-INV-001 P0** Batch/expiration/cost/quantity/supplier traceability on pharmaceutical intake.
-- **FR-INV-002 P0** FEFO outbound selection.
+- **FR-INV-002 P0** Allocate sellable stock by earliest expiration, then creation time. Retail lots with no expiration are eligible after dated lots. Exclude expired quantities and reserved quantities from sellable balances and preserve physical balances for reconciliation.
 - **FR-INV-003 P0** 30-day expiration alerts filterable by branch.
 - **FR-INV-004 P0** Server prevents negative stock.
 - **FR-INV-005 P0** Every stock change creates `StockMovement`.
@@ -114,7 +114,7 @@ Initial Owner onboarding by email (SA1–SA2): the independently approved platfo
 - **FR-INV-007 P0** Cost and potential-sale value for expiring stock.
 - **FR-INV-008 P1** Simple historical-consumption replenishment suggestion; no automatic purchase.
 - **FR-PUR-001 P0** Basic supplier.
-- **FR-PUR-002 P0** Multi-line purchase; confirm creates batches/movements atomically.
+- **FR-PUR-002 P0** Confirm multi-line purchases through one receipt workflow with idempotent posting of lots, movements and approved commercial changes. Excel and uploaded UBL supply reviewable input. A preview creates no stock. Credit balances and corrections use an administrative ledger independent of cash disbursements.
 - **FR-PUR-003 P0** Catalog-assisted product entry during purchase.
 - The medication directory opens the existing multi-line receipt editor or accepts a local supplier UBL XML file for review. The import retains the original document and every line, including retail items. Product and presentation approval, physical quantities, costs and required lot data precede conversion to a linked draft. Confirmation uses the existing purchase transaction. Local XML import carries documentary evidence; tax authority verification and electronic issuing have separate workflows.
 - **FR-PUR-004 P0** Purchase document/reference searchable.

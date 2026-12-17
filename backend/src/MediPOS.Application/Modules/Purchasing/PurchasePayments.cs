@@ -12,6 +12,7 @@ public interface IPurchasePaymentStore
 {
     Task<Purchase?> FindPurchaseAsync(Guid tenantId, Guid purchaseId, CancellationToken token);
     Task<IReadOnlyList<PurchasePayment>> ReadAsync(Guid tenantId, Guid purchaseId, CancellationToken token);
+    Task<IReadOnlyList<OutstandingPurchase>> OutstandingAsync(Guid tenantId, int offset, int limit, CancellationToken token);
     Task SaveAsync(PurchasePayment payment, AuditLog audit, CancellationToken token);
 }
 
@@ -23,11 +24,22 @@ public sealed record PurchasePaymentDetails(Guid Id, Guid RequestId, decimal Amo
 
 public sealed record PurchasePaymentBalance(decimal Principal, decimal Paid, decimal Balance, DateOnly DueDate, string Status,
     IReadOnlyList<PurchasePaymentDetails> Entries);
+public sealed record OutstandingPurchase(Guid PurchaseId, Guid BranchId, string? Reference, string? Supplier, DateOnly DueDate,
+    decimal Principal, decimal Paid);
 
 public sealed class PurchasePayments(IPurchasingStore purchases, IPurchasePaymentStore payments, ITenantLicenseProvisioning provisioning,
     ITenantOperationAuthorizer authorization, TimeProvider clock)
 {
     private static readonly ApplicationError InvalidPayment = new("purchasing.invalid_payment", ErrorCategory.Conflict, "The payment does not match the outstanding obligation.");
+
+    public async Task<IReadOnlyList<OutstandingPurchase>> OutstandingAsync(Guid tenantId, Guid actorId, int offset, int limit, CancellationToken token)
+    {
+        if (offset is < 0 or > 10000 || limit is < 1 or > 50) throw new ApplicationErrorException(ApplicationErrors.InvalidRequest);
+        await AuthorizeAsync(tenantId, actorId, token).ConfigureAwait(false);
+        var rows = await payments.OutstandingAsync(tenantId, offset, limit, token).ConfigureAwait(false);
+        await AuthorizeAsync(tenantId, actorId, token).ConfigureAwait(false);
+        return rows;
+    }
 
     public async Task<PurchasePaymentBalance> ReadAsync(Guid tenantId, Guid purchaseId, Guid actorId, CancellationToken token)
     {

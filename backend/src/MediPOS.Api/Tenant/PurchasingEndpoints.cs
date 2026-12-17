@@ -12,6 +12,19 @@ public static partial class TenantEndpoints
 {
     private static void MapPurchasing(RouteGroupBuilder tenants)
     {
+        const string workbook = "/branches/{branchId}/purchase-workbook";
+        tenants.MapGet(workbook, async (HttpContext c, PurchaseWorkbookService service) =>
+            Results.File(await service.TemplateAsync(TenantHttp.Tenant(c), TenantHttp.Branch(c), TenantHttp.Actor(c), c.RequestAborted),
+                ExcelMediaType, "medipos-compra.xlsx"))
+            .Produces<byte[]>(200, contentType: ExcelMediaType).WithName("tenant.purchases.workbook_template");
+        tenants.MapPost(workbook + "/preview", async (HttpContext c, PurchaseWorkbookService service) =>
+        {
+            using var file = await ReadExcelAsync(c);
+            var preview = await service.PreviewAsync(TenantHttp.Tenant(c), TenantHttp.Branch(c), TenantHttp.Actor(c), file, c.RequestAborted);
+            return TenantHttp.Response(new PurchaseWorkbookPreviewResponse(preview.Products.Select(product =>
+                new ProductWithUnitsResponse(ProductResponse.From(product.Product), product.Units, product.Revision)).ToArray(), preview.Lines));
+        }).Accepts<byte[]>(ExcelMediaType).Produces<PurchaseWorkbookPreviewResponse>()
+            .WithMetadata(new TenantRequestPolicy(5 * 1024 * 1024, true)).WithName("tenant.purchases.workbook_preview");
         tenants.MapGet("/purchases/costs", async (HttpContext c, PurchaseCosts costs) =>
         {
             var requested = TenantHttp.Query(c, "products") ?? "";
@@ -20,6 +33,14 @@ public static partial class TenantEndpoints
             return TenantHttp.Response(await costs.ReadAsync(TenantHttp.Tenant(c), TenantHttp.Actor(c), products,
                 TenantHttp.OptionalId(c, "supplierId"), c.RequestAborted));
         }).Produces<IReadOnlyList<PurchaseCostObservation>>().WithName("tenant.purchases.costs").WithQuery<PurchaseCostsQuery>();
+        tenants.MapGet("/purchases/costs/{productId}", async (HttpContext c, PurchaseCosts costs) =>
+            TenantHttp.Response(await costs.HistoryAsync(TenantHttp.Tenant(c), TenantHttp.Actor(c), TenantHttp.Id(c, "productId"),
+                TenantHttp.Offset(c), c.RequestAborted)))
+            .Produces<IReadOnlyList<PurchaseCostObservation>>().WithName("tenant.purchases.cost_history");
+        tenants.MapGet("/purchases/payables", async (HttpContext c, PurchasePayments payments) =>
+            TenantHttp.Response(await payments.OutstandingAsync(TenantHttp.Tenant(c), TenantHttp.Actor(c),
+                TenantHttp.Offset(c), TenantHttp.Limit(c), c.RequestAborted)))
+            .Produces<IReadOnlyList<OutstandingPurchase>>().WithName("tenant.purchases.payables").WithQuery<PurchaseHistoryQuery>();
         tenants.MapGet("/purchases/{purchaseId}/payments", async (HttpContext c, PurchasePayments payments) =>
             TenantHttp.Response(await payments.ReadAsync(TenantHttp.Tenant(c), TenantHttp.Id(c, "purchaseId"), TenantHttp.Actor(c), c.RequestAborted)))
             .Produces<PurchasePaymentBalance>().WithName("tenant.purchases.payments.read");
@@ -78,6 +99,7 @@ public static partial class TenantEndpoints
     public sealed record EmptyRequest;
     public sealed record PurchaseHistoryQuery(Guid? BranchId, int Offset = 0, int Limit = 50, string? Q = null);
     public sealed record PurchaseCostsQuery(string Products, Guid? SupplierId = null);
+    public sealed record PurchaseWorkbookPreviewResponse(IReadOnlyList<ProductWithUnitsResponse> Products, IReadOnlyList<PurchaseWorkbookLine> Lines);
     public sealed record SupplierSearchQuery(int Offset = 0, int Limit = 50, string? Q = null);
     public sealed record SupplierRequest([property: JsonRequired] string Name, string? Ruc = null, string? Contact = null);
     public sealed record PurchaseRequest(Guid? SupplierId = null, string? DocumentReference = null);

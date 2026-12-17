@@ -61,6 +61,7 @@ export function useCatalogWrite(select: (id: string) => void, onConfirmed?: (det
     setObserved(observed); select(id)
     for (const resource of ['catalog-products', 'catalog-lookup'])
       void client.invalidateQueries({ queryKey: tenantKey(w, resource) })
+      void client.invalidateQueries({ queryKey: ['tenant', w.tenantId, 'catalog-categories'] })
     void client.invalidateQueries({ predicate: query => query.queryKey[0] === 'tenant' && query.queryKey[1] === w.tenantId &&
       ['stock-availability', 'product-search', 'pos-products', 'catalog-detail'].includes(String(query.queryKey[3])) &&
       query.queryKey[2] !== 'administration' })

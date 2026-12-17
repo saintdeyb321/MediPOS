@@ -31,7 +31,7 @@ export const productSearch = object<ProductSearch>({ directMatches: array(produc
 
 export interface MedicineInput { components: { ingredient: string; strengthNormalized: string }[]; dosageForm: string; route: string | null; sanitaryRegistration: string | null }
 export interface Medicine extends MedicineInput { activeIngredients: string[]; normalizedStrength: string }
-export interface Category { id: string; name: string; isActive: boolean; createdAt: string; tenantId?: string | null }
+export interface Category { id: string; name: string; isActive: boolean; createdAt: string; tenantId?: string | null; productCount?: number | null }
 export interface GlobalProduct { id: string; productType: 'medicine' | 'retail'; name: string; categoryId: string; brandOrLaboratory: string; barcode: string | null; medicine: Medicine | null; digemidCode?: string }
 const traceability = oneOf('simple', 'lot', 'expiration', 'lot_and_expiration')
 export type Traceability = ReturnType<typeof traceability>
@@ -51,9 +51,10 @@ const globalShape = { id: uuid, productType: oneOf('medicine', 'retail'), name: 
 export const businessProduct = object<BusinessProduct>({ ...globalShape, tenantId: uuid, globalProductId: nullable(uuid), internalCode: text,
   retailPrice: decimal, wholesalePrice: nullable(decimal), isActive: boolean, createdAt: utc,
   traceability: value => value === undefined ? undefined : nullable(traceability)(value) })
-const detail = object<ProductDetail>({ product: businessProduct, units: array(productUnit), revision: text })
+export const decodeProductDetail = object<ProductDetail>({ product: businessProduct, units: array(productUnit), revision: text })
 const category = object<Category>({ id: uuid, name: text, isActive: boolean, createdAt: utc,
-  tenantId: value => value === undefined ? undefined : nullable(uuid)(value) })
+  tenantId: value => value === undefined ? undefined : nullable(uuid)(value),
+  productCount: value => value === undefined ? undefined : nullable(uint)(value) })
 export const parseGlobalCatalog = array(object<GlobalProduct>({ ...globalShape, digemidCode: value => value === undefined ? undefined : text(value) }))
 export type CatalogProductFilters = { text: string; categoryId: string; status: 'all' | 'active' | 'inactive'; type?: 'retail' | 'medicine' }
 
@@ -144,11 +145,11 @@ export function catalogApi(http: HttpClient) {
       return parseGlobalCatalog(await http.request(`${root(scope)}/global-products?${query}`, { signal, exactNumbers: true }))
     },
     async detail(scope: BranchScope, id: string, signal?: AbortSignal) {
-      const result = detail(await http.request(`${branchPath(scope)}/products/${uuid(id)}`, { signal, exactNumbers: true }))
+      const result = decodeProductDetail(await http.request(`${branchPath(scope)}/products/${uuid(id)}`, { signal, exactNumbers: true }))
       scopedProduct(result.product, scope, id); return result
     },
     async ownerDetail(scope: TenantScope, id: string, signal?: AbortSignal) {
-      const result = detail(await http.request(`${root(scope)}/products/${uuid(id)}`, { signal, exactNumbers: true }))
+      const result = decodeProductDetail(await http.request(`${root(scope)}/products/${uuid(id)}`, { signal, exactNumbers: true }))
       scopedProduct(result.product, scope, id); return result
     },
     create: (scope: TenantScope, input: LocalProductInput, signal?: AbortSignal, intention?: OperationIntention) =>

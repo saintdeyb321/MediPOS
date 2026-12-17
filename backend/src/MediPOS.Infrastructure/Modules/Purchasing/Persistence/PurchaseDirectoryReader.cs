@@ -1,6 +1,7 @@
 using MediPOS.Application.Modules.Purchasing;
 using MediPOS.Application.Modules.Purchasing.CreateSupplier;
 using MediPOS.Application.Modules.Purchasing.ReplacePurchaseLines;
+using MediPOS.Domain.Modules.Purchasing;
 using MediPOS.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -22,6 +23,20 @@ internal sealed class PurchaseDirectoryReader(MediPosDbContext context, IPurchas
                 AND l.business_product_id = ANY({products}) AND ({supplierId.HasValue} = false OR p.supplier_id = CAST({supplierId} AS uuid))
             ORDER BY l.business_product_id, p.commercial_date DESC NULLS LAST, p.confirmed_at DESC, p.id DESC, l.id DESC
             """).ToArrayAsync(token).ConfigureAwait(false);
+    }
+    public async Task<IReadOnlyList<PurchaseCostObservation>> HistoryAsync(Guid tenantId, Guid productId, int offset, CancellationToken token)
+    {
+        context.SelectTenant(tenantId);
+        return await (from line in context.PurchaseLines.AsNoTracking()
+                      join purchase in context.Purchases.AsNoTracking()
+                          on new { line.TenantId, Id = line.PurchaseId } equals new { purchase.TenantId, purchase.Id }
+                      where line.TenantId == tenantId && line.BusinessProductId == productId
+                          && line.NetCostConfirmed && purchase.Status == PurchaseStatus.Confirmed && purchase.ConfirmedAt != null
+                      orderby purchase.CommercialDate.HasValue descending, purchase.CommercialDate descending,
+                          purchase.ConfirmedAt descending, purchase.Id descending, line.Id descending
+                      select new PurchaseCostObservation(productId, purchase.Id, purchase.CommercialDate, purchase.ConfirmedAt!.Value,
+                          purchase.SupplierId, purchase.SupplierNameSnapshot, line.UnitNameSnapshot, line.UnitCost, line.ConversionToBaseSnapshot))
+            .Skip(offset).Take(20).ToArrayAsync(token).ConfigureAwait(false);
     }
     public async Task<IReadOnlyList<PurchaseDetails>> HistoryAsync(Guid tenantId, Guid? branchId, int offset, int limit, CancellationToken token, string? search = null)
     {

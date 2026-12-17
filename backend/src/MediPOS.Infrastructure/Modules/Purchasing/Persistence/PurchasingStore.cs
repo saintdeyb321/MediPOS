@@ -127,6 +127,26 @@ internal sealed class PurchasingStore(MediPosDbContext context) : IPurchasingSto
             .OrderBy(row => row.RegisteredAt).ThenBy(row => row.Id).ToArrayAsync(token).ConfigureAwait(false);
     }
 
+    public async Task<IReadOnlyList<OutstandingPurchase>> OutstandingAsync(Guid tenantId, int offset, int limit, CancellationToken token)
+    {
+        context.SelectTenant(tenantId);
+        return await context.Database.SqlQuery<OutstandingPurchase>($"""
+            SELECT p.id AS "PurchaseId", p.branch_id AS "BranchId",
+                COALESCE(p.document_series || '-' || p.document_number, p.document_reference) AS "Reference",
+                p.supplier_name_snapshot AS "Supplier", p.due_date AS "DueDate",
+                p.documentary_total AS "Principal", ledger.paid AS "Paid"
+            FROM public.purchases p
+            CROSS JOIN LATERAL (
+                SELECT COALESCE(SUM(amount), 0) AS paid
+                FROM public.purchase_payments payment
+                WHERE payment.tenant_id = p.tenant_id AND payment.purchase_id = p.id
+            ) ledger
+            WHERE p.tenant_id = {tenantId} AND p.status = 'confirmed' AND p.payment_condition = 'credit'
+                AND p.due_date IS NOT NULL AND p.documentary_total > ledger.paid
+            ORDER BY p.due_date, p.id OFFSET {offset} LIMIT {limit}
+            """).ToArrayAsync(token).ConfigureAwait(false);
+    }
+
     public async Task SaveAsync(PurchasePayment payment, AuditLog audit, CancellationToken token)
     {
         RequireTransaction(payment.TenantId);

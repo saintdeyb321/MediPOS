@@ -33,13 +33,15 @@ internal static class ProductImportPackageValidation
     private static readonly HashSet<string> StyleCollections = new(StringComparer.Ordinal)
     { "fonts", "fills", "borders", "cellStyleXfs", "cellXfs", "cellStyles", "dxfs", "numFmts" };
 
-    internal static Dictionary<(int Row, int Column), string> Validate(Stream stream, CancellationToken cancellationToken, string expectedSheet = ProductImportTemplate.SheetName)
+    internal static Dictionary<(int Row, int Column), string> Validate(Stream stream, CancellationToken cancellationToken,
+        string expectedSheet = ProductImportTemplate.SheetName, IReadOnlyCollection<string>? additionalSheets = null)
     {
         using var archive = new ZipArchive(stream, ZipArchiveMode.Read, true);
         if (archive.Entries.Count > ProductImportLimits.MaximumPackageEntries) Fail(ProductImportErrors.FileLimit);
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         long expanded = 0;
         var worksheetCount = 0;
+        var sheetNames = additionalSheets is null ? [expectedSheet] : new[] { expectedSheet }.Concat(additionalSheets).ToArray();
         var numeric = new Dictionary<(int, int), string>();
         var sharedStringReferences = new List<int>();
         var sharedStringCount = 0;
@@ -100,7 +102,8 @@ internal static class ProductImportPackageValidation
             if (entry.FullName == "xl/workbook.xml")
             {
                 var sheets = document.Descendants(Spreadsheet + "sheet").ToArray();
-                if (sheets.Length != 1 || (string?)sheets[0].Attribute("name") != expectedSheet)
+                if (sheets.Length != sheetNames.Length || !sheets.Select(sheet => (string?)sheet.Attribute("name"))
+                    .Order(StringComparer.Ordinal).SequenceEqual(sheetNames.Order(StringComparer.Ordinal)))
                     Fail(ProductImportErrors.TemplateVersion);
             }
             if (entry.FullName == "xl/styles.xml")
@@ -119,10 +122,10 @@ internal static class ProductImportPackageValidation
             if (worksheet)
             {
                 worksheetCount++;
-                ValidateWorksheet(document, numeric, sharedStringReferences);
+                ValidateWorksheet(document, additionalSheets is null ? numeric : new(), sharedStringReferences);
             }
         }
-        if (worksheetCount != 1 || !names.Contains("[Content_Types].xml") || !names.Contains("xl/workbook.xml") ||
+        if (worksheetCount != sheetNames.Length || !names.Contains("[Content_Types].xml") || !names.Contains("xl/workbook.xml") ||
             !names.Contains("_rels/.rels") || !names.Contains("xl/_rels/workbook.xml.rels"))
             Fail(ProductImportErrors.InvalidFile);
         if (sharedStringReferences.Any(value => value < 0 || value >= sharedStringCount)) Fail(ProductImportErrors.InvalidFile);

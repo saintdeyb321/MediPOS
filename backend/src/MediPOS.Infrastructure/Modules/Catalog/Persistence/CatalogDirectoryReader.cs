@@ -17,7 +17,7 @@ public sealed class CatalogDirectoryReader(MediPosDbContext context, Presentatio
         .Select(CategoryDetails.From).ToArray();
 
     public async Task<IReadOnlyList<CategoryDetails>> CommercialCategoriesAsync(Guid tenantId, int offset, int limit,
-        CancellationToken token, bool includeInactive = false, string search = "")
+        CancellationToken token, bool includeInactive = false, string search = "", bool includeCounts = false)
     {
         context.SelectTenant(tenantId);
         var rows = context.Categories.AsNoTracking().Where(category => category.TenantId == tenantId || category.TenantId == null);
@@ -27,8 +27,11 @@ public sealed class CatalogDirectoryReader(MediPosDbContext context, Presentatio
             var pattern = LiteralPattern(search);
             rows = rows.Where(category => EF.Functions.ILike(category.Name, pattern, "\\"));
         }
-        return (await rows.OrderBy(category => category.Name).ThenBy(category => category.Id).Skip(offset).Take(limit)
-            .ToListAsync(token).ConfigureAwait(false)).Select(CategoryDetails.From).ToArray();
+        var page = rows.OrderBy(category => category.Name).ThenBy(category => category.Id).Skip(offset).Take(limit);
+        if (!includeCounts) return (await page.ToListAsync(token).ConfigureAwait(false)).Select(CategoryDetails.From).ToArray();
+        return await page.Select(category => new CategoryDetails(category.Id, category.Name, category.IsActive, category.CreatedAt, category.TenantId,
+            context.BusinessProducts.Count(product => product.TenantId == tenantId && product.CategoryId == category.Id)))
+            .ToArrayAsync(token).ConfigureAwait(false);
     }
     public async Task<IReadOnlyList<GlobalProductDetails>> GlobalProductsAsync(int offset, int limit, CancellationToken token,
         string search = "", Guid? unadoptedTenant = null)

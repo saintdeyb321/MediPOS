@@ -41,8 +41,9 @@ public static class OperationalInventoryQueries
              lot.BranchId,
              lot.BusinessProductId,
              lot.QuantityAvailableBase,
-             Sellable = product.IsActive && (product.ProductType == ProductType.Retail ||
-                 (product.ProductType == ProductType.Medicine && lot.ExpirationDate >= scope.TodayLocal)) ? lot.QuantityAvailableBase : 0m,
+             Sellable = product.IsActive && (lot.ExpirationDate >= scope.TodayLocal ||
+                 product.ProductType == ProductType.Retail && lot.ExpirationDate == null)
+                 ? lot.QuantityAvailableBase - lot.ReservedQuantityBase : 0m,
          }).GroupBy(lot => new { lot.BranchId, lot.BusinessProductId }).Select(group => new OperationalStockAggregate
          {
              BranchId = group.Key.BranchId,

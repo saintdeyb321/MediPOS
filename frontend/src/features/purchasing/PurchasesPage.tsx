@@ -15,6 +15,7 @@ import { Badge } from '../../shared/ui/Badge'
 import { decimalLabel } from '../../shared/api/decimal'
 import { receiptTotal } from './receipt'
 import { ApiError } from '../../shared/api/http'
+import { tenantKey } from '../../shared/api/contracts'
 import type { ReceiptLine } from './receipt'
 import { usePostedDocument } from '../../shared/api/usePostedDocument'
 import { useNavigationProtection } from '../../shared/ui/NavigationProtection'
@@ -31,9 +32,12 @@ import { PurchaseTermsFields } from './PurchaseTermsFields'
 import { emptyTerms, readTerms } from './purchaseTerms'
 import { PurchasePaymentPanel } from './PurchasePaymentPanel'
 import { PurchaseLineGrid } from './PurchaseLineGrid'
+import { SupplierUblReceipt } from './SupplierUblReceipt'
 import type { ProductDetail } from '../catalog'
 import { invalidateWorkspaceReads } from '../../shared/api/workspaceFreshness'
 import { SectionTabs } from '../../shared/ui/SectionTabs'
+import { OutstandingPurchases, PurchaseCostsDirectory } from './SupplyReadViews'
+import { supplySections } from './supplySections'
 import '../../shared/styles/operations.css'
 
 type PurchaseWorkspaceProps = { embedded?: boolean; continuous?: boolean; initialDetail?: ProductDetail; intakeComplete?: () => void; intakePending?: (pending: boolean) => void }
@@ -63,10 +67,11 @@ function PurchasesWorkspace({ embedded, continuous, initialDetail, intakePending
   const [termsDraft, setTermsDraft] = useState(emptyTerms)
   const terms = termsDraft.enabled ? readTerms(termsDraft, Boolean(supplier), supplier?.ruc) : undefined
   const [supplierBusy, setSupplierBusy] = useState(false)
+  const [xml, setXml] = useState(() => continuous && parameters.has('ubl'))
   const [edit, setEdit] = useState(false); const [reconciled, setReconciled] = useState(false)
   const [starting, setStarting] = useState(() => (embedded && !parameters.has('purchase')) || parameters.get('nueva') === '1')
   const [directory, setDirectory] = useState(false)
-  const [directorySection, setDirectorySection] = useState<'search' | 'history'>('search')
+  const [directorySection, setDirectorySection] = useState<'search' | 'history' | 'costs' | 'payables'>(continuous ? 'history' : 'search')
   const [directEditorVersion, setDirectEditorVersion] = useState(0)
   const view = receipt.server?.purchase.id.toLowerCase() === receipt.id.toLowerCase() ? receipt.server : null
   const hasEditor = starting || Boolean(receipt.id)
@@ -83,6 +88,7 @@ function PurchasesWorkspace({ embedded, continuous, initialDetail, intakePending
   function startNew() {
     receipt.startNew(); setStarting(true); setDirectory(false); setEdit(false); setReconciled(false); setReference(''); setSupplier(null)
     setTermsDraft(emptyTerms)
+    setXml(false)
     setDirectEditorVersion(version => version + 1)
   }
   const canLeave = !receipt.busy && !supplierBusy && !directLocked
@@ -97,11 +103,15 @@ function PurchasesWorkspace({ embedded, continuous, initialDetail, intakePending
     setStarting(false)
     setEdit(false)
     setDirectory(false)
+    setXml(false)
     void receipt.consult(id)
   }
   function finishDirect(id: string) {
     void invalidateWorkspaceReads(client, w.tenantId, [w.branchId],
-      ['stock-availability', 'home-dashboard', 'branch-overview', 'stock-movements', 'purchase-history', 'purchase-costs', 'product-search', 'catalog-detail', 'catalog-products', 'pos-products', 'stock', 'inventory-lots', 'inventory-expiring'])
+      ['stock-availability', 'home-dashboard', 'branch-overview', 'stock-movements', 'purchase-history', 'product-search', 'catalog-detail', 'catalog-products', 'pos-products', 'stock', 'inventory-lots', 'inventory-expiring'])
+    for (const resource of ['purchase-costs', 'purchase-payables', 'catalog-products', 'catalog-detail']) {
+      void client.invalidateQueries({ queryKey: tenantKey(w, resource) })
+    }
     if (intakeComplete) intakeComplete()
     else showReceipt(id)
   }
@@ -131,9 +141,13 @@ function PurchasesWorkspace({ embedded, continuous, initialDetail, intakePending
     </div></Panel>}
     <div hidden={editor && !legacySearch}>
       <DataSection toolbar={directory && hasEditor && <div className="operation-actions"><Button variant="secondary" onClick={() => setDirectory(false)}>Retomar recepción</Button></div>}>
-        <SectionTabs label="Secciones de ingresos" items={[{ id: 'search', label: 'Buscar recepción' }, { id: 'history', label: 'Historial' }]}
+        <SectionTabs label="Secciones de ingresos" items={continuous && !legacySearch && w.access.role === 'owner' ? supplySections :
+          [{ id: 'search', label: 'Buscar recepción' }, { id: 'history', label: 'Historial' }]}
           value={legacySearch ? 'search' : directorySection} change={setDirectorySection}>
-        {!editor && directorySection === 'history' ? <PurchaseHistory open={showReceipt} /> : <PurchaseLookup busy={receipt.busy || directLocked} fixedId={receipt.pending ? receipt.id : ''} consult={id => {
+        {!editor && directorySection === 'history' ? <PurchaseHistory open={showReceipt} /> :
+          !editor && directorySection === 'costs' ? <PurchaseCostsDirectory /> :
+          !editor && directorySection === 'payables' ? <OutstandingPurchases open={showReceipt} /> :
+          <PurchaseLookup busy={receipt.busy || directLocked} fixedId={receipt.pending ? receipt.id : ''} consult={id => {
           setDirectory(false); setEdit(false); setReconciled(false); void receipt.consult(id)
         }} />}
         </SectionTabs>
@@ -145,7 +159,13 @@ function PurchasesWorkspace({ embedded, continuous, initialDetail, intakePending
         <dl className="summary-grid"><div><dt>Referencia</dt><dd>{view.purchase.documentReference ?? 'Sin referencia'}</dd></div><div><dt>Líneas guardadas</dt><dd>{view.lines.length}</dd></div><div><dt>Importe guardado</dt><dd>S/ {decimalLabel(receiptTotal(view.lines), 2)}</dd></div></dl>
       </div></Panel>}>
     {(starting || receipt.id || supplierPending) && <SuppliersPanel selected={supplier} select={setSupplier} disabled={receipt.locked || directLocked || Boolean(receipt.id)} onBusyChange={setSupplierBusy} receiptSupplierId={view?.purchase.supplierId} />}
-    {directEditor && <Panel><div className="operation-body">
+    {directEditor && continuous && !intakeComplete && <div className="operation-actions">
+      <Button variant="secondary" disabled={directLocked || supplierBusy || supplierPending} aria-pressed={xml} onClick={() => setXml(true)}>Importar XML</Button>
+      {xml && <Button variant="quiet" disabled={supplierPending} onClick={() => setXml(false)}>Volver a la compra manual</Button>}
+    </div>}
+    {directEditor && continuous && !intakeComplete && (xml || parameters.has('ubl')) &&
+      <div hidden={!xml}><SupplierUblReceipt continuous openPurchase={showReceipt} /></div>}
+    {directEditor && <Panel hidden={Boolean(xml)}><div className="operation-body">
       <PurchaseTermsFields value={termsDraft} change={setTermsDraft} disabled={directLocked} />
       <TextField label="Referencia del comprobante (opcional)" value={reference} maxLength={256} disabled={directLocked} onChange={event => setReference(event.target.value)} />
       {terms === null && <p className="form-support">Completa los datos de compra. Crédito requiere proveedor y vencimiento. Un comprobante estructurado requiere un proveedor con RUC.</p>}

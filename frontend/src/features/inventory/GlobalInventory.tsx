@@ -36,6 +36,6 @@ export function GlobalInventory({ embedded = false }: { embedded?: boolean }) {
         </tr>)}</tbody>
       </DataTable>}
     </DataSection>
-    <Panel className="operation-body"><ChooseOperationBranch path="inventario" action="Consultar lotes y registrar existencias" /></Panel>
+    <Panel className="operation-body"><ChooseOperationBranch path={embedded ? 'productos?catalogo=lots' : 'inventario'} action="Consultar lotes y registrar existencias" /></Panel>
   </section>
 }

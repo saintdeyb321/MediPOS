@@ -84,7 +84,7 @@ internal sealed class ProductSearchStore(MediPosDbContext context, PresentationP
                                on new { lot.TenantId, Id = lot.BranchId } equals new { branch.TenantId, branch.Id }
                            where lot.TenantId == tenantId && branch.IsActive && lot.BranchId != branchId && otherIds.Contains(product.Id) &&
                                product.IsActive && lot.QuantityAvailableBase > lot.ReservedQuantityBase &&
-                               (product.ProductType == ProductType.Retail || lot.ExpirationDate >= today)
+                               (lot.ExpirationDate >= today || product.ProductType == ProductType.Retail && lot.ExpirationDate == null)
                            group lot by new { lot.TenantId, branch.Id, branch.Name, ProductId = product.Id } into availability
                            orderby availability.Key.Name, availability.Key.Id, availability.Key.ProductId
                            select new OtherBranchCandidate(availability.Key.TenantId, availability.Key.Id, availability.Key.Name,

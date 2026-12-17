@@ -1,7 +1,8 @@
 import { postDocument, postedDocument, recoverOperation } from '../../shared/api/operations'
 import type { OperationIntention } from '../../shared/api/operations'
 import { ApiError, HttpClient } from '../../shared/api/http'
-import { array, boolean, branchPath, dateOnly, decimal, nullable, object, oneOf, text, utc, uuid } from '../../shared/api/contracts'
+import { array, boolean, branchPath, dateOnly, decimal, nullable, object, oneOf, text, uint, utc, uuid } from '../../shared/api/contracts'
+import { decodeProductDetail } from '../catalog/api'
 import type { BranchScope, TenantScope } from '../../shared/api/contracts'
 import type { JsonNumber } from '../../shared/api/exactJson'
 
@@ -24,9 +25,14 @@ const payment = object<PurchasePayment>({ id: uuid, requestId: uuid, amount: dec
 const paymentBalance = object({ principal: decimal, paid: decimal, balance: decimal, dueDate: dateOnly, status: oneOf('pending', 'partial', 'paid'), entries: array(payment) })
 const costObservation = object({ productId: uuid, purchaseId: uuid, commercialDate: nullable(dateOnly), confirmedAt: utc, supplierId: nullable(uuid),
   supplierName: nullable(text), unitName: text, unitCost: decimal, conversionToBase: decimal })
+const outstandingPurchase = object({ purchaseId: uuid, branchId: uuid, reference: nullable(text), supplier: nullable(text),
+  dueDate: dateOnly, principal: decimal, paid: decimal })
 const line = object<PurchaseLine>({ id: uuid, businessProductId: uuid, quantity: decimal, unitNameSnapshot: text, conversionToBaseSnapshot: decimal, baseQuantity: decimal, unitCost: decimal, batchNumber: nullable(text), expirationDate: nullable(dateOnly) })
 const distributionStatus = array(object<PurchaseDistributionStatus>({ transferId: uuid, destinationBranchId: uuid, destinationBranchName: text,
   status: oneOf('requested', 'approved', 'in_transit', 'received', 'cancelled') }))
+const workbookLine = object({ row: uint, sku: text, presentation: text, productId: nullable(uuid), unitId: nullable(uuid),
+  quantity: text, cost: text, batch: text, expiration: text, destinations: array(object({ branchId: uuid, quantity: decimal })), errors: array(text) })
+export type WorkbookLine = ReturnType<typeof workbookLine>
 export function purchasePage(offset: number, limit: number) {
   if (!Number.isInteger(offset) || offset < 0 || offset > 10000 || !Number.isInteger(limit) || limit < 1 || limit > 100) throw new RangeError('Invalid page')
   return new URLSearchParams({ offset: String(offset), limit: String(limit) })
@@ -43,6 +49,17 @@ async function write<T>(http: HttpClient, path: string, method: 'POST' | 'PUT', 
 export function purchasingApi(http: HttpClient) {
   const root = (scope: TenantScope) => `/api/tenants/${uuid(scope.tenantId)}`
   return {
+    async purchaseWorkbook(scope: BranchScope, signal?: AbortSignal) {
+      const downloaded = await http.request(`${branchPath(scope)}/purchase-workbook`, { responseType: 'blob', signal })
+      if (!(downloaded instanceof Blob) || !downloaded.size) throw new ApiError(0, 'client.unexpected_response')
+      return downloaded
+    },
+    async previewPurchaseWorkbook(scope: BranchScope, file: Blob, signal?: AbortSignal) {
+      const response = await http.request(`${branchPath(scope)}/purchase-workbook/preview`, { method: 'POST', xlsxBody: file, exactNumbers: true, signal })
+      const preview = object({ products: array(decodeProductDetail), lines: array(workbookLine) })(response)
+      if (preview.lines.length > 200 || preview.products.some(row => row.product.tenantId !== scope.tenantId)) throw new ApiError(0, 'client.unexpected_response')
+      return preview
+    },
     async history(scope: TenantScope, branchId: string | null, offset: number, signal?: AbortSignal, search = '') {
       const query = purchasePage(offset, 20)
       if (search) query.set('q', search)
@@ -58,6 +75,10 @@ export function purchasingApi(http: HttpClient) {
       if (supplierId) query.set('supplierId', uuid(supplierId))
       return array(costObservation)(await http.request(`${root(scope)}/purchases/costs?${query}`, { signal, exactNumbers: true }))
     },
+    costHistory: async (scope: TenantScope, productId: string, offset: number, signal?: AbortSignal) =>
+      array(costObservation)(await http.request(`${root(scope)}/purchases/costs/${uuid(productId)}?offset=${offset}`, { signal, exactNumbers: true })),
+    payables: async (scope: TenantScope, offset: number, signal?: AbortSignal) =>
+      array(outstandingPurchase)(await http.request(`${root(scope)}/purchases/payables?offset=${offset}&limit=20`, { signal, exactNumbers: true })),
     payments: async (scope: TenantScope, id: string, signal?: AbortSignal) =>
       paymentBalance(await http.request(`${root(scope)}/purchases/${uuid(id)}/payments`, { signal, exactNumbers: true })),
     pay: (scope: TenantScope, id: string, input: PaymentInput, requestId: string, signal: AbortSignal) =>

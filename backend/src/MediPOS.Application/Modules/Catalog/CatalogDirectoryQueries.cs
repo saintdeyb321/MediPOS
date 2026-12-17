@@ -17,7 +17,7 @@ public interface ICatalogDirectoryReader
 {
     Task<IReadOnlyList<CategoryDetails>> CategoriesAsync(int offset, int limit, CancellationToken token);
     Task<IReadOnlyList<CategoryDetails>> CommercialCategoriesAsync(Guid tenantId, int offset, int limit, CancellationToken token,
-        bool includeInactive = false, string search = "") => CategoriesAsync(offset, limit, token);
+        bool includeInactive = false, string search = "", bool includeCounts = false) => CategoriesAsync(offset, limit, token);
     Task<IReadOnlyList<GlobalProductDetails>> GlobalProductsAsync(int offset, int limit, CancellationToken token, string search = "", Guid? unadoptedTenant = null);
     Task<IReadOnlyList<BusinessProductDetails>> ProductsAsync(Guid tenantId, int offset, int limit, CancellationToken token, CatalogProductFilters? filters = null);
     Task<CatalogProductView?> ProductAsync(Guid tenantId, Guid productId, CancellationToken token);
@@ -27,7 +27,7 @@ public sealed class CatalogDirectoryQueries(ICatalogDirectoryReader reader, ITen
     public Task<IReadOnlyList<CategoryDetails>> CategoriesAsync(Guid tenantId, int offset, int limit, CancellationToken token,
         bool includeInactive = false, string search = "") =>
         ReadAdminAsync(tenantId, offset, limit, () => reader.CommercialCategoriesAsync(tenantId, offset, limit, token,
-            includeInactive, PlatformGlobalCatalogQueries.Validate(offset, limit, search)), token);
+            includeInactive, PlatformGlobalCatalogQueries.Validate(offset, limit, search), includeCounts: true), token);
     public async Task<IReadOnlyList<GlobalProductDetails>> GlobalProductsAsync(Guid tenantId, int offset, int limit, CancellationToken token, string search = "", bool unadopted = false)
     {
         search = PlatformGlobalCatalogQueries.Validate(offset, limit, search);

@@ -29,15 +29,17 @@ import { AdjustmentForm, MinimumForm } from './InventoryForms'
 import { GlobalInventory } from './GlobalInventory'
 import '../../shared/styles/operations.css'
 
-export function InventoryPage({ embedded = false }: { embedded?: boolean }) {
+type InventoryView = 'stock' | 'lots' | 'expiring'
+
+export function InventoryPage({ embedded = false, initialView = 'stock' }: { embedded?: boolean; initialView?: InventoryView }) {
   const w = useTenantWorkspace()
   if (!['owner', 'pharmacist'].includes(w.access.role)) return <Notice tone="warning">Inventario requiere Owner o Pharmacist con acceso operacional vigente.</Notice>
   if (!w.branch) return <GlobalInventory embedded={embedded} />
-  return <InventoryWorkspace embedded={embedded} key={`${w.session.userId}/${w.access.membershipId}/${w.tenantId}/${w.branchId}`} />
+  return <InventoryWorkspace embedded={embedded} initialView={initialView} key={`${w.session.userId}/${w.access.membershipId}/${w.tenantId}/${w.branchId}`} />
 }
-function InventoryWorkspace({ embedded }: { embedded: boolean }) {
+function InventoryWorkspace({ embedded, initialView }: { embedded: boolean; initialView: InventoryView }) {
   const w = useWorkspace(); const { http } = useRuntime(); const write = useInventoryWrite()
-  const [mode, setMode] = useState<'stock' | 'lots' | 'expiring'>('stock'); const [offset, setOffset] = useState(0)
+  const [mode, setMode] = useState<InventoryView>(initialView); const [offset, setOffset] = useState(0)
   const [product, setProduct] = useState<ProductChoice | null>(null); const [lot, setLot] = useState<LotStock | null>(null)
   const [minimumOpen, setMinimumOpen] = useState(false)
   const [adjustmentOpen, setAdjustmentOpen] = useState(false)
@@ -101,13 +103,14 @@ function InventoryWorkspace({ embedded }: { embedded: boolean }) {
           : mode === 'lots' ? 'Los lotes aparecerán al registrar una recepción con existencias.' : 'Aquí aparecen lotes con saldo positivo que vencen en los próximos 30 días, según la hora de Lima.'} />}
       {mode === 'stock' && Boolean(stock.data?.length) && !stock.isError && <DataTable label="Tabla de existencias"><thead><tr><th scope="col">Producto</th><th scope="col" className="table-number">Físico (base)</th>
           {w.access.role === 'owner' && <th scope="col" className="table-number">Vendible (base)</th>}</tr></thead>
-          <tbody>{stock.data?.map(row => <tr key={row.businessProductId}><td><ProductLabel name={row.productName} id={row.businessProductId} onSelect={!product && !write.busy && !write.pending ? filterProduct : undefined} /></td><td className="table-number">{decimalLabel(row.quantityAvailableBase)}</td>
+          <tbody>{stock.data?.map(row => <tr key={row.businessProductId}><td><ProductLabel name={row.productName} id={row.businessProductId} onSelect={!product && !write.busy && !write.pending ? filterProduct : undefined} /></td><td className="table-number">{decimalLabel(row.physicalQuantityBase ?? row.quantityAvailableBase)}</td>
             {w.access.role === 'owner' && <td className="table-number">{sellableById.has(row.businessProductId) ? decimalLabel(sellableById.get(row.businessProductId)!) : 'Sin verificar'}</td>}
           </tr>)}</tbody></DataTable>}
-      {mode === 'lots' && Boolean(lots.data?.length) && !lots.isError && <DataTable label="Tabla de lotes"><thead><tr><th scope="col">Producto</th><th scope="col">Lote y vencimiento</th><th scope="col" className="table-number">Disponible (base)</th><th scope="col" className="table-action">Acción</th></tr></thead>
+      {mode === 'lots' && Boolean(lots.data?.length) && !lots.isError && <DataTable label="Tabla de lotes"><thead><tr><th scope="col">Producto</th><th scope="col">Lote y vencimiento</th><th scope="col" className="table-number">Físico (base)</th><th scope="col" className="table-number">Reservado (base)</th><th scope="col" className="table-action">Acción</th></tr></thead>
           <tbody>{lots.data?.map(row => <tr key={row.inventoryLotId}><td><ProductLabel name={row.productName} id={row.businessProductId} onSelect={!product && !write.busy && !write.pending ? filterProduct : undefined} /></td>
             <td><strong>{row.batchNumber ?? 'Sin número de lote'}</strong><LotExpiry value={row.expirationDate} today={today} /></td>
             <td className="table-number">{decimalLabel(row.quantityAvailableBase)}</td>
+            <td className="table-number">{row.reservedQuantityBase ? decimalLabel(row.reservedQuantityBase) : '—'}</td>
             <td className="table-action"><Button variant="quiet" disabled={write.locked} onClick={() => { setLot(row); setAdjustmentOpen(true) }}>Ajustar lote {row.batchNumber ?? 'sin número'}</Button></td>
           </tr>)}</tbody></DataTable>}
       {mode === 'expiring' && Boolean(expiring.data?.length) && !expiring.isError && <>

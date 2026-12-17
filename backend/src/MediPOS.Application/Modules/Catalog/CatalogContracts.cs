@@ -42,7 +42,7 @@ public sealed record MedicineInput(IReadOnlyList<MedicineComponentInput> Compone
     }
 }
 
-public sealed record CategoryDetails(Guid Id, string Name, bool IsActive, DateTimeOffset CreatedAt, Guid? TenantId = null)
+public sealed record CategoryDetails(Guid Id, string Name, bool IsActive, DateTimeOffset CreatedAt, Guid? TenantId = null, int? ProductCount = null)
 {
     public static CategoryDetails From(Category category) => new(category.Id, category.Name, category.IsActive, category.CreatedAt, category.TenantId);
 }

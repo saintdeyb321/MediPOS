@@ -60,12 +60,13 @@ internal sealed class InventoryDirectoryReader(MediPosDbContext context) : IInve
         var products = context.BusinessProducts.AsNoTracking().Where(value => value.TenantId == tenantId);
         var page = context.InventoryLots.AsNoTracking().Where(value => value.TenantId == tenantId && value.BranchId == branchId && (!productId.HasValue || value.BusinessProductId == productId))
             .GroupBy(value => value.BusinessProductId).OrderBy(group => group.Key).Skip(offset).Take(limit)
-            .Select(group => new { Id = group.Key, Quantity = group.Sum(value => value.QuantityAvailableBase - value.ReservedQuantityBase) });
+            .Select(group => new { Id = group.Key, Quantity = group.Sum(value => value.QuantityAvailableBase - value.ReservedQuantityBase),
+                Physical = group.Sum(value => value.QuantityAvailableBase) });
         return await (from stock in page
                       join product in products on stock.Id equals product.Id into matches
                       from product in matches.DefaultIfEmpty()
                       orderby stock.Id
-                      select new ProductStockDetails(stock.Id, stock.Quantity, product == null ? null : product.Name))
+                      select new ProductStockDetails(stock.Id, stock.Quantity, product == null ? null : product.Name, stock.Physical))
             .ToListAsync(token).ConfigureAwait(false);
     }
 

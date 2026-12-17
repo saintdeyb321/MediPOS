@@ -10,19 +10,22 @@ import { Badge } from '../../shared/ui/Badge'
 import { useSuppliers } from './useSuppliers'
 import { SectionTabs } from '../../shared/ui/SectionTabs'
 import { PurchaseHistory } from './PurchaseHistory'
+import { OutstandingPurchases, PurchaseCostsDirectory } from './SupplyReadViews'
+import { supplySections } from './supplySections'
 
 const sections = [{ id: 'history', label: 'Historial' }, { id: 'suppliers', label: 'Proveedores' }] as const
 
 export function GlobalPurchases({ continuous = false }: { continuous?: boolean }) {
   const [offset, setOffset] = useState(0)
-  const [section, setSection] = useState<'history' | 'suppliers'>('history')
+  const [section, setSection] = useState<'history' | 'suppliers' | 'costs' | 'payables'>('history')
   const suppliers = useSuppliers(offset, section === 'suppliers')
   return <section className="operations">
     <PageHeader icon={ClipboardList} title={continuous ? 'Abastecimiento' : 'Ingresos de mercadería'} />
     <Panel className="operation-body">
       <ChooseOperationBranch path={continuous ? 'abastecimiento?nueva=1' : 'compras?nueva=1'} action="Registrar ingreso en la sucursal" />
-      <SectionTabs label="Secciones de ingresos" items={sections} value={section} change={setSection}>
-      {section === 'history' ? <PurchaseHistory /> : <>
+      <SectionTabs label="Secciones de ingresos" items={continuous ? supplySections : sections} value={section} change={setSection}>
+      {section === 'history' ? <PurchaseHistory /> : section === 'costs' ? <PurchaseCostsDirectory /> :
+        section === 'payables' ? <OutstandingPurchases /> : <>
       <h2>Proveedores de la botica</h2>
       {suppliers.isError && <ApiErrorState error={suppliers.error} retry={() => void suppliers.refetch()} />}
       {suppliers.isPending && <p role="status">Consultando proveedores…</p>}

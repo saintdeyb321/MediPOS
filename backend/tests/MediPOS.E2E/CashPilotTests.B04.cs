@@ -1,4 +1,5 @@
 using System.Text.Json;
+using ClosedXML.Excel;
 using MediPOS.Application.Modules.OfflineSync;
 using MediPOS.Domain.Modules.Catalog;
 using MediPOS.Domain.Modules.OfflineSync;
@@ -12,6 +13,80 @@ namespace MediPOS.E2E;
 
 public sealed partial class CashPilotTests
 {
+    private async Task RunB04WorkbookAsync(BrowserHost host, PostgreSqlFixture database, IdentityAccessTestSetup.Setup owner)
+    {
+        await using var browser = await host.NewBrowserContextAsync();
+        var page = await browser.NewPageAsync();
+        await SignInPersonalOwnerAsync(host, database, page, owner.UserId);
+        var csrf = await host.CsrfAsync(browser);
+        var tenant = $"/api/tenants/{owner.TenantId:D}";
+        var categoryResult = await FoundationRequestAsync(page, tenant + "/categories", "POST", new { name = "Excel B04" },
+            Guid.NewGuid().ToString("D"), csrfToken: csrf);
+        Assert.Equal(201, categoryResult.GetProperty("status").GetInt32());
+        var result = await FoundationRequestAsync(page, tenant + "/products/local", "POST", new
+        {
+            internalCode = (string?)null, productType = "retail", name = "Producto Excel B04", brandOrLaboratory = "",
+            categoryId = categoryResult.GetProperty("body").GetProperty("id").GetGuid(), retailPrice = 4m,
+            initialUnits = new[] { new { name = "Unidad", conversionToBase = 1, isBaseUnit = true } }
+        }, Guid.NewGuid().ToString("D"), csrfToken: csrf);
+        Assert.Equal(201, result.GetProperty("status").GetInt32());
+        var product = result.GetProperty("body");
+        var id = product.GetProperty("id").GetGuid();
+
+        await GoToAsync(page, host.Origin + Workspace(owner) + "/abastecimiento?nueva=1");
+        var download = await page.RunAndWaitForDownloadAsync(() => Button(page, "Descargar plantilla").ClickAsync());
+        var template = await File.ReadAllBytesAsync(await download.PathAsync(), Token);
+        var file = page.GetByLabel("Archivo Excel de compra");
+        async Task UploadAsync(bool formula)
+        {
+            using var input = new MemoryStream(template);
+            using var book = new XLWorkbook(input);
+            var sheet = book.Worksheet("Compra");
+            sheet.Cell(3, 1).Value = product.GetProperty("internalCode").GetString()!;
+            sheet.Cell(3, 3).Value = "Unidad";
+            sheet.Cell(3, 4).Value = "1";
+            sheet.Cell(3, 5).Value = "2";
+            sheet.Cell(3, 6).Value = "1.25";
+            if (formula) sheet.Cell(3, 5).FormulaA1 = "1+1";
+            else
+            {
+                sheet.Cell(4, 1).Value = "SKU-AJENO";
+                sheet.Cell(4, 3).Value = "Unidad";
+                sheet.Cell(4, 5).Value = "1";
+                sheet.Cell(4, 6).Value = "1.25";
+                sheet.Cell(5, 1).Value = product.GetProperty("internalCode").GetString()!;
+                sheet.Cell(5, 3).Value = "Unidad";
+                sheet.Cell(5, 4).Value = "99";
+                sheet.Cell(5, 5).Value = "1";
+                sheet.Cell(5, 6).Value = "1.25";
+            }
+            using var bytes = new MemoryStream();
+            book.SaveAs(bytes);
+            await file.SetInputFilesAsync(new FilePayload
+            {
+                Name = "compra.xlsx", MimeType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", Buffer = bytes.ToArray()
+            });
+        }
+        await UploadAsync(formula: true);
+        await Expect(page.GetByText("No pudimos leer la plantilla de compra", new() { Exact = true })).ToBeVisibleAsync();
+
+        await UploadAsync(formula: false);
+        await Expect(page.GetByText("1 líneas añadidas · 2 por revisar.", new() { Exact = true })).ToBeVisibleAsync();
+        await using var db = database.CreateContext(owner.TenantId);
+        Assert.False(await db.InventoryLots.AnyAsync(row => row.BusinessProductId == id, Token));
+        var confirm = Button(page, "Confirmar recepción e ingresar stock");
+        await Expect(confirm).ToBeDisabledAsync();
+        await Button(page, "Retirar fila 4").ClickAsync();
+        await Expect(confirm).ToBeDisabledAsync();
+        await Button(page, "Retirar fila 5").ClickAsync();
+        await CaptureB03Async(page, confirm, "b04-excel");
+        await confirm.ClickAsync();
+        await Button(page, "Ver recepción confirmada").ClickAsync();
+        var lot = await db.InventoryLots.SingleAsync(row => row.BusinessProductId == id, Token);
+        Assert.Equal(2m, lot.QuantityAvailableBase);
+        output.WriteLine("B04 C5 XLSX FÓRMULA RECHAZADA, SKU AJENO NO RESUELTO, PREVIEW SIN STOCK Y CONFIRMACIÓN POR GRILLA PASS");
+    }
+
     private async Task RunB04DistributionAsync(BrowserHost host, PostgreSqlFixture database, IdentityAccessTestSetup.Setup owner,
         IdentityAccessTestSetup.Setup destination, IdentityAccessTestSetup.Setup other)
     {
@@ -49,6 +124,10 @@ public sealed partial class CashPilotTests
         Assert.Equal(1000m, lot.GetProperty("quantityAvailableBase").GetDecimal());
         Assert.Equal(400m, lot.GetProperty("reservedQuantityBase").GetDecimal());
         Assert.Equal(600m, lot.GetProperty("sellableQuantityBase").GetDecimal());
+        var availability = Assert.Single((await FoundationReadAsync(page, tenant + $"/inventory/availability?productIds={productId:D}"))
+            .GetProperty("products").EnumerateArray());
+        Assert.Equal(1000m, availability.GetProperty("physicalStockBase").GetDecimal());
+        Assert.Equal(600m, availability.GetProperty("sellableStockBase").GetDecimal());
         var stock = Assert.Single((await FoundationReadAsync(page, branch + $"/inventory/stock?productId={productId:D}")).EnumerateArray());
         Assert.Equal(600m, stock.GetProperty("quantityAvailableBase").GetDecimal());
         var cash = await Write(branch + "/cash-sessions", new { openingAmount = 10m });
@@ -67,7 +146,7 @@ public sealed partial class CashPilotTests
         var deviceId = device.GetProperty("deviceId").GetGuid();
         var recorded = SyncEvent.ServerTime(DateTimeOffset.UtcNow);
         var payload = JsonSerializer.Serialize(new OfflineSalePayload(owner.BranchId, cash.GetProperty("cashSessionId").GetGuid(),
-            [new(productId, unitId, 7m, 100m, 5m, "retail")], [new("cash", 3500m)], 3500m), new JsonSerializerOptions(JsonSerializerDefaults.Web));
+            [new(productId, unitId, 7m, 100m, 5m, "retail")], [new("cash", 3500m)], 3500m), JsonSerializerOptions.Web);
         var localDate = DateOnly.FromDateTime(recorded.ToOffset(TimeSpan.FromHours(-5)).DateTime);
         var offline = new SyncEventEnvelope(Guid.CreateVersion7(), deviceId, SyncEvent.OfflineSaleV1, 1, recorded, localDate,
             "America/Lima", payload, SyncPayload.Canonicalize(payload).Hash);
@@ -77,6 +156,16 @@ public sealed partial class CashPilotTests
         var syncResult = Assert.Single(sync.Json.GetProperty("results").EnumerateArray());
         Assert.Equal("conflict", syncResult.GetProperty("status").GetString());
         Assert.Equal("sync.sale_insufficient_stock", syncResult.GetProperty("resultCode").GetString());
+        var ordinary = await Write(tenant + "/transfers", new { sourceBranchId = owner.BranchId, destinationBranchId = destination.BranchId,
+            lines = new[] { new { businessProductId = productId, productUnitId = unitId, quantity = 7m } } });
+        var ordinaryTransfer = tenant + $"/transfers/{ordinary.GetProperty("id").GetGuid():D}";
+        var ordinaryLine = Assert.Single(ordinary.GetProperty("lines").EnumerateArray()).GetProperty("id").GetGuid();
+        await Write(ordinaryTransfer + "/approve", new { }, 200);
+        var rejectedDispatch = await FoundationRequestAsync(page, ordinaryTransfer + "/dispatch", "POST",
+            new { allocations = new[] { new { transferLineId = ordinaryLine, inventoryLotId = lotId, quantityBase = 700m } } }, csrfToken: csrf);
+        Assert.Equal(409, rejectedDispatch.GetProperty("status").GetInt32());
+        Assert.Equal("transfer.insufficient_stock", rejectedDispatch.GetProperty("body").GetProperty("code").GetString());
+        await Write(ordinaryTransfer + "/cancel", new { reason = "Despacho de prueba rechazado" }, 200);
         await using (var db = database.CreateContext(owner.TenantId))
         {
             Assert.Equal(600m, await db.Database.SqlQuery<decimal>($"""
@@ -123,7 +212,66 @@ public sealed partial class CashPilotTests
         var discrepancy = await Write(immediatePath + "/receive", new {
             quantities = new[] { new { allocationId = immediateAllocation.GetProperty("id").GetGuid(), quantityBase = 350m } } }, 200);
         Assert.Equal(50m, Assert.Single(discrepancy.GetProperty("allocations").EnumerateArray()).GetProperty("differenceBase").GetDecimal());
-        output.WriteLine("B04 C4 LOTE EXACTO, FÍSICO 1000 / RESERVADO 400 / VENDIBLE 600, PROYECCIÓN OFFLINE, DESPACHO, RECEPCIÓN Y CANCELACIÓN PASS");
+
+        var racePlan = plan with { distribution = new[] { new { lineIndex = 0, destinationBranchId = destination.BranchId, quantity = 10m } } };
+        var checkout = FoundationRequestAsync(page, branch + "/checkout", "POST", new
+        {
+            expectedCashSessionId = cash.GetProperty("cashSessionId").GetGuid(),
+            lines = new[] { new { line = new { businessProductId = productId, productUnitId = unitId, quantity = 23m, priceKind = "retail" },
+                expectedBasePrice = 5m, expectedConversion = 100m } },
+            payments = new[] { new { method = "cash", amount = 11500m } }
+        }, Guid.NewGuid().ToString("D"), csrfToken: csrf);
+        var racePurchase = Write(branch + "/purchase-receipts", racePlan);
+        await Task.WhenAll(checkout, racePurchase);
+        Assert.Equal(409, (await checkout).GetProperty("status").GetInt32());
+        Assert.Equal("inventory.insufficient_stock", (await checkout).GetProperty("body").GetProperty("code").GetString());
+        Assert.Equal(1000m, await persisted.InventoryLots.Where(row => row.BusinessProductId == productId).SumAsync(row => row.ReservedQuantityBase, Token));
+        var raceDetail = await FoundationReadAsync(page, branch + $"/purchases/{(await racePurchase).GetProperty("id").GetGuid():D}");
+        var raceTransfer = Assert.Single(raceDetail.GetProperty("distribution").EnumerateArray()).GetProperty("transferId").GetGuid();
+        await Write(tenant + $"/transfers/{raceTransfer:D}/cancel", new { reason = "Fin de carrera POS" }, 200);
+
+        var oppositePlan = plan with { distribution = new[] { new { lineIndex = 0, destinationBranchId = owner.BranchId, quantity = 4m } } };
+        var destinationPath = BranchApi(destination);
+        var receiptRace = FoundationRequestAsync(page, destinationPath + "/purchase-receipts", "POST", oppositePlan,
+            Guid.NewGuid().ToString("D"), csrfToken: csrf);
+        var deactivateRace = FoundationRequestAsync(page, destinationPath, "PUT", new
+        {
+            name = branchDetails.GetProperty("name").GetString(), isActive = false, expectedRevision = branchDetails.GetProperty("revision").GetUInt32()
+        }, csrfToken: csrf);
+        await Task.WhenAll(receiptRace, deactivateRace);
+        var receiptStatus = (await receiptRace).GetProperty("status").GetInt32();
+        var deactivateStatus = (await deactivateRace).GetProperty("status").GetInt32();
+        Assert.True((receiptStatus, deactivateStatus) is (201, 409) or (403, 200), $"Compra {receiptStatus}, desactivación {deactivateStatus}.");
+        var beverage = await Write(tenant + "/products/local", new { internalCode = (string?)null, productType = "retail", name = "Bebida B04",
+            categoryId = category.GetProperty("id").GetGuid(), brandOrLaboratory = "", retailPrice = 5m, traceability = "expiration",
+            initialUnits = new[] { new { name = "Botella", conversionToBase = 1, isBaseUnit = true } } });
+        var beverageId = beverage.GetProperty("id").GetGuid();
+        var beverageConfig = await FoundationReadAsync(page, tenant + $"/products/{beverageId:D}/unit-configuration");
+        var bottle = Assert.Single(beverageConfig.GetProperty("units").EnumerateArray()).GetProperty("id").GetGuid();
+        var expiryDate = BranchCatalogPolicy.BusinessDate(DateTimeOffset.UtcNow);
+        await Write(branch + "/purchase-receipts", new { supplierId = (Guid?)null, documentReference = (string?)null, lines = new[] { (-1, 5m), (0, 2m), (1, 3m) }.Select(item => new
+        {
+            line = new { businessProductId = beverageId, productUnitId = bottle, quantity = item.Item2, unitCost = 1m,
+                batchNumber = (string?)null, expirationDate = expiryDate.AddDays(item.Item1) }, expectedProductVersion = beverageConfig.GetProperty("version").GetUInt32()
+        }).ToArray() });
+        var beverageBalance = Assert.Single((await FoundationReadAsync(page, tenant + $"/inventory/availability?productIds={beverageId:D}"))
+            .GetProperty("products").EnumerateArray());
+        Assert.Equal(10m, beverageBalance.GetProperty("physicalStockBase").GetDecimal());
+        Assert.Equal(5m, beverageBalance.GetProperty("sellableStockBase").GetDecimal());
+        async Task<JsonElement> CheckoutBeverage(decimal quantity) => await FoundationRequestAsync(page, branch + "/checkout", "POST", new
+        {
+            expectedCashSessionId = cash.GetProperty("cashSessionId").GetGuid(), payments = new[] { new { method = "cash", amount = quantity * 5m } },
+            lines = new[] { new { line = new { businessProductId = beverageId, productUnitId = bottle, quantity, priceKind = "retail" },
+                expectedBasePrice = 5m, expectedConversion = 1m } }
+        }, Guid.NewGuid().ToString("D"), csrfToken: csrf);
+        var expired = await CheckoutBeverage(6m);
+        Assert.Equal(409, expired.GetProperty("status").GetInt32());
+        Assert.Equal("inventory.expired_stock", expired.GetProperty("body").GetProperty("code").GetString());
+        var accepted = await CheckoutBeverage(1m);
+        Assert.Equal(201, accepted.GetProperty("status").GetInt32());
+        Assert.Equal(1m, (await persisted.InventoryLots.SingleAsync(row => row.BusinessProductId == beverageId && row.ExpirationDate == expiryDate, Token)).QuantityAvailableBase);
+        Assert.Equal(5m, (await persisted.InventoryLots.SingleAsync(row => row.BusinessProductId == beverageId && row.ExpirationDate == expiryDate.AddDays(-1), Token)).QuantityAvailableBase);
+        output.WriteLine("B04 C4 LOTE EXACTO, POS, AJUSTES, OFFLINE, TRASLADO ORDINARIO, CARRERAS Y CONCILIACIÓN PASS");
     }
 
     private async Task RunB04GridAsync(BrowserHost host, PostgreSqlFixture database, IdentityAccessTestSetup.Setup owner)
@@ -224,6 +372,13 @@ public sealed partial class CashPilotTests
             priceChanges = new[] { new { lineIndex = 0, retailPrice = 7.50m } } });
         var currentCost = Assert.Single((await FoundationReadAsync(page, costsPath)).EnumerateArray());
         Assert.Equal(3m, currentCost.GetProperty("unitCost").GetDecimal());
+        var historyPath = tenant + $"/purchases/costs/{productId:D}";
+        var history = (await FoundationReadAsync(page, historyPath)).EnumerateArray().ToArray();
+        Assert.Collection(history, row => Assert.Equal(3m, row.GetProperty("unitCost").GetDecimal()),
+            row => Assert.Equal(2m, row.GetProperty("unitCost").GetDecimal()));
+        Assert.All(history, row => Assert.Equal("Unidad B04", row.GetProperty("unitName").GetString()));
+        var payablesPath = tenant + "/purchases/payables";
+        Assert.Equal(purchaseId, Assert.Single((await FoundationReadAsync(page, payablesPath)).EnumerateArray()).GetProperty("purchaseId").GetGuid());
         var price = (await FoundationReadAsync(page, tenant + $"/products/{productId:D}")).GetProperty("product");
         Assert.Equal(7.50m, price.GetProperty("retailPrice").GetDecimal());
         Assert.Equal(4m, price.GetProperty("wholesalePrice").GetDecimal());
@@ -242,6 +397,7 @@ public sealed partial class CashPilotTests
         var paid = await FoundationReadAsync(page, path);
         Assert.Equal("paid", paid.GetProperty("status").GetString());
         Assert.Equal(0m, paid.GetProperty("balance").GetDecimal());
+        Assert.Empty((await FoundationReadAsync(page, payablesPath)).EnumerateArray());
         var reversal = new { amount = (decimal?)null, reversesPaymentId = first.GetProperty("id").GetGuid(), reference = "Corrección administrativa" };
         await Write(path, reversal);
         await Write(path, reversal, 409);
@@ -250,6 +406,17 @@ public sealed partial class CashPilotTests
         Assert.Equal(5m, partial.GetProperty("balance").GetDecimal());
         var denied = await FoundationRequestAsync(page, $"/api/tenants/{other.TenantId:D}/purchases/{purchaseId:D}/payments");
         Assert.Equal(403, denied.GetProperty("status").GetInt32());
+        await FoundationReadAsync(page, $"/api/tenants/{other.TenantId:D}/purchases/payables", 403);
+        await FoundationReadAsync(page, $"/api/tenants/{other.TenantId:D}/purchases/costs/{productId:D}", 403);
+        await GoToAsync(page, host.Origin + Workspace(owner) + "/abastecimiento");
+        await page.GetByRole(AriaRole.Tab, new() { Name = "Pagos pendientes", Exact = true }).ClickAsync();
+        var payables = page.GetByRole(AriaRole.Region, new() { Name = "Obligaciones de compra pendientes" });
+        await Expect(payables.GetByText("S/ 5.00", new() { Exact = true })).ToBeVisibleAsync();
+        await Button(page, "Ver compra").ClickAsync();
+        await Expect(page.GetByRole(AriaRole.Region, new() { Name = "Pagos de la compra" })).ToBeVisibleAsync();
+        await GoToAsync(page, host.Origin + $"/boticas/{owner.TenantId:D}/vista/global/ventas");
+        await Expect(page.GetByRole(AriaRole.Article).Filter(new() { HasText = "Cortauñas comercial B04" })
+            .GetByText("S/ 7.50", new() { Exact = false })).ToBeVisibleAsync();
         await GoToAsync(page, host.Origin + Workspace(owner) + $"/compras?purchase={purchaseId:D}");
         await Expect(page.GetByRole(AriaRole.Region, new() { Name = "Pagos de la compra" }).GetByText("Saldo S/ 5.00", new() { Exact = false })).ToBeVisibleAsync();
         await using var persisted = database.CreateContext(owner.TenantId);

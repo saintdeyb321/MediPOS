@@ -22,13 +22,13 @@ import { useNavigationProtection } from '../../shared/ui/NavigationProtection'
 import { useToast } from '../../shared/ui/toastContext'
 import './catalog.css'
 
-export function CategoriesPage() {
+export function CategoriesPage({ embedded = false }: { embedded?: boolean }) {
   const w = useTenantWorkspace()
   if (w.access.role !== 'owner') return <Panel role="alert">Categorías requiere acceso de propietario.</Panel>
-  return <CategoryDirectory />
+  return <CategoryDirectory embedded={embedded} />
 }
 
-function CategoryDirectory() {
+function CategoryDirectory({ embedded }: { embedded: boolean }) {
   const w = useTenantWorkspace()
   const { http } = useRuntime()
   const client = useQueryClient()
@@ -72,8 +72,9 @@ function CategoryDirectory() {
       if (found) { await refreshCategories(); setUncertain(false); setEditor(null); setError(undefined) }
     } catch (failure) { setError(failure) } finally { setBusy(false) }
   }
-  return <section className="catalog-page"><PageHeader icon={Tags} eyebrow="" title="Categorías"
-    action={<Button disabled={!api || uncertain} onClick={() => edit()}><Plus size={17} aria-hidden="true" />Nueva categoría</Button>} />
+  const create = <Button disabled={!api || uncertain} onClick={() => edit()}><Plus size={17} aria-hidden="true" />Nueva categoría</Button>
+  return <section className="catalog-page">{embedded ? <div className="operation-actions">{create}</div>
+    : <PageHeader icon={Tags} eyebrow="" title="Categorías" action={create} />}
     <DataSection toolbar={<div className="directory-filters"><SmartSearch label="Buscar categorías" placeholder="Nombre de categoría" value={draft} maxLength={128}
       onChange={event => setDraft(event.target.value)} onClear={() => setDraft('')} />
       <label className="form-choice"><input type="checkbox" checked={includeInactive} onChange={event => { setIncludeInactive(event.target.checked); setOffset(0) }} /> Mostrar inactivas</label></div>}
@@ -87,6 +88,7 @@ function CategoryDirectory() {
         <Tags size={20} aria-hidden="true" />
         <h2><Link className="selectable-surface-action" to={w.base + '/productos?categoria=' + category.id}>{category.name}</Link></h2>
         <Badge tone={category.isActive ? 'success' : 'neutral'}>{category.isActive ? 'Activa' : 'Inactiva'}</Badge>
+        {category.productCount != null && <p>{category.productCount} {category.productCount === 1 ? 'producto' : 'productos'}</p>}
         {category.tenantId === w.tenantId && <IconButton className="selectable-surface-control" onClick={() => edit(category)}
           label={`Editar ${category.name}`}><Pencil size={17} aria-hidden="true" /></IconButton>}
       </Panel></li>)}</ul>}</DataSection>

@@ -14,12 +14,13 @@ import { Panel } from '../../shared/ui/Panel'
 import { useNavigationProtection } from '../../shared/ui/NavigationProtection'
 import { useToast } from '../../shared/ui/toastContext'
 import { ReceiptEditor } from './ReceiptEditor'
+import { PurchaseLineGrid } from './PurchaseLineGrid'
 import { SuppliersPanel } from './SuppliersPanel'
 import { supplierUblApi } from './ublApi'
 import type { UblDocument, UblLine } from './ublApi'
 import type { PurchaseLineInput, Supplier } from './api'
 
-export function SupplierUblReceipt({ openPurchase, addMedicine }: { openPurchase: (id: string) => void; addMedicine: () => void }) {
+export function SupplierUblReceipt({ openPurchase, addMedicine, continuous = false }: { openPurchase: (id: string) => void; addMedicine?: () => void; continuous?: boolean }) {
   const w = useWorkspace()
   const { http } = useRuntime()
   const client = useQueryClient()
@@ -79,13 +80,13 @@ export function SupplierUblReceipt({ openPurchase, addMedicine }: { openPurchase
       {uncertain && <Panel className="operation-body"><p role="status">Consulta la versión guardada antes de volver a enviar.</p>
         <Button disabled={busy || selected.isFetching} onClick={() => void selected.refetch().then(result => { if (result.isSuccess) setUncertain(false) })}>Consultar resultado</Button></Panel>}
       {selected.data && api && <UblReview key={selected.data.id} document={selected.data} busy={busy || uncertain}
-        openPurchase={openPurchase} addMedicine={addMedicine} run={run} api={api} />}
+        openPurchase={openPurchase} addMedicine={addMedicine} continuous={continuous} run={run} api={api} />}
     </>}
   </section>
 }
 
-function UblReview({ document, busy, openPurchase, addMedicine, run, api }: {
-  document: UblDocument; busy: boolean; openPurchase: (id: string) => void; addMedicine: () => void;
+function UblReview({ document, busy, openPurchase, addMedicine, continuous, run, api }: {
+  document: UblDocument; busy: boolean; openPurchase: (id: string) => void; addMedicine?: () => void; continuous: boolean;
   run: (write: () => Promise<UblDocument>, message: string) => Promise<void>; api: ReturnType<typeof supplierUblApi>
 }) {
   const w = useWorkspace()
@@ -146,11 +147,13 @@ function UblReview({ document, busy, openPurchase, addMedicine, run, api }: {
         {editable && editing?.id === row.id && <>
           {row.suggestedBusinessProductId && <div><Button size="sm" variant="secondary" disabled={locked || Boolean(suggestion)}
             onClick={() => setSuggestion(row.suggestedBusinessProductId ?? '')}>Consultar coincidencia por código</Button></div>}
-          <div><Button size="sm" variant="quiet" disabled={locked} onClick={addMedicine}>Registrar medicamento en catálogo</Button></div>
+          {addMedicine && <div><Button size="sm" variant="quiet" disabled={locked} onClick={addMedicine}>Registrar medicamento en catálogo</Button></div>}
           <label className="form-choice"><input type="checkbox" disabled={locked} checked={confirmedPresentation}
             onChange={event => setConfirmedPresentation(event.target.checked)} /> Verifiqué la presentación y su factor de conversión</label>
           <label>Observación (opcional)<input value={lineNote} maxLength={2048} disabled={locked} onChange={event => setLineNote(event.target.value)} /></label>
-          <ReceiptEditor key={`${row.id}/${suggestion}`} initialProductId={suggestion || undefined} disabled={locked} replacing={false} save={rows => void saveLine(rows)} />
+          {continuous ? <PurchaseLineGrid key={`${row.id}/${suggestion}`} initialProductId={suggestion || undefined} disabled={locked}
+            postingDisabled={!confirmedPresentation} invoiceLine post={rows => void saveLine(rows.map(line => line.input))} />
+            : <ReceiptEditor key={`${row.id}/${suggestion}`} initialProductId={suggestion || undefined} disabled={locked} replacing={false} save={rows => void saveLine(rows)} />}
         </>}
       </Panel>)}
       {editable && <div><Button disabled={locked || !supplierId || Boolean(editing)}

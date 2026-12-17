@@ -23,10 +23,10 @@ public static class SaleStockAllocation
         if (!Enum.IsDefined(productType) || lots.Any(lot => lot.TenantId != sale.TenantId || lot.BranchId != sale.BranchId || lot.BusinessProductId != productId) ||
             lots.Select(lot => lot.Id).Distinct().Count() != lots.Count)
             throw new ArgumentException("Allocation requires distinct lots owned by the sale branch/product.");
-        var valid = lots.Where(lot => lot.SellableQuantityBase > 0 && (productType == ProductType.Retail || lot.ExpirationDate >= today));
-        var ordered = (productType == ProductType.Medicine
-            ? valid.OrderBy(lot => lot.ExpirationDate).ThenBy(lot => lot.CreatedAt).ThenBy(lot => lot.Id)
-            : valid.OrderBy(lot => lot.CreatedAt).ThenBy(lot => lot.Id)).ToArray();
+        var ordered = lots.Where(lot => lot.SellableQuantityBase > 0 &&
+                (lot.ExpirationDate >= today || productType == ProductType.Retail && lot.ExpirationDate == null))
+            .OrderBy(lot => lot.ExpirationDate == null).ThenBy(lot => lot.ExpirationDate)
+            .ThenBy(lot => lot.CreatedAt).ThenBy(lot => lot.Id).ToArray();
         var residual = ordered.ToDictionary(lot => lot.Id, lot => lot.SellableQuantityBase);
         var result = new List<SaleLotAllocation>();
         foreach (var line in sale.Lines.Where(line => line.BusinessProductId == productId).OrderBy(line => line.Id))

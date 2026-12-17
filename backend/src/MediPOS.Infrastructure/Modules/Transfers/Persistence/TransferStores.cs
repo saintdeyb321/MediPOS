@@ -33,6 +33,16 @@ internal sealed class TransferRequestStore(MediPosDbContext context) : ITransfer
         await using var transaction = ownsTransaction ? await context.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false) : null;
         try
         {
+            // Maintenance locks the same branch before looking for pending transfers.
+            var branches = await context.Branches.FromSql($"""
+                SELECT * FROM branches WHERE tenant_id = {transfer.TenantId}
+                    AND id IN ({transfer.SourceBranchId}, {transfer.DestinationBranchId})
+                ORDER BY id FOR SHARE
+                """).AsNoTracking().ToArrayAsync(cancellationToken).ConfigureAwait(false);
+            if (branches.Length != 2 || branches.Any(branch => !branch.IsActive))
+                throw new ApplicationErrorException(TransferErrors.InvalidLines);
+            if (branches[0].LegalEntityId != branches[1].LegalEntityId)
+                throw new ApplicationErrorException(TransferErrors.FiscalIdentityMismatch);
             context.Transfers.Add(transfer); context.TransferEvents.Add(requested);
             context.AddAudit(audit, transfer.TenantId, AuditAction.TransferRequested, transfer.Id);
             await context.SaveAuditedChangesAsync(cancellationToken).ConfigureAwait(false);

@@ -271,6 +271,9 @@ public static class DependencyInjection
         services.AddScoped<PurchasePayments>();
         services.AddScoped<IPurchaseCostReader, PurchaseDirectoryReader>();
         services.AddScoped<PurchaseCosts>();
+        services.AddScoped<IPurchaseWorkbook, PurchaseWorkbook>();
+        services.AddScoped<IPurchaseWorkbookDirectory, PurchaseWorkbookDirectory>();
+        services.AddScoped<PurchaseWorkbookService>();
         services.AddScoped<IPurchaseDistributionStore, PurchaseDistributionStore>();
         services.AddScoped<PurchaseDistribution>();
         services.AddScoped<IPurchaseDirectoryReader, PurchaseDirectoryReader>();

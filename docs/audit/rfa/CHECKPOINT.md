@@ -1,11 +1,11 @@
 ## Ejecución activa · B04
 
-- Base `df91ce5548abae50a309c5f09d4629cb5b642e91`, árbol limpio al reanudar. Activa solo `B04_ACTIVO.md` de este directorio.
-- C0 PASS de inspección diferencial. C1 en curso sobre el motor existente de compra directa.
-- `DirectPurchaseHandler` confirma recepción dentro de la transacción de constancia. `Purchase` conserva referencia libre; proveedor ya pertenece a la botica. UBL mantiene su propio documento y enlaza el borrador del mismo motor.
-- C1 L1 pasó 29 Vitest, 27 unitarias, TypeScript, ESLint y build. Playwright/PostgreSQL efímero `b04-c1` PASS con runtime corregido. DEV 7243 sirve `index-BMsmNhVv.js`, 38 hashes, readiness 200 y anónimo 401. PostgreSQL 5434 VerifyFull conserva esquema 55 y conteos de las dos boticas y 6.437 referencias.
-- Runtime .NET 10.0.16 y `Microsoft.Bcl.Cryptography` 10.0.16 efectivos en el candidato DEV. Restore bloqueado con auditoría y consulta NuGet sin avisos para la API. Reservas pendientes requieren cobertura de todos los escritores. Base tributaria comparable y desembolso de caja requieren evidencia específica.
-- C1–C4 PASS focal en los tres pilotos consolidados con el esquema efímero 58. C2 tiene 31 Vitest y C3 dos pruebas de cálculo. C4 protege la reserva del lote desde SQL y la proyección de contingencia. Se añadió despacho inmediato opcional al mismo motor. Siguiente acción: rerun focal C4 con POS/ajuste/offline, ensayo de recuperación 55→58 y única instalación DEV cuando pase. Producción NO-GO.
+- Base `94b145d9e603e0b1c6e90ec3e7e9b56a79401e59`, árbol limpio al reanudar. Paquete activo único `B04_ACTIVO.md`.
+- C0 PASS diferencial. C1–C3 PASS focal en esquema efímero 58. Evidencia en `backend/obj/b04/consolidated`.
+- C4 PASS focal `verified-distribution.xml`: POS, ajuste, traslado ordinario, offline, cancelación, despacho, recepción parcial, carreras y vendible consolidado. Venta general excluye el lote vencido y consume primero el lote de vencimiento más próximo.
+- Recuperación 55→58 ensayada en clon 55434. Copia fría final de 1.796 archivos cotejada por SHA-256. DEV pasó de 55 a 58 en 5434 TLS VerifyFull y conserva los conteos de dos boticas y 6.437 referencias DIGEMID.
+- C5 PASS focal en `final-workbook.xml` y `final-xml.xml`: fórmula, SKU ajeno, factor obsoleto, receptor incorrecto, DTD, duplicidad, previa sin stock, factura mixta y dos lotes.
+- C6 PASS focal efímero de Productos, Categorías, stock por sede, Abastecimiento, POS global, acceso por sucursal y aislamiento. DEV sirve `index-Bw6FaY6x.js`, 39 hashes, readiness 200 y `/sw.js` activo en Chrome. Siguiente acción del operador: ingresar como Owner y aceptar compra, reparto, caja y POS en ambas boticas; validar también F02 Google real. Producción NO-GO.
 
 ## Histórico · B03
 

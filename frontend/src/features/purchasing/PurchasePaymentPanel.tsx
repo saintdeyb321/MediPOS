@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ApiErrorState, useRuntime, useWorkspace } from '../access'
 import { ApiError } from '../../shared/api/http'
+import { tenantKey } from '../../shared/api/contracts'
 import { commercialMoneyInput, decimalLabel } from '../../shared/api/decimal'
 import { usePostedDocument } from '../../shared/api/usePostedDocument'
 import { useNavigationProtection } from '../../shared/ui/NavigationProtection'
@@ -36,7 +37,9 @@ export function PurchasePaymentPanel({ purchaseId }: { purchaseId: string }) {
     {query.isError && <ApiErrorState error={query.error} retry={() => void query.refetch()} />}
     {post.error != null && <ApiErrorState error={post.error} />}
     {post.pending && (post.verified ? <Button onClick={() => void post.open(() => {
-      void client.invalidateQueries({ queryKey }); setReference(''); setAmount(''); setReversal(null)
+      void client.invalidateQueries({ queryKey })
+      void client.invalidateQueries({ queryKey: tenantKey(w, 'purchase-payables') })
+      setReference(''); setAmount(''); setReversal(null)
     })}>Ver pagos actualizados</Button> : <Button disabled={post.busy} onClick={() => void post.recover()}>Consultar constancia del pago</Button>)}
     {query.data && !query.isError && <>
       <p>Saldo S/ {decimalLabel(query.data.balance, 2)} · Vence <DateText value={query.data.dueDate} dateOnly /> · {{ pending: 'Pendiente', partial: 'Parcial', paid: 'Pagado' }[query.data.status]}</p>

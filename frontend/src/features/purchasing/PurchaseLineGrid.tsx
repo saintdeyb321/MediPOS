@@ -14,8 +14,9 @@ import { DatePicker } from '../../shared/ui/TemporalFields'
 import { SelectField, TextField } from '../../shared/ui/TextField'
 import { prepareLine, receiptRequirements, receiptTotal } from './receipt'
 import type { ReceiptLine } from './receipt'
-import type { PurchaseDistributionAllocation, PurchasePriceChange } from './api'
+import type { PurchaseDistributionAllocation, PurchasePriceChange, WorkbookLine } from './api'
 import { purchasingApi } from './api'
+import { PurchaseWorkbookActions } from './PurchaseWorkbookActions'
 import { compareCosts } from './purchaseCosts'
 import './purchaseGrid.css'
 
@@ -25,25 +26,32 @@ function newRow(detail: ProductDetail, unitId?: string): Row {
   const units = detail.units.filter(unit => unit.isActive)
   return { key: crypto.randomUUID(), detail, unitId: unitId ?? (units.length === 1 ? units[0]!.id : ''), quantity: '', cost: '', batch: '', expiration: '', netCost: false, sameTaxBasis: false, destinations: {} }
 }
+function workbookRow(detail: ProductDetail, imported: WorkbookLine, unitId?: string): Row {
+  return { ...newRow(detail, unitId), quantity: imported.quantity, cost: imported.cost, batch: imported.batch, expiration: imported.expiration,
+    destinations: Object.fromEntries(imported.destinations.map(row => [row.branchId, decimalLabel(row.quantity)])) }
+}
 
-export function PurchaseLineGrid({ initialProductId, initialDetail, supplierId, disabled, postingDisabled, post }: {
+export function PurchaseLineGrid({ initialProductId, initialDetail, supplierId, disabled, postingDisabled, post, invoiceLine = false }: {
   initialProductId?: string; initialDetail?: ProductDetail; supplierId?: string; disabled: boolean; postingDisabled: boolean;
-  post: (lines: ReceiptLine[], priceChanges?: PurchasePriceChange[], distribution?: PurchaseDistributionAllocation[], dispatchNow?: boolean) => void
+  post: (lines: ReceiptLine[], priceChanges?: PurchasePriceChange[], distribution?: PurchaseDistributionAllocation[], dispatchNow?: boolean) => void; invoiceLine?: boolean
 }) {
   const w = useWorkspace()
   const { http } = useRuntime()
   const [rows, setRows] = useState<Row[]>(() => initialDetail ? [newRow(initialDetail)] : [])
   const [lookup, setLookup] = useState<boolean>(Boolean(initialProductId && !initialDetail))
   const [contextual, setContextual] = useState(false)
+  const [excelBusy, setExcelBusy] = useState(false)
+  const [unresolved, setUnresolved] = useState<WorkbookLine[]>([])
+  const [resolving, setResolving] = useState<WorkbookLine | null>(null)
   const [dispatchNow, setDispatchNow] = useState(false)
   const [priceDrafts, setPriceDrafts] = useState<Record<string, { key: string; price: string }>>({})
   const owner = w.access.role === 'owner'
   const branchDirectory = useBranchDirectory(w.tenantId, w.session)
-  const destinations = owner && branchDirectory.isSuccess
+  const destinations = !invoiceLine && owner && branchDirectory.isSuccess
     ? branchDirectory.data.filter(branch => branch.id !== w.branchId && branch.legalEntityId === w.branch.legalEntityId) : []
   const productIds = [...new Set(rows.map(row => row.detail.product.id))].sort()
   const costs = useQuery({ queryKey: tenantKey(w, 'purchase-costs', w.session.userId, w.access.membershipId, supplierId ?? '', ...productIds),
-    queryFn: ({ signal }) => purchasingApi(http!).costs(w, productIds, signal, supplierId), enabled: Boolean(owner && http && productIds.length) })
+    queryFn: ({ signal }) => purchasingApi(http!).costs(w, productIds, signal, supplierId), enabled: Boolean(!invoiceLine && owner && http && productIds.length) })
   const observedCosts = new Map(costs.data?.map(row => [row.productId, row]))
   const prepared = rows.map(row => {
     const result = prepareLine(row.detail, row.detail.units.find(unit => unit.id === row.unitId), row.quantity, row.cost, row.batch, row.expiration)
@@ -69,7 +77,10 @@ export function PurchaseLineGrid({ initialProductId, initialDetail, supplierId, 
   const allocations = distribution.flatMap(row => row.allocations)
   function addProduct(detail: ProductDetail) {
     // Keep earlier rows and their optimistic revisions when switching the picker.
-    setRows(current => current.length < maximumLines ? [...current, newRow(detail)] : current)
+    if (resolving) {
+      setRows(current => [...current, workbookRow(detail, resolving, '')])
+      setUnresolved(current => current.filter(row => row !== resolving)); setResolving(null)
+    } else setRows(current => current.length + unresolved.length < maximumLines ? [...current, newRow(detail)] : current)
     setLookup(false)
   }
   function change(key: string, values: Partial<Row>) {
@@ -77,10 +88,26 @@ export function PurchaseLineGrid({ initialProductId, initialDetail, supplierId, 
     setRows(current => current.map(row => row.key === key ? { ...row, ...values } : row))
   }
   return <section className="operation-body" aria-label="Líneas de compra">
-    <div className="operation-actions"><Button variant="secondary" disabled={disabled || rows.length >= maximumLines} onClick={() => setLookup(true)}>Buscar producto</Button>
-      {owner && <Button variant="quiet" disabled={disabled || rows.length >= maximumLines} onClick={() => setContextual(true)}>Incorporar a catálogo</Button>}
+    <div className="operation-actions"><Button variant="secondary" disabled={disabled || excelBusy || rows.length + unresolved.length >= maximumLines} onClick={() => setLookup(true)}>Buscar producto</Button>
+      {owner && <Button variant="quiet" disabled={disabled || excelBusy || rows.length + unresolved.length >= maximumLines} onClick={() => setContextual(true)}>Incorporar a catálogo</Button>}
+      {!invoiceLine && <PurchaseWorkbookActions disabled={disabled} busyChange={setExcelBusy} imported={result => {
+        if (result.lines.length + rows.length + unresolved.length > maximumLines) return 'La compra supera 200 líneas. Retira filas antes de importar.'
+        const catalog = new Map(result.products.map(item => [item.product.id, item]))
+        const validRows: Row[] = []; const errors: WorkbookLine[] = []
+        for (const imported of result.lines) {
+          const detail = imported.productId ? catalog.get(imported.productId) : undefined
+          if (detail && imported.unitId && imported.errors.length === 0) validRows.push(workbookRow(detail, imported, imported.unitId))
+          else errors.push(imported)
+        }
+        setRows(current => [...current, ...validRows]); setUnresolved(current => [...current, ...errors]); setDispatchNow(false)
+        return `${validRows.length} líneas añadidas · ${errors.length} por revisar.`
+      }} />}
       <small>{rows.length} de {maximumLines} líneas</small></div>
-    <Modal title="Buscar producto de la botica" open={lookup} onClose={() => setLookup(false)}>
+    {unresolved.length > 0 && <ul>{unresolved.map((row, index) => <li key={index}>Fila {row.row} · {row.sku || 'Sin SKU'} · {row.errors.join(' ')}
+      <Button variant="quiet" disabled={disabled || excelBusy} onClick={() => { setResolving(row); setLookup(true) }}>Resolver fila {row.row}</Button>
+      <Button variant="quiet" disabled={disabled || excelBusy} onClick={() => setUnresolved(current => current.filter(item => item !== row))}>Retirar fila {row.row}</Button>
+    </li>)}</ul>}
+    <Modal title="Buscar producto de la botica" open={lookup} onClose={() => { setLookup(false); setResolving(null) }}>
       {lookup && <div className="operation-body"><ProductLookup initialProductId={rows.length === 0 ? initialProductId : undefined} disabled={disabled} onSelect={addProduct} />
         {owner && <Button variant="quiet" onClick={() => { setLookup(false); setContextual(true) }}>Buscar referencia DIGEMID o añadir producto</Button>}</div>}
     </Modal>
@@ -116,7 +143,7 @@ export function PurchaseLineGrid({ initialProductId, initialDetail, supplierId, 
             : <p className="field-error">Verifica sedes activas y cantidades. El reparto debe caber en este lote.</p>}
           <p className="form-support">El reparto reserva el lote en origen. El traslado se despacha desde Transferencias.</p>
         </details>}
-        {owner && <details className="purchase-line-cost"><summary>Costos y precio</summary>
+        {owner && !invoiceLine && <details className="purchase-line-cost"><summary>Costos y precio</summary>
           <label className="form-choice"><input type="checkbox" checked={row.netCost} onChange={event => change(row.key, { netCost: event.target.checked, sameTaxBasis: false })} /> Costo neto comprobado tras descuentos</label>
           {row.netCost && <label className="form-choice"><input type="checkbox" checked={row.sameTaxBasis} onChange={event => change(row.key, { sameTaxBasis: event.target.checked })} /> El precio de venta coincide con su valor neto</label>}
           {comparison ? <>
@@ -135,7 +162,7 @@ export function PurchaseLineGrid({ initialProductId, initialDetail, supplierId, 
             [product.id]: { key: row.key, price: comparison?.suggested ? decimalLabel(comparison.suggested, 2) : '' } }))}>Elegir esta línea para ajustar precio</Button>}
         </details>}
         <div className="operation-actions">
-          <Button variant="quiet" size="sm" disabled={rows.length >= maximumLines} onClick={() => setRows(current => current.flatMap(item => item.key !== row.key ? [item] : [item, newRow(item.detail, item.unitId)]))}>Otro lote</Button>
+          <Button variant="quiet" size="sm" disabled={excelBusy || rows.length + unresolved.length >= maximumLines} onClick={() => setRows(current => current.flatMap(item => item.key !== row.key ? [item] : [item, newRow(item.detail, item.unitId)]))}>Otro lote</Button>
           <Button variant="quiet" size="sm" onClick={() => { setDispatchNow(false); setRows(current => current.filter(item => item.key !== row.key)) }}>Quitar línea</Button>
         </div>
         {!units.length && <p className="form-support">Configura una presentación activa antes de comprar este producto.</p>}
@@ -146,9 +173,9 @@ export function PurchaseLineGrid({ initialProductId, initialDetail, supplierId, 
       onChange={event => setDispatchNow(event.target.checked)} /> Confirmo que la mercadería repartida se despacha físicamente ahora</label>}
     {rows.length > 0 && <div className="operation-actions">
       <strong>Costo de líneas completas S/ {decimalLabel(receiptTotal(valid.map(line => line.input)), 2)}</strong>
-      <Button disabled={disabled || postingDisabled || valid.length !== rows.length || priceChanges.some(change => change.retailPrice === null) || distribution.some(row => !row.valid)}
+      <Button disabled={disabled || excelBusy || unresolved.length > 0 || postingDisabled || valid.length !== rows.length || priceChanges.some(change => change.retailPrice === null) || distribution.some(row => !row.valid)}
         onClick={() => post(valid, priceChanges.flatMap(change => change.retailPrice === null ? [] : [{ ...change, retailPrice: change.retailPrice }]),
-          allocations, allocations.length > 0 && dispatchNow)}>{allocations.length > 0 && dispatchNow ? 'Confirmar compra y despacho' : 'Confirmar recepción e ingresar stock'}</Button>
+          allocations, allocations.length > 0 && dispatchNow)}>{invoiceLine ? 'Guardar revisión de esta línea' : allocations.length > 0 && dispatchNow ? 'Confirmar compra y despacho' : 'Confirmar recepción e ingresar stock'}</Button>
     </div>}
   </section>
 }
