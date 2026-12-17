@@ -1,4 +1,13 @@
-## Ejecución activa · B04
+## Ejecución activa · B05
+
+- Base `45d7c9942233cc9ae9755a05c75b03036c7bada3`, coincide con upstream local. Árbol limpio al inicio.
+- R0–R2 completados. [B05_ACTIVO.md](B05_ACTIVO.md) es el único paquete activo y contiene AS-IS, escritores, decisiones, TO-BE y criterios de R3–R6.
+- Verificado el código de Productos, Inventario, compras, reservas, POS, offline y retiro UBL. Enlaces locales y skill validados. Pruebas de aplicación NOT_RUN en este corte documental.
+- GitNexus 1.6.12 conservó `ecfb687f` tras el fallo de indexado. Auditoría contrastada con Git y `rg`. Ambas copias B04 tienen el mismo blob.
+- Pendientes de decisión el alcance de proveedor, vencimientos en avisos/capital y reparto de aperturas. Producción NO-GO.
+- Siguiente acción con aprobación: R3. Caracterizar compra y apertura con el mismo producto/presentación en PostgreSQL efímero y preservar la recuperación de intenciones previas.
+
+## Histórico · B04
 
 - Base `94b145d9e603e0b1c6e90ec3e7e9b56a79401e59`, árbol limpio al reanudar. Paquete activo único `B04_ACTIVO.md`.
 - C0 PASS diferencial. C1–C3 PASS focal en esquema efímero 58. Evidencia en `backend/obj/b04/consolidated`.
