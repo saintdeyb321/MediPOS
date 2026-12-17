@@ -12,7 +12,7 @@ internal static class PosProductProjection
     // QuantityAvailableBase is the inventory ledger's residual balance. Medicine lots with no
     // documented expiration are ineligible, as are expired lots on the local inventory date.
     internal const string EligibleLotSql =
-        "lot.quantity_available_base > 0 AND (p.product_type = 'retail' OR lot.expiration_date >= @today)";
+        "lot.quantity_available_base > lot.reserved_quantity_base AND (p.product_type = 'retail' OR lot.expiration_date >= @today)";
 
     internal static async Task SetReadOnlyAsync(MediPosDbContext context, IDbContextTransaction transaction, CancellationToken token)
     {

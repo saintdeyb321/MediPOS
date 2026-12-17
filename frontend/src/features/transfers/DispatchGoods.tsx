@@ -18,6 +18,18 @@ import { total, validDispatch } from './model'
 import type { LotSelection } from './model'
 
 export function DispatchGoods({ transfer, disabled, dispatch }: { transfer: Transfer; disabled: boolean; dispatch: (selections: DispatchSelection[]) => void }) {
+  if (transfer.reservedAllocations?.length) return <section className="task-form" aria-label="Despachar lotes reservados">
+    <h3>Lotes reservados para {transfer.destinationBranchName}</h3>
+    <ul>{transfer.reservedAllocations.map(row => <li key={`${row.transferLineId}/${row.inventoryLotId}`}>
+      Línea {transfer.lines.findIndex(line => line.id === row.transferLineId) + 1} · {decimalLabel(row.quantityBase)} unidades base
+    </li>)}</ul>
+    <p>Confirma cuando entregues físicamente los lotes reservados. El destino los tendrá disponibles al registrar la recepción.</p>
+    <FormFooter><Button disabled={disabled} onClick={() => dispatch(transfer.reservedAllocations!)}>Confirmar despacho de mercadería</Button></FormFooter>
+  </section>
+  return <OrdinaryDispatch transfer={transfer} disabled={disabled} dispatch={dispatch} />
+}
+
+function OrdinaryDispatch({ transfer, disabled, dispatch }: { transfer: Transfer; disabled: boolean; dispatch: (selections: DispatchSelection[]) => void }) {
   const w = useWorkspace(); const { http } = useRuntime(); const [lineId, setLineId] = useState(transfer.lines[0]?.id ?? '')
   const [offset, setOffset] = useState(0); const [lotId, setLotId] = useState(''); const [text, setText] = useState(''); const [rows, setRows] = useState<LotSelection[]>([])
   const control = useId(); const line = transfer.lines.find(row => equalId(row.id, lineId)); const scope = { tenantId: w.tenantId, branchId: transfer.sourceBranchId }
@@ -28,7 +40,7 @@ export function DispatchGoods({ transfer, disabled, dispatch }: { transfer: Tran
   const quantity = decimalInput(text, maximumQuantity, 12)
   const already = lot ? total(rows.filter(row => equalId(row.lot.inventoryLotId, lot.inventoryLotId)).map(row => row.input.quantityBase)) : zero
   const assigned = total(rows.filter(row => equalId(row.input.transferLineId, lineId)).map(row => row.input.quantityBase))
-  const canAdd = Boolean(line && lot && quantity && compare(total([already, quantity]), lot.quantityAvailableBase) <= 0 && compare(total([assigned, quantity]), line.requestedBaseQuantity) <= 0 && rows.length < 1000 && !rows.some(row => equalId(row.input.transferLineId, line.id) && equalId(row.input.inventoryLotId, lot.inventoryLotId)))
+  const canAdd = Boolean(line && lot && quantity && compare(total([already, quantity]), lot.sellableQuantityBase ?? lot.quantityAvailableBase) <= 0 && compare(total([assigned, quantity]), line.requestedBaseQuantity) <= 0 && rows.length < 1000 && !rows.some(row => equalId(row.input.transferLineId, line.id) && equalId(row.input.inventoryLotId, lot.inventoryLotId)))
   const valid = validDispatch(transfer, rows)
   return <section className="task-form" aria-label="Despachar por lotes"><h3>Despacho desde {transfer.sourceBranchName}</h3>
     <fieldset className="task-fieldset task-form" disabled={disabled}><legend className="sr-only">Asignaciones del despacho</legend>
@@ -36,9 +48,9 @@ export function DispatchGoods({ transfer, disabled, dispatch }: { transfer: Tran
       {line && <ReadOnlyFields entries={[[ 'Producto', <ProductLabel id={line.businessProductId} /> ], [ 'Cantidad solicitada (base)', decimalLabel(line.requestedBaseQuantity) ],
         [ 'Cantidad asignada (base)', decimalLabel(assigned) ]]} />}
       {lots.isFetching && <p>Consultando lotes del origen…</p>}{lots.isError && <ApiErrorState error={lots.error} title="No pudimos consultar los lotes del origen" retry={() => void lots.refetch()} />}
-      {lots.data && !lots.isError && <DataTable label="Lotes de origen" footer={!lots.data.length && <p>No hay lotes en esta página. No es evidencia de stock en otra página.</p>}><caption>Lotes del producto en la sucursal origen</caption><thead><tr><th>Lote</th><th>Vencimiento</th><th>Disponible base</th><th>Selección</th></tr></thead><tbody>{lots.data.filter(row => line && equalId(row.businessProductId, line.businessProductId)).map(row => <tr key={row.inventoryLotId}><td>{row.batchNumber ?? 'Sin número'}</td><td>{row.expirationDate ?? 'No informado'}</td><td>{decimalLabel(row.quantityAvailableBase)}</td><td><Button variant="quiet" disabled={compare(row.quantityAvailableBase, zero) <= 0} onClick={() => { setLotId(row.inventoryLotId); setText('') }}>Elegir lote {row.batchNumber ?? 'sin número'}</Button></td></tr>)}</tbody></DataTable>}
+      {lots.data && !lots.isError && <DataTable label="Lotes de origen" footer={!lots.data.length && <p>No hay lotes en esta página. No es evidencia de stock en otra página.</p>}><caption>Lotes del producto en la sucursal origen</caption><thead><tr><th>Lote</th><th>Vencimiento</th><th>Disponible base</th><th>Selección</th></tr></thead><tbody>{lots.data.filter(row => line && equalId(row.businessProductId, line.businessProductId)).map(row => <tr key={row.inventoryLotId}><td>{row.batchNumber ?? 'Sin número'}</td><td>{row.expirationDate ?? 'No informado'}</td><td>{decimalLabel(row.sellableQuantityBase ?? row.quantityAvailableBase)}</td><td><Button variant="quiet" disabled={compare(row.sellableQuantityBase ?? row.quantityAvailableBase, zero) <= 0} onClick={() => { setLotId(row.inventoryLotId); setText('') }}>Elegir lote {row.batchNumber ?? 'sin número'}</Button></td></tr>)}</tbody></DataTable>}
       <PageControls offset={offset} count={lots.isError ? undefined : lots.data?.length} busy={lots.isFetching} change={value => { setOffset(value); setLotId('') }} />
-      {lot && <p>Lote elegido: {lot.batchNumber ?? 'Sin número'} · Disponible {decimalLabel(lot.quantityAvailableBase)} base</p>}
+      {lot && <p>Lote elegido: {lot.batchNumber ?? 'Sin número'} · Disponible {decimalLabel(lot.sellableQuantityBase ?? lot.quantityAvailableBase)} base</p>}
       <QuantityField label="Cantidad base del lote" value={text} maxLength={60} onChange={event => setText(event.target.value)} />
       <div><Button variant="secondary" disabled={!canAdd || lots.isFetching} onClick={() => { if (canAdd && line && lot && quantity) { setRows(current => [...current, { lot, input: { transferLineId: line.id, inventoryLotId: lot.inventoryLotId, quantityBase: quantity } }]); setText(''); setLotId('') } }}>Agregar asignación de lote</Button></div>
       <ul>{rows.map((row, index) => <li key={row.input.transferLineId + '/' + row.input.inventoryLotId}>Línea {transfer.lines.findIndex(line => equalId(line.id, row.input.transferLineId)) + 1} · Lote {row.lot.batchNumber ?? 'Sin número'} · {row.lot.expirationDate ?? 'Sin vencimiento'} · {decimalLabel(row.input.quantityBase)} base <Button variant="quiet" onClick={() => { setRows(current => current.filter((_, position) => position !== index)) }}>Quitar asignación {index + 1}</Button></li>)}</ul>

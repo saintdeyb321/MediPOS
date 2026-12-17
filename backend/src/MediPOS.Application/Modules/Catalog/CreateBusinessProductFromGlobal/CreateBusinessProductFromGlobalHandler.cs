@@ -10,7 +10,7 @@ namespace MediPOS.Application.Modules.Catalog.CreateBusinessProductFromGlobal;
 
 // TenantId and ActorId come from authenticated server context; internal commands grant no authorization themselves.
 public sealed record CreateBusinessProductFromGlobalCommand(Guid TenantId, Guid GlobalProductId, string? InternalCode,
-    decimal RetailPrice, decimal? WholesalePrice, Guid ActorId, bool IsActive = true, string? Barcode = null, string? Traceability = null);
+    decimal RetailPrice, decimal? WholesalePrice, Guid ActorId, bool IsActive = true, string? Barcode = null, string? Traceability = null, IReadOnlyList<ProductUnitDefinition>? InitialUnits = null);
 
 public sealed class CreateBusinessProductFromGlobalHandler(
     IGlobalCatalogStore globalStore, IBusinessProductStore store, ITenantLicenseProvisioning provisioning, TimeProvider timeProvider, ITenantOperationAuthorizer authorization)
@@ -51,7 +51,14 @@ public sealed class CreateBusinessProductFromGlobalHandler(
             throw new ApplicationErrorException(CatalogErrors.InternalCodeDuplicate);
         var audit = AuditTrail.Record(command.TenantId, command.ActorId, AuditAction.BusinessProductCreated, product.Id, now,
             null, CatalogAudit.Created(product));
-        await store.AddAsync(product, audit, cancellationToken).ConfigureAwait(false);
+        if (command.InitialUnits is null) await store.AddAsync(product, audit, cancellationToken).ConfigureAwait(false);
+        else
+        {
+            IReadOnlyList<ProductUnit> units;
+            try { units = ProductUnitConfiguration.Create(command.TenantId, product, command.InitialUnits); }
+            catch (ArgumentException) { throw new ApplicationErrorException(ApplicationErrors.InvalidRequest); }
+            await store.AddWithUnitsAsync(product, units, audit, cancellationToken).ConfigureAwait(false);
+        }
         await authorization.RequireAsync(command.TenantId, null, command.ActorId, TenantOperation.Administration, cancellationToken).ConfigureAwait(false);
         await scope.CompleteAsync(cancellationToken).ConfigureAwait(false);
         return BusinessProductDetails.From(product);

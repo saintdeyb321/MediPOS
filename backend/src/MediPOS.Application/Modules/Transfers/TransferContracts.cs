@@ -9,7 +9,7 @@ public sealed record TransferLineInput(Guid BusinessProductId, Guid ProductUnitI
 public sealed record TransferRequestData(bool BranchesValid, IReadOnlyList<BusinessProduct> Products, IReadOnlyList<ProductUnit> Units,
     string SourceBranchName, string DestinationBranchName);
 public sealed record TransferSnapshot(Transfer Transfer, IReadOnlyList<TransferEvent> Events, IReadOnlyList<TransferLotAllocation> Allocations,
-    string SourceBranchName, string DestinationBranchName);
+    string SourceBranchName, string DestinationBranchName, IReadOnlyList<TransferDispatchSelection>? ReservedAllocations = null);
 public sealed record TransferLineDetails(Guid Id, Guid BusinessProductId, Guid ProductUnitIdSnapshot, decimal RequestedQuantity,
     decimal RequestedBaseQuantity, string UnitNameSnapshot, decimal ConversionToBaseSnapshot);
 public sealed record TransferEventDetails(Guid Id, string EventType, Guid ActorId, DateTimeOffset OccurredAt, string? Reason);
@@ -22,6 +22,7 @@ public sealed record TransferDetails(Guid Id, Guid TenantId, Guid SourceBranchId
     string DestinationBranchName, string Status, DateTimeOffset RequestedAt, DateTimeOffset UpdatedAt,
     IReadOnlyList<TransferLineDetails> Lines, IReadOnlyList<TransferEventDetails> Events, IReadOnlyList<TransferAllocationDetails> Allocations)
 {
+    public IReadOnlyList<TransferDispatchSelection> ReservedAllocations { get; init; } = [];
     public static TransferDetails From(TransferSnapshot snapshot)
     {
         var t = snapshot.Transfer;
@@ -35,7 +36,8 @@ public sealed record TransferDetails(Guid Id, Guid TenantId, Guid SourceBranchId
             Array.AsReadOnly(snapshot.Allocations.OrderBy(a => a.Id).Select(a => new TransferAllocationDetails(a.Id, a.TransferLineId, a.SourceInventoryLotId,
                 a.SourcePurchaseLineId, a.BusinessProductId, a.BatchNumberSnapshot, a.ExpirationDateSnapshot,
                 a.DispatchedQuantityBase, a.ReceivedQuantityBase, a.DifferenceBase)
-            { SourceOpeningLineId = a.SourceOpeningLineId }).ToArray()));
+            { SourceOpeningLineId = a.SourceOpeningLineId }).ToArray()))
+        { ReservedAllocations = t.Status is TransferStatus.Requested or TransferStatus.Approved ? snapshot.ReservedAllocations ?? [] : [] };
     }
 }
 public interface ITransferRequestStore

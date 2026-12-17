@@ -10,6 +10,7 @@ namespace MediPOS.Application.Modules.Purchasing;
 
 public static class PurchasingErrors
 {
+    public static readonly ApplicationError DocumentExists = new("purchasing.document_exists", ErrorCategory.Conflict, "A purchase with this document identity already exists.");
     public static readonly ApplicationError PurchaseNotFound = new("purchasing.purchase_not_found", ErrorCategory.NotFound, "Purchase not found.");
     public static readonly ApplicationError SupplierNotFound = new("purchasing.supplier_not_found", ErrorCategory.NotFound, "Supplier not found.");
     public static readonly ApplicationError SupplierIdentityConflict = new("purchasing.supplier_identity_conflict",
@@ -32,7 +33,7 @@ internal static class PurchasingValidation
     {
         if (input.BusinessProductId == Guid.Empty || input.ProductUnitId == Guid.Empty || input.BusinessProductId != product.Id || input.ProductUnitId != unit.Id)
             throw new ApplicationErrorException(ApplicationErrors.InvalidRequest);
-        try { return PurchaseLine.Create(purchase, product, unit, input.Quantity, input.UnitCost, input.BatchNumber, input.ExpirationDate); }
+        try { return PurchaseLine.Create(purchase, product, unit, input.Quantity, input.UnitCost, input.BatchNumber, input.ExpirationDate, input.NetCostConfirmed); }
         catch (Exception error) when (error is ArgumentException or ArithmeticException or InvalidOperationException)
         { throw new ApplicationErrorException(ApplicationErrors.InvalidRequest); }
     }

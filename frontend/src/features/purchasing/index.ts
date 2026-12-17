@@ -1,1 +1,1 @@
-export { PurchasesPage } from './PurchasesPage'
+export { PurchasesPage, SupplyPage } from './PurchasesPage'

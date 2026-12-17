@@ -157,6 +157,8 @@ public sealed class PostgreSqlFixture : IAsyncLifetime
             GRANT SELECT, INSERT, UPDATE, DELETE ON business_products TO medipos_test_runtime;
             GRANT SELECT, INSERT, UPDATE, DELETE ON product_units TO medipos_test_runtime;
             GRANT SELECT, INSERT, UPDATE, DELETE ON suppliers, purchases, purchase_lines, inventory_lots TO medipos_test_runtime;
+            GRANT SELECT, INSERT ON purchase_payments TO medipos_test_runtime;
+            GRANT SELECT, INSERT ON purchase_transfer_reservations TO medipos_test_runtime;
             GRANT SELECT, INSERT ON stock_movements TO medipos_test_runtime;
             GRANT SELECT, INSERT, UPDATE ON electronic_documents, electronic_document_series TO medipos_test_runtime;
             GRANT SELECT, INSERT ON electronic_document_attempts TO medipos_test_runtime;

@@ -10,6 +10,7 @@ public interface IPurchasingStore
     Task<IReadOnlyList<Supplier>> FindSuppliersByRucAsync(Guid tenantId, string ruc, CancellationToken cancellationToken);
     Task AddSupplierAsync(Supplier supplier, CancellationToken cancellationToken);
     Task AddPurchaseAsync(Purchase purchase, CancellationToken cancellationToken);
+    Task<bool> DocumentExistsAsync(Purchase purchase, CancellationToken cancellationToken);
     Task<Purchase?> LockPurchaseAsync(Guid tenantId, Guid purchaseId, CancellationToken cancellationToken);
     Task<Guid?> FindPurchaseBranchAsync(Guid tenantId, Guid purchaseId, CancellationToken cancellationToken);
     Task<Purchase?> LockPurchaseAsync(Guid tenantId, Guid purchaseId, Guid branchId, CancellationToken cancellationToken);
@@ -22,9 +23,14 @@ public interface IPurchasingStore
 }
 
 public sealed record PurchaseDetails(Guid Id, Guid BranchId, Guid? SupplierId, string? DocumentReference,
-    string Status, DateTimeOffset CreatedAt, DateTimeOffset? ConfirmedAt, Guid CreatedByActorId, Guid? ConfirmedByActorId)
+    string Status, DateTimeOffset CreatedAt, DateTimeOffset? ConfirmedAt, Guid CreatedByActorId, Guid? ConfirmedByActorId,
+    DateOnly? CommercialDate = null, string? SupplierNameSnapshot = null, string? DocumentarySource = null,
+    string? CurrencyCode = null, string? PaymentCondition = null, DateOnly? DueDate = null, decimal? DocumentaryTotal = null,
+    string? DocumentType = null, string? DocumentSeries = null, string? DocumentNumber = null)
 {
     public static PurchaseDetails From(Purchase purchase) => new(purchase.Id, purchase.BranchId, purchase.SupplierId,
         purchase.DocumentReference, PurchaseStatusCodes.ToCode(purchase.Status), purchase.CreatedAt,
-        purchase.ConfirmedAt, purchase.CreatedByActorId, purchase.ConfirmedByActorId);
+        purchase.ConfirmedAt, purchase.CreatedByActorId, purchase.ConfirmedByActorId, purchase.CommercialDate,
+        purchase.SupplierNameSnapshot, purchase.DocumentarySource, purchase.CurrencyCode, purchase.PaymentCondition, purchase.DueDate,
+        purchase.DocumentaryTotal, purchase.DocumentType, purchase.DocumentSeries, purchase.DocumentNumber);
 }

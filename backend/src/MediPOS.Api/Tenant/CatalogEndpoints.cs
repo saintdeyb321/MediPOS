@@ -45,7 +45,7 @@ public static partial class TenantEndpoints
                 input.IsActive, input.Expected, TenantHttp.Actor(c), c.RequestAborted));
         }).Accepts<EditCategoryRequest>("application/json").Produces<CategoryDetails>().WithName("tenant.categories.update");
         tenants.MapGet("/global-products", async (HttpContext c, CatalogDirectoryQueries queries) => TenantHttp.Response((await queries.GlobalProductsAsync(TenantHttp.Tenant(c),
-            TenantHttp.BoundedCount(c, "offset", 0, 0, PlatformGlobalCatalogQueries.MaximumOffset), TenantHttp.Limit(c), c.RequestAborted, TenantHttp.Query(c, "q") ?? "")).Select(GlobalProductResponse.From).ToArray()))
+            TenantHttp.BoundedCount(c, "offset", 0, 0, PlatformGlobalCatalogQueries.MaximumOffset), TenantHttp.Limit(c), c.RequestAborted, TenantHttp.Query(c, "q") ?? "", TenantHttp.Query(c, "unadopted") == "true")).Select(GlobalProductResponse.From).ToArray()))
             .Produces<GlobalProductResponse[]>().WithName("tenant.global_products.list").WithQuery<GlobalCatalogFilter>();
         tenants.MapGet("/products", async (HttpContext c, CatalogDirectoryQueries queries) =>
         {
@@ -74,7 +74,7 @@ public static partial class TenantEndpoints
             if (input.InternalCode is null && !c.Request.Headers.ContainsKey("Idempotency-Key"))
                 throw new MediPOS.Application.Errors.ApplicationErrorException(MediPOS.Application.Errors.ApplicationErrors.InvalidRequest);
             return TenantHttp.Response(ProductResponse.From(await handler.HandleAsync(new(TenantHttp.Tenant(c), input.InternalCode, input.ProductType, input.Name, input.CategoryId,
-                input.BrandOrLaboratory, input.Barcode, input.Medicine, input.RetailPrice, input.WholesalePrice, TenantHttp.Actor(c), input.IsActive, input.Traceability), c.RequestAborted)), 201);
+                input.BrandOrLaboratory, input.Barcode, input.Medicine, input.RetailPrice, input.WholesalePrice, TenantHttp.Actor(c), input.IsActive, input.Traceability, input.InitialUnits), c.RequestAborted)), 201);
         }).Accepts<LocalProductRequest>("application/json").Produces<ProductResponse>(201).WithName("tenant.products.create_local")
             .AddEndpointFilter(new RecoverableWriteFilter(CreateLocalBusinessProductHandler.ReceiptKind));
         tenants.MapPost("/products/from-global", async (HttpContext c, CreateBusinessProductFromGlobalHandler handler) =>
@@ -82,7 +82,7 @@ public static partial class TenantEndpoints
             var input = await TenantHttp.Read<GlobalProductRequest>(c);
             if (input.InternalCode is null && !c.Request.Headers.ContainsKey("Idempotency-Key"))
                 throw new MediPOS.Application.Errors.ApplicationErrorException(MediPOS.Application.Errors.ApplicationErrors.InvalidRequest);
-            return TenantHttp.Response(ProductResponse.From(await handler.HandleAsync(new(TenantHttp.Tenant(c), input.GlobalProductId, input.InternalCode, input.RetailPrice, input.WholesalePrice, TenantHttp.Actor(c), input.IsActive, input.Barcode, input.Traceability), c.RequestAborted)), 201);
+            return TenantHttp.Response(ProductResponse.From(await handler.HandleAsync(new(TenantHttp.Tenant(c), input.GlobalProductId, input.InternalCode, input.RetailPrice, input.WholesalePrice, TenantHttp.Actor(c), input.IsActive, input.Barcode, input.Traceability, input.InitialUnits), c.RequestAborted)), 201);
         }).Accepts<GlobalProductRequest>("application/json").Produces<ProductResponse>(201).WithName("tenant.products.create_from_global")
             .AddEndpointFilter(new RecoverableWriteFilter(CreateBusinessProductFromGlobalHandler.ReceiptKind));
         tenants.MapPut("/products/{productId}/prices", async (HttpContext c, UpdateBusinessProductPricesHandler handler) =>
@@ -128,7 +128,7 @@ public static partial class TenantEndpoints
     public sealed record EditCategoryRequest([property: JsonRequired] string Name, [property: JsonRequired] bool IsActive,
         [property: JsonRequired] CategoryObservation Expected);
 
-    public sealed record GlobalCatalogFilter(string? Q, int Offset = 0, int Limit = 50);
+    public sealed record GlobalCatalogFilter(string? Q, int Offset = 0, int Limit = 50, bool Unadopted = false);
     public sealed record CategoryDirectoryFilter(string? Q, string? Estado, int Offset = 0, int Limit = 50);
     public sealed record OperationalCatalogFilter(string? Q, Guid? CategoryId, int Offset = 0, int Limit = 50);
     public sealed record PosCatalogFilter(Guid? CategoryId, Guid? ProductId, int Offset = 0, int Limit = 50);
@@ -136,9 +136,9 @@ public static partial class TenantEndpoints
         [property: JsonRequired] Guid CategoryId, [property: JsonRequired] string BrandOrLaboratory, string? Barcode = null, MedicineInput? Medicine = null);
     public sealed record LocalProductRequest([property: JsonRequired] string? InternalCode, [property: JsonRequired] ProductType ProductType,
         [property: JsonRequired] string Name, [property: JsonRequired] Guid CategoryId, [property: JsonRequired] string BrandOrLaboratory,
-        [property: JsonRequired] decimal RetailPrice, string? Barcode = null, MedicineInput? Medicine = null, decimal? WholesalePrice = null, bool IsActive = true, string? Traceability = null);
+        [property: JsonRequired] decimal RetailPrice, string? Barcode = null, MedicineInput? Medicine = null, decimal? WholesalePrice = null, bool IsActive = true, string? Traceability = null, IReadOnlyList<ProductUnitDefinition>? InitialUnits = null);
     public sealed record GlobalProductRequest([property: JsonRequired] Guid GlobalProductId, [property: JsonRequired] decimal RetailPrice,
-        string? InternalCode = null, decimal? WholesalePrice = null, bool IsActive = true, string? Barcode = null, string? Traceability = null);
+        string? InternalCode = null, decimal? WholesalePrice = null, bool IsActive = true, string? Barcode = null, string? Traceability = null, IReadOnlyList<ProductUnitDefinition>? InitialUnits = null);
     public sealed record PricesRequest([property: JsonRequired] decimal RetailPrice, decimal? WholesalePrice = null);
     public sealed record ProductStatusRequest([property: JsonRequired] bool IsActive);
     public sealed record UnitsRequest([property: JsonRequired] IReadOnlyList<ProductUnitDefinition> Units);

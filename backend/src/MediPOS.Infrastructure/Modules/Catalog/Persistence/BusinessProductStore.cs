@@ -43,11 +43,15 @@ internal sealed class BusinessProductStore(MediPosDbContext context) : IBusiness
             .ToDictionaryAsync(product => product.Id, cancellationToken).ConfigureAwait(false);
     }
 
-    public async Task AddAsync(BusinessProduct product, AuditLog audit, CancellationToken cancellationToken)
+    public Task AddAsync(BusinessProduct product, AuditLog audit, CancellationToken cancellationToken) =>
+        AddWithUnitsAsync(product, [], audit, cancellationToken);
+
+    public async Task AddWithUnitsAsync(BusinessProduct product, IReadOnlyList<ProductUnit> units, AuditLog audit, CancellationToken cancellationToken)
     {
         RequireTransaction();
         context.AddAudit(audit, product.TenantId, AuditAction.BusinessProductCreated, product.Id);
         context.BusinessProducts.Add(product);
+        context.ProductUnits.AddRange(units);
         await PersistAsync(cancellationToken).ConfigureAwait(false);
     }
 

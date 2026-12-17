@@ -18,7 +18,7 @@ public interface ICatalogDirectoryReader
     Task<IReadOnlyList<CategoryDetails>> CategoriesAsync(int offset, int limit, CancellationToken token);
     Task<IReadOnlyList<CategoryDetails>> CommercialCategoriesAsync(Guid tenantId, int offset, int limit, CancellationToken token,
         bool includeInactive = false, string search = "") => CategoriesAsync(offset, limit, token);
-    Task<IReadOnlyList<GlobalProductDetails>> GlobalProductsAsync(int offset, int limit, CancellationToken token, string search = "");
+    Task<IReadOnlyList<GlobalProductDetails>> GlobalProductsAsync(int offset, int limit, CancellationToken token, string search = "", Guid? unadoptedTenant = null);
     Task<IReadOnlyList<BusinessProductDetails>> ProductsAsync(Guid tenantId, int offset, int limit, CancellationToken token, CatalogProductFilters? filters = null);
     Task<CatalogProductView?> ProductAsync(Guid tenantId, Guid productId, CancellationToken token);
 }
@@ -28,11 +28,11 @@ public sealed class CatalogDirectoryQueries(ICatalogDirectoryReader reader, ITen
         bool includeInactive = false, string search = "") =>
         ReadAdminAsync(tenantId, offset, limit, () => reader.CommercialCategoriesAsync(tenantId, offset, limit, token,
             includeInactive, PlatformGlobalCatalogQueries.Validate(offset, limit, search)), token);
-    public async Task<IReadOnlyList<GlobalProductDetails>> GlobalProductsAsync(Guid tenantId, int offset, int limit, CancellationToken token, string search = "")
+    public async Task<IReadOnlyList<GlobalProductDetails>> GlobalProductsAsync(Guid tenantId, int offset, int limit, CancellationToken token, string search = "", bool unadopted = false)
     {
         search = PlatformGlobalCatalogQueries.Validate(offset, limit, search);
         await authorization.RequireAsync(tenantId, null, null, TenantOperation.Administration, token).ConfigureAwait(false);
-        var rows = await reader.GlobalProductsAsync(offset, limit, token, search).ConfigureAwait(false);
+        var rows = await reader.GlobalProductsAsync(offset, limit, token, search, unadopted ? tenantId : null).ConfigureAwait(false);
         await authorization.RequireAsync(tenantId, null, null, TenantOperation.Administration, token).ConfigureAwait(false);
         return rows;
     }

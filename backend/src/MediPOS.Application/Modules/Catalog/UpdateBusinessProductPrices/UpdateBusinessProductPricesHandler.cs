@@ -8,7 +8,8 @@ using MediPOS.Domain.Modules.AuditSupport;
 namespace MediPOS.Application.Modules.Catalog.UpdateBusinessProductPrices;
 
 // TenantId and ActorId are authenticated server context, never freely trusted HTTP fields.
-public sealed record UpdateBusinessProductPricesCommand(Guid TenantId, Guid ProductId, decimal RetailPrice, decimal? WholesalePrice, Guid ActorId);
+public sealed record UpdateBusinessProductPricesCommand(Guid TenantId, Guid ProductId, decimal RetailPrice, decimal? WholesalePrice, Guid ActorId,
+    bool PreserveWholesale = false, Guid? SourcePurchaseLineId = null);
 
 public sealed class UpdateBusinessProductPricesHandler(IBusinessProductStore store, ITenantLicenseProvisioning provisioning, TimeProvider timeProvider, ITenantOperationAuthorizer authorization)
 {
@@ -35,12 +36,12 @@ public sealed class UpdateBusinessProductPricesHandler(IBusinessProductStore sto
             throw new ApplicationErrorException(ApplicationErrors.TenantScopeConflict);
         var before = CatalogAudit.Prices(product);
         bool changed;
-        try { changed = product.UpdatePrices(command.RetailPrice, command.WholesalePrice); }
+        try { changed = product.UpdatePrices(command.RetailPrice, command.PreserveWholesale ? product.WholesalePrice : command.WholesalePrice); }
         catch (ArgumentException) { throw new ApplicationErrorException(ApplicationErrors.InvalidRequest); }
         if (changed)
         {
             var audit = AuditTrail.Record(command.TenantId, command.ActorId, AuditAction.BusinessProductPriceChanged, product.Id, now,
-                before, CatalogAudit.Prices(product));
+                before, CatalogAudit.Prices(product, command.SourcePurchaseLineId));
             await store.SaveAsync(product, audit, cancellationToken).ConfigureAwait(false);
         }
         await authorization.RequireAsync(command.TenantId, null, command.ActorId, TenantOperation.Administration, cancellationToken).ConfigureAwait(false);

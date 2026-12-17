@@ -29,6 +29,8 @@ public static class CatalogAudit
         } : null,
     }, Options);
 
-    public static string Prices(BusinessProduct product) => JsonSerializer.Serialize(new { product.RetailPrice, product.WholesalePrice }, Options);
+    public static string Prices(BusinessProduct product, Guid? sourcePurchaseLineId = null) => sourcePurchaseLineId is null
+        ? JsonSerializer.Serialize(new { product.RetailPrice, product.WholesalePrice }, Options)
+        : JsonSerializer.Serialize(new { product.RetailPrice, product.WholesalePrice, sourcePurchaseLineId }, Options);
     public static string Status(BusinessProduct product) => JsonSerializer.Serialize(new { product.IsActive }, Options);
 }

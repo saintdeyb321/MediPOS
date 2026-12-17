@@ -8,6 +8,7 @@ import { consolidatedKey, scopedKey } from '../../shared/api/contracts'
 import { Badge } from '../../shared/ui/Badge'
 import { DataTable } from '../../shared/ui/DataTable'
 import { DateText } from '../../shared/ui/DateText'
+import { decimalLabel } from '../../shared/api/decimal'
 import { PageControls } from '../../shared/ui/PageControls'
 import { purchasingApi } from './api'
 import type { Purchase } from './api'
@@ -40,9 +41,12 @@ export function PurchaseHistory({ open }: { open?: (id: string) => void }) {
     {history.isPending && <p role="status">Consultando historial…</p>}
     {history.isSuccess && history.data.length === 0 && <p>{search ? 'Sin ingresos que coincidan.' : 'No hay ingresos en esta página.'}</p>}
     {history.isSuccess && history.data.length > 0 && <DataTable label="Historial de ingresos">
-      <thead><tr><th scope="col">Referencia</th><th scope="col">Sucursal</th><th scope="col">Fecha</th><th scope="col">Estado</th><th scope="col">Acción</th></tr></thead>
+      <thead><tr><th scope="col">Referencia</th><th scope="col">Proveedor</th><th scope="col">Sucursal</th><th scope="col">Fecha</th><th scope="col">Condición</th><th scope="col">Importe</th><th scope="col">Estado</th><th scope="col">Acción</th></tr></thead>
       <tbody>{history.data.map(row => <tr key={row.id}><th scope="row">{row.documentReference ?? 'Sin referencia'}</th>
-        <td>{branches.data?.find(branch => branch.id === row.branchId)?.name ?? 'Sin verificar'}</td><td><DateText value={row.createdAt} /></td>
+        <td>{row.supplierNameSnapshot ?? 'Sin dato registrado'}</td>
+        <td>{branches.data?.find(branch => branch.id === row.branchId)?.name ?? 'Sin verificar'}</td><td><DateText value={row.commercialDate ?? row.createdAt} dateOnly={Boolean(row.commercialDate)} /></td>
+        <td>{row.paymentCondition === 'cash' ? 'Contado' : row.paymentCondition === 'credit' ? <>Crédito · <DateText value={row.dueDate} dateOnly /></> : 'Sin condición registrada'}</td>
+        <td>{row.documentaryTotal != null ? `S/ ${decimalLabel(row.documentaryTotal, 2)}` : 'Sin dato registrado'}</td>
         <td><Badge tone={row.status === 'confirmed' ? 'success' : 'info'}>{row.status === 'confirmed' ? 'Confirmada' : 'Borrador'}</Badge></td>
         <td>{action(row)}</td></tr>)}</tbody>
     </DataTable>}

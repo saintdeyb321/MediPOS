@@ -60,7 +60,7 @@ internal sealed class InventoryDirectoryReader(MediPosDbContext context) : IInve
         var products = context.BusinessProducts.AsNoTracking().Where(value => value.TenantId == tenantId);
         var page = context.InventoryLots.AsNoTracking().Where(value => value.TenantId == tenantId && value.BranchId == branchId && (!productId.HasValue || value.BusinessProductId == productId))
             .GroupBy(value => value.BusinessProductId).OrderBy(group => group.Key).Skip(offset).Take(limit)
-            .Select(group => new { Id = group.Key, Quantity = group.Sum(value => value.QuantityAvailableBase) });
+            .Select(group => new { Id = group.Key, Quantity = group.Sum(value => value.QuantityAvailableBase - value.ReservedQuantityBase) });
         return await (from stock in page
                       join product in products on stock.Id equals product.Id into matches
                       from product in matches.DefaultIfEmpty()
@@ -79,7 +79,7 @@ internal sealed class InventoryDirectoryReader(MediPosDbContext context) : IInve
                       join product in products on lot.BusinessProductId equals product.Id into matches
                       from product in matches.DefaultIfEmpty()
                       orderby lot.ExpirationDate, lot.Id
-                      select new LotStockDetails(lot.Id, lot.BusinessProductId, lot.BatchNumber, lot.ExpirationDate, lot.QuantityAvailableBase, product == null ? null : product.Name))
+                      select new LotStockDetails(lot.Id, lot.BusinessProductId, lot.BatchNumber, lot.ExpirationDate, lot.QuantityAvailableBase, product == null ? null : product.Name, lot.ReservedQuantityBase))
             .ToListAsync(token).ConfigureAwait(false);
     }
 

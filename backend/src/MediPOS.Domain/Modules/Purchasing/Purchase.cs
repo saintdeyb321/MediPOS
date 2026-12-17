@@ -33,6 +33,51 @@ public sealed class Purchase
     public DateTimeOffset? ConfirmedAt { get; private set; }
     public Guid CreatedByActorId { get; private set; }
     public Guid? ConfirmedByActorId { get; private set; }
+    public DateOnly? CommercialDate { get; private set; }
+    public string? SupplierNameSnapshot { get; private set; }
+    public string? SupplierRucSnapshot { get; private set; }
+    public string? BuyerRucSnapshot { get; private set; }
+    public string? DocumentType { get; private set; }
+    public string? DocumentSeries { get; private set; }
+    public string? DocumentNumber { get; private set; }
+    public string? DocumentarySource { get; private set; }
+    public string? CurrencyCode { get; private set; }
+    public string? PaymentCondition { get; private set; }
+    public DateOnly? DueDate { get; private set; }
+    public decimal? DocumentaryTotal { get; private set; }
+
+    public void SetCommercialTerms(DateOnly date, Supplier? supplier, string? buyerRuc, PurchaseDocument? document,
+        string source, string? condition, DateOnly? dueDate, decimal total)
+    {
+        EnsureDraft();
+        if (CommercialDate is not null || date == default || source is not ("manual" or "ubl") ||
+            (source == "manual" && condition is not ("cash" or "credit")) ||
+            (source == "ubl" && (condition is not null || document is null)) ||
+            (condition == "credit" ? dueDate is null || dueDate < date || supplier is null || total <= 0 : dueDate is not null) ||
+            total < 0 || total > 9999999999999999.99m || decimal.Round(total, 2) != total ||
+            supplier?.Id != SupplierId || (supplier is not null && (!supplier.IsActive || supplier.TenantId != TenantId)))
+            throw new ArgumentException("Invalid purchase commercial terms.");
+        if (document is not null)
+        {
+            document = PurchaseDocument.Normalize(document.Type, document.Series, document.Number);
+            if (supplier?.Ruc is not { Length: 11 } ruc || !ruc.All(char.IsAsciiDigit) ||
+                buyerRuc is not { Length: 11 } || !buyerRuc.All(char.IsAsciiDigit))
+                throw new ArgumentException("The issuer and receiver are required for a document.");
+            DocumentReference = document.Reference;
+        }
+        CommercialDate = date;
+        SupplierNameSnapshot = supplier?.Name;
+        SupplierRucSnapshot = supplier?.Ruc;
+        BuyerRucSnapshot = buyerRuc;
+        DocumentType = document?.Type;
+        DocumentSeries = document?.Series;
+        DocumentNumber = document?.Number;
+        DocumentarySource = source;
+        CurrencyCode = "PEN";
+        PaymentCondition = condition;
+        DueDate = dueDate;
+        DocumentaryTotal = total;
+    }
 
     public static Purchase Create(Guid tenantId, Guid branchId, Guid? supplierId, string? reference,
         Guid actorId, DateTimeOffset now)

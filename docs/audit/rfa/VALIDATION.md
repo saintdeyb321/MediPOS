@@ -1,5 +1,11 @@
 # RFA2 · Validación conductual y persistencia
 
+## B04 · C1 comprobantes y pagos
+
+Base `df91ce5548abae50a309c5f09d4629cb5b642e91`. `b04-commercial` PASS con Chrome, sesión Owner sintética, API .NET 10.0.16 y PostgreSQL 18.4 efímero. Confirmación de crédito y contado, identidad normalizada y duplicado entre sedes de un mismo receptor, replay, saldo tras pago parcial y total, carrera de sobrepago, reversión, lectura desde el detalle y RLS entre boticas. Las 29 pruebas Vitest focalizadas pasaron. La migración incremental se aplicó al fixture y el modelo EF quedó sincronizado. Los pagos son administrativos y el importe acordado se registra explícitamente. Sin cambios en DEV en este corte. [Piloto](../../../backend/obj/b04/acceptance-commercial.xml)
+
+**C2 focal.** `b04-grid` PASS con Chrome y PostgreSQL efímero. Desde Nueva compra se adoptó una referencia DIGEMID no incorporada y se guardó su presentación junto con el alta. PostgreSQL confirmó ausencia de stock antes de recibir, y dos lotes con cinco unidades base tras confirmar. Capturas a 390 y 1366 px. 31 Vitest de Productos y navegación pasaron. Queda pendiente la batería completa de variantes de C2. [Piloto](../../../backend/obj/b04/acceptance-grid.xml)
+
 ## B04 · C0 y corte de proveedores e historial de C1
 
 Base `ee57e3ca0af2379f0f7442951aeeaed59abdeabe`, con diff local. C0 confirmó que la recepción directa ya comparte transacción con su constancia y que UBL entrega los borradores a la misma confirmación. C1 pasó TypeScript, ESLint, compilación .NET, 29 Vitest y 27 unitarias focalizadas. Playwright .NET y PostgreSQL 18.4 efímero confirmaron reutilización por RUC y nombre, conflicto ante discordancia, aislamiento entre boticas, búsqueda literal de proveedores y filtro de historial desde la interfaz hasta la compra persistida. Primer intento del navegador falló en el selector del nombre accesible de la tabla. Resultado con .NET 10.0.16 en `backend/obj/b04/acceptance-c1-directory-patched.xml`.

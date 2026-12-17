@@ -12,7 +12,7 @@ import { prepareLine, receiptRequirements, receiptTotal } from './receipt'
 import type { ReceiptLine } from './receipt'
 import type { PurchaseLineInput } from './api'
 
-export function ReceiptEditor({ disabled, replacing, save, direct, initialProductId, initialDetail }: { disabled: boolean; replacing: boolean; save?: (lines: PurchaseLineInput[]) => void; direct?: (lines: ReceiptLine[]) => void; initialProductId?: string; initialDetail?: ProductDetail }) {
+export function ReceiptEditor({ disabled, replacing, save, direct, initialProductId, initialDetail, postingDisabled }: { disabled: boolean; replacing: boolean; save?: (lines: PurchaseLineInput[]) => void; direct?: (lines: ReceiptLine[]) => void; initialProductId?: string; initialDetail?: ProductDetail; postingDisabled?: boolean }) {
   const [detail, setDetail] = useState<ProductDetail | null>(initialDetail ?? null); const [unitId, setUnitId] = useState(''); const selectId = useId()
   const [quantity, setQuantity] = useState(''); const [cost, setCost] = useState(''); const [batch, setBatch] = useState(''); const [expiration, setExpiration] = useState('')
   const [lines, setLines] = useState<ReceiptLine[]>([])
@@ -39,7 +39,7 @@ export function ReceiptEditor({ disabled, replacing, save, direct, initialProduc
     {lines.length > 0 && <><DataTable label="Líneas de recepción para revisar" density="compact"><caption>Líneas locales · aún sin stock</caption><thead><tr><th>Producto / presentación</th><th>Cantidad / base</th><th>Costo por presentación</th><th>Lote / vencimiento</th><th>Acción</th></tr></thead><tbody>{lines.map(row => <tr key={row.key}><td>{row.name} · {row.unitName}</td><td>{decimalLabel(row.input.quantity)} / {decimalLabel(row.baseQuantity)}</td><td>S/ {decimalLabel(row.input.unitCost, 2)}</td><td>{row.input.batchNumber ?? 'No informado'} / {row.input.expirationDate ?? 'No informado'}</td><td><Button variant="quiet" disabled={disabled} onClick={() => { setLines(current => current.filter(item => item.key !== row.key)) }}>Quitar {row.name}</Button></td></tr>)}</tbody></DataTable>
       {unfinished && <p>Agrega la línea en edición o vacía sus campos antes de continuar.</p>}
       <FormFooter docked={Boolean(initialDetail)}><strong>Total documental: S/ {decimalLabel(receiptTotal(lines.map(row => row.input)), 2)}</strong>
-        <Button disabled={disabled || unfinished} onClick={() => direct ? direct(lines) : save?.(lines.map(row => row.input))}>{direct ? 'Confirmar recepción e ingresar stock' : 'Guardar líneas y revisar recepción'}</Button></FormFooter>
+        <Button disabled={disabled || unfinished || postingDisabled} onClick={() => direct ? direct(lines) : save?.(lines.map(row => row.input))}>{direct ? 'Confirmar recepción e ingresar stock' : 'Guardar líneas y revisar recepción'}</Button></FormFooter>
     </>}
   </section>
 }

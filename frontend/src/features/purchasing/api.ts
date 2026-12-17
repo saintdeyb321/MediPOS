@@ -8,13 +8,25 @@ import type { JsonNumber } from '../../shared/api/exactJson'
 // PurchasingEndpoints + PurchaseDirectoryQueries + ReplacePurchaseLinesHandler.
 export interface Supplier { id: string; name: string; ruc: string | null; contact: string | null; isActive: boolean; createdAt: string }
 export interface SupplierInput { name: string; ruc: string | null; contact: string | null }
-export interface Purchase { id: string; branchId: string; supplierId: string | null; documentReference: string | null; status: 'draft' | 'confirmed'; createdAt: string; confirmedAt: string | null; createdByActorId: string; confirmedByActorId: string | null }
-export interface PurchaseLineInput { businessProductId: string; productUnitId: string; quantity: JsonNumber; unitCost: JsonNumber; batchNumber: string | null; expirationDate: string | null }
+export interface Purchase { id: string; branchId: string; supplierId: string | null; documentReference: string | null; status: 'draft' | 'confirmed'; createdAt: string; confirmedAt: string | null; createdByActorId: string; confirmedByActorId: string | null; commercialDate?: string | null; supplierNameSnapshot?: string | null; documentarySource?: string | null; paymentCondition?: 'cash' | 'credit' | null; dueDate?: string | null; documentaryTotal?: JsonNumber | null }
+export interface PurchaseTerms { commercialDate: string; paymentCondition: 'cash' | 'credit'; dueDate: string | null; documentaryTotal: JsonNumber; document: { type: string; series: string; number: string } | null }
+export interface PurchasePayment { id: string; requestId: string; amount: JsonNumber; reference: string; reversesPaymentId: string | null; registeredAt: string }
+export interface PaymentInput { amount: JsonNumber | null; reference: string; reversesPaymentId?: string }
+export interface PurchaseLineInput { businessProductId: string; productUnitId: string; quantity: JsonNumber; unitCost: JsonNumber; batchNumber: string | null; expirationDate: string | null; netCostConfirmed?: boolean }
+export interface PurchasePriceChange { lineIndex: number; retailPrice: JsonNumber }
+export interface PurchaseDistributionAllocation { lineIndex: number; destinationBranchId: string; quantity: JsonNumber }
 export interface PurchaseLine { id: string; businessProductId: string; quantity: JsonNumber; unitNameSnapshot: string; conversionToBaseSnapshot: JsonNumber; baseQuantity: JsonNumber; unitCost: JsonNumber; batchNumber: string | null; expirationDate: string | null }
-export interface PurchaseView { purchase: Purchase; lines: PurchaseLine[]; revision: string; fromSupplierInvoice?: boolean }
+export interface PurchaseDistributionStatus { transferId: string; destinationBranchId: string; destinationBranchName: string; status: 'requested' | 'approved' | 'in_transit' | 'received' | 'cancelled' }
+export interface PurchaseView { purchase: Purchase; lines: PurchaseLine[]; revision: string; fromSupplierInvoice?: boolean; distribution?: PurchaseDistributionStatus[] }
 const supplier = object<Supplier>({ id: uuid, name: text, ruc: nullable(text), contact: nullable(text), isActive: boolean, createdAt: utc })
-const purchase = object<Purchase>({ id: uuid, branchId: uuid, supplierId: nullable(uuid), documentReference: nullable(text), status: oneOf('draft', 'confirmed'), createdAt: utc, confirmedAt: nullable(utc), createdByActorId: uuid, confirmedByActorId: nullable(uuid) })
+const purchase = object<Purchase>({ id: uuid, branchId: uuid, supplierId: nullable(uuid), documentReference: nullable(text), status: oneOf('draft', 'confirmed'), createdAt: utc, confirmedAt: nullable(utc), createdByActorId: uuid, confirmedByActorId: nullable(uuid), commercialDate: value => nullable(dateOnly)(value ?? null), supplierNameSnapshot: value => nullable(text)(value ?? null), documentarySource: value => nullable(text)(value ?? null), paymentCondition: value => nullable(oneOf('cash', 'credit'))(value ?? null), dueDate: value => nullable(dateOnly)(value ?? null), documentaryTotal: value => nullable(decimal)(value ?? null) })
+const payment = object<PurchasePayment>({ id: uuid, requestId: uuid, amount: decimal, reference: text, reversesPaymentId: nullable(uuid), registeredAt: utc })
+const paymentBalance = object({ principal: decimal, paid: decimal, balance: decimal, dueDate: dateOnly, status: oneOf('pending', 'partial', 'paid'), entries: array(payment) })
+const costObservation = object({ productId: uuid, purchaseId: uuid, commercialDate: nullable(dateOnly), confirmedAt: utc, supplierId: nullable(uuid),
+  supplierName: nullable(text), unitName: text, unitCost: decimal, conversionToBase: decimal })
 const line = object<PurchaseLine>({ id: uuid, businessProductId: uuid, quantity: decimal, unitNameSnapshot: text, conversionToBaseSnapshot: decimal, baseQuantity: decimal, unitCost: decimal, batchNumber: nullable(text), expirationDate: nullable(dateOnly) })
+const distributionStatus = array(object<PurchaseDistributionStatus>({ transferId: uuid, destinationBranchId: uuid, destinationBranchName: text,
+  status: oneOf('requested', 'approved', 'in_transit', 'received', 'cancelled') }))
 export function purchasePage(offset: number, limit: number) {
   if (!Number.isInteger(offset) || offset < 0 || offset > 10000 || !Number.isInteger(limit) || limit < 1 || limit > 100) throw new RangeError('Invalid page')
   return new URLSearchParams({ offset: String(offset), limit: String(limit) })
@@ -39,8 +51,17 @@ export function purchasingApi(http: HttpClient) {
       if (rows.length > 20 || branchId && rows.some(row => row.branchId !== branchId)) throw new ApiError(0, 'client.unexpected_response')
       return rows
     },
-    receive: (scope: BranchScope, supplierId: string | null, documentReference: string | null, lines: { line: PurchaseLineInput; expectedProductVersion: number }[], id: string, signal: AbortSignal) =>
-      postDocument(http, scope, '/purchase-receipts', { supplierId, documentReference, lines }, id, signal),
+    receive: (scope: BranchScope, supplierId: string | null, documentReference: string | null, lines: { line: PurchaseLineInput; expectedProductVersion: number }[], id: string, signal: AbortSignal, terms?: PurchaseTerms, priceChanges?: PurchasePriceChange[], distribution?: PurchaseDistributionAllocation[], dispatchNow?: boolean) =>
+      postDocument(http, scope, '/purchase-receipts', { supplierId, documentReference, lines, ...(terms ? { terms } : {}), ...(priceChanges?.length ? { priceChanges } : {}), ...(distribution?.length ? { distribution } : {}), ...(dispatchNow ? { dispatchNow } : {}) }, id, signal),
+    async costs(scope: TenantScope, productIds: string[], signal?: AbortSignal, supplierId?: string) {
+      const query = new URLSearchParams({ products: productIds.map(uuid).join(',') })
+      if (supplierId) query.set('supplierId', uuid(supplierId))
+      return array(costObservation)(await http.request(`${root(scope)}/purchases/costs?${query}`, { signal, exactNumbers: true }))
+    },
+    payments: async (scope: TenantScope, id: string, signal?: AbortSignal) =>
+      paymentBalance(await http.request(`${root(scope)}/purchases/${uuid(id)}/payments`, { signal, exactNumbers: true })),
+    pay: (scope: TenantScope, id: string, input: PaymentInput, requestId: string, signal: AbortSignal) =>
+      write(http, `${root(scope)}/purchases/${uuid(id)}/payments`, 'POST', input, payment, signal, { id: requestId }),
     async recoverReceipt(scope: BranchScope, id: string, signal: AbortSignal) {
       return postedDocument(await recoverOperation(http, scope, id, 'purchase-receipt-v1', signal))
     },
@@ -60,7 +81,8 @@ export function purchasingApi(http: HttpClient) {
     create: (scope: BranchScope, supplierId: string | null, documentReference: string | null, signal: AbortSignal, intention: OperationIntention) =>
       write(http, branchPath(scope) + '/purchases', 'POST', { supplierId: supplierId === null ? null : uuid(supplierId), documentReference }, data => scoped(data, scope), signal, intention),
     async read(scope: BranchScope, id: string, signal?: AbortSignal): Promise<PurchaseView> {
-      const result = object({ purchase, lines: array(line), revision: text, fromSupplierInvoice: value => value === undefined ? false : boolean(value) })(await http.request(`${branchPath(scope)}/purchases/${uuid(id)}`, { signal, exactNumbers: true }))
+      const result = object({ purchase, lines: array(line), revision: text, fromSupplierInvoice: value => value === undefined ? false : boolean(value),
+        distribution: value => value === undefined ? [] : distributionStatus(value) })(await http.request(`${branchPath(scope)}/purchases/${uuid(id)}`, { signal, exactNumbers: true }))
       scoped(result.purchase, scope, id); return result
     },
     lines: (scope: BranchScope, id: string, lines: PurchaseLineInput[], expectedRevision: string, signal?: AbortSignal) =>

@@ -26,6 +26,7 @@ internal sealed class PurchaseLineConfiguration : IEntityTypeConfiguration<Purch
         builder.Property(value => value.ConversionToBaseSnapshot).HasColumnName("conversion_to_base_snapshot").HasPrecision(28, 12);
         builder.Property(value => value.BaseQuantity).HasColumnName("base_quantity").HasColumnType("numeric");
         builder.Property(value => value.UnitCost).HasColumnName("unit_cost").HasColumnType("numeric");
+        builder.Property(value => value.NetCostConfirmed).HasColumnName("net_cost_confirmed");
         builder.Property(value => value.BatchNumber).HasColumnName("batch_number").HasMaxLength(128);
         builder.Property(value => value.ExpirationDate).HasColumnName("expiration_date").HasColumnType("date");
         builder.HasAlternateKey(value => new { value.TenantId, value.Id, value.BusinessProductId });

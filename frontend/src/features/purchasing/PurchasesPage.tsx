@@ -1,4 +1,5 @@
 import { useEffect, useEffectEvent, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router'
 import { ArrowLeft, ClipboardList } from 'lucide-react'
 import { ApiErrorState, isUuid, useRuntime, useTenantWorkspace, useWorkspace } from '../access'
@@ -23,20 +24,31 @@ import { ReceiptEditor } from './ReceiptEditor'
 import { PurchaseReview } from './PurchaseReview'
 import { PurchaseLookup } from './PurchaseLookup'
 import { usePurchaseReceipt } from './usePurchaseReceipt'
-import type { Supplier } from './api'
+import type { PurchaseDistributionAllocation, PurchasePriceChange, Supplier } from './api'
 import { GlobalPurchases } from './GlobalPurchases'
 import { PurchaseHistory } from './PurchaseHistory'
+import { PurchaseTermsFields } from './PurchaseTermsFields'
+import { emptyTerms, readTerms } from './purchaseTerms'
+import { PurchasePaymentPanel } from './PurchasePaymentPanel'
+import { PurchaseLineGrid } from './PurchaseLineGrid'
+import type { ProductDetail } from '../catalog'
+import { invalidateWorkspaceReads } from '../../shared/api/workspaceFreshness'
 import { SectionTabs } from '../../shared/ui/SectionTabs'
 import '../../shared/styles/operations.css'
 
-export function PurchasesPage({ embedded = false }: { embedded?: boolean } = {}) {
+type PurchaseWorkspaceProps = { embedded?: boolean; continuous?: boolean; initialDetail?: ProductDetail; intakeComplete?: () => void; intakePending?: (pending: boolean) => void }
+
+export function SupplyPage() { return <PurchasesPage continuous /> }
+
+export function PurchasesPage({ embedded = false, continuous = false, ...intake }: PurchaseWorkspaceProps = {}) {
   const w = useTenantWorkspace()
   if (!['owner', 'pharmacist'].includes(w.access.role)) return <Notice tone="warning">Compras requiere Owner o Pharmacist con acceso operacional vigente.</Notice>
-  if (!w.branch) return <GlobalPurchases />
-  return <PurchasesWorkspace embedded={embedded} key={`${w.session.userId}/${w.access.membershipId}/${w.tenantId}/${w.branchId}`} />
+  if (!w.branch) return <GlobalPurchases continuous={continuous} />
+  return <PurchasesWorkspace embedded={embedded} continuous={continuous} {...intake} key={`${w.session.userId}/${w.access.membershipId}/${w.tenantId}/${w.branchId}`} />
 }
-function PurchasesWorkspace({ embedded }: { embedded: boolean }) {
+function PurchasesWorkspace({ embedded, continuous, initialDetail, intakePending, intakeComplete }: PurchaseWorkspaceProps) {
   const w = useWorkspace(); const receipt = usePurchaseReceipt()
+  const client = useQueryClient()
   const [parameters] = useSearchParams()
   const productParameter = parameters.get('producto')
   const initialProductId = isUuid(productParameter) ? productParameter : undefined
@@ -46,7 +58,10 @@ function PurchasesWorkspace({ embedded }: { embedded: boolean }) {
   const directLocked = direct.busy || Boolean(direct.pending)
   const directDenied = direct.error instanceof ApiError && [401, 403].includes(direct.error.status)
   useNavigationProtection({ busy: direct.busy, pending: Boolean(direct.pending) })
+  useEffect(() => { intakePending?.(Boolean(direct.pending)) }, [intakePending, direct.pending])
   const [supplier, setSupplier] = useState<Supplier | null>(null); const [reference, setReference] = useState('')
+  const [termsDraft, setTermsDraft] = useState(emptyTerms)
+  const terms = termsDraft.enabled ? readTerms(termsDraft, Boolean(supplier), supplier?.ruc) : undefined
   const [supplierBusy, setSupplierBusy] = useState(false)
   const [edit, setEdit] = useState(false); const [reconciled, setReconciled] = useState(false)
   const [starting, setStarting] = useState(() => (embedded && !parameters.has('purchase')) || parameters.get('nueva') === '1')
@@ -67,15 +82,16 @@ function PurchasesWorkspace({ embedded }: { embedded: boolean }) {
   }, [])
   function startNew() {
     receipt.startNew(); setStarting(true); setDirectory(false); setEdit(false); setReconciled(false); setReference(''); setSupplier(null)
+    setTermsDraft(emptyTerms)
     setDirectEditorVersion(version => version + 1)
   }
   const canLeave = !receipt.busy && !supplierBusy && !directLocked
   const directEditor = import.meta.env.VITE_MB02_DIRECT_POSTING === 'true' && starting && !receipt.id && !receipt.pending
-  function receive(lines: ReceiptLine[]) {
-    if (!directEditor || directLocked || directDenied || supplierBusy || supplierPending || !http || receipt.locked || !lines.length) return
+  function receive(lines: ReceiptLine[], priceChanges?: PurchasePriceChange[], distribution?: PurchaseDistributionAllocation[], dispatchNow?: boolean) {
+    if (!directEditor || directLocked || directDenied || supplierBusy || supplierPending || !http || receipt.locked || !lines.length || terms === null) return
     if (lines.some(row => !/^[1-9]\d{0,9}$/.test(row.revision) || Number(row.revision) > 4294967295)) return
     const reviewed = lines.map(row => ({ line: row.input, expectedProductVersion: Number(row.revision) }))
-    void direct.submit((id, signal) => purchasingApi(http).receive(w, supplier?.id ?? null, reference.trim() || null, reviewed, id, signal))
+    void direct.submit((id, signal) => purchasingApi(http).receive(w, supplier?.id ?? null, reference.trim() || null, reviewed, id, signal, terms, priceChanges, distribution, dispatchNow))
   }
   function showReceipt(id: string) {
     setStarting(false)
@@ -83,10 +99,16 @@ function PurchasesWorkspace({ embedded }: { embedded: boolean }) {
     setDirectory(false)
     void receipt.consult(id)
   }
+  function finishDirect(id: string) {
+    void invalidateWorkspaceReads(client, w.tenantId, [w.branchId],
+      ['stock-availability', 'home-dashboard', 'branch-overview', 'stock-movements', 'purchase-history', 'purchase-costs', 'product-search', 'catalog-detail', 'catalog-products', 'pos-products', 'stock', 'inventory-lots', 'inventory-expiring'])
+    if (intakeComplete) intakeComplete()
+    else showReceipt(id)
+  }
   const legacySearch = Boolean(receipt.pending && !receipt.creationPending && !receipt.id)
   return <div className="operations">
     {editor && !receipt.pending && !supplierPending && <Button variant="quiet" disabled={!canLeave} onClick={() => setDirectory(true)}><ArrowLeft size={16} aria-hidden="true" />Volver a compras</Button>}
-    <PageHeader icon={ClipboardList} eyebrow="" focusOnChange title={editor ? receipt.id ? 'Recepción' : 'Nueva recepción' : embedded ? 'Recepciones' : 'Ingresos de mercadería'}
+    <PageHeader icon={ClipboardList} eyebrow="" focusOnChange title={editor ? receipt.id ? 'Recepción' : continuous ? 'Nueva compra' : 'Nueva recepción' : continuous ? 'Abastecimiento' : embedded ? 'Recepciones' : 'Ingresos de mercadería'}
       action={!editor && <>
         {parameters.get('origen') === 'inventario' && canLeave && <Link className="button secondary" to={w.base + '/inventario'}>Volver a inventario</Link>}
         <Button disabled={receipt.locked || supplierBusy || supplierPending || directLocked || directDenied} onClick={startNew}>Nueva recepción</Button>
@@ -94,7 +116,7 @@ function PurchasesWorkspace({ embedded }: { embedded: boolean }) {
     {receipt.error != null && <ApiErrorState error={receipt.error} title="No pudimos completar la operación de compra" retry={receipt.id && !receipt.pending && !edit ? () => void receipt.consult() : undefined} />}
     {direct.error != null && <ApiErrorState error={direct.error} title="No pudimos verificar la recepción directa" />}
     {direct.pending && <Panel><h2>{direct.verified ? 'Recepción confirmada' : 'Recepción por conciliar'}</h2>
-      {direct.verified ? <Button disabled={Boolean(receipt.pending) || receipt.busy} onClick={() => void direct.open(showReceipt)}>Ver recepción confirmada</Button>
+      {direct.verified ? <Button disabled={Boolean(receipt.pending) || receipt.busy} onClick={() => void direct.open(finishDirect)}>{intakeComplete ? 'Finalizar ingreso' : 'Ver recepción confirmada'}</Button>
         : <Button disabled={!http || direct.busy} onClick={() => void direct.recover()}>Consultar constancia de la recepción</Button>}</Panel>}
     {receipt.notice && <p role="status">{receipt.notice}</p>}
     {receipt.creationPending && <Panel><div className="operation-body"><h2>Recepción pendiente de conciliación</h2>
@@ -124,8 +146,11 @@ function PurchasesWorkspace({ embedded }: { embedded: boolean }) {
       </div></Panel>}>
     {(starting || receipt.id || supplierPending) && <SuppliersPanel selected={supplier} select={setSupplier} disabled={receipt.locked || directLocked || Boolean(receipt.id)} onBusyChange={setSupplierBusy} receiptSupplierId={view?.purchase.supplierId} />}
     {directEditor && <Panel><div className="operation-body">
+      <PurchaseTermsFields value={termsDraft} change={setTermsDraft} disabled={directLocked} />
       <TextField label="Referencia del comprobante (opcional)" value={reference} maxLength={256} disabled={directLocked} onChange={event => setReference(event.target.value)} />
-      <ReceiptEditor key={directEditorVersion} initialProductId={initialProductId} disabled={receipt.locked || directLocked || directDenied || supplierBusy || supplierPending} replacing={false} direct={receive} />
+      {terms === null && <p className="form-support">Completa los datos de compra. Crédito requiere proveedor y vencimiento. Un comprobante estructurado requiere un proveedor con RUC.</p>}
+      {continuous ? <PurchaseLineGrid key={directEditorVersion} initialProductId={initialProductId} initialDetail={initialDetail} supplierId={supplier?.id} disabled={receipt.locked || directLocked || directDenied || supplierBusy || supplierPending} post={receive} postingDisabled={terms === null} />
+        : <ReceiptEditor key={directEditorVersion} initialProductId={initialProductId} disabled={receipt.locked || directLocked || directDenied || supplierBusy || supplierPending} replacing={false} direct={receive} postingDisabled={terms === null} />}
     </div></Panel>}
     {!directEditor && !directLocked && starting && !receipt.id && !receipt.pending && <Panel><form className="operation-body" aria-label="Nueva recepción" onSubmit={event => { event.preventDefault(); if (supplierPending || supplierBusy) return; setEdit(false); void receipt.create(supplier?.id ?? null, reference.trim() || null) }}><h2>Referencia y borrador</h2>
       <TextField label="Referencia del comprobante (opcional)" value={reference} maxLength={256} onChange={event => setReference(event.target.value)} hint="Te ayudará a encontrar esta recepción." />
@@ -134,6 +159,7 @@ function PurchasesWorkspace({ embedded }: { embedded: boolean }) {
       </div>
     </form></Panel>}
     {view && <Panel><div className="operation-body">{!(view.purchase.status === 'draft' && (edit || !view.lines.length)) && <PurchaseReview key={view.purchase.id} view={view} disabled={receipt.locked || directLocked} confirm={() => void receipt.confirm()} />}
+      {view.purchase.status === 'confirmed' && view.purchase.paymentCondition === 'credit' && w.access.role === 'owner' && <PurchasePaymentPanel key={view.purchase.id} purchaseId={view.purchase.id} />}
       {!view.fromSupplierInvoice && view.purchase.status === 'draft' && view.lines.length > 0 && !edit && <Button variant="secondary" disabled={receipt.locked || directLocked} onClick={() => setEdit(true)}>Editar líneas del borrador</Button>}
       {!view.fromSupplierInvoice && view.purchase.status === 'draft' && (view.lines.length === 0 || edit) && <ReceiptEditor key={view.purchase.id} initialProductId={initialProductId} disabled={receipt.locked || directLocked} replacing={view.lines.length > 0} save={lines => { void receipt.save(lines)?.then(saved => { if (saved) setEdit(false) }) }} />}
     </div></Panel>}

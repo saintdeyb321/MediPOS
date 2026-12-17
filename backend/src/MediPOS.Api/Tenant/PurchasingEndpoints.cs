@@ -12,6 +12,24 @@ public static partial class TenantEndpoints
 {
     private static void MapPurchasing(RouteGroupBuilder tenants)
     {
+        tenants.MapGet("/purchases/costs", async (HttpContext c, PurchaseCosts costs) =>
+        {
+            var requested = TenantHttp.Query(c, "products") ?? "";
+            if (requested.Length > 7400) throw new MediPOS.Application.Errors.ApplicationErrorException(MediPOS.Application.Errors.ApplicationErrors.InvalidRequest);
+            var products = requested.Split(',').Select(TenantHttp.ParseId).ToArray();
+            return TenantHttp.Response(await costs.ReadAsync(TenantHttp.Tenant(c), TenantHttp.Actor(c), products,
+                TenantHttp.OptionalId(c, "supplierId"), c.RequestAborted));
+        }).Produces<IReadOnlyList<PurchaseCostObservation>>().WithName("tenant.purchases.costs").WithQuery<PurchaseCostsQuery>();
+        tenants.MapGet("/purchases/{purchaseId}/payments", async (HttpContext c, PurchasePayments payments) =>
+            TenantHttp.Response(await payments.ReadAsync(TenantHttp.Tenant(c), TenantHttp.Id(c, "purchaseId"), TenantHttp.Actor(c), c.RequestAborted)))
+            .Produces<PurchasePaymentBalance>().WithName("tenant.purchases.payments.read");
+        tenants.MapPost("/purchases/{purchaseId}/payments", async (HttpContext c, PurchasePayments payments) =>
+        {
+            var key = TenantHttp.ParseId(c.Request.Headers["Idempotency-Key"].ToString());
+            var input = await TenantHttp.Read<PurchasePaymentInput>(c);
+            return TenantHttp.Response(await payments.WriteAsync(TenantHttp.Tenant(c), TenantHttp.Id(c, "purchaseId"), TenantHttp.Actor(c),
+                key, input, c.RequestAborted), 201);
+        }).Accepts<PurchasePaymentInput>("application/json").Produces<PurchasePaymentDetails>(201).WithName("tenant.purchases.payments.write");
         tenants.MapGet("/purchases/history", async (HttpContext c, PurchaseDirectoryQueries queries) =>
             TenantHttp.Response(await queries.HistoryAsync(TenantHttp.Tenant(c), TenantHttp.OptionalId(c, "branchId"),
                 TenantHttp.Offset(c), TenantHttp.Limit(c), c.RequestAborted, TenantHttp.Query(c, "q"))))
@@ -59,6 +77,7 @@ public static partial class TenantEndpoints
     }
     public sealed record EmptyRequest;
     public sealed record PurchaseHistoryQuery(Guid? BranchId, int Offset = 0, int Limit = 50, string? Q = null);
+    public sealed record PurchaseCostsQuery(string Products, Guid? SupplierId = null);
     public sealed record SupplierSearchQuery(int Offset = 0, int Limit = 50, string? Q = null);
     public sealed record SupplierRequest([property: JsonRequired] string Name, string? Ruc = null, string? Contact = null);
     public sealed record PurchaseRequest(Guid? SupplierId = null, string? DocumentReference = null);

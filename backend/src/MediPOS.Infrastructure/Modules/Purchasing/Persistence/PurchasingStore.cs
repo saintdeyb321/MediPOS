@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace MediPOS.Infrastructure.Modules.Purchasing.Persistence;
 
-internal sealed class PurchasingStore(MediPosDbContext context) : IPurchasingStore
+internal sealed class PurchasingStore(MediPosDbContext context) : IPurchasingStore, IPurchasePaymentStore
 {
     public Task<bool> HasSupplierInvoiceAsync(Guid tenantId, Guid purchaseId, CancellationToken token)
     {
@@ -36,6 +36,19 @@ internal sealed class PurchasingStore(MediPosDbContext context) : IPurchasingSto
         RequireTransaction(purchase.TenantId);
         context.Purchases.Add(purchase);
         await context.SaveAuditedChangesAsync(cancellationToken).ConfigureAwait(false);
+    }
+    public async Task<bool> DocumentExistsAsync(Purchase purchase, CancellationToken cancellationToken)
+    {
+        RequireTransaction(purchase.TenantId);
+        if (purchase.DocumentType is null) return false;
+        return await context.Purchases.AnyAsync(row => row.TenantId == purchase.TenantId && row.Id != purchase.Id &&
+                row.DocumentType == purchase.DocumentType && row.SupplierRucSnapshot == purchase.SupplierRucSnapshot &&
+                row.BuyerRucSnapshot == purchase.BuyerRucSnapshot && row.DocumentSeries == purchase.DocumentSeries &&
+                row.DocumentNumber == purchase.DocumentNumber, cancellationToken).ConfigureAwait(false)
+            || await context.SupplierUblImports.AnyAsync(row => row.TenantId == purchase.TenantId && row.RelatedPurchaseId != null &&
+                row.SupplierRuc == purchase.SupplierRucSnapshot && row.BuyerRuc == purchase.BuyerRucSnapshot &&
+                row.DocumentType == purchase.DocumentType && row.Series == purchase.DocumentSeries && row.Correlative == purchase.DocumentNumber,
+                cancellationToken).ConfigureAwait(false);
     }
     public Task<Guid?> FindPurchaseBranchAsync(Guid tenantId, Guid purchaseId, CancellationToken cancellationToken)
     {
@@ -101,6 +114,28 @@ internal sealed class PurchasingStore(MediPosDbContext context) : IPurchasingSto
         return await query.OrderByDescending(value => value.CreatedAt).ThenBy(value => value.Id)
             .Skip(offset).Take(limit).ToListAsync(cancellationToken).ConfigureAwait(false);
     }
+    public Task<Purchase?> FindPurchaseAsync(Guid tenantId, Guid purchaseId, CancellationToken token)
+    {
+        context.SelectTenant(tenantId);
+        return context.Purchases.AsNoTracking().SingleOrDefaultAsync(row => row.TenantId == tenantId && row.Id == purchaseId, token);
+    }
+
+    public async Task<IReadOnlyList<PurchasePayment>> ReadAsync(Guid tenantId, Guid purchaseId, CancellationToken token)
+    {
+        context.SelectTenant(tenantId);
+        return await context.PurchasePayments.AsNoTracking().Where(row => row.TenantId == tenantId && row.PurchaseId == purchaseId)
+            .OrderBy(row => row.RegisteredAt).ThenBy(row => row.Id).ToArrayAsync(token).ConfigureAwait(false);
+    }
+
+    public async Task SaveAsync(PurchasePayment payment, AuditLog audit, CancellationToken token)
+    {
+        RequireTransaction(payment.TenantId);
+        context.PurchasePayments.Add(payment);
+        var action = payment.ReversesPaymentId is null ? AuditAction.PurchasePaymentRecorded : AuditAction.PurchasePaymentReversed;
+        context.AddAudit(audit, payment.TenantId, action, payment.PurchaseId);
+        await context.SaveAuditedChangesAsync(token).ConfigureAwait(false);
+    }
+
     private void RequireTransaction(Guid tenantId)
     {
         context.SelectTenant(tenantId);

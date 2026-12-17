@@ -5,7 +5,11 @@ using MediPOS.Application.Modules.Inventory.GetExpiringLots;
 namespace MediPOS.Application.Modules.Inventory;
 
 public sealed record ProductStockDetails(Guid BusinessProductId, decimal QuantityAvailableBase, string? ProductName = null);
-public sealed record LotStockDetails(Guid InventoryLotId, Guid BusinessProductId, string? BatchNumber, DateOnly? ExpirationDate, decimal QuantityAvailableBase, string? ProductName = null);
+public sealed record LotStockDetails(Guid InventoryLotId, Guid BusinessProductId, string? BatchNumber, DateOnly? ExpirationDate, decimal QuantityAvailableBase,
+    string? ProductName = null, decimal ReservedQuantityBase = 0)
+{
+    public decimal SellableQuantityBase => QuantityAvailableBase - ReservedQuantityBase;
+}
 public sealed record BranchAvailability(Guid BranchId, string BranchName, decimal PhysicalStockBase, decimal SellableStockBase);
 public sealed record ProductAvailability(Guid BusinessProductId, string ProductName, decimal PhysicalStockBase, decimal SellableStockBase,
     IReadOnlyList<BranchAvailability> Branches, string InternalCode, decimal? RetailPrice = null, string? ProductType = null);

@@ -115,6 +115,7 @@ public sealed partial class MediPosDbContext(DbContextOptions<MediPosDbContext> 
 
     public DbSet<Purchase> Purchases => Set<Purchase>();
 
+    public DbSet<PurchasePayment> PurchasePayments => Set<PurchasePayment>();
     public DbSet<PurchaseLine> PurchaseLines => Set<PurchaseLine>();
 
     public DbSet<InventoryOpening> InventoryOpenings => Set<InventoryOpening>();
@@ -126,6 +127,7 @@ public sealed partial class MediPosDbContext(DbContextOptions<MediPosDbContext> 
     public DbSet<Transfer> Transfers => Set<Transfer>();
     public DbSet<TransferLine> TransferLines => Set<TransferLine>();
     public DbSet<TransferEvent> TransferEvents => Set<TransferEvent>();
+    public DbSet<PurchaseTransferReservation> PurchaseTransferReservations => Set<PurchaseTransferReservation>();
     public DbSet<TransferLotAllocation> TransferLotAllocations => Set<TransferLotAllocation>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -193,6 +195,7 @@ public sealed partial class MediPosDbContext(DbContextOptions<MediPosDbContext> 
         modelBuilder.ApplyConfiguration(new SupplierConfiguration());
 
         modelBuilder.ApplyConfiguration(new PurchaseConfiguration());
+        modelBuilder.ApplyConfiguration(new PurchasePaymentConfiguration());
 
         modelBuilder.ApplyConfiguration(new PurchaseLineConfiguration());
 
@@ -202,6 +205,7 @@ public sealed partial class MediPosDbContext(DbContextOptions<MediPosDbContext> 
 
         modelBuilder.ApplyConfiguration(new StockMovementConfiguration());
         modelBuilder.ApplyConfiguration(new TransferConfiguration());
+        modelBuilder.ApplyConfiguration(new PurchaseTransferReservationConfiguration());
         modelBuilder.ApplyConfiguration(new TransferLineConfiguration());
         modelBuilder.ApplyConfiguration(new TransferEventConfiguration());
         modelBuilder.ApplyConfiguration(new TransferLotAllocationConfiguration());
@@ -241,6 +245,7 @@ public sealed partial class MediPosDbContext(DbContextOptions<MediPosDbContext> 
         modelBuilder.Entity<SupplierUblPurchaseLineLink>().HasQueryFilter(v => SelectedTenantId.HasValue && v.TenantId == SelectedTenantId);
         modelBuilder.Entity<Supplier>().HasQueryFilter(value => SelectedTenantId.HasValue && value.TenantId == SelectedTenantId);
         modelBuilder.Entity<Purchase>().HasQueryFilter(value => SelectedTenantId.HasValue && value.TenantId == SelectedTenantId);
+        modelBuilder.Entity<PurchasePayment>().HasQueryFilter(value => SelectedTenantId.HasValue && value.TenantId == SelectedTenantId);
         modelBuilder.Entity<PurchaseLine>().HasQueryFilter(value => SelectedTenantId.HasValue && value.TenantId == SelectedTenantId);
         modelBuilder.Entity<InventoryOpening>().HasQueryFilter(value => SelectedTenantId.HasValue && value.TenantId == SelectedTenantId);
         modelBuilder.Entity<InventoryOpeningLine>().HasQueryFilter(value => SelectedTenantId.HasValue && value.TenantId == SelectedTenantId);
@@ -251,6 +256,7 @@ public sealed partial class MediPosDbContext(DbContextOptions<MediPosDbContext> 
         modelBuilder.Entity<CashTransfer>().HasQueryFilter(value => SelectedTenantId.HasValue && value.TenantId == SelectedTenantId);
         modelBuilder.Entity<TransferLine>().HasQueryFilter(value => SelectedTenantId.HasValue && value.TenantId == SelectedTenantId);
         modelBuilder.Entity<TransferEvent>().HasQueryFilter(value => SelectedTenantId.HasValue && value.TenantId == SelectedTenantId);
+        modelBuilder.Entity<PurchaseTransferReservation>().HasQueryFilter(value => SelectedTenantId.HasValue && value.TenantId == SelectedTenantId);
         modelBuilder.Entity<TransferLotAllocation>().HasQueryFilter(value => SelectedTenantId.HasValue && value.TenantId == SelectedTenantId);
         modelBuilder.Entity<ProductUnit>().HasQueryFilter(value => SelectedTenantId.HasValue && value.TenantId == SelectedTenantId);
         modelBuilder.Entity<ImportJob>().HasQueryFilter(value => SelectedTenantId.HasValue && value.TenantId == SelectedTenantId);
@@ -527,8 +533,12 @@ public sealed partial class MediPosDbContext(DbContextOptions<MediPosDbContext> 
             ChangeTracker.Entries<InventoryOpeningLine>().Any(e => e.State is EntityState.Modified or EntityState.Deleted))
             throw new InvalidOperationException("Opening documents and lines are immutable.");
         if (ChangeTracker.Entries<InventoryLot>().Any(e => e.State == EntityState.Deleted || (e.State == EntityState.Modified &&
-            e.Properties.Any(p => p.IsModified && p.Metadata.Name != nameof(InventoryLot.QuantityAvailableBase)))))
+            e.Properties.Any(p => p.IsModified && p.Metadata.Name != nameof(InventoryLot.QuantityAvailableBase) &&
+                !(_purchaseReservationWrite && p.Metadata.Name == nameof(InventoryLot.ReservedQuantityBase))))))
             throw new InvalidOperationException("Lot ownership, provenance and receipt snapshots are immutable.");
+        if (ChangeTracker.Entries<PurchaseTransferReservation>().Any(entry => entry.State is EntityState.Modified or EntityState.Deleted ||
+            entry.State == EntityState.Added && !_purchaseReservationWrite))
+            throw new InvalidOperationException("Purchase transfer reservations are append-only.");
         var movements = ChangeTracker.Entries<StockMovement>().Where(value => value.State == EntityState.Added).Select(value => value.Entity).ToArray();
         var lots = ChangeTracker.Entries<InventoryLot>().Where(value => value.State != EntityState.Detached).ToArray();
         var changed = lots.Where(value => value.State == EntityState.Added || value.Property(lot => lot.QuantityAvailableBase).IsModified).ToArray();
@@ -568,6 +578,16 @@ public sealed partial class MediPosDbContext(DbContextOptions<MediPosDbContext> 
         SelectTenant(tenantId);
         if (audit.TenantId != tenantId || audit.Action != action || audit.EntityId != entityId)
             throw new InvalidOperationException("Audit metadata must match the business mutation.");
+    }
+
+    private bool _purchaseReservationWrite;
+    internal async Task SavePurchaseReservationsAsync(CancellationToken token)
+    {
+        if (Database.CurrentTransaction is null || _purchaseReservationWrite)
+            throw new InvalidOperationException("Reservation changes require their transaction.");
+        _purchaseReservationWrite = true;
+        try { await SaveAuditedChangesAsync(token).ConfigureAwait(false); }
+        finally { _purchaseReservationWrite = false; }
     }
 
     internal async Task SaveAuditedChangesAsync(CancellationToken cancellationToken)
@@ -659,6 +679,7 @@ public sealed partial class MediPosDbContext(DbContextOptions<MediPosDbContext> 
                 SupplierUblPurchaseLineLink value => value.TenantId,
                 Supplier value => value.TenantId,
                 Purchase value => value.TenantId,
+                PurchasePayment value => value.TenantId,
                 PurchaseLine value => value.TenantId,
                 InventoryOpening value => value.TenantId,
                 InventoryOpeningLine value => value.TenantId,
@@ -668,6 +689,7 @@ public sealed partial class MediPosDbContext(DbContextOptions<MediPosDbContext> 
                 Transfer value => value.TenantId,
                 TransferLine value => value.TenantId,
                 TransferEvent value => value.TenantId,
+                PurchaseTransferReservation value => value.TenantId,
                 TransferLotAllocation value => value.TenantId,
                 ProductUnit value => value.TenantId,
                 ImportJob value => value.TenantId,

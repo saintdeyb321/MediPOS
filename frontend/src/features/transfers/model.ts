@@ -49,7 +49,7 @@ export function validDispatch(t: Transfer, rows: readonly LotSelection[]) {
     if (!line || !equalId(row.lot.inventoryLotId, row.input.inventoryLotId) || !equalId(row.lot.businessProductId, line.businessProductId) || !fits(row.input.quantityBase, maximumQuantity, 12)) return false
   }
   return t.lines.every(line => compare(total(rows.filter(row => equalId(row.input.transferLineId, line.id)).map(row => row.input.quantityBase)), line.requestedBaseQuantity) === 0) &&
-    rows.every(row => compare(total(rows.filter(item => equalId(item.input.inventoryLotId, row.input.inventoryLotId)).map(item => item.input.quantityBase)), row.lot.quantityAvailableBase) <= 0)
+    rows.every(row => compare(total(rows.filter(item => equalId(item.input.inventoryLotId, row.input.inventoryLotId)).map(item => item.input.quantityBase)), (row.lot.sellableQuantityBase ?? row.lot.quantityAvailableBase)) <= 0)
 }
 export function validReceipt(t: Transfer, rows: readonly ReceiptSelection[]) {
   return t.status === 'in_transit' && t.allocations.length > 0 && rows.length === t.allocations.length && new Set(rows.map(row => row.allocationId.toLowerCase())).size === rows.length && rows.every(row => {

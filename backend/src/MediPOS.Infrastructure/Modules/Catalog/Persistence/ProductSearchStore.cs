@@ -83,12 +83,12 @@ internal sealed class ProductSearchStore(MediPosDbContext context, PresentationP
                            join branch in context.Branches.AsNoTracking()
                                on new { lot.TenantId, Id = lot.BranchId } equals new { branch.TenantId, branch.Id }
                            where lot.TenantId == tenantId && branch.IsActive && lot.BranchId != branchId && otherIds.Contains(product.Id) &&
-                               product.IsActive && lot.QuantityAvailableBase > 0 &&
+                               product.IsActive && lot.QuantityAvailableBase > lot.ReservedQuantityBase &&
                                (product.ProductType == ProductType.Retail || lot.ExpirationDate >= today)
                            group lot by new { lot.TenantId, branch.Id, branch.Name, ProductId = product.Id } into availability
                            orderby availability.Key.Name, availability.Key.Id, availability.Key.ProductId
                            select new OtherBranchCandidate(availability.Key.TenantId, availability.Key.Id, availability.Key.Name,
-                               availability.Key.ProductId, true, availability.Sum(value => value.QuantityAvailableBase)))
+                               availability.Key.ProductId, true, availability.Sum(value => value.QuantityAvailableBase - value.ReservedQuantityBase)))
                 .Take(limit).ToListAsync(cancellationToken).ConfigureAwait(false);
         }
         var productIds = direct.Concat(equivalents).Select(value => value.BusinessProductId).Distinct().ToArray();
@@ -166,7 +166,7 @@ internal sealed class ProductSearchStore(MediPosDbContext context, PresentationP
             p.medicine_equivalence_key AS "EquivalenceKey", COALESCE(stock.quantity, 0) AS "QuantityAvailableBase"
         FROM ranked AS p
         LEFT JOIN LATERAL (
-            SELECT SUM(lot.quantity_available_base) AS quantity FROM inventory_lots AS lot
+            SELECT SUM(lot.quantity_available_base - lot.reserved_quantity_base) AS quantity FROM inventory_lots AS lot
             WHERE lot.tenant_id = @tenant AND lot.branch_id = @branch AND lot.business_product_id = p.id
                 AND {{PosProductProjection.EligibleLotSql}}
         ) AS stock ON true
@@ -178,7 +178,7 @@ internal sealed class ProductSearchStore(MediPosDbContext context, PresentationP
             SELECT p.*, stock.quantity
             FROM business_products AS p
             JOIN LATERAL (
-                SELECT SUM(lot.quantity_available_base) AS quantity FROM inventory_lots AS lot
+                SELECT SUM(lot.quantity_available_base - lot.reserved_quantity_base) AS quantity FROM inventory_lots AS lot
                 WHERE lot.tenant_id = @tenant AND lot.branch_id = @branch AND lot.business_product_id = p.id
                     AND {{PosProductProjection.EligibleLotSql}}
             ) AS stock ON stock.quantity > 0

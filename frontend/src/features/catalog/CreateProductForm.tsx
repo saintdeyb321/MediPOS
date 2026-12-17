@@ -1,3 +1,4 @@
+import { QuantityField } from '../../shared/ui/NumericFields'
 import { BarcodeField } from '../../shared/ui/IdentityFields'
 import { useId, useState } from 'react'
 import { SelectField, TextField } from '../../shared/ui/TextField'
@@ -6,7 +7,7 @@ import { FormFooter, FormGrid, FormSection, ReadOnlyFields } from '../../shared/
 import { useRuntime, useTenantWorkspace } from '../access'
 import { catalogApi } from './api'
 import type { Category, GlobalProduct, Traceability } from './api'
-import { emptyMedicine, medicineInput, prices, required } from './forms'
+import { emptyMedicine, medicineInput, prices, required, unitInputs } from './forms'
 import { MedicineFieldsForm, MedicineFacts, PriceInputs } from './ProductFields'
 import type { CatalogWrite } from './useCatalogWrite'
 
@@ -15,6 +16,25 @@ function TraceabilityField({ value, change }: { value: Traceability; change: (va
     <option value="simple">Simple</option><option value="lot">Lote</option>
     <option value="expiration">Vencimiento</option><option value="lot_and_expiration">Lote y vencimiento</option>
   </SelectField>
+}
+
+type InitialPresentation = { base: string; additional: string; factor: string }
+const emptyPresentation: InitialPresentation = { base: '', additional: '', factor: '' }
+function initialUnits(value: InitialPresentation) {
+  if (!value.base.trim() && !value.additional.trim() && !value.factor.trim()) return undefined
+  return unitInputs([
+    { name: value.base, conversion: '1', base: true, active: true },
+    ...(value.additional.trim() || value.factor.trim() ? [{ name: value.additional, conversion: value.factor, base: false, active: true }] : []),
+  ])
+}
+function InitialPresentations({ value, change }: { value: InitialPresentation; change: (value: InitialPresentation) => void }) {
+  return <FormSection title="Presentaciones iniciales (opcional)" columns={2}>
+    <TextField label="Nombre de la unidad base" value={value.base} maxLength={128} onChange={event => change({ ...value, base: event.target.value })} />
+    <TextField label="Presentación adicional" value={value.additional} maxLength={128} onChange={event => change({ ...value, additional: event.target.value })} />
+    {(value.additional || value.factor) && <QuantityField exact label="Unidades base por presentación" value={value.factor}
+      onChange={event => change({ ...value, factor: event.target.value })} />}
+    {initialUnits(value) === null && <p className="field-error">Indica una unidad base y, si añades otra presentación, un nombre distinto y su factor.</p>}
+  </FormSection>
 }
 
 export function AdoptProductForm({ product, category, write }: { product: GlobalProduct; category?: string; write: CatalogWrite }) {
@@ -27,9 +47,11 @@ export function AdoptProductForm({ product, category, write }: { product: Global
   const [active, setActive] = useState(true)
   const [traceability, setTraceability] = useState<Traceability>('simple')
   const [submitted, setSubmitted] = useState(false)
+  const [presentation, setPresentation] = useState(emptyPresentation)
+  const units = initialUnits(presentation)
   const priceInput = prices(price)
   const saved = Boolean(submitted && write.notice && write.observed && !write.pending && !write.busy && write.error == null)
-  const valid = priceInput && barcode.trim().length <= 128
+  const valid = units !== null && priceInput && barcode.trim().length <= 128
   return <form id={form} className="task-form" aria-label="Asociar producto global" onSubmit={event => {
     event.preventDefault()
     if (!http || saved || write.locked || workspace.viewReady === false) return
@@ -38,6 +60,7 @@ export function AdoptProductForm({ product, category, write }: { product: Global
     void write.run('global', undefined, async signal => (await catalogApi(http).fromGlobal({ tenantId: workspace.tenantId }, {
       globalProductId: product.id, internalCode: null, barcode: barcode.trim() || null, ...priceInput, isActive: active,
       traceability: product.productType === 'medicine' ? 'lot_and_expiration' : traceability,
+      ...(units ? { initialUnits: units } : {}),
     }, signal, requestId)).id, `receipt:${requestId}:tenant`)
   }}>
     <div className="task-identity"><h3>{product.name}</h3><p>{product.brandOrLaboratory}</p></div>
@@ -57,8 +80,9 @@ export function AdoptProductForm({ product, category, write }: { product: Global
             <label className="form-choice"><input type="checkbox" checked={active} onChange={event => setActive(event.target.checked)} /> Producto activo</label>
           </FormGrid>
         </fieldset>
-        <p className="form-support">Las existencias y las presentaciones se registran por separado.</p>
+        <p className="form-support">Puedes registrar existencias después del alta.</p>
       </FormSection>
+      <fieldset disabled={write.locked || saved} className="task-fieldset"><InitialPresentations value={presentation} change={setPresentation} /></fieldset>
     </FormGrid>
     <FormFooter docked>
       <Button form={form} type="submit" pending={write.busy} disabled={write.locked || saved || workspace.viewReady === false}>{saved ? 'Producto guardado' : 'Añadir producto'}</Button>
@@ -76,9 +100,11 @@ export function CreateProductForm({ categories, type, write }: { categories: Cat
   const [medicine, setMedicine] = useState(emptyMedicine); const [reviewed, setReviewed] = useState(false)
   const requiresSourceReview = type === 'medicine'
   const [submitted, setSubmitted] = useState(false)
+  const [presentation, setPresentation] = useState(emptyPresentation)
+  const units = initialUnits(presentation)
   const [requestId] = useState(() => crypto.randomUUID())
   const priceInput = prices(price); const clinical = medicineInput(medicine)
-  const valid = barcode.trim().length <= 128 && priceInput && required(name, 256) && brand.trim().length <= 200 &&
+  const valid = units !== null && barcode.trim().length <= 128 && priceInput && required(name, 256) && brand.trim().length <= 200 &&
     categories.some(row => row.id === categoryId && row.isActive) && (type === 'retail' || required(brand, 200) && clinical)
   const saved = Boolean(submitted && write.notice && write.observed && !write.pending && !write.busy && write.error == null)
   return <form id={form} className="task-form" aria-label="Crear producto local" onSubmit={event => {
@@ -92,7 +118,7 @@ export function CreateProductForm({ categories, type, write }: { categories: Cat
     const api = catalogApi(http)
     void write.run('create', undefined, async signal => (await api.create(w, { internalCode: null, name: name.trim(), productType: type, categoryId,
       brandOrLaboratory: brand.trim(), barcode: barcode.trim() || null, medicine: type === 'medicine' ? clinical : null, ...priceInput, isActive: active,
-      traceability: type === 'medicine' ? 'lot_and_expiration' : traceability },
+      traceability: type === 'medicine' ? 'lot_and_expiration' : traceability, ...(units ? { initialUnits: units } : {}) },
       signal, { id: requestId })).id, `receipt:${requestId}:tenant:local`)
   }}>
     <fieldset className="task-fieldset task-form" disabled={write.locked || saved} onChange={() => setReviewed(false)}>
@@ -112,9 +138,10 @@ export function CreateProductForm({ categories, type, write }: { categories: Cat
         {type === 'retail' && <TraceabilityField value={traceability} change={setTraceability} />}
         <label className="form-choice"><input type="checkbox" checked={active} onChange={event => setActive(event.target.checked)} /> Producto activo</label>
       </FormSection>
+      <InitialPresentations value={presentation} change={setPresentation} />
     </fieldset>
     {requiresSourceReview && <label className="form-choice"><input required type="checkbox" checked={reviewed} disabled={write.locked || saved} onChange={event => setReviewed(event.target.checked)} /> Verifiqué los atributos del medicamento contra su fuente.</label>}
-    <p className="form-support">El código interno se genera al guardar. Después puedes configurar la presentación y registrar existencias.</p>
+    <p className="form-support">El código interno se genera al guardar. Las existencias son opcionales.</p>
     <FormFooter docked>
       <Button form={form} type="submit" pending={write.busy} disabled={write.locked || saved || !categories.length}>{saved ? 'Producto guardado' : 'Guardar producto'}</Button>
     </FormFooter>

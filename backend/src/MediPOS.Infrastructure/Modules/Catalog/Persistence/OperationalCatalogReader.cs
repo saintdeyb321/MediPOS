@@ -51,7 +51,7 @@ internal sealed class OperationalCatalogReader(MediPosDbContext context, Present
     }
 
     private const string AvailabilitySql = $$"""
-        SELECT lot.business_product_id AS "ProductId", SUM(lot.quantity_available_base) AS "Quantity"
+        SELECT lot.business_product_id AS "ProductId", SUM(lot.quantity_available_base - lot.reserved_quantity_base) AS "Quantity"
         FROM inventory_lots AS lot
         JOIN business_products AS p ON p.tenant_id = lot.tenant_id AND p.id = lot.business_product_id
         WHERE lot.tenant_id = @tenant AND lot.branch_id = @branch AND lot.business_product_id = ANY(@ids)

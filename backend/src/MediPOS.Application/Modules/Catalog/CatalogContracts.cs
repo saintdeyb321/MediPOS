@@ -23,6 +23,7 @@ public interface IBusinessProductStore
     uint ReadLockedVersion(BusinessProduct product) => throw new NotSupportedException("This store does not support versioned local corrections.");
     Task<bool> InternalCodeExistsAsync(Guid tenantId, string internalCode, CancellationToken cancellationToken);
     Task AddAsync(BusinessProduct product, AuditLog audit, CancellationToken cancellationToken);
+    Task AddWithUnitsAsync(BusinessProduct product, IReadOnlyList<ProductUnit> units, AuditLog audit, CancellationToken cancellationToken) => throw new NotSupportedException();
     Task SaveAsync(BusinessProduct product, AuditLog audit, CancellationToken cancellationToken);
 }
 

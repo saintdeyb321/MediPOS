@@ -1,11 +1,11 @@
 ## Ejecución activa · B04
 
-- Base `ee57e3ca0af2379f0f7442951aeeaed59abdeabe`; diff rastreado vacío al inicio, dos copias B04 sin seguimiento e idénticas. Activa solo `B04_ACTIVO.md` de este directorio.
+- Base `df91ce5548abae50a309c5f09d4629cb5b642e91`, árbol limpio al reanudar. Activa solo `B04_ACTIVO.md` de este directorio.
 - C0 PASS de inspección diferencial. C1 en curso sobre el motor existente de compra directa.
 - `DirectPurchaseHandler` confirma recepción dentro de la transacción de constancia. `Purchase` conserva referencia libre; proveedor ya pertenece a la botica. UBL mantiene su propio documento y enlaza el borrador del mismo motor.
 - C1 L1 pasó 29 Vitest, 27 unitarias, TypeScript, ESLint y build. Playwright/PostgreSQL efímero `b04-c1` PASS con runtime corregido. DEV 7243 sirve `index-BMsmNhVv.js`, 38 hashes, readiness 200 y anónimo 401. PostgreSQL 5434 VerifyFull conserva esquema 55 y conteos de las dos boticas y 6.437 referencias.
 - Runtime .NET 10.0.16 y `Microsoft.Bcl.Cryptography` 10.0.16 efectivos en el candidato DEV. Restore bloqueado con auditoría y consulta NuGet sin avisos para la API. Reservas pendientes requieren cobertura de todos los escritores. Base tributaria comparable y desembolso de caja requieren evidencia específica.
-- C1 incorporó búsqueda de proveedores e historial antes de paginar, y reutilización por RUC exacto con conflicto ante discordancia. Siguiente acción: comprobante estructurado y pagos en la transacción de compra, preservando identidad UBL y capacidades legacy. Producción NO-GO.
+- C1–C4 PASS focal en los tres pilotos consolidados con el esquema efímero 58. C2 tiene 31 Vitest y C3 dos pruebas de cálculo. C4 protege la reserva del lote desde SQL y la proyección de contingencia. Se añadió despacho inmediato opcional al mismo motor. Siguiente acción: rerun focal C4 con POS/ajuste/offline, ensayo de recuperación 55→58 y única instalación DEV cuando pase. Producción NO-GO.
 
 ## Histórico · B03
 

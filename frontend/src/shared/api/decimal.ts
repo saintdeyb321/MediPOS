@@ -35,6 +35,18 @@ export function multiply(a: JsonNumber, b: JsonNumber): JsonNumber {
   const left = parts(a); const right = parts(b)
   return value(left.coefficient * right.coefficient, left.scale + right.scale)
 }
+export function divide(a: JsonNumber, b: JsonNumber, scale: number, rounding: 'nearest' | 'ceil' = 'nearest'): JsonNumber {
+  const left = parts(a); const right = parts(b)
+  if (right.coefficient <= 0n || !Number.isInteger(scale) || scale < 0 || scale > 12) throw new RangeError('Invalid decimal divisor or scale')
+  const shift = right.scale + scale - left.scale
+  const numerator = left.coefficient * 10n ** BigInt(Math.max(0, shift))
+  const denominator = right.coefficient * 10n ** BigInt(Math.max(0, -shift))
+  const quotient = numerator / denominator; const remainder = numerator % denominator
+  if (rounding === 'ceil') return value(quotient + (remainder > 0n ? 1n : 0n), scale)
+  const magnitude = remainder < 0n ? -remainder : remainder
+  const adjust = magnitude * 2n > denominator || magnitude * 2n === denominator && quotient % 2n !== 0n
+  return value(quotient + (adjust ? remainder < 0n ? -1n : 1n : 0n), scale)
+}
 export function roundEven4(input: JsonNumber): JsonNumber {
   return roundEven(input, 4)
 }

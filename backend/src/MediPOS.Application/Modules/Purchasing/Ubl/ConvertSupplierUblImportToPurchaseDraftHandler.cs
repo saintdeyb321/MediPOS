@@ -32,9 +32,9 @@ public sealed class ConvertSupplierUblImportToPurchaseDraftHandler(ISupplierUblI
             lines.Where(v => v.ProductUnitId.HasValue).Select(v => v.ProductUnitId!.Value).ToArray(), token).ConfigureAwait(false);
         var reference = import.Series + "-" + import.Correlative;
         var referenced = await purchasing.FindByDocumentReferenceAsync(command.TenantId, reference, token).ConfigureAwait(false);
-        if (referenced.Any(v => v.SupplierId == supplier.Id)) throw SupplierUblErrors.Error("purchase_document_exists", ErrorCategory.Conflict);
+        if (referenced.Any(v => v.DocumentType is null && v.SupplierId == supplier.Id && v.BranchId == import.BranchId)) throw SupplierUblErrors.Error("purchase_document_exists", ErrorCategory.Conflict);
         if (reference != import.OriginalDocumentId &&
-            (await purchasing.FindByDocumentReferenceAsync(command.TenantId, import.OriginalDocumentId, token).ConfigureAwait(false)).Any(v => v.SupplierId == supplier.Id))
+            (await purchasing.FindByDocumentReferenceAsync(command.TenantId, import.OriginalDocumentId, token).ConfigureAwait(false)).Any(v => v.DocumentType is null && v.SupplierId == supplier.Id && v.BranchId == import.BranchId))
             throw SupplierUblErrors.Error("purchase_document_exists", ErrorCategory.Conflict);
         var purchase = await PurchasingValidation.CreateDraftAsync(command.TenantId, command.BranchId, supplier.Id, reference,
             access.UserId, branches, purchasing, clock.GetUtcNow(), token).ConfigureAwait(false);
@@ -42,6 +42,10 @@ public sealed class ConvertSupplierUblImportToPurchaseDraftHandler(ISupplierUblI
         try
         {
             import.RequireVersion(command.ExpectedVersion); import.RequireReady(lines);
+            purchase.SetCommercialTerms(import.IssueDate, supplier, import.BuyerRuc,
+                new(import.DocumentType, import.Series, import.Correlative), "ubl", null, null, import.DeclaredTotal);
+            if (await purchasing.DocumentExistsAsync(purchase, token).ConfigureAwait(false))
+                throw SupplierUblErrors.Error("purchase_document_exists", ErrorCategory.Conflict);
             foreach (var line in lines)
             {
                 if (!line.BusinessProductId.HasValue || !line.ProductUnitId.HasValue || !catalog.Products.TryGetValue(line.BusinessProductId.Value, out var product) || !catalog.Units.TryGetValue(line.ProductUnitId.Value, out var unit))

@@ -1,21 +1,12 @@
-import { useEffect, useState } from 'react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ApiErrorState, useBranchDirectory, useRuntime, useTenantWorkspace, useWorkspace, verifiedAccess,
+import { useQuery } from '@tanstack/react-query'
+import { ApiErrorState, useBranchDirectory, useRuntime, useTenantWorkspace, verifiedAccess,
   workspaceAccessKey, WorkspaceContext } from '../access'
 import { InventoryOpeningPanel } from '../inventory/InventoryOpeningPanel'
-import { ReceiptEditor } from '../purchasing/ReceiptEditor'
-import { SuppliersPanel } from '../purchasing/SuppliersPanel'
-import { purchasingApi } from '../purchasing/api'
-import type { Supplier } from '../purchasing/api'
-import type { ReceiptLine } from '../purchasing/receipt'
+import { PurchasesPage } from '../purchasing/PurchasesPage'
 import { receiptRequirements } from '../purchasing/receipt'
-import { usePostedDocument } from '../../shared/api/usePostedDocument'
-import { invalidateWorkspaceReads } from '../../shared/api/workspaceFreshness'
-import { Button } from '../../shared/ui/Button'
 import { FormGrid } from '../../shared/ui/FormLayout'
 import { Notice } from '../../shared/ui/Notice'
-import { SelectField, TextField } from '../../shared/ui/TextField'
-import { useNavigationProtection } from '../../shared/ui/NavigationProtection'
+import { SelectField } from '../../shared/ui/TextField'
 import type { ProductDetail } from './api'
 
 export type IntakeOrigin = '' | 'opening' | 'purchase'
@@ -55,48 +46,11 @@ export function CatalogIntake({ detail, origin, branchId, change, complete, pend
     {access.isError && <ApiErrorState error={access.error} />}
     {origin && target && access.isSuccess && !instance && <Notice tone="error">La sucursal elegida no admite este ingreso.</Notice>}
     {instance && <WorkspaceContext.Provider value={{ ...w, branch: selected, branchId: target, access: context }}>
-      {origin === 'purchase' ? <CatalogPurchase key={target} detail={detail} complete={complete} pendingChange={pendingChange} />
+      {origin === 'purchase' ? <PurchasesPage key={target} embedded continuous initialDetail={detail} intakeComplete={complete} intakePending={pendingChange} />
         : baseUnit ? <><p>Presentación de apertura: {baseUnit.name} · unidad base</p>
           <InventoryOpeningPanel key={target} blocked={!detail.product.isActive} productCode={detail.product.internalCode}
             requirements={receiptRequirements(detail.product)} completed={complete} pendingChange={pendingChange} /></>
           : <Notice tone="warning">Configura una presentación base activa antes de registrar el saldo previo.</Notice>}
     </WorkspaceContext.Provider>}
   </section>
-}
-
-function CatalogPurchase({ detail, complete, pendingChange }: {
-  detail: ProductDetail; complete: () => void; pendingChange: (pending: boolean) => void
-}) {
-  const w = useWorkspace()
-  const { http } = useRuntime()
-  const client = useQueryClient()
-  const [supplier, setSupplier] = useState<Supplier | null>(null)
-  const [supplierBusy, setSupplierBusy] = useState(false)
-  const [reference, setReference] = useState('')
-  const write = usePostedDocument(`medipos-receipt-v1/${w.session.userId}/${w.access.membershipId}/${w.tenantId}/${w.branchId}`,
-    (id, signal) => purchasingApi(http!).recoverReceipt(w, id, signal), Boolean(http))
-  const locked = !http || supplierBusy || write.busy || Boolean(write.pending)
-  useNavigationProtection({ busy: write.busy, pending: Boolean(write.pending) })
-  useEffect(() => { pendingChange(Boolean(write.pending)) }, [pendingChange, write.pending])
-  function post(lines: ReceiptLine[]) {
-    if (!http || locked || !lines.length || lines.some(row => !/^[1-9]\d{0,9}$/.test(row.revision) || Number(row.revision) > 4294967295)) return
-    void write.submit((id, signal) => purchasingApi(http).receive(w, supplier?.id ?? null, reference.trim() || null,
-      lines.map(row => ({ line: row.input, expectedProductVersion: Number(row.revision) })), id, signal))
-  }
-  return <div className="operation-body">
-    {write.error != null && <ApiErrorState error={write.error} />}
-    {write.pending ? <>
-      <Notice tone={write.verified ? 'info' : 'warning'}>{write.verified ? 'Ingreso de mercadería confirmado' : 'Producto guardado · ingreso pendiente de verificar'}</Notice>
-      {write.verified ? <Button onClick={() => void write.open(() => {
-        void invalidateWorkspaceReads(client, w.tenantId, [w.branchId],
-          ['stock-availability', 'home-dashboard', 'branch-overview', 'stock-movements', 'purchase-history', 'product-search', 'stock', 'inventory-lots', 'inventory-expiring'])
-        complete()
-      })}>Finalizar ingreso</Button>
-        : <Button disabled={!http || write.busy} onClick={() => void write.recover()}>Consultar constancia del ingreso</Button>}
-    </> : <>
-      <SuppliersPanel selected={supplier} select={setSupplier} disabled={locked} onBusyChange={setSupplierBusy} />
-      <TextField label="Referencia del comprobante (opcional)" maxLength={256} value={reference} disabled={locked} onChange={event => setReference(event.target.value)} />
-      <ReceiptEditor disabled={locked} replacing={false} direct={post} initialDetail={detail} />
-    </>}
-  </div>
 }

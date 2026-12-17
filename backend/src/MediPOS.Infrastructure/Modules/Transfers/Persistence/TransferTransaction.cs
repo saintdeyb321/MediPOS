@@ -16,7 +16,10 @@ internal sealed class TransferTransaction(MediPosDbContext context) : ITransferT
     public async Task<ITransferScope> BeginAsync(Guid tenantId, Guid transferId, CancellationToken cancellationToken)
     {
         context.SelectTenant(tenantId);
-        var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken).ConfigureAwait(false);
+        var ownsTransaction = context.Database.CurrentTransaction is null;
+        if (!ownsTransaction && context.RecoverableWriteKind != MediPOS.Application.Modules.Purchasing.DirectPurchaseHandler.ReceiptKind)
+            throw new InvalidOperationException("Unexpected ambient transfer write.");
+        var transaction = context.Database.CurrentTransaction ?? await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken).ConfigureAwait(false);
         try
         {
             foreach (var entry in context.ChangeTracker.Entries<TransferLine>().Where(e => e.Entity.TransferId == transferId).ToArray()) entry.State = EntityState.Detached;
@@ -27,13 +30,13 @@ internal sealed class TransferTransaction(MediPosDbContext context) : ITransferT
                 """).SingleOrDefaultAsync(cancellationToken).ConfigureAwait(false) ?? throw new ApplicationErrorException(TransferErrors.NotFound);
             await context.Entry(transfer).Collection(t => t.Lines).Query().OrderBy(l => l.Id).Take(Transfer.MaximumLines + 1).LoadAsync(cancellationToken).ConfigureAwait(false);
             var snapshot = await TransferReader.LoadChildrenAsync(context, transfer, trackedAllocations: true, cancellationToken).ConfigureAwait(false);
-            return new Scope(context, transaction, snapshot);
+            return new Scope(context, transaction, snapshot, ownsTransaction);
         }
         catch (PostgresException error) when (error.SqlState is PostgresErrorCodes.DeadlockDetected or PostgresErrorCodes.SerializationFailure)
-        { await transaction.DisposeAsync().ConfigureAwait(false); context.ChangeTracker.Clear(); throw new ApplicationErrorException(TransferErrors.ConcurrentOperation); }
-        catch { await transaction.DisposeAsync().ConfigureAwait(false); context.ChangeTracker.Clear(); throw; }
+        { if (ownsTransaction) await transaction.DisposeAsync().ConfigureAwait(false); context.ChangeTracker.Clear(); throw new ApplicationErrorException(TransferErrors.ConcurrentOperation); }
+        catch { if (ownsTransaction) await transaction.DisposeAsync().ConfigureAwait(false); context.ChangeTracker.Clear(); throw; }
     }
-    private sealed class Scope(MediPosDbContext context, IDbContextTransaction transaction, TransferSnapshot snapshot) : ITransferScope
+    private sealed class Scope(MediPosDbContext context, IDbContextTransaction transaction, TransferSnapshot snapshot, bool ownsTransaction) : ITransferScope
     {
         private bool _committed;
         private IReadOnlyList<InventoryLot>? _locked;
@@ -42,25 +45,46 @@ internal sealed class TransferTransaction(MediPosDbContext context) : ITransferT
         {
             if (_locked is not null || _committed || snapshot.Transfer.Status != TransferStatus.Approved || ids.Count is 0 or > Transfer.MaximumAllocations)
                 throw new InvalidOperationException("Source lots require a locked approved transfer.");
+            _locked = await LockLotsAsync(ids, cancellationToken).ConfigureAwait(false);
+            ReleaseReservations(_locked);
+            return _locked;
+        }
+        private async Task<IReadOnlyList<InventoryLot>> LockLotsAsync(IReadOnlyList<Guid> ids, CancellationToken cancellationToken)
+        {
             var ordered = ids.Distinct().Order().ToArray();
             foreach (var entry in context.ChangeTracker.Entries<InventoryLot>().Where(e => ordered.Contains(e.Entity.Id)).ToArray()) entry.State = EntityState.Detached;
             try
             {
                 // Globally ordered source lot locks, shared with every writer of these real balances.
-                _locked = await context.InventoryLots.FromSqlInterpolated($"""
+                return await context.InventoryLots.FromSqlInterpolated($"""
                     SELECT l.* FROM inventory_lots l WHERE l.tenant_id = {snapshot.Transfer.TenantId}
                     AND l.branch_id = {snapshot.Transfer.SourceBranchId} AND l.id = ANY({ordered}) ORDER BY l.id FOR UPDATE OF l
                     """).ToArrayAsync(cancellationToken).ConfigureAwait(false);
-                return _locked;
             }
             catch (PostgresException error) when (error.SqlState is PostgresErrorCodes.DeadlockDetected or PostgresErrorCodes.SerializationFailure)
             { throw new ApplicationErrorException(TransferErrors.ConcurrentOperation); }
+        }
+        private void ReleaseReservations(IReadOnlyList<InventoryLot> lots)
+        {
+            if (snapshot.ReservedAllocations is not { Count: > 0 } reserved) return;
+            foreach (var allocation in reserved.GroupBy(row => row.InventoryLotId))
+            {
+                var lot = lots.SingleOrDefault(row => row.Id == allocation.Key)
+                    ?? throw new ApplicationErrorException(TransferErrors.InsufficientStock);
+                lot.ReleaseReservation(TransferStockFlow.Sum(allocation.Select(row => row.QuantityBase)));
+            }
         }
         public async Task CompleteAsync(IReadOnlyList<TransferLotAllocation> newAllocations, IReadOnlyList<InventoryLot> newLots,
             IReadOnlyList<StockMovement> movements, TransferEvent transition, AuditLog audit, CancellationToken cancellationToken)
         {
             if (_committed || (transition.EventType == TransferEventType.Dispatched && _locked is null)) throw new InvalidOperationException("A transition completes its concrete locked scope only once.");
             TransferHistory.Validate(snapshot.Transfer, [.. snapshot.Events, transition], newAllocations.Count > 0 ? newAllocations : snapshot.Allocations);
+            var changesReservations = snapshot.ReservedAllocations is { Count: > 0 } && transition.EventType is TransferEventType.Dispatched or TransferEventType.Cancelled;
+            if (changesReservations && transition.EventType == TransferEventType.Cancelled)
+            {
+                var ids = snapshot.ReservedAllocations!.Select(row => row.InventoryLotId).Distinct().ToArray();
+                ReleaseReservations(await LockLotsAsync(ids, cancellationToken).ConfigureAwait(false));
+            }
             foreach (var movement in movements.Where(m => m.MovementType == StockMovementType.TransferDispatch))
                 _locked!.Single(l => l.Id == movement.InventoryLotId).ApplyTransferDispatch(movement);
             context.TransferLotAllocations.AddRange(newAllocations); context.InventoryLots.AddRange(newLots);
@@ -75,8 +99,10 @@ internal sealed class TransferTransaction(MediPosDbContext context) : ITransferT
             }, snapshot.Transfer.Id);
             try
             {
-                await context.SaveAuditedChangesAsync(cancellationToken).ConfigureAwait(false);
-                await transaction.CommitAsync(cancellationToken).ConfigureAwait(false); _committed = true;
+                if (changesReservations) await context.SavePurchaseReservationsAsync(cancellationToken).ConfigureAwait(false);
+                else await context.SaveAuditedChangesAsync(cancellationToken).ConfigureAwait(false);
+                if (ownsTransaction) await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+                _committed = true;
             }
             catch (DbUpdateConcurrencyException) { throw new ApplicationErrorException(TransferErrors.ConcurrentOperation); }
             catch (Exception error) when ((error is PostgresException postgres ? postgres : error.InnerException as PostgresException)?.SqlState
@@ -85,7 +111,7 @@ internal sealed class TransferTransaction(MediPosDbContext context) : ITransferT
         }
         public async ValueTask DisposeAsync()
         {
-            try { await transaction.DisposeAsync().ConfigureAwait(false); }
+            try { if (ownsTransaction) await transaction.DisposeAsync().ConfigureAwait(false); }
             finally { if (!_committed) context.ChangeTracker.Clear(); }
         }
     }

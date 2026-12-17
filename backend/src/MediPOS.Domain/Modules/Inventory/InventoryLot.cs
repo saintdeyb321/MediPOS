@@ -13,6 +13,8 @@ public sealed class InventoryLot
     public string? BatchNumber { get; private set; }
     public DateOnly? ExpirationDate { get; private set; }
     public decimal QuantityAvailableBase { get; private set; }
+    public decimal ReservedQuantityBase { get; private set; }
+    public decimal SellableQuantityBase => StockQuantity.Add(QuantityAvailableBase, -ReservedQuantityBase);
     public DateTimeOffset CreatedAt { get; private set; }
 
     public static InventoryLot Receive(Guid tenantId, Guid branchId, Guid productId, Guid sourceLineId,
@@ -55,8 +57,22 @@ public sealed class InventoryLot
     {
         if (delta == 0) throw new ArgumentException("Adjustment delta cannot be zero.", nameof(delta));
         var after = StockQuantity.Add(QuantityAvailableBase, delta);
-        if (after < 0) throw new InsufficientStockException();
+        if (after < ReservedQuantityBase) throw new InsufficientStockException();
         return after;
+    }
+
+    public void Reserve(decimal quantity)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(quantity);
+        if (quantity > SellableQuantityBase) throw new InsufficientStockException();
+        ReservedQuantityBase = StockQuantity.Add(ReservedQuantityBase, quantity);
+    }
+
+    public void ReleaseReservation(decimal quantity)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(quantity);
+        if (quantity > ReservedQuantityBase) throw new InvalidOperationException("The exact reservation balance is missing.");
+        ReservedQuantityBase = StockQuantity.Add(ReservedQuantityBase, -quantity);
     }
 
     public static InventoryLot ReceiveTransfer(MediPOS.Domain.Modules.Transfers.TransferLotAllocation allocation, DateTimeOffset now)

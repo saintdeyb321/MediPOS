@@ -47,11 +47,14 @@ internal sealed class TransferReader(MediPosDbContext context) : ITransferReader
     {
         context.SelectTenant(tenantId);
         // Fixed query count and bounded children; read-only snapshot prevents mixing concurrent transitions.
-        await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, cancellationToken).ConfigureAwait(false);
+        if (context.Database.CurrentTransaction is not null && !context.RecoverableWriteActive)
+            throw new InvalidOperationException("Unexpected ambient transfer read.");
+        await using var transaction = context.Database.CurrentTransaction is null
+            ? await context.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, cancellationToken).ConfigureAwait(false) : null;
         var transfer = await context.Transfers.AsNoTracking().Include(t => t.Lines.OrderBy(l => l.Id).Take(Transfer.MaximumLines + 1)).AsSingleQuery()
             .SingleOrDefaultAsync(t => t.TenantId == tenantId && t.Id == transferId, cancellationToken).ConfigureAwait(false);
         var snapshot = transfer is null ? null : await LoadChildrenAsync(context, transfer, trackedAllocations: false, cancellationToken).ConfigureAwait(false);
-        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+        if (transaction is not null) await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
         return snapshot;
     }
     internal static async Task<TransferSnapshot> LoadChildrenAsync(MediPosDbContext context, Transfer transfer, bool trackedAllocations, CancellationToken token)
@@ -62,6 +65,11 @@ internal sealed class TransferReader(MediPosDbContext context) : ITransferReader
         var allocations = await (trackedAllocations ? query : query.AsNoTracking()).OrderBy(a => a.Id).Take(Transfer.MaximumAllocations + 1).ToArrayAsync(token).ConfigureAwait(false);
         var names = await context.Branches.AsNoTracking().Where(b => b.TenantId == transfer.TenantId && (b.Id == transfer.SourceBranchId || b.Id == transfer.DestinationBranchId))
             .ToDictionaryAsync(b => b.Id, b => b.Name, token).ConfigureAwait(false);
-        return new(transfer, events, allocations, names.GetValueOrDefault(transfer.SourceBranchId, ""), names.GetValueOrDefault(transfer.DestinationBranchId, ""));
+        var reservations = transfer.Status is TransferStatus.Requested or TransferStatus.Approved
+            ? await context.PurchaseTransferReservations.AsNoTracking().Where(row => row.TenantId == transfer.TenantId && row.TransferId == transfer.Id)
+                .OrderBy(row => row.Id).Take(Transfer.MaximumAllocations + 1)
+                .Select(row => new TransferDispatchSelection(row.TransferLineId, row.InventoryLotId, row.QuantityBase)).ToArrayAsync(token).ConfigureAwait(false)
+            : [];
+        return new(transfer, events, allocations, names.GetValueOrDefault(transfer.SourceBranchId, ""), names.GetValueOrDefault(transfer.DestinationBranchId, ""), reservations);
     }
 }

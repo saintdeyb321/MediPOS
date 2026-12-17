@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using MediPOS.Application.Errors;
 using MediPOS.Application.Modules.AuditSupport;
 using MediPOS.Application.Modules.Catalog;
@@ -9,13 +10,15 @@ using MediPOS.Domain.Modules.Purchasing;
 namespace MediPOS.Application.Modules.Purchasing.ReplacePurchaseLines;
 
 public sealed record PurchaseLineInput(Guid BusinessProductId, Guid ProductUnitId, decimal Quantity,
-    decimal UnitCost, string? BatchNumber, DateOnly? ExpirationDate);
+    decimal UnitCost, string? BatchNumber, DateOnly? ExpirationDate,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool NetCostConfirmed = false);
 public sealed record ReplacePurchaseLinesCommand(Guid TenantId, Guid PurchaseId, IReadOnlyList<PurchaseLineInput> Lines, Guid ActorId, string ExpectedRevision);
 public sealed record PurchaseLineDetails(Guid Id, Guid BusinessProductId, decimal Quantity, string UnitNameSnapshot,
-    decimal ConversionToBaseSnapshot, decimal BaseQuantity, decimal UnitCost, string? BatchNumber, DateOnly? ExpirationDate)
+    decimal ConversionToBaseSnapshot, decimal BaseQuantity, decimal UnitCost, string? BatchNumber, DateOnly? ExpirationDate,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool NetCostConfirmed = false)
 {
     public static PurchaseLineDetails From(PurchaseLine line) => new(line.Id, line.BusinessProductId, line.Quantity,
-        line.UnitNameSnapshot, line.ConversionToBaseSnapshot, line.BaseQuantity, line.UnitCost, line.BatchNumber, line.ExpirationDate);
+        line.UnitNameSnapshot, line.ConversionToBaseSnapshot, line.BaseQuantity, line.UnitCost, line.BatchNumber, line.ExpirationDate, line.NetCostConfirmed);
 }
 
 public sealed class ReplacePurchaseLinesHandler(IPurchasingStore store, IBusinessProductStore products,

@@ -16,9 +16,10 @@ public sealed class PurchaseLine
     public decimal UnitCost { get; private set; }
     public string? BatchNumber { get; private set; }
     public DateOnly? ExpirationDate { get; private set; }
+    public bool NetCostConfirmed { get; private set; }
 
     public static PurchaseLine Create(Purchase purchase, BusinessProduct product, ProductUnit unit,
-        decimal quantity, decimal unitCost, string? batchNumber, DateOnly? expirationDate)
+        decimal quantity, decimal unitCost, string? batchNumber, DateOnly? expirationDate, bool netCostConfirmed = false)
     {
         ArgumentNullException.ThrowIfNull(purchase);
         ArgumentNullException.ThrowIfNull(product);
@@ -44,6 +45,7 @@ public sealed class PurchaseLine
             BaseQuantity = unit.ToBaseQuantity(quantity),
             BatchNumber = PurchasingFields.Optional(batchNumber, 128),
             ExpirationDate = expirationDate,
+            NetCostConfirmed = netCostConfirmed,
         };
     }
 

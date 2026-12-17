@@ -8,6 +8,7 @@ namespace MediPOS.Application.Modules.Purchasing;
 public sealed record PurchaseView(PurchaseDetails Purchase, IReadOnlyList<PurchaseLineDetails> Lines, bool FromSupplierInvoice = false)
 {
     public string Revision => PurchaseRevision.For(Purchase.Id, Lines);
+    public IReadOnlyList<PurchaseDistributionStatus> Distribution { get; init; } = [];
 }
 public interface IPurchaseDirectoryReader
 {

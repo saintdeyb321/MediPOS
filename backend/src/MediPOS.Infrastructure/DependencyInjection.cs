@@ -267,6 +267,12 @@ public static class DependencyInjection
         services.AddScoped<GenerateTenantProductImportTemplateHandler>();
 
         services.AddScoped<IPurchasingStore, PurchasingStore>();
+        services.AddScoped<IPurchasePaymentStore, PurchasingStore>();
+        services.AddScoped<PurchasePayments>();
+        services.AddScoped<IPurchaseCostReader, PurchaseDirectoryReader>();
+        services.AddScoped<PurchaseCosts>();
+        services.AddScoped<IPurchaseDistributionStore, PurchaseDistributionStore>();
+        services.AddScoped<PurchaseDistribution>();
         services.AddScoped<IPurchaseDirectoryReader, PurchaseDirectoryReader>();
         services.AddScoped<PurchaseDirectoryQueries>();
         services.AddScoped<IPurchaseReceiptWriter, PurchaseReceiptWriter>();

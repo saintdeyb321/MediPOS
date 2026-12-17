@@ -38,8 +38,8 @@ export type Traceability = ReturnType<typeof traceability>
 export interface BusinessProduct extends GlobalProduct { tenantId: string; globalProductId: string | null; internalCode: string; retailPrice: JsonNumber; wholesalePrice: JsonNumber | null; isActive: boolean; createdAt: string; traceability?: Traceability | null }
 export interface ProductDetail { product: BusinessProduct; units: ProductUnit[]; revision: string }
 export interface PricesInput { retailPrice: JsonNumber; wholesalePrice: JsonNumber | null }
-export interface LocalProductInput extends PricesInput { internalCode: string | null; productType: 'medicine' | 'retail'; name: string; categoryId: string; brandOrLaboratory: string; barcode: string | null; medicine: MedicineInput | null; isActive: boolean; traceability?: Traceability }
-export interface FromGlobalInput extends PricesInput { globalProductId: string; internalCode: string | null; isActive: boolean; barcode?: string | null; traceability?: Traceability }
+export interface LocalProductInput extends PricesInput { internalCode: string | null; productType: 'medicine' | 'retail'; name: string; categoryId: string; brandOrLaboratory: string; barcode: string | null; medicine: MedicineInput | null; isActive: boolean; traceability?: Traceability; initialUnits?: UnitInput[] }
+export interface FromGlobalInput extends PricesInput { globalProductId: string; internalCode: string | null; isActive: boolean; barcode?: string | null; traceability?: Traceability; initialUnits?: UnitInput[] }
 export type UnitInput = Omit<ProductUnit, 'id' | 'presentationPrice'>
 export interface UnitConfiguration { version: number; units: ProductUnit[]; presentationPricingEnabled?: boolean }
 export interface UnitPriceChange { unitId: string; prices: PresentationPrices }
@@ -138,8 +138,10 @@ export function catalogApi(http: HttpClient) {
         return row
       } catch { throw new ApiError(0, 'client.outcome_unknown', undefined, true) }
     },
-    async global(scope: TenantScope, offset = 0, limit = 50, signal?: AbortSignal, search = '') {
-      return parseGlobalCatalog(await http.request(`${root(scope)}/global-products?${globalCatalogQuery(offset, limit, search)}`, { signal, exactNumbers: true }))
+    async global(scope: TenantScope, offset = 0, limit = 50, signal?: AbortSignal, search = '', unadopted = false) {
+      const query = globalCatalogQuery(offset, limit, search)
+      if (unadopted) query.set('unadopted', 'true')
+      return parseGlobalCatalog(await http.request(`${root(scope)}/global-products?${query}`, { signal, exactNumbers: true }))
     },
     async detail(scope: BranchScope, id: string, signal?: AbortSignal) {
       const result = detail(await http.request(`${branchPath(scope)}/products/${uuid(id)}`, { signal, exactNumbers: true }))

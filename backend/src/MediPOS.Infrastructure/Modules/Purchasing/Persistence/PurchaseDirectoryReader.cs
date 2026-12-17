@@ -6,8 +6,23 @@ using Microsoft.EntityFrameworkCore;
 
 namespace MediPOS.Infrastructure.Modules.Purchasing.Persistence;
 
-internal sealed class PurchaseDirectoryReader(MediPosDbContext context) : IPurchaseDirectoryReader
+internal sealed class PurchaseDirectoryReader(MediPosDbContext context, IPurchaseDistributionStore distribution) : IPurchaseDirectoryReader, IPurchaseCostReader
 {
+    public async Task<IReadOnlyList<PurchaseCostObservation>> ReadAsync(Guid tenantId, Guid[] products, Guid? supplierId, CancellationToken token)
+    {
+        context.SelectTenant(tenantId);
+        return await context.Database.SqlQuery<PurchaseCostObservation>($"""
+            SELECT DISTINCT ON (l.business_product_id)
+                l.business_product_id AS "ProductId", p.id AS "PurchaseId", p.commercial_date AS "CommercialDate",
+                p.confirmed_at AS "ConfirmedAt", p.supplier_id AS "SupplierId", p.supplier_name_snapshot AS "SupplierName",
+                l.unit_name_snapshot AS "UnitName", l.unit_cost AS "UnitCost", l.conversion_to_base_snapshot AS "ConversionToBase"
+            FROM public.purchase_lines l
+            JOIN public.purchases p ON p.tenant_id = l.tenant_id AND p.id = l.purchase_id
+            WHERE p.tenant_id = {tenantId} AND p.status = 'confirmed' AND l.net_cost_confirmed
+                AND l.business_product_id = ANY({products}) AND ({supplierId.HasValue} = false OR p.supplier_id = CAST({supplierId} AS uuid))
+            ORDER BY l.business_product_id, p.commercial_date DESC NULLS LAST, p.confirmed_at DESC, p.id DESC, l.id DESC
+            """).ToArrayAsync(token).ConfigureAwait(false);
+    }
     public async Task<IReadOnlyList<PurchaseDetails>> HistoryAsync(Guid tenantId, Guid? branchId, int offset, int limit, CancellationToken token, string? search = null)
     {
         context.SelectTenant(tenantId);
@@ -46,6 +61,7 @@ internal sealed class PurchaseDirectoryReader(MediPosDbContext context) : IPurch
         if (purchase is null) return null;
         var lines = await context.PurchaseLines.AsNoTracking().Where(value => value.PurchaseId == purchaseId).OrderBy(value => value.Id).ToListAsync(token).ConfigureAwait(false);
         var fromSupplierInvoice = await context.SupplierUblImports.AnyAsync(row => row.TenantId == tenantId && row.RelatedPurchaseId == purchaseId, token);
-        return new(PurchaseDetails.From(purchase), lines.Select(PurchaseLineDetails.From).ToArray(), fromSupplierInvoice);
+        return new(PurchaseDetails.From(purchase), lines.Select(PurchaseLineDetails.From).ToArray(), fromSupplierInvoice)
+        { Distribution = await distribution.ReadAsync(tenantId, purchaseId, token).ConfigureAwait(false) };
     }
 }

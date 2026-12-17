@@ -26,6 +26,7 @@ import { Panel } from '../../shared/ui/Panel'
 const CategoriesPage = lazyRoute(() => import('../../features/catalog/CategoriesPage').then(module => ({ default: module.CategoriesPage })))
 const ProductsPage = lazyEmbeddedRoute(() => import('../../features/catalog/ProductsPage').then(module => ({ default: module.ProductsPage })))
 const PurchasesPage = lazyRoute(() => import('../../features/purchasing').then(module => ({ default: module.PurchasesPage })))
+const SupplyPage = lazyRoute(() => import('../../features/purchasing').then(module => ({ default: module.SupplyPage })))
 const InventoryPage = lazyEmbeddedRoute(() => import('../../features/inventory').then(module => ({ default: module.InventoryPage })))
 const InventoryMovements = lazyRoute(() => import('../../features/inventory/InventoryMovements').then(module => ({ default: module.InventoryMovements })))
 const EmployeesPage = lazyRoute(() => import('../../features/employees/EmployeesPage').then(module => ({ default: module.EmployeesPage })))
@@ -89,6 +90,7 @@ export function AppRoutes() {
           <Route path="categorias" element={<RouteChunk><CategoriesPage /></RouteChunk>} />
           <Route path="productos" element={<ProductsRoute />} />
           <Route path="compras" element={<RouteChunk><PurchasesPage /></RouteChunk>} />
+          <Route path="abastecimiento" element={<RouteChunk><SupplyPage /></RouteChunk>} />
           <Route path="inventario" element={<ProductsRoute inventoryAlias />} />
           <Route path="empleados" element={<RouteChunk><EmployeesPage /></RouteChunk>} />
           <Route path="transferencias" element={<BranchRoute title="Transferencias" path="transferencias" action="Gestionar transferencias de la sucursal" overview="transfers"><RouteChunk><TransfersPage /></RouteChunk></BranchRoute>} />

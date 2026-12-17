@@ -15,6 +15,7 @@ internal sealed class InventoryLotConfiguration : IEntityTypeConfiguration<Inven
         builder.ToTable("inventory_lots", table =>
         {
             table.HasCheckConstraint("ck_inventory_lots_available", "quantity_available_base >= 0");
+            table.HasCheckConstraint("ck_inventory_lots_reserved", "reserved_quantity_base >= 0 AND reserved_quantity_base <= quantity_available_base");
             table.HasCheckConstraint("ck_inventory_lots_origin", "num_nonnulls(source_purchase_line_id, source_opening_line_id) = 1");
             table.HasCheckConstraint("ck_inventory_lots_batch", "batch_number IS NULL OR batch_number ~ '[^[:space:]]'");
         });
@@ -35,6 +36,8 @@ internal sealed class InventoryLotConfiguration : IEntityTypeConfiguration<Inven
         builder.Property(value => value.BatchNumber).HasColumnName("batch_number").HasMaxLength(128);
         builder.Property(value => value.ExpirationDate).HasColumnName("expiration_date").HasColumnType("date");
         builder.Property(value => value.QuantityAvailableBase).HasColumnName("quantity_available_base").HasColumnType("numeric");
+        builder.Property(value => value.ReservedQuantityBase).HasColumnName("reserved_quantity_base").HasColumnType("numeric").HasDefaultValue(0m);
+        builder.Ignore(value => value.SellableQuantityBase);
         builder.Property(value => value.CreatedAt).HasColumnName("created_at").HasColumnType("timestamp with time zone");
         builder.HasAlternateKey(value => new { value.TenantId, value.Id, value.BranchId, value.BusinessProductId });
         builder.HasOne<Branch>().WithMany().HasForeignKey(value => new { value.TenantId, value.BranchId })

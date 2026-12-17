@@ -150,13 +150,13 @@ internal sealed class SaleCheckoutTransaction(MediPosDbContext context) : ISaleC
                 var query = productType == ProductType.Medicine
                     ? context.InventoryLots.FromSqlInterpolated($"""
                         SELECT l.* FROM inventory_lots l WHERE l.tenant_id = {sale.TenantId} AND l.branch_id = {sale.BranchId}
-                            AND l.business_product_id = {productId} AND l.quantity_available_base > 0 AND l.expiration_date >= {today}
+                            AND l.business_product_id = {productId} AND l.quantity_available_base > l.reserved_quantity_base AND l.expiration_date >= {today}
                             AND l.id <> ALL ({selected})
                         ORDER BY l.expiration_date, l.created_at, l.id LIMIT 1 FOR UPDATE OF l
                         """)
                     : context.InventoryLots.FromSqlInterpolated($"""
                         SELECT l.* FROM inventory_lots l WHERE l.tenant_id = {sale.TenantId} AND l.branch_id = {sale.BranchId}
-                            AND l.business_product_id = {productId} AND l.quantity_available_base > 0 AND l.id <> ALL ({selected})
+                            AND l.business_product_id = {productId} AND l.quantity_available_base > l.reserved_quantity_base AND l.id <> ALL ({selected})
                         ORDER BY l.created_at, l.id LIMIT 1 FOR UPDATE OF l
                         """);
                 InventoryLot? lot;
@@ -169,13 +169,13 @@ internal sealed class SaleCheckoutTransaction(MediPosDbContext context) : ISaleC
                 context.InventoryLots.Attach(lot);
                 _lockedLots.Add(lot.Id, lot);
                 lots.Add(lot);
-                remaining = StockQuantity.Add(remaining, -Math.Min(remaining, lot.QuantityAvailableBase));
+                remaining = StockQuantity.Add(remaining, -Math.Min(remaining, lot.SellableQuantityBase));
             }
             // Describe the shortage while its sellable rows remain locked. An unrelated expired product cannot
             // misclassify this product's insufficient stock; expired balances are never offered for allocation.
             if (!ownsTransaction && remaining > 0 && productType == ProductType.Medicine &&
                 await context.InventoryLots.AnyAsync(lot => lot.TenantId == sale.TenantId && lot.BranchId == sale.BranchId &&
-                    lot.BusinessProductId == productId && lot.QuantityAvailableBase > 0 && lot.ExpirationDate < today, cancellationToken).ConfigureAwait(false))
+                    lot.BusinessProductId == productId && lot.QuantityAvailableBase > lot.ReservedQuantityBase && lot.ExpirationDate < today, cancellationToken).ConfigureAwait(false))
                 throw new ApplicationErrorException(new("inventory.expired_stock", ErrorCategory.Conflict, "Stock for this medication includes expired, unsellable lots."));
             return lots;
         }

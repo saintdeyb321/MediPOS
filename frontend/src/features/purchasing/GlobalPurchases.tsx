@@ -13,14 +13,14 @@ import { PurchaseHistory } from './PurchaseHistory'
 
 const sections = [{ id: 'history', label: 'Historial' }, { id: 'suppliers', label: 'Proveedores' }] as const
 
-export function GlobalPurchases() {
+export function GlobalPurchases({ continuous = false }: { continuous?: boolean }) {
   const [offset, setOffset] = useState(0)
   const [section, setSection] = useState<'history' | 'suppliers'>('history')
   const suppliers = useSuppliers(offset, section === 'suppliers')
   return <section className="operations">
-    <PageHeader icon={ClipboardList} title="Ingresos de mercadería" />
+    <PageHeader icon={ClipboardList} title={continuous ? 'Abastecimiento' : 'Ingresos de mercadería'} />
     <Panel className="operation-body">
-      <ChooseOperationBranch path="compras?nueva=1" action="Registrar ingreso en la sucursal" />
+      <ChooseOperationBranch path={continuous ? 'abastecimiento?nueva=1' : 'compras?nueva=1'} action="Registrar ingreso en la sucursal" />
       <SectionTabs label="Secciones de ingresos" items={sections} value={section} change={setSection}>
       {section === 'history' ? <PurchaseHistory /> : <>
       <h2>Proveedores de la botica</h2>

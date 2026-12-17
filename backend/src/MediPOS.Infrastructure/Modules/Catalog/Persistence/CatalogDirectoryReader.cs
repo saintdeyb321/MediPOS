@@ -30,9 +30,19 @@ public sealed class CatalogDirectoryReader(MediPosDbContext context, Presentatio
         return (await rows.OrderBy(category => category.Name).ThenBy(category => category.Id).Skip(offset).Take(limit)
             .ToListAsync(token).ConfigureAwait(false)).Select(CategoryDetails.From).ToArray();
     }
-    public async Task<IReadOnlyList<GlobalProductDetails>> GlobalProductsAsync(int offset, int limit, CancellationToken token, string search = "") =>
-        (await GlobalPage(context.GlobalProducts.AsNoTracking(), offset, limit, search, SearchDigemidCode(search)).ToListAsync(token).ConfigureAwait(false))
-        .Select(GlobalProductDetails.From).ToArray();
+    public async Task<IReadOnlyList<GlobalProductDetails>> GlobalProductsAsync(int offset, int limit, CancellationToken token,
+        string search = "", Guid? unadoptedTenant = null)
+    {
+        var products = context.GlobalProducts.AsNoTracking();
+        if (unadoptedTenant is { } tenantId)
+        {
+            context.SelectTenant(tenantId);
+            products = products.Where(reference => reference.ProductType == ProductType.Medicine &&
+                !context.BusinessProducts.Any(local => local.TenantId == tenantId && local.GlobalProductId == reference.Id));
+        }
+        return (await GlobalPage(products, offset, limit, search, SearchDigemidCode(search)).ToListAsync(token).ConfigureAwait(false))
+            .Select(GlobalProductDetails.From).ToArray();
+    }
 
     private IQueryable<Guid>? SearchDigemidCode(string search) =>
         digemidCodes?.Enabled == true && search.Length is >= 1 and <= 32 && search.All(char.IsAsciiDigit)
