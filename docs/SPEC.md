@@ -118,6 +118,7 @@ Initial Owner onboarding by email (SA1–SA2): the independently approved platfo
 - **FR-PUR-003 P0** Catalog-assisted product entry during purchase.
 - The medication directory opens the existing multi-line receipt editor or accepts a local supplier UBL XML file for review. The import retains the original document and every line, including retail items. Product and presentation approval, physical quantities, costs and required lot data precede conversion to a linked draft. Confirmation uses the existing purchase transaction. Local XML import carries documentary evidence; tax authority verification and electronic issuing have separate workflows.
 - **FR-PUR-004 P0** Purchase document/reference searchable.
+  Purchase history can filter by recorded reference, supplier name or supplier RUC before pagination. An active supplier with a matching eleven-digit RUC and name is reused within the tenant. An ambiguous or conflicting RUC requires explicit supplier selection. The lookup compares stored identity and does not verify tax registration.
 Manual purchasing operations require Owner, or Pharmacist with a valid license, active membership, assigned branch and permitted schedule. Reference queries by Pharmacist are confined to that authorized branch.
 Supplier creation affects the shared tenant catalog and requires Owner; branch purchasing permission alone does not grant supplier administration.
 - **FR-PUR-005 P1** Import supplier UBL XML into reviewable pre-purchase.

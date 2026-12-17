@@ -57,7 +57,7 @@ public sealed partial class CashPilotTests(ITestOutputHelper output)
             trace.Enter("SETUP_HOST");
             await using var host = new BrowserHost();
             var personalClock = mode is "personal" or "license" or "owner1" ? new PersonalClock() : null;
-            await host.StartAsync(database, build, Token, pricing: mode is "pricing" or "pwa", access: mode is "access" or "personal" or "pwa" or "license" or "owner1" or "multisite" or "multisite-baseline" or "b02-visual" or "b02-recovery" or "b03",
+            await host.StartAsync(database, build, Token, pricing: mode is "pricing" or "pwa", access: mode is "access" or "personal" or "pwa" or "license" or "owner1" or "multisite" or "multisite-baseline" or "b02-visual" or "b02-recovery" or "b03" or "b04-c1",
                 serviceWorkerPilot: mode == "pwa", platformAdministrator: personalClock is null ? null : Guid.NewGuid(), clock: personalClock, commercialSessions: mode == "owner1");
             output.WriteLine($"B02 POSTGRES {database.BrowserServerVersion} ORIGIN {host.Origin} ROLE medipos_test_runtime");
             if (mode == "license")
@@ -76,6 +76,11 @@ public sealed partial class CashPilotTests(ITestOutputHelper output)
             }
             trace.Enter("SETUP_SEED");
             var (origin, destination, other) = await SeedAsync(database);
+            if (mode == "b04-c1")
+            {
+                await RunB04SupplierDirectoryAsync(host, database, origin, other);
+                return;
+            }
             if (mode == "b03")
             {
                 await RunB03Async(host, database, origin, destination, other);

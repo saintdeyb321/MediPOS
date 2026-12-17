@@ -254,6 +254,7 @@ public sealed partial class TenantHttpTestState
             {
                 "FindSupplierAsync" => Task.FromResult(Suppliers.SingleOrDefault(value => value.Id == (Guid)a[1]!)),
                 "FindByDocumentReferenceAsync" => Task.FromResult<IReadOnlyList<Purchase>>(Purchases.Where(value => value.DocumentReference == (string)a[1]!).ToArray()),
+                "FindSuppliersByRucAsync" => Task.FromResult<IReadOnlyList<Supplier>>(Suppliers.Where(value => value.TenantId == (Guid)a[0]! && value.Ruc == (string)a[1]!).Take(2).ToArray()),
                 "AddSupplierAsync" => Save(() => Suppliers.Add((Supplier)a[0]!)),
                 "AddPurchaseAsync" => Save(() => Purchases.Add((Purchase)a[0]!)),
                 "FindPurchaseBranchAsync" => Task.FromResult<Guid?>(Purchases.Single(value => value.Id == (Guid)a[1]!).BranchId),

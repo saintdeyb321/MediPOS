@@ -12,6 +12,8 @@ public static class PurchasingErrors
 {
     public static readonly ApplicationError PurchaseNotFound = new("purchasing.purchase_not_found", ErrorCategory.NotFound, "Purchase not found.");
     public static readonly ApplicationError SupplierNotFound = new("purchasing.supplier_not_found", ErrorCategory.NotFound, "Supplier not found.");
+    public static readonly ApplicationError SupplierIdentityConflict = new("purchasing.supplier_identity_conflict",
+        ErrorCategory.Conflict, "This supplier RUC already exists and requires explicit resolution.");
     public static readonly ApplicationError DraftRequired = new("purchasing.draft_required", ErrorCategory.Conflict, "Confirmed purchases cannot be edited or confirmed again.");
 }
 

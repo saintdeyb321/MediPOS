@@ -7,6 +7,7 @@ namespace MediPOS.Application.Modules.Purchasing;
 public interface IPurchasingStore
 {
     Task<Supplier?> FindSupplierAsync(Guid tenantId, Guid supplierId, CancellationToken cancellationToken);
+    Task<IReadOnlyList<Supplier>> FindSuppliersByRucAsync(Guid tenantId, string ruc, CancellationToken cancellationToken);
     Task AddSupplierAsync(Supplier supplier, CancellationToken cancellationToken);
     Task AddPurchaseAsync(Purchase purchase, CancellationToken cancellationToken);
     Task<Purchase?> LockPurchaseAsync(Guid tenantId, Guid purchaseId, CancellationToken cancellationToken);

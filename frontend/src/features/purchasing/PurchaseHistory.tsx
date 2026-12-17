@@ -1,3 +1,5 @@
+import { SmartSearch } from '../../shared/ui/TextField'
+import { useDebouncedCommit } from '../../shared/ui/useDebouncedCommit'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
@@ -14,12 +16,15 @@ export function PurchaseHistory({ open }: { open?: (id: string) => void }) {
   const w = useTenantWorkspace()
   const { http } = useRuntime()
   const [offset, setOffset] = useState(0)
+  const [draftSearch, setDraftSearch] = useState('')
+  const [search, setSearch] = useState('')
+  useDebouncedCommit(draftSearch.trim(), search, () => { setOffset(0); setSearch(draftSearch.trim()) })
   const branches = useBranchDirectory(w.tenantId, w.session)
-  const parameters = [...sessionAudience(w.session)!, w.access.membershipId, offset]
+  const parameters = [...sessionAudience(w.session)!, w.access.membershipId, offset, search]
   const history = useQuery({
     queryKey: w.branchId ? scopedKey({ ...w, branchId: w.branchId }, 'purchase-history', ...parameters)
       : consolidatedKey(w, 'purchase-history', ...parameters),
-    queryFn: ({ signal }) => purchasingApi(http!).history(w, w.branchId, offset, signal),
+    queryFn: ({ signal }) => purchasingApi(http!).history(w, w.branchId, offset, signal, search),
     enabled: Boolean(http && w.viewReady !== false && (w.branchId || w.access.role === 'owner')),
   })
   function action(row: Purchase) {
@@ -29,9 +34,11 @@ export function PurchaseHistory({ open }: { open?: (id: string) => void }) {
     return <span>Sin acceso verificado</span>
   }
   return <>
+    <SmartSearch label="Buscar por proveedor o referencia" value={draftSearch} maxLength={128}
+      onChange={event => setDraftSearch(event.target.value)} onClear={() => setDraftSearch('')} />
     {history.isError && <ApiErrorState error={history.error} retry={() => void history.refetch()} />}
     {history.isPending && <p role="status">Consultando historial…</p>}
-    {history.isSuccess && history.data.length === 0 && <p>No hay ingresos en esta página.</p>}
+    {history.isSuccess && history.data.length === 0 && <p>{search ? 'Sin ingresos que coincidan.' : 'No hay ingresos en esta página.'}</p>}
     {history.isSuccess && history.data.length > 0 && <DataTable label="Historial de ingresos">
       <thead><tr><th scope="col">Referencia</th><th scope="col">Sucursal</th><th scope="col">Fecha</th><th scope="col">Estado</th><th scope="col">Acción</th></tr></thead>
       <tbody>{history.data.map(row => <tr key={row.id}><th scope="row">{row.documentReference ?? 'Sin referencia'}</th>

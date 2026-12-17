@@ -22,7 +22,20 @@ public sealed class CreateSupplierHandler(IPurchasingStore store, ITenantLicense
         Supplier supplier;
         try { supplier = Supplier.Create(command.TenantId, command.Name, command.Ruc, command.Contact, clock.GetUtcNow()); }
         catch (ArgumentException) { throw new ApplicationErrorException(ApplicationErrors.InvalidRequest); }
-        await store.AddSupplierAsync(supplier, cancellationToken).ConfigureAwait(false);
+        if (supplier.Ruc is { Length: 11 } ruc && ruc.All(char.IsAsciiDigit))
+        {
+            // The tenant provisioning scope serializes supplier creation on the license row.
+            var matching = await store.FindSuppliersByRucAsync(command.TenantId, ruc, cancellationToken).ConfigureAwait(false);
+            if (matching.Count > 0)
+            {
+                if (matching.Count != 1 || !matching[0].IsActive ||
+                    !string.Equals(matching[0].Name, supplier.Name, StringComparison.OrdinalIgnoreCase))
+                    throw new ApplicationErrorException(PurchasingErrors.SupplierIdentityConflict);
+                supplier = matching[0];
+            }
+            else await store.AddSupplierAsync(supplier, cancellationToken).ConfigureAwait(false);
+        }
+        else await store.AddSupplierAsync(supplier, cancellationToken).ConfigureAwait(false);
         await authorization.RequireAsync(command.TenantId, null, command.ActorId, TenantOperation.Administration, cancellationToken).ConfigureAwait(false);
         await scope.CompleteAsync(cancellationToken).ConfigureAwait(false);
         return new(supplier.Id, supplier.Name, supplier.Ruc, supplier.Contact, supplier.IsActive, supplier.CreatedAt);

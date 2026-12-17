@@ -92,6 +92,7 @@ const messages: Record<string, string> = {
   'operation.in_progress': 'La intención original sigue en curso. Consulta su constancia; no crees otra operación.',
   'operation.not_observed': 'Aún no se observa una constancia confirmada. Esto no demuestra que la escritura haya fallado. Conserva la operación y vuelve a consultar.',
   'operation.intention_conflict': 'La clave pertenece a otra solicitud original. Conserva esa intención y concilia su resultado antes de continuar.',
+  'purchasing.supplier_identity_conflict': 'Ese RUC ya está registrado. Busca el proveedor por RUC y comprueba su nombre antes de elegirlo.',
   'purchasing.receipt_changed': 'Otra edición cambió la recepción. Consulta las líneas actuales y revísalas antes de confirmar.',
   'access.schedule_denied': 'Estás fuera de tu horario autorizado para esta sucursal.',
   'access.branch_unassigned': 'No tienes asignada esta sucursal. Elige otra o contacta al propietario.',

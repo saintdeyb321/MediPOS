@@ -31,8 +31,9 @@ async function write<T>(http: HttpClient, path: string, method: 'POST' | 'PUT', 
 export function purchasingApi(http: HttpClient) {
   const root = (scope: TenantScope) => `/api/tenants/${uuid(scope.tenantId)}`
   return {
-    async history(scope: TenantScope, branchId: string | null, offset: number, signal?: AbortSignal) {
+    async history(scope: TenantScope, branchId: string | null, offset: number, signal?: AbortSignal, search = '') {
       const query = purchasePage(offset, 20)
+      if (search) query.set('q', search)
       if (branchId) query.set('branchId', uuid(branchId))
       const rows = array(purchase)(await http.request(`${root(scope)}/purchases/history?${query}`, { signal, exactNumbers: true }))
       if (rows.length > 20 || branchId && rows.some(row => row.branchId !== branchId)) throw new ApiError(0, 'client.unexpected_response')
@@ -45,11 +46,15 @@ export function purchasingApi(http: HttpClient) {
     },
     async recoverSupplier(scope: BranchScope, id: string, signal?: AbortSignal) { return supplier(await recoverOperation(http, scope, id, 'supplier', signal)) },
     async recoverCreation(scope: BranchScope, id: string, signal?: AbortSignal) { return scoped(await recoverOperation(http, scope, id, 'purchase-draft', signal), scope) },
-    async suppliers(scope: BranchScope, offset = 0, limit = 20, signal?: AbortSignal) {
-      return array(supplier)(await http.request(`${branchPath(scope)}/suppliers?${purchasePage(offset, limit)}`, { signal, exactNumbers: true }))
+    async suppliers(scope: BranchScope, offset = 0, limit = 20, signal?: AbortSignal, search = '') {
+      const query = purchasePage(offset, limit)
+      if (search) query.set('q', search)
+      return array(supplier)(await http.request(`${branchPath(scope)}/suppliers?${query}`, { signal, exactNumbers: true }))
     },
-    async ownerSuppliers(scope: TenantScope, offset = 0, limit = 20, signal?: AbortSignal) {
-      return array(supplier)(await http.request(`${root(scope)}/suppliers?${purchasePage(offset, limit)}`, { signal, exactNumbers: true }))
+    async ownerSuppliers(scope: TenantScope, offset = 0, limit = 20, signal?: AbortSignal, search = '') {
+      const query = purchasePage(offset, limit)
+      if (search) query.set('q', search)
+      return array(supplier)(await http.request(`${root(scope)}/suppliers?${query}`, { signal, exactNumbers: true }))
     },
     createSupplier: (scope: BranchScope, input: SupplierInput, signal?: AbortSignal, intention?: OperationIntention) => write(http, root(scope) + '/suppliers', 'POST', input, supplier, signal, intention),
     create: (scope: BranchScope, supplierId: string | null, documentReference: string | null, signal: AbortSignal, intention: OperationIntention) =>

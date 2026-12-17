@@ -14,7 +14,7 @@ public static partial class TenantEndpoints
     {
         tenants.MapGet("/purchases/history", async (HttpContext c, PurchaseDirectoryQueries queries) =>
             TenantHttp.Response(await queries.HistoryAsync(TenantHttp.Tenant(c), TenantHttp.OptionalId(c, "branchId"),
-                TenantHttp.Offset(c), TenantHttp.Limit(c), c.RequestAborted)))
+                TenantHttp.Offset(c), TenantHttp.Limit(c), c.RequestAborted, TenantHttp.Query(c, "q"))))
             .Produces<IReadOnlyList<PurchaseDetails>>().WithName("tenant.purchases.history").WithQuery<PurchaseHistoryQuery>();
         tenants.MapPost("/branches/{branchId}/purchase-receipts", async (HttpContext c, DirectPurchaseHandler handler) =>
         {
@@ -29,11 +29,11 @@ public static partial class TenantEndpoints
             return TenantHttp.Response(await handler.HandleAsync(new(TenantHttp.Tenant(c), input.Name, input.Ruc, input.Contact, TenantHttp.Actor(c)), c.RequestAborted), 201);
         }).Accepts<SupplierRequest>("application/json").Produces<SupplierDetails>(201).WithName("tenant.suppliers.create").AddEndpointFilter(new RecoverableWriteFilter("supplier"));
         tenants.MapGet("/suppliers", async (HttpContext c, PurchaseDirectoryQueries queries) =>
-            TenantHttp.Response(await queries.OwnerSuppliersAsync(TenantHttp.Tenant(c), TenantHttp.Offset(c), TenantHttp.Limit(c), c.RequestAborted)))
-            .Produces<IReadOnlyList<SupplierDetails>>().WithName("tenant.suppliers.owner_list").WithQuery<TenantOpenApi.Page>();
+            TenantHttp.Response(await queries.OwnerSuppliersAsync(TenantHttp.Tenant(c), TenantHttp.Offset(c), TenantHttp.Limit(c), c.RequestAborted, TenantHttp.Query(c, "q"))))
+            .Produces<IReadOnlyList<SupplierDetails>>().WithName("tenant.suppliers.owner_list").WithQuery<SupplierSearchQuery>();
         tenants.MapGet("/branches/{branchId}/suppliers", async (HttpContext c, PurchaseDirectoryQueries queries) =>
-            TenantHttp.Response(await queries.SuppliersAsync(TenantHttp.Tenant(c), TenantHttp.Branch(c), TenantHttp.Offset(c), TenantHttp.Limit(c), c.RequestAborted)))
-            .Produces<IReadOnlyList<SupplierDetails>>().WithName("tenant.suppliers.list").WithQuery<TenantOpenApi.Page>();
+            TenantHttp.Response(await queries.SuppliersAsync(TenantHttp.Tenant(c), TenantHttp.Branch(c), TenantHttp.Offset(c), TenantHttp.Limit(c), c.RequestAborted, TenantHttp.Query(c, "q"))))
+            .Produces<IReadOnlyList<SupplierDetails>>().WithName("tenant.suppliers.list").WithQuery<SupplierSearchQuery>();
         tenants.MapPost("/branches/{branchId}/purchases", async (HttpContext c, CreatePurchaseHandler handler) =>
         {
             var input = await TenantHttp.Read<PurchaseRequest>(c);
@@ -58,7 +58,8 @@ public static partial class TenantEndpoints
             .Produces<IReadOnlyList<PurchaseDetails>>().WithName("tenant.purchases.search").WithQuery<TenantOpenApi.PurchaseSearch>();
     }
     public sealed record EmptyRequest;
-    public sealed record PurchaseHistoryQuery(Guid? BranchId, int Offset = 0, int Limit = 50);
+    public sealed record PurchaseHistoryQuery(Guid? BranchId, int Offset = 0, int Limit = 50, string? Q = null);
+    public sealed record SupplierSearchQuery(int Offset = 0, int Limit = 50, string? Q = null);
     public sealed record SupplierRequest([property: JsonRequired] string Name, string? Ruc = null, string? Contact = null);
     public sealed record PurchaseRequest(Guid? SupplierId = null, string? DocumentReference = null);
     public sealed record PurchaseLinesRequest([property: JsonRequired] IReadOnlyList<PurchaseLineInput> Lines, [property: JsonRequired] string ExpectedRevision);

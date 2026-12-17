@@ -220,6 +220,7 @@ public sealed class PurchasingWorkflowTests
 
     private sealed class Store(Purchase purchase, IReadOnlyList<PurchaseLine> lines) : IPurchasingStore
     {
+        public Task<IReadOnlyList<Supplier>> FindSuppliersByRucAsync(Guid tenantId, string ruc, CancellationToken cancellationToken) => throw new NotSupportedException();
         public IReadOnlyList<PurchaseLine> Lines { get; set; } = lines;
         public AuditLog? Audit { get; private set; }
         public bool FailSave { get; set; }

@@ -1,3 +1,5 @@
+import { SmartSearch } from '../../shared/ui/TextField'
+import { useDebouncedCommit } from '../../shared/ui/useDebouncedCommit'
 import { useEffect, useId, useRef, useState } from 'react'
 import { Truck } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
@@ -27,7 +29,10 @@ export function SuppliersPanel({ selected, select, disabled, onBusyChange, recei
   const [created, setCreated] = useState<Supplier | null>(null); const [denied, setDenied] = useState(false)
   const [createOpen, setCreateOpen] = useState(false); const [directoryOpen, setDirectoryOpen] = useState(false)
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; controller.current?.abort() } }, [])
-  const rows = useSuppliers(offset, directoryOpen || pending)
+  const [draftSearch, setDraftSearch] = useState('')
+  const [search, setSearch] = useState('')
+  useDebouncedCommit(draftSearch.trim(), search, () => { setOffset(0); setSearch(draftSearch.trim()) })
+  const rows = useSuppliers(offset, directoryOpen || pending, search)
   function mark(value: boolean, requestId = '') { setParams(current => { const next = new URLSearchParams(current); if (value) next.set('supplierPending', requestId); else next.delete('supplierPending'); return next }, { replace: true }) }
   function acceptSupplier(supplier: Supplier) {
     setCreated(supplier); select(supplier); mark(false); setCreateOpen(false)
@@ -59,15 +64,16 @@ export function SuppliersPanel({ selected, select, disabled, onBusyChange, recei
   const directory = <>
     {rows.isPending && <p>Consultando proveedores…</p>}
     {rows.isError && <ApiErrorState error={rows.error} title="No pudimos consultar proveedores" retry={() => void rows.refetch()} />}
-    {rows.data && !rows.isError && <ul>{!rows.data.length && <li>No hay proveedores en esta página.</li>}{rows.data.map(row => <li key={row.id}>{row.name} · RUC {row.ruc ?? 'No informado'} · {row.contact ?? 'Sin contacto'} · {row.isActive ? 'Activo' : 'Inactivo'}{row.id === receiptSupplierId && <strong> · Proveedor de la recepción consultada</strong>} <Button variant="quiet" disabled={disabled || busy || !row.isActive} onClick={() => select(row)}>Elegir {row.name}</Button></li>)}</ul>}
+    {rows.data && !rows.isError && <ul>{!rows.data.length && <li>{search ? 'Sin proveedores que coincidan.' : 'No hay proveedores en esta página.'}</li>}{rows.data.map(row => <li key={row.id}>{row.name} · RUC {row.ruc ?? 'No informado'} · {row.contact ?? 'Sin contacto'} · {row.isActive ? 'Activo' : 'Inactivo'}{row.id === receiptSupplierId && <strong> · Proveedor de la recepción consultada</strong>} <Button variant="quiet" disabled={disabled || busy || !row.isActive} onClick={() => select(row)}>Elegir {row.name}</Button></li>)}</ul>}
     <PageControls offset={offset} count={rows.isError ? undefined : rows.data?.length} busy={rows.isFetching} change={setOffset} />
   </>
   return <Panel><div className="operation-body"><div className="operation-actions"><h2>Proveedores</h2><Button variant="secondary" onClick={() => setDirectoryOpen(!directoryOpen)}>{directoryOpen ? 'Ocultar directorio' : 'Elegir proveedor'}</Button>
     {w.access.role === 'owner' && <Button variant="secondary" disabled={disabled || busy || pending || denied} onClick={() => setCreateOpen(true)}>Nuevo proveedor</Button>}</div>
     <dl className="data-summary"><div><dt>Proveedor seleccionado</dt><dd>{selected?.name ?? 'Sin proveedor'}</dd></div></dl>
-    <div hidden={!directoryOpen && !pending}>{directory}<Button variant="quiet" disabled={disabled || busy} onClick={() => select(null)}>Continuar sin proveedor</Button></div>
+    <div hidden={!directoryOpen && !pending}><SmartSearch label="Buscar proveedor" value={draftSearch} maxLength={128}
+      onChange={event => setDraftSearch(event.target.value)} onClear={() => setDraftSearch('')} />{directory}<Button variant="quiet" disabled={disabled || busy} onClick={() => select(null)}>Continuar sin proveedor</Button></div>
     {error != null && <ApiErrorState error={error} title="No pudimos crear el proveedor" />}
-    {created && <p role="status">Proveedor creado: {created.name}.</p>}
+    {created && <p role="status">Proveedor seleccionado: {created.name}.</p>}
     {pending && <section aria-label="Recuperar alta de proveedor">{!isUuid(params.get('supplierPending') ?? '') && <p role="alert">Solicitud anterior sin intención consultable: requiere conciliación del registro original con soporte, sin otra alta.</p>}<Button disabled={busy || !isUuid(params.get('supplierPending') ?? '')} onClick={() => void reconcile()}>Consultar constancia original del proveedor</Button><p role="alert">Revisa el proveedor original antes de volver a enviar. Busca por nombre y compara RUC, contacto y fecha. Si no aparece en esta página, consulta el resto del directorio.</p>
       {name ? <p>Solicitud original: {name} · RUC {ruc || 'No informado'} · Contacto {contact || 'No informado'}.</p> : <p>Recupera los datos del proveedor original para revisar si se guardó.</p>}
       <Button data-recovery-focus variant="secondary" disabled={busy} onClick={() => { setDirectoryOpen(true); setCreateOpen(true) }}>Revisar alta pendiente sin reenviar</Button>

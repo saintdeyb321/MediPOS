@@ -10,14 +10,14 @@ export function suppliersKey(w: TenantWorkspace) {
     : tenantKey(w, 'suppliers', ...audience)
 }
 
-export function useSuppliers(offset: number, enabled = true) {
+export function useSuppliers(offset: number, enabled = true, search = '') {
   const w = useTenantWorkspace()
   const { http } = useRuntime()
   const owner = w.access.role === 'owner'
   return useQuery({
-    queryKey: [...suppliersKey(w), offset],
-    queryFn: ({ signal }) => owner ? purchasingApi(http!).ownerSuppliers(w, offset, 20, signal)
-      : purchasingApi(http!).suppliers({ tenantId: w.tenantId, branchId: w.branchId! }, offset, 20, signal),
+    queryKey: [...suppliersKey(w), offset, search],
+    queryFn: ({ signal }) => owner ? purchasingApi(http!).ownerSuppliers(w, offset, 20, signal, search)
+      : purchasingApi(http!).suppliers({ tenantId: w.tenantId, branchId: w.branchId! }, offset, 20, signal, search),
     enabled: Boolean(http && enabled && (owner || w.branchId)), staleTime: 40_000, gcTime: 180_000,
   })
 }

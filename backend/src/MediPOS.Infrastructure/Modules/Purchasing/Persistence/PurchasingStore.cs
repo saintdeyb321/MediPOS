@@ -18,6 +18,13 @@ internal sealed class PurchasingStore(MediPosDbContext context) : IPurchasingSto
         context.SelectTenant(tenantId);
         return await context.Suppliers.AsNoTracking().SingleOrDefaultAsync(value => value.Id == supplierId, cancellationToken).ConfigureAwait(false);
     }
+    public async Task<IReadOnlyList<Supplier>> FindSuppliersByRucAsync(Guid tenantId, string ruc, CancellationToken cancellationToken)
+    {
+        RequireTransaction(tenantId);
+        return await context.Suppliers.AsNoTracking().Where(value => value.TenantId == tenantId && value.Ruc == ruc)
+            .OrderBy(value => value.Id).Take(2).ToArrayAsync(cancellationToken).ConfigureAwait(false);
+    }
+
     public async Task AddSupplierAsync(Supplier supplier, CancellationToken cancellationToken)
     {
         RequireTransaction(supplier.TenantId);

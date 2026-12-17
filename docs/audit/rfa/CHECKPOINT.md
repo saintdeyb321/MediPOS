@@ -1,4 +1,13 @@
-## Ejecución activa · B03
+## Ejecución activa · B04
+
+- Base `ee57e3ca0af2379f0f7442951aeeaed59abdeabe`; diff rastreado vacío al inicio, dos copias B04 sin seguimiento e idénticas. Activa solo `B04_ACTIVO.md` de este directorio.
+- C0 PASS de inspección diferencial. C1 en curso sobre el motor existente de compra directa.
+- `DirectPurchaseHandler` confirma recepción dentro de la transacción de constancia. `Purchase` conserva referencia libre; proveedor ya pertenece a la botica. UBL mantiene su propio documento y enlaza el borrador del mismo motor.
+- C1 L1 pasó 29 Vitest, 27 unitarias, TypeScript, ESLint y build. Playwright/PostgreSQL efímero `b04-c1` PASS con runtime corregido. DEV 7243 sirve `index-BMsmNhVv.js`, 38 hashes, readiness 200 y anónimo 401. PostgreSQL 5434 VerifyFull conserva esquema 55 y conteos de las dos boticas y 6.437 referencias.
+- Runtime .NET 10.0.16 y `Microsoft.Bcl.Cryptography` 10.0.16 efectivos en el candidato DEV. Restore bloqueado con auditoría y consulta NuGet sin avisos para la API. Reservas pendientes requieren cobertura de todos los escritores. Base tributaria comparable y desembolso de caja requieren evidencia específica.
+- C1 incorporó búsqueda de proveedores e historial antes de paginar, y reutilización por RUC exacto con conflicto ante discordancia. Siguiente acción: comprobante estructurado y pagos en la transacción de compra, preservando identidad UBL y capacidades legacy. Producción NO-GO.
+
+## Histórico · B03
 
 - Base local `b61d3e6ecf985419148c3ff2ca39d2ab53b8f36a`; sin cambios rastreados al inicio. Se preservaron los dos borradores B03 sin seguimiento.
 - L1 75 Vitest aprobadas, TypeScript, ESLint y compilación .NET correctos. A–E pasaron las comprobaciones focalizadas en Playwright y PostgreSQL 18.4 efímero con Owner sintético, incluidos XML y pedido manual por interfaz.
@@ -6,7 +15,7 @@
 - La recuperación física cotejó 1.795 archivos SHA-256. El clon 55434 verificó restauración en 53 y aplicación 53→55 antes de intervenir DEV. RLS forzado en las cinco tablas comprobadas, ocho guardas y dos referencias de custodia diferidas verificadas.
 - Chrome verificó con el Owner real de Boticas SAS las tarjetas de Categorías, las dos pestañas de Productos, el formulario de venta general y resultados DIGEMID para paracetamol. El selector definitivo corrigió el desbordamiento de «Usar» y pasó la adopción a 390 px con persistencia en PostgreSQL efímero. Tras activar el frontend definitivo, Chrome mostraba el acceso Google y la sesión como terminada. La prueba comercial con escrituras queda pendiente del operador para B02 y B03. Producción NO-GO.
 
-## Ejecución activa · B02
+## Histórico · B02
 
 - HEAD `b93f3218496a98c8e07f03e5660fd76f492f21b2`. Diff multisucursal preservado, 88 archivos rastreados modificados al inicio.
 - A, B y C cerrados en L2 con Playwright y PostgreSQL 18.4 efímero. C aprobado a tres anchos, con foco y pestañas por teclado.

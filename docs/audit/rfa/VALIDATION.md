@@ -1,5 +1,13 @@
 # RFA2 · Validación conductual y persistencia
 
+## B04 · C0 y corte de proveedores e historial de C1
+
+Base `ee57e3ca0af2379f0f7442951aeeaed59abdeabe`, con diff local. C0 confirmó que la recepción directa ya comparte transacción con su constancia y que UBL entrega los borradores a la misma confirmación. C1 pasó TypeScript, ESLint, compilación .NET, 29 Vitest y 27 unitarias focalizadas. Playwright .NET y PostgreSQL 18.4 efímero confirmaron reutilización por RUC y nombre, conflicto ante discordancia, aislamiento entre boticas, búsqueda literal de proveedores y filtro de historial desde la interfaz hasta la compra persistida. Primer intento del navegador falló en el selector del nombre accesible de la tabla. Resultado con .NET 10.0.16 en `backend/obj/b04/acceptance-c1-directory-patched.xml`.
+
+DEV sirve `index-BMsmNhVv.js` en HTTPS 7243 con 38 archivos de hash idéntico, readiness 200 y 401 sin sesión. Se comprobó el runtime cargado .NET 10.0.16, la dependencia corregida `Microsoft.Bcl.Cryptography` 10.0.16 y el restore bloqueado con auditoría activa. NuGet no informó dependencias vulnerables para la API en la consulta focal. PostgreSQL `medipos_dev` 5434 TLS VerifyFull se mantuvo en esquema 55. Los conteos antes y después conservan dos boticas, 6.437 referencias y perfiles DIGEMID, y registros comerciales. Evidencia en `backend/obj/b04/dev-install.txt` y `dev-counts-*.txt`.
+
+C0 PASS de inspección; C1 PASS focal en proveedores e historial y NOT_RUN para comprobantes estructurados, contado/crédito y pagos. C2–C6 NOT_RUN en B04. Aceptación comercial DEV a cargo del operador. Producción NO-GO. [Aviso corregido en DEV](https://github.com/advisories/GHSA-jhxf-6qff-p2jg)
+
 ## B03 · Refactorización operativa
 
 Base `b61d3e6ecf985419148c3ff2ca39d2ab53b8f36a` con cambios locales. L1 completó TypeScript, ESLint, compilación .NET y 75 pruebas Vitest focalizadas. Después del ajuste DIGEMID volvieron a pasar las 25 de Productos. El piloto consolidado Playwright .NET pasó con Chrome, PostgreSQL 18.4 efímero y sesión Owner sintética. El manifiesto de assets probado es `70b86e91cd13d8072242ea9b23fa8980737b3bf61a7d52aac8d166cc09f6b634`.
