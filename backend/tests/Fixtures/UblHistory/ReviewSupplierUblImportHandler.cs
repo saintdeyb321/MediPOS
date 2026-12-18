@@ -24,7 +24,7 @@ public sealed class ReviewSupplierUblImportHandler(ISupplierUblImportStore store
         var before = SupplierUblRules.Json(new { import.Version, import.Status, import.SupplierId, lines = lines.Select(v => new { v.Id, v.BusinessProductId, v.ProductUnitId, v.ReviewStatus, v.ReviewNotes, v.ReceiptPlanJson, v.ApprovedUnitCost, v.ReceivedQuantity }).ToArray() });
         Supplier? supplier = null;
         if (command.SupplierId.HasValue) supplier = await purchasing.FindSupplierAsync(command.TenantId, command.SupplierId.Value, token).ConfigureAwait(false) ?? throw SupplierUblErrors.Error("supplier_not_found", ErrorCategory.NotFound);
-        await SupplierUblAccess.ReceiverAsync(branches, command.TenantId, command.BranchId, import.BuyerRuc, token).ConfigureAwait(false);
+        await SupplierUblPostingFixture.ReceiverAsync(branches, command.TenantId, command.BranchId, import.BuyerRuc, token).ConfigureAwait(false);
         var catalog = await store.CatalogAsync(command.TenantId, command.Lines.Where(v => v.BusinessProductId.HasValue).Select(v => v.BusinessProductId!.Value)
             .Concat(lines.Where(v => v.BusinessProductId.HasValue).Select(v => v.BusinessProductId!.Value)).ToArray(),
             command.Lines.Where(v => v.ProductUnitId.HasValue).Select(v => v.ProductUnitId!.Value)
@@ -51,7 +51,7 @@ public sealed class ReviewSupplierUblImportHandler(ISupplierUblImportStore store
             import.Review(command.ExpectedVersion, supplier, access.MembershipId, command.Notes, clock.GetUtcNow(), lines,
                 command.Action == "complete_review", command.Action == "reject");
         }
-        catch (Exception error) when (error is ArgumentException or ArithmeticException or InvalidOperationException) { throw SupplierUblErrors.Domain(error); }
+        catch (Exception error) when (error is ArgumentException or ArithmeticException or InvalidOperationException) { throw SupplierUblPostingFixture.Domain(error); }
         await store.SaveReviewAsync(import, before, access.UserId, token).ConfigureAwait(false);
         await SupplierUblAccess.ReauthorizeAsync(resolver, access, clock, token).ConfigureAwait(false);
         if (!scope.AllowsOperation(clock.GetUtcNow())) throw SupplierUblErrors.Error("license_denied", ErrorCategory.Forbidden);

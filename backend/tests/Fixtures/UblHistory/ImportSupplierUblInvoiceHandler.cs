@@ -28,16 +28,16 @@ public sealed class ImportSupplierUblInvoiceHandler(ISupplierUblInvoiceParser pa
             throw;
         }
         Guid legalEntity;
-        try { legalEntity = await SupplierUblAccess.ReceiverAsync(branches, command.TenantId, command.BranchId, parsed.Invoice.BuyerRuc, token).ConfigureAwait(false); }
+        try { legalEntity = await SupplierUblPostingFixture.ReceiverAsync(branches, command.TenantId, command.BranchId, parsed.Invoice.BuyerRuc, token).ConfigureAwait(false); }
         catch (ApplicationErrorException error) { await RecordRejectionAsync(error.Error.Code, token).ConfigureAwait(false); throw; }
         await using var scope = await PurchasingValidation.BeginAsync(command.TenantId, provisioning, clock, token).ConfigureAwait(false);
-        if (legalEntity != await SupplierUblAccess.ReceiverAsync(branches, command.TenantId, command.BranchId, parsed.Invoice.BuyerRuc, token).ConfigureAwait(false)) throw SupplierUblErrors.Error("buyer_mismatch");
+        if (legalEntity != await SupplierUblPostingFixture.ReceiverAsync(branches, command.TenantId, command.BranchId, parsed.Invoice.BuyerRuc, token).ConfigureAwait(false)) throw SupplierUblErrors.Error("buyer_mismatch");
         var existing = await store.FindIdentityAsync(command.TenantId, parsed.Invoice, token).ConfigureAwait(false);
         if (existing is not null)
         {
             if (existing.BranchId != command.BranchId) throw SupplierUblErrors.Error("document_branch_conflict", ErrorCategory.Conflict);
             try { existing.RequireSameFile(parsed.Checksum); }
-            catch (InvalidOperationException error) { throw SupplierUblErrors.Domain(error); }
+            catch (InvalidOperationException error) { throw SupplierUblPostingFixture.Domain(error); }
             await SupplierUblAccess.ReauthorizeAsync(resolver, access, clock, token).ConfigureAwait(false);
             await scope.CompleteAsync(token).ConfigureAwait(false); return SupplierUblImportDetails.From(existing);
         }

@@ -125,7 +125,7 @@ public sealed class ProductImportTests
             "type" => Row(4) with { ProductType = "service" },
             "category" => Row(4) with { CategoryId = Guid.NewGuid().ToString("D") },
             "name" => Row(4) with { Name = "" },
-            "brand" => Row(4) with { BrandOrLaboratory = "" },
+            "brand" => Row(4) with { BrandOrLaboratory = new string('b', 201) },
             "unit" => Row(4) with { BaseUnitName = "" },
             "active" => Row(4) with { IsActive = "yes" },
             "retail_medicine" => Row(4) with { Route = "Oral" },

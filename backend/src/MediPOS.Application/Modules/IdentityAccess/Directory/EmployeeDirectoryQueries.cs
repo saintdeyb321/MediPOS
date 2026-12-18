@@ -7,7 +7,8 @@ using MediPOS.Domain.Modules.IdentityAccess;
 namespace MediPOS.Application.Modules.IdentityAccess.Directory;
 
 public sealed record EmployeeSummary(Guid MembershipId, Guid UserId, string DisplayName, TenantRole Role, bool IsActive, DateTimeOffset CreatedAt,
-    IReadOnlyList<Guid> BranchIds, IReadOnlyList<WorkWindow> Schedule, string? GivenNames = null, string? FamilyNames = null, string? Email = null,
+    IReadOnlyList<Guid> BranchIds, IReadOnlyList<WorkWindow> Schedule, string? GivenNames = null, string? FamilyNames = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Email = null,
     DateTimeOffset? ArchivedAt = null);
 public interface IEmployeeDirectoryReader
 {

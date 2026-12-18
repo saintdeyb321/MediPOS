@@ -177,7 +177,7 @@ public sealed class ReportExportRenderingTests
                 OwnerReportType.Commissions => [1m, .2001m, .2001m, 0m],
                 OwnerReportType.StockRisk => [1m, 1m],
                 OwnerReportType.Expirations => [1m, 1m, 0m, 0m],
-                OwnerReportType.InventoryCapital => [21.1333m, 1m, 9.1333m],
+                OwnerReportType.InventoryCapital => [21.1333m, 1m, 9.1333m, 2.25m, 17.8833m, 3.15m],
                 _ => [1m, 9.1251m],
             };
             var bytes = await new ReportDocumentRenderer().RenderAsync(document, ReportExportFormat.Xlsx, TestContext.Current.CancellationToken);
@@ -236,7 +236,9 @@ public sealed class ReportExportRenderingTests
             OwnerReportType.Commissions => new CommissionsExportData(new([new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), branch, employee, "Ana Ñ", product, name, at.AddHours(-1), .2001m, .2001m, 0m, at)], new(1, .2001m, .2001m, 0m))),
             OwnerReportType.StockRisk => new StockRiskExportData(new([new() { BranchId = branch, BranchName = "Centro", BusinessProductId = product, ProductName = name, IsProductActive = true, PhysicalStockBase = 8m, SellableStockBase = 5m, MinimumStockBase = 5m, IsCritical = true }], new(1, 1))),
             OwnerReportType.Expirations => new ExpirationsExportData(new([new() { InventoryLotId = Guid.NewGuid(), BusinessProductId = product, ProductName = name, BranchId = branch, BatchNumber = "LOT-Ñ", ExpirationDate = new(2026, 10, 8), QuantityAvailableBase = 3m, State = OwnerExpirationState.Expired }], new(1, 1, 0, 0))),
-            OwnerReportType.InventoryCapital => new CapitalExportData(new([new() { BranchId = branch, TotalInventoryCapital = 21.1333m, ExpiredInventoryCapital = 1m, ExpiringInventoryCapital = 9.1333m }], new(21.1333m, 1m, 9.1333m))),
+            OwnerReportType.InventoryCapital => new CapitalExportData(new([new() { BranchId = branch, TotalInventoryCapital = 21.1333m,
+                ExpiredInventoryCapital = 1m, ExpiringInventoryCapital = 9.1333m, ReservedInventoryCapital = 2.25m,
+                SellableInventoryCapital = 17.8833m, InTransitInventoryCapital = 3.15m }], new(21.1333m, 1m, 9.1333m, 2.25m, 17.8833m, 3.15m))),
             _ => new RotationExportData(new([new() { BusinessProductId = product, ProductName = name, CategoryId = category, SalesCount = 1, BaseQuantitySold = 2m, SalesAmount = amount, CurrentSellableStockBase = 5m }], new(1, amount))),
         };
         var metadata = new ReportExportMetadata("Botica Ñ & <Centro>", new Dictionary<Guid, string> { [branch] = "Centro" }, new Dictionary<Guid, string> { [category] = "Categoría Ñ" }, "Ana Ñ", name, "Categoría Ñ");

@@ -6,6 +6,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Include="../Fixtures/UblHistory/*.cs" Link="Fixtures/UblHistory/%(Filename)%(Extension)" />
     <Compile Include="../Common/SyntheticOidcProvider.cs" Link="SyntheticOidcProvider.cs" />
     <Compile Include="..\Fixtures\PlatformSessionFixture.cs" Link="Fixtures\PlatformSessionFixture.cs" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.10.1" />

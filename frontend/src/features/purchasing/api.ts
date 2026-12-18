@@ -2,7 +2,7 @@ import { postDocument, postedDocument, recoverOperation } from '../../shared/api
 import type { OperationIntention } from '../../shared/api/operations'
 import { ApiError, HttpClient } from '../../shared/api/http'
 import { array, boolean, branchPath, dateOnly, decimal, nullable, object, oneOf, text, uint, utc, uuid } from '../../shared/api/contracts'
-import { decodeProductDetail } from '../catalog/api'
+import { decodeProductDetail } from '../catalog'
 import type { BranchScope, TenantScope } from '../../shared/api/contracts'
 import type { JsonNumber } from '../../shared/api/exactJson'
 
@@ -103,6 +103,7 @@ export function purchasingApi(http: HttpClient) {
     createSupplier: (scope: BranchScope, input: SupplierInput, signal?: AbortSignal, intention?: OperationIntention) => write(http, root(scope) + '/suppliers', 'POST', input, supplier, signal, intention),
     createContextualSupplier: (scope: BranchScope, input: SupplierInput, signal: AbortSignal, intention: OperationIntention) =>
       write(http, branchPath(scope) + '/suppliers', 'POST', input, supplier, signal, intention),
+    // Compatibility contract for older clients. Supply only uses reviewed posting and receipt recovery.
     create: (scope: BranchScope, supplierId: string | null, documentReference: string | null, signal: AbortSignal, intention: OperationIntention) =>
       write(http, branchPath(scope) + '/purchases', 'POST', { supplierId: supplierId === null ? null : uuid(supplierId), documentReference }, data => scoped(data, scope), signal, intention),
     async read(scope: BranchScope, id: string, signal?: AbortSignal): Promise<PurchaseView> {

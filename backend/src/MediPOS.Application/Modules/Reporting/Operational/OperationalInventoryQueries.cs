@@ -13,6 +13,7 @@ public record struct OperationalStockAggregate
     public Guid BusinessProductId { get; init; }
     public decimal PhysicalStockBase { get; init; }
     public decimal SellableStockBase { get; init; }
+    public decimal ExpiredStockBase { get; init; }
 }
 public record struct OperationalProductStock
 {
@@ -44,6 +45,7 @@ public static class OperationalInventoryQueries
              lot.BranchId,
              lot.BusinessProductId,
              lot.QuantityAvailableBase,
+             Expired = lot.ExpirationDate < scope.TodayLocal ? lot.QuantityAvailableBase : 0m,
              Sellable = product.IsActive && (lot.ExpirationDate >= scope.TodayLocal ||
                  product.ProductType == ProductType.Retail && lot.ExpirationDate == null)
                  ? lot.QuantityAvailableBase - lot.ReservedQuantityBase : 0m,
@@ -53,6 +55,7 @@ public static class OperationalInventoryQueries
              BusinessProductId = group.Key.BusinessProductId,
              PhysicalStockBase = group.Sum(lot => lot.QuantityAvailableBase),
              SellableStockBase = group.Sum(lot => lot.Sellable),
+             ExpiredStockBase = group.Sum(lot => lot.Expired),
          });
 
     public static IQueryable<OwnerStockRiskRow> Risk(IQueryable<Branch> branches, IQueryable<BusinessProduct> products, IQueryable<InventoryLot> lots,

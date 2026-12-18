@@ -8,7 +8,9 @@ using MediPOS.Domain.Modules.Catalog;
 using MediPOS.Domain.Modules.IdentityAccess;
 using MediPOS.Domain.Modules.OfflineSync;
 using MediPOS.IntegrationTests.Modules.IdentityAccess;
+using MediPOS.IntegrationTests.Modules.Purchasing.Ubl;
 using MediPOS.IntegrationTests.Modules.TenancyLicensing;
+using MediPOS.TestFixtures;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Playwright;
@@ -26,6 +28,7 @@ public sealed partial class CashPilotTests
         await SignInPersonalOwnerAsync(host, database, page, owner.UserId);
         var csrf = await host.CsrfAsync(browser);
         var tenant = $"/api/tenants/{owner.TenantId:D}";
+        var archivedBuyer = openingDestination is null ? (Guid?)null : await ConfigureArchiveBuyerAsync(page, tenant, csrf);
         var categoryResult = await FoundationRequestAsync(page, tenant + "/categories", "POST", new { name = "Excel B04" },
             Guid.NewGuid().ToString("D"), csrfToken: csrf);
         Assert.Equal(201, categoryResult.GetProperty("status").GetInt32());
@@ -162,7 +165,71 @@ public sealed partial class CashPilotTests
         await FoundationReadAsync(page, BranchApi(owner) + "/supplier-ubl-imports");
         var retired = await FoundationRequestAsync(page, BranchApi(owner) + "/supplier-ubl-imports", "POST", new { }, csrfToken: csrf);
         Assert.Equal(405, retired.GetProperty("status").GetInt32());
+        await VerifyB05ArchiveAsync(host, database, page, owner, openingDestination, archivedBuyer!.Value,
+            categoryResult.GetProperty("body").GetProperty("id").GetGuid(), csrf);
         output.WriteLine("B05 GRILLA ÚNICA, APERTURA CON RESERVA Y PROCEDENCIA EN DESTINO, UBL SOLO LECTURA PASS");
+    }
+
+    private const string ArchiveBuyerRuc = "20123456786";
+
+    private static async Task<Guid> ConfigureArchiveBuyerAsync(IPage page, string tenant, string csrf)
+    {
+        var legal = Assert.Single((await FoundationReadAsync(page, tenant + "/legal-entities")).EnumerateArray());
+        var legalId = legal.GetProperty("id").GetGuid();
+        var edited = await FoundationRequestAsync(page, tenant + $"/legal-entities/{legalId:D}", "PUT", new
+        {
+            legalName = legal.GetProperty("legalName").GetString(), ruc = ArchiveBuyerRuc,
+            expectedName = legal.GetProperty("legalName").GetString(), expectedRuc = legal.GetProperty("ruc").GetString(),
+        }, csrfToken: csrf);
+        Assert.True(edited.GetProperty("status").GetInt32() == 200, edited.ToString());
+        return legalId;
+    }
+
+    private static async Task VerifyB05ArchiveAsync(BrowserHost host, PostgreSqlFixture database, IPage page,
+        IdentityAccessTestSetup.Setup owner, IdentityAccessTestSetup.Setup destination, Guid legalId, Guid categoryId, string csrf)
+    {
+        await using var fixtures = SupplierUblTestData.CreateServices(database, TimeProvider.System);
+        await using var scope = fixtures.CreateAsyncScope();
+        var source = scope.ServiceProvider;
+        SupplierUblTestData.Authenticate(source, owner.UserId);
+        var tenant = $"/api/tenants/{owner.TenantId:D}";
+        var supplier = await FoundationRequestAsync(page, tenant + "/suppliers", "POST",
+            new { name = "Proveedor histórico B05", ruc = SupplierUblSyntheticXml.SupplierRuc },
+            Guid.NewGuid().ToString("D"), branch: owner.BranchId, csrfToken: csrf);
+        Assert.True(supplier.GetProperty("status").GetInt32() == 201, supplier.ToString());
+        var supplierId = supplier.GetProperty("body").GetProperty("id").GetGuid();
+        var productId = await SupplierUblTestData.Product(source, owner.TenantId, owner.UserId, categoryId, "B05-ARCHIVE");
+        var rows = new SupplierUblTestData.Rows(owner.TenantId, owner.BranchId, legalId, owner.UserId, owner.MembershipId, supplierId, categoryId, [productId]);
+        var imported = await SupplierUblTestData.Import(source, rows,
+            SupplierUblSyntheticXml.Create("F001-817", ArchiveBuyerRuc, buyerCode: "B05-ARCHIVE"));
+        var historical = await SupplierUblTestData.Convert(source, rows, await SupplierUblTestData.Review(source, rows, imported, [productId]));
+        await GoToAsync(page, host.Origin + Workspace(owner) + "/abastecimiento");
+        await page.GetByText("Comprobantes históricos", new() { Exact = true }).ClickAsync();
+        await Button(page, "Ver comprobante").ClickAsync();
+        await Expect(page.GetByRole(AriaRole.Heading, new() { Name = historical.OriginalDocumentId, Exact = true })).ToBeVisibleAsync();
+        await Expect(page.GetByRole(AriaRole.Region, new() { Name = "Líneas del comprobante histórico" })).ToBeVisibleAsync();
+        await Expect(Button(page, "Ver ingreso vinculado")).ToBeVisibleAsync();
+        var wrongBranch = await FoundationRequestAsync(page, BranchApi(destination) + $"/supplier-ubl-imports/{historical.Id:D}/lines");
+        Assert.Equal(404, wrongBranch.GetProperty("status").GetInt32());
+        await using var persisted = database.CreateContext(owner.TenantId);
+        var previous = await persisted.SupplierUblImports.SingleAsync(Token);
+        Assert.Equal(historical.XmlChecksumSha256, previous.XmlChecksumSha256);
+        Assert.Equal(previous.XmlChecksumSha256, Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(previous.SourceXml)));
+        Assert.Equal(historical.RelatedPurchaseId, previous.RelatedPurchaseId);
+        var unit = await persisted.ProductUnits.SingleAsync(row => row.BusinessProductId == productId && row.IsBaseUnit, Token);
+        var config = await FoundationReadAsync(page, tenant + $"/products/{productId:D}/unit-configuration");
+        var duplicate = await FoundationRequestAsync(page, BranchApi(owner) + "/purchase-receipts", "POST", new
+        {
+            supplierId, documentReference = (string?)null, lines = new[] { new { line = new { businessProductId = productId, productUnitId = unit.Id,
+                quantity = 1m, unitCost = 1m, batchNumber = "DUPLICATE", expirationDate = new DateOnly(2031, 1, 1), netCostConfirmed = true },
+                expectedProductVersion = config.GetProperty("version").GetUInt32() } },
+            terms = new { commercialDate = historical.IssueDate, paymentCondition = "cash", dueDate = (DateOnly?)null, documentaryTotal = 1m,
+                document = new { type = "01", series = " f001 ", number = "00817" } },
+        }, Guid.NewGuid().ToString("D"), csrfToken: csrf);
+        Assert.True(duplicate.GetProperty("status").GetInt32() == 409, duplicate.ToString());
+        Assert.Equal("purchasing.document_exists", duplicate.GetProperty("body").GetProperty("code").GetString());
+        Assert.Equal(2, await persisted.Purchases.CountAsync(Token));
+        Assert.False(await persisted.InventoryLots.AnyAsync(row => row.BusinessProductId == productId, Token));
     }
 
     private async Task RunB04DistributionAsync(BrowserHost host, PostgreSqlFixture database, IdentityAccessTestSetup.Setup owner,

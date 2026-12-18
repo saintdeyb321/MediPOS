@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Boxes } from 'lucide-react'
 import { ApiErrorState } from '../access'
-import { ChooseOperationBranch } from '../branches/ChooseOperationBranch'
+import { ChooseOperationBranch } from '../branches'
 import { useAvailability } from '../catalog'
 import { decimalLabel } from '../../shared/api/decimal'
 import { DataSection } from '../../shared/ui/DataSection'

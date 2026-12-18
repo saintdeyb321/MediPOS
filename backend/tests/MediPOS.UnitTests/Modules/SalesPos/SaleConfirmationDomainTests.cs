@@ -138,14 +138,17 @@ public sealed class SaleConfirmationDomainTests
     }
 
     [Fact]
-    public void RetailPlanUsesCreatedAtIdAndConsumesExpiredOrUndatedLots()
+    public void RetailPlanPrefersDatedFefoUsesUndatedLotsAndExcludesExpiredLots()
     {
         var (sale, product, _) = Cart(quantity: 3m);
-        var first = Lot(sale, product, 1m, Today.AddDays(-20), Now.AddDays(-2));
-        var second = Lot(sale, product, 2m, null, Now.AddDays(-1));
-        var plan = SaleStockAllocation.Plan(sale, product.Id, ProductType.Retail, [second, first], Today);
-        Assert.Equal(new[] { first.Id, second.Id }, plan.Select(value => value.InventoryLotId));
+        var expired = Lot(sale, product, 5m, Today.AddDays(-20), Now.AddDays(-4));
+        var undated = Lot(sale, product, 1m, null, Now.AddDays(-3));
+        var later = Lot(sale, product, 1m, Today.AddDays(2), Now.AddDays(-2));
+        var today = Lot(sale, product, 1m, Today, Now.AddDays(-1));
+        var plan = SaleStockAllocation.Plan(sale, product.Id, ProductType.Retail, [expired, undated, later, today], Today);
+        Assert.Equal(new[] { today.Id, later.Id, undated.Id }, plan.Select(value => value.InventoryLotId));
         Assert.Equal(3m, plan.Sum(value => value.QuantityBase));
+        Assert.Equal(5m, expired.QuantityAvailableBase);
     }
 
     [Fact]

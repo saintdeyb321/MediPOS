@@ -22,7 +22,7 @@ public static class ProductImportErrors
     public static readonly ApplicationError Medicine = New("invalid_medicine", "Medicine metadata does not satisfy the catalog rules.");
     public static readonly ApplicationError RetailMedicine = New("retail_medicine_fields", "Pharmaceutical fields must be empty for retail products.");
     public static readonly ApplicationError Name = New("invalid_name", "Name is required and must fit the catalog limit.");
-    public static readonly ApplicationError Brand = New("invalid_brand", "BrandOrLaboratory is required and must fit the catalog limit.");
+    public static readonly ApplicationError Brand = New("invalid_brand", "BrandOrLaboratory must fit the catalog limit and is required for medicines.");
     public static readonly ApplicationError Barcode = New("invalid_barcode", "Barcode exceeds the catalog limit.");
     public static readonly ApplicationError Code = New("invalid_internal_code", "InternalCode exceeds the catalog limit.");
     public static readonly ApplicationError BaseUnit = New("invalid_base_unit", "BaseUnitName is required and must fit the catalog unit limit.");

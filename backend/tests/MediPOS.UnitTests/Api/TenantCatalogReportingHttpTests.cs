@@ -21,9 +21,11 @@ public sealed class TenantCatalogReportingHttpTests
         await using var host = await Host(state); await PlatformLicenseHttpTests.Login(host); var csrf = await host.Csrf(); var root = $"/api/tenants/{state.TenantId:D}"; var branch = root + $"/branches/{state.Branches[0].Id:D}";
         using var categories = await Json(host, "GET", root + "/categories?limit=10&offset=0"); Assert.Single(categories.RootElement.EnumerateArray());
         using var globals = await Json(host, "GET", root + "/global-products"); Assert.Equal(global.Id, globals.RootElement[0].GetProperty("id").GetGuid());
-        using var created = await Json(host, "POST", root + "/products/from-global", new { globalProductId = global.Id, internalCode = "G1", retailPrice = 3.1234m }, csrf, 201);
+        using var precision = await Json(host, "POST", root + "/products/from-global", new { globalProductId = global.Id, internalCode = "G1", retailPrice = 3.1234m }, csrf, 400);
+        Assert.Equal("catalog.price_precision", precision.RootElement.GetProperty("code").GetString());
+        using var created = await Json(host, "POST", root + "/products/from-global", new { globalProductId = global.Id, internalCode = "G1", retailPrice = 3.12m }, csrf, 201);
         var productId = created.RootElement.GetProperty("id").GetGuid();
-        using var price = await Json(host, "PUT", root + $"/products/{productId:D}/prices", new { retailPrice = 4.5678m, wholesalePrice = 4m }, csrf); Assert.Equal(4.5678m, price.RootElement.GetProperty("retailPrice").GetDecimal());
+        using var price = await Json(host, "PUT", root + $"/products/{productId:D}/prices", new { retailPrice = 4.57m, wholesalePrice = 4m }, csrf); Assert.Equal(4.57m, price.RootElement.GetProperty("retailPrice").GetDecimal());
         using var status = await Json(host, "PUT", root + $"/products/{productId:D}/status", new { isActive = false }, csrf); Assert.False(status.RootElement.GetProperty("isActive").GetBoolean());
         using var products = await Json(host, "GET", root + "/products"); Assert.Equal(2, products.RootElement.GetArrayLength());
         using var product = await Json(host, "GET", branch + $"/products/{state.Products[0].Id:D}"); Assert.Single(product.RootElement.GetProperty("units").EnumerateArray()); Assert.DoesNotContain("cost", product.RootElement.ToString(), StringComparison.OrdinalIgnoreCase);
@@ -64,7 +66,7 @@ public sealed class TenantCatalogReportingHttpTests
         {
             var part = workbook.WorkbookPart!.WorksheetParts.Single(); var data = part.Worksheet.GetFirstChild<SheetData>()!;
             var row = new Row { RowIndex = 4 };
-            var cells = new[] { "I1", "retail", "Jabón Ñ", state.Categories[0].Id.ToString("D"), "Marca", "2.1234", "unidad" };
+            var cells = new[] { "I1", "retail", "Jabón Ñ", state.Categories[0].Id.ToString("D"), "Marca", "2.12", "unidad" };
             for (var i = 0; i < cells.Length; i++) row.AppendChild(new Cell { CellReference = ((char)('A' + i)).ToString() + "4", DataType = CellValues.InlineString, InlineString = new InlineString(new Text(cells[i])) });
             data.AppendChild(row); part.Worksheet.Save();
         }
@@ -73,6 +75,7 @@ public sealed class TenantCatalogReportingHttpTests
         using var imported = await host.Client.SendAsync(request, Token); var text = await imported.Content.ReadAsStringAsync(Token);
         Assert.True(imported.StatusCode == HttpStatusCode.Created, text); using var job = JsonDocument.Parse(text);
         Assert.Equal(1, job.RootElement.GetProperty("importedRows").GetInt32()); Assert.Equal("imported", job.RootElement.GetProperty("rows")[0].GetProperty("status").GetString()); Assert.Equal("Jabón Ñ", Assert.Single(state.Products).Name);
+        Assert.Equal(2.12m, Assert.Single(state.Products).RetailPrice);
         using var result = await Json(host, "GET", path + "/" + job.RootElement.GetProperty("importJobId").GetGuid().ToString("D") + "?afterRowNumber=0&limit=1"); Assert.Single(result.RootElement.GetProperty("rows").EnumerateArray());
         Assert.Equal(state.User.Id, Assert.Single(state.Imports).ActorId); Assert.Single(state.Audits, audit => audit.Action == MediPOS.Domain.Modules.AuditSupport.AuditAction.CatalogProductsImported);
         Assert.Empty(state.Lots); Assert.Empty(state.Movements);

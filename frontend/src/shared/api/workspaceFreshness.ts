@@ -12,3 +12,8 @@ export function invalidateWorkspaceReads(client: QueryClient, tenantId: string, 
     },
   })
 }
+
+export function invalidateTenantResources(client: QueryClient, tenantId: string, resources: readonly string[]) {
+  return client.invalidateQueries({ predicate: ({ queryKey: [kind, tenant, , resource] }) =>
+    kind === 'tenant' && tenant === tenantId && resources.includes(String(resource)) })
+}

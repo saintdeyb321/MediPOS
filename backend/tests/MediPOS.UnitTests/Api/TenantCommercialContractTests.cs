@@ -47,6 +47,9 @@ public sealed partial class TenantCommercialContractTests
             ("POST", "/branches/{branchId}/inventory/openings/reviewed"),
             ("GET", "/branches/{branchId}/inventory/openings/{openingId:guid}"),
             ("POST", "/branches/{branchId}/suppliers"),
+            ("GET", "/branches/{branchId}/supplier-ubl-imports"),
+            ("GET", "/branches/{branchId}/supplier-ubl-imports/{importId}"),
+            ("GET", "/branches/{branchId}/supplier-ubl-imports/{importId}/lines"),
             ("PUT", "/products/{productId}/unit-configuration"),
             ("GET", "/branches/{branchId}/operational-products"),
             ("GET", "/branches/{branchId}/operational-categories"),
@@ -60,8 +63,8 @@ public sealed partial class TenantCommercialContractTests
         Assert.All(endpoints.Where(endpoint => endpoint.RoutePattern.RawText!.Contains("/supplier-ubl-imports", StringComparison.Ordinal)),
             endpoint => Assert.Equal("GET", Assert.Single(endpoint.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods)));
         foreach (var (method, suffix) in additions)
-            Assert.Contains(endpoints, endpoint => endpoint.RoutePattern.RawText == "/api/tenants/{tenantId}" + suffix
-                && endpoint.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods.SequenceEqual([method]));
+            Assert.True(endpoints.Any(endpoint => endpoint.RoutePattern.RawText?.TrimEnd('/') == "/api/tenants/{tenantId}" + suffix
+                && endpoint.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods.SequenceEqual([method])), $"Missing protected route {method} {suffix}");
         foreach (var endpoint in endpoints)
         {
             Assert.NotNull(endpoint.Metadata.GetMetadata<IAuthorizeData>());

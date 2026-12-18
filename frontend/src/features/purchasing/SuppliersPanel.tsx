@@ -16,7 +16,8 @@ import { Modal } from '../../shared/ui/Modal'
 import { FormFooter, FormSection } from '../../shared/ui/FormLayout'
 import { purchasingApi } from './api'
 import type { Supplier } from './api'
-import { suppliersKey, useSuppliers } from './useSuppliers'
+import { useSuppliers } from './useSuppliers'
+import { invalidateTenantResources } from '../../shared/api/workspaceFreshness'
 
 export function SuppliersPanel({ selected, select, disabled, onBusyChange, receiptSupplierId }: { selected: Supplier | null; select: (supplier: Supplier | null) => void; disabled: boolean; onBusyChange: (busy: boolean) => void; receiptSupplierId?: string | null }) {
   const form = useId()
@@ -39,7 +40,7 @@ export function SuppliersPanel({ selected, select, disabled, onBusyChange, recei
   function acceptSupplier(supplier: Supplier) {
     setCreated(supplier); select(supplier); mark(false); setCreateOpen(false)
     setName(''); setRuc(''); setContact('')
-    void client.invalidateQueries({ queryKey: suppliersKey(w) })
+    void invalidateTenantResources(client, w.tenantId, ['suppliers'])
   }
   async function create() {
     if (!http || running.current || pending || disabled || denied || !canCreate ||

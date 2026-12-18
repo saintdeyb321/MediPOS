@@ -3,7 +3,7 @@ import type { OperationIntention } from '../../shared/api/operations'
 import { ApiError, HttpClient } from '../../shared/api/http'
 import { array, branchPath, dateOnly, decimal, nullable, object, requireScope, text, utc, uuid } from '../../shared/api/contracts'
 import type { BranchScope, TenantScope } from '../../shared/api/contracts'
-import type { PurchaseDistributionAllocation } from '../purchasing/api'
+import type { PurchaseDistributionAllocation } from '../purchasing'
 import type { JsonNumber } from '../../shared/api/exactJson'
 
 // Backend: Inventory/InventoryDirectoryQueries.cs, ProductStockDetails.

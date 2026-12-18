@@ -1,17 +1,9 @@
 using MediPOS.Application.Errors;
-using MediPOS.Domain.Modules.Catalog;
-using MediPOS.Domain.Modules.Purchasing;
 using MediPOS.Domain.Modules.Purchasing.Ubl;
 
 namespace MediPOS.Application.Modules.Purchasing.Ubl;
 
 // Tenant/branch are selections. All actor identity and permissions come from ResolveAccessContextHandler.
-public sealed record ImportSupplierUblInvoiceCommand(Guid TenantId, Guid BranchId, Stream InputStream, string OriginalFileName);
-public sealed record ReviewSupplierUblLineInput(Guid LineId, bool Ready, Guid? BusinessProductId, Guid? ProductUnitId,
-    decimal? ReceivedQuantity, decimal? UnitCost, bool PresentationConfirmed, string Notes, IReadOnlyList<SupplierUblReceipt> Receipts);
-public sealed record ReviewSupplierUblImportCommand(Guid TenantId, Guid BranchId, Guid ImportId, long ExpectedVersion,
-    Guid? SupplierId, string Action, string Notes, IReadOnlyList<ReviewSupplierUblLineInput> Lines);
-public sealed record ConvertSupplierUblImportToPurchaseDraftCommand(Guid TenantId, Guid BranchId, Guid ImportId, long ExpectedVersion);
 public sealed record GetSupplierUblImportCommand(Guid TenantId, Guid BranchId, Guid ImportId);
 public sealed record GetSupplierUblImportLinesCommand(Guid TenantId, Guid BranchId, Guid ImportId, int Offset = 0, int Limit = 100);
 public sealed record SearchSupplierUblImportsCommand(Guid TenantId, Guid? BranchId = null, Guid? SupplierId = null,
@@ -43,24 +35,8 @@ public sealed record SupplierUblImportLineDetails(Guid Id, int LineNumber, strin
 }
 public sealed record SupplierUblImportPage(IReadOnlyList<SupplierUblImportDetails> Imports, bool HasMore);
 public sealed record SupplierUblLinePage(IReadOnlyList<SupplierUblImportLineDetails> Lines, bool HasMore);
-public sealed record ParsedSupplierUblInvoice(SupplierUblInvoiceEvidence Invoice, byte[] Xml, string Checksum);
-public interface ISupplierUblInvoiceParser
-{ Task<ParsedSupplierUblInvoice> ParseAsync(Stream input, string fileName, CancellationToken cancellationToken); }
-public sealed record SupplierUblCatalog(IReadOnlyDictionary<Guid, BusinessProduct> Products, IReadOnlyDictionary<Guid, ProductUnit> Units);
-public sealed record SupplierUblSuggestions(Guid? SupplierId, IReadOnlyDictionary<int, (string Status, Guid? ProductId, Guid? UnitId)> Lines);
-
-public interface ISupplierUblImportStore
+public interface ISupplierUblArchiveReader
 {
-    Task<SupplierUblImport?> FindIdentityAsync(Guid tenantId, SupplierUblInvoiceEvidence invoice, CancellationToken token);
-    Task<SupplierUblImport?> LockAsync(Guid tenantId, Guid branchId, Guid id, CancellationToken token);
-    Task<SupplierUblSuggestions> SuggestAsync(Guid tenantId, SupplierUblInvoiceEvidence invoice, CancellationToken token);
-    Task<SupplierUblCatalog> CatalogAsync(Guid tenantId, IReadOnlyList<Guid> products, IReadOnlyList<Guid> units, CancellationToken token);
-    Task<IReadOnlyList<SupplierUblImportLine>> LinesAsync(Guid tenantId, Guid importId, CancellationToken token);
-    Task SaveImportAsync(SupplierUblImport import, IReadOnlyList<SupplierUblImportLine> lines, Guid actorId, CancellationToken token);
-    Task SaveReviewAsync(SupplierUblImport import, string before, Guid actorId, CancellationToken token);
-    Task SaveConversionAsync(SupplierUblImport import, Purchase purchase, IReadOnlyList<PurchaseLine> lines,
-        IReadOnlyList<SupplierUblPurchaseLineLink> links, Guid actorId, CancellationToken token);
-    Task RecordRejectedFileAsync(Guid tenantId, Guid branchId, Guid actorId, string code, CancellationToken token);
     Task<SupplierUblImportDetails?> GetAsync(GetSupplierUblImportCommand command, CancellationToken token);
     Task<SupplierUblLinePage> PageLinesAsync(GetSupplierUblImportLinesCommand command, CancellationToken token);
     Task<SupplierUblImportPage> SearchAsync(SearchSupplierUblImportsCommand command, CancellationToken token);
@@ -69,5 +45,4 @@ public static class SupplierUblErrors
 {
     public static ApplicationErrorException Error(string code, ErrorCategory category = ErrorCategory.Validation) =>
         new(new(code.StartsWith("ubl.", StringComparison.Ordinal) ? code : "ubl." + code, category, "Supplier invoice operation could not be completed."));
-    internal static ApplicationErrorException Domain(Exception error) => Error(error.Message.StartsWith("ubl.", StringComparison.Ordinal) ? error.Message : "review_invalid", ErrorCategory.Conflict);
 }

@@ -3,7 +3,7 @@ using MediPOS.Application.Modules.IdentityAccess.OperationalAccess;
 
 namespace MediPOS.Application.Modules.Purchasing.Ubl;
 
-public sealed class GetSupplierUblImportHandler(ISupplierUblImportStore store, ResolveAccessContextHandler resolver, TimeProvider clock)
+public sealed class GetSupplierUblImportHandler(ISupplierUblArchiveReader store, ResolveAccessContextHandler resolver, TimeProvider clock)
 {
     public async Task<SupplierUblImportDetails> HandleAsync(GetSupplierUblImportCommand command, CancellationToken token)
     {
@@ -12,7 +12,7 @@ public sealed class GetSupplierUblImportHandler(ISupplierUblImportStore store, R
         await SupplierUblAccess.ReauthorizeAsync(resolver, access, clock, token).ConfigureAwait(false); return result;
     }
 }
-public sealed class GetSupplierUblImportLinesHandler(ISupplierUblImportStore store, ResolveAccessContextHandler resolver, TimeProvider clock)
+public sealed class GetSupplierUblImportLinesHandler(ISupplierUblArchiveReader store, ResolveAccessContextHandler resolver, TimeProvider clock)
 {
     public async Task<SupplierUblLinePage> HandleAsync(GetSupplierUblImportLinesCommand command, CancellationToken token)
     {
@@ -24,7 +24,7 @@ public sealed class GetSupplierUblImportLinesHandler(ISupplierUblImportStore sto
         await SupplierUblAccess.ReauthorizeAsync(resolver, access, clock, token).ConfigureAwait(false); return result;
     }
 }
-public sealed class SearchSupplierUblImportsHandler(ISupplierUblImportStore store, ResolveAccessContextHandler resolver, TimeProvider clock)
+public sealed class SearchSupplierUblImportsHandler(ISupplierUblArchiveReader store, ResolveAccessContextHandler resolver, TimeProvider clock)
 {
     public async Task<SupplierUblImportPage> HandleAsync(SearchSupplierUblImportsCommand command, CancellationToken token)
     {

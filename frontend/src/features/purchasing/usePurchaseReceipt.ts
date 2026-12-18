@@ -1,10 +1,9 @@
-import { invalidateWorkspaceReads } from '../../shared/api/workspaceFreshness'
+import { invalidateSupplyReads } from './invalidateSupplyReads'
 import { useNavigationProtection } from '../../shared/ui/NavigationProtection'
 import { useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router'
 import { isUuid, useRuntime, useWorkspace } from '../access'
-import { scopedKey } from '../../shared/api/contracts'
 import { ApiError } from '../../shared/api/http'
 import { purchasingApi } from './api'
 import type { Purchase, PurchaseLineInput, PurchaseView } from './api'
@@ -38,8 +37,7 @@ export function usePurchaseReceipt() {
     latest.current = next; setParams(next, { replace: true })
   }
   function invalidateStock() {
-    void invalidateWorkspaceReads(client, w.tenantId, [w.branchId], ['stock-availability', 'home-dashboard', 'branch-overview', 'purchase-history'])
-    for (const resource of ['stock', 'inventory-lots', 'inventory-expiring', 'product-search']) void client.invalidateQueries({ queryKey: scopedKey(w, resource) })
+    invalidateSupplyReads(client, w.tenantId, w.branchId)
   }
   function clearCreation(requestId: string, purchaseId: string) {
     if (sessionStorage.getItem(creationKey) === requestId) sessionStorage.removeItem(creationKey)
@@ -116,33 +114,6 @@ export function usePurchaseReceipt() {
     clearCreation(requestId, purchase.id)
     setNotice('Recepción guardada y consultada en el servidor. El alta del borrador no registra mercadería.')
   }
-  async function create(supplierId: string | null, reference: string | null) {
-    if (!http || running.current || pending || latest.current.has('receiptPending') || denied || !['owner', 'pharmacist'].includes(w.access.role)) return
-    const requestId = crypto.randomUUID()
-    try {
-      const previous = sessionStorage.getItem(creationKey)
-      if (previous) { setStoredRequest(previous); mark('create', '', previous); return }
-      sessionStorage.setItem(creationKey, requestId)
-    } catch { setError(new ApiError(0, 'client.purchase_recovery_storage_unavailable')); return }
-    setStoredRequest(requestId)
-    initialRead.current?.abort()
-    const abort = new AbortController(); controller.current = abort
-    running.current = true; setBusy(true); setError(null); setNotice(''); setServer(null); setExpectedId(''); mark('create', '', requestId)
-    try {
-      let original: Purchase
-      try {
-        original = await purchasingApi(http).create(w, supplierId, reference, abort.signal, { id: requestId, branchId })
-      } catch (failure) {
-        if (mounted.current && !abort.signal.aborted && failure instanceof ApiError && !failure.outcomeUnknown) {
-          if (failure.status === 401 || failure.status === 403) setDenied(true)
-          clearCreation(requestId, '')
-        }
-        throw failure
-      }
-      await resolveCreation(requestId, original, abort.signal)
-    } catch (failure) { if (mounted.current && !abort.signal.aborted) setError(failure) }
-    finally { running.current = false; if (mounted.current) setBusy(false) }
-  }
   async function recoverCreation() {
     const requestId = storedRequest ?? latest.current.get('receiptRequest') ?? ''
     if (!http || running.current || !creationPending || !isUuid(requestId)) return
@@ -172,7 +143,6 @@ export function usePurchaseReceipt() {
   }
   useNavigationProtection({ busy, pending: Boolean(pending) })
   return { id, pending, creationPending, recoverCreation, server, busy, error, notice, consult, acknowledge, startNew, locked: busy || Boolean(pending) || denied || !http,
-    create,
     save: (lines: PurchaseLineInput[]) => { if (server?.purchase.status === 'draft') return run('lines', async signal => { await purchasingApi(http!).lines(w, server.purchase.id, lines, server.revision, signal) }) },
     confirm: () => { if (server?.purchase.status === 'draft' && server.lines.length) return run('confirm',
       signal => purchasingApi(http!).confirm(w, server.purchase.id, server.revision, signal)) },

@@ -24,9 +24,10 @@ namespace MediPOS.IntegrationTests.Modules.Purchasing.Ubl;
 internal static class SupplierUblTestData
 {
     // Only integration fixtures can seed pre-B05 documents through the previous handlers.
-    internal static ServiceProvider CreateServices(PostgreSqlFixture fixture) =>
-        IdentityAccessTestSetup.CreateServices(fixture, configureFixtures: services =>
+    internal static ServiceProvider CreateServices(PostgreSqlFixture fixture, TimeProvider? clock = null) =>
+        IdentityAccessTestSetup.CreateServices(fixture, clock, configureFixtures: services =>
         {
+            services.AddScoped<ISupplierUblImportStore, SupplierUblImportStore>();
             services.AddSingleton<ISupplierUblInvoiceParser, SupplierUblInvoiceParser>();
             services.AddScoped<ImportSupplierUblInvoiceHandler>();
             services.AddScoped<ReviewSupplierUblImportHandler>();

@@ -28,7 +28,7 @@ public sealed class LocalProductCorrectionTests
     {
         var tenant = Guid.NewGuid(); var category = Guid.NewGuid(); var now = DateTimeOffset.UtcNow;
         var local = BusinessProduct.CreateLocal(tenant, "L", ProductType.Retail, "Original", category, "Brand", null, null, 1m, null, now);
-        Assert.Throws<ArgumentException>(() => local.CorrectLocalData("Changed", category, "", null, null)); Assert.Equal("Original", local.Name);
+        Assert.Throws<ArgumentException>(() => local.CorrectLocalData("Changed", category, new string('b', 201), null, null)); Assert.Equal("Original", local.Name);
         var global = GlobalProduct.Create(ProductType.Retail, "Global", category, "Brand", null, null, now);
         var linked = BusinessProduct.FromGlobal(tenant, global, "G", 1m, null, now);
         Assert.Throws<ArgumentException>(() => linked.CorrectLocalData("Changed", category, "Brand", null, null));

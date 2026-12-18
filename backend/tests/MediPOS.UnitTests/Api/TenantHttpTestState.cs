@@ -66,6 +66,7 @@ public sealed partial class TenantHttpTestState
     internal List<Supplier> Suppliers { get; } = [];
     internal List<Purchase> Purchases { get; } = [];
     internal List<PurchaseLine> PurchaseLines { get; } = [];
+    internal HashSet<Guid> ArchivedInvoicePurchases { get; } = [];
     internal List<InventoryLot> Lots { get; } = [];
     internal List<StockMovement> Movements { get; } = [];
     internal List<CashSession> Cash { get; } = [];
@@ -202,6 +203,8 @@ public sealed partial class TenantHttpTestState
             return method switch
             {
                 "FindCategoryAsync" => Task.FromResult(Categories.SingleOrDefault(value => value.Id == (Guid)a[0]!)),
+                "FindCommercialCategoryAsync" => Task.FromResult(Categories.SingleOrDefault(value => value.Id == (Guid)a[1]! &&
+                    (value.TenantId is null || value.TenantId == (Guid)a[0]!))),
                 "FindProductAsync" => Task.FromResult(GlobalProducts.SingleOrDefault(value => value.Id == (Guid)a[0]!)),
                 "AddCategoryAsync" => Save(() => Categories.Add((Category)a[0]!)),
                 _ => throw new NotSupportedException(method)
@@ -244,6 +247,11 @@ public sealed partial class TenantHttpTestState
             return method switch
             {
                 "CategoriesAsync" => Task.FromResult<IReadOnlyList<CategoryDetails>>(Categories.Select(CategoryDetails.From).ToArray()),
+                "CommercialCategoriesAsync" => Task.FromResult<IReadOnlyList<CategoryDetails>>(Categories
+                    .Where(value => (value.TenantId is null || value.TenantId == (Guid)a[0]!) && ((bool)a[4]! || value.IsActive) &&
+                        value.Name.Contains((string)a[5]!, StringComparison.OrdinalIgnoreCase))
+                    .OrderBy(value => value.Name, StringComparer.Ordinal).ThenBy(value => value.Id)
+                    .Skip((int)a[1]!).Take((int)a[2]!).Select(CategoryDetails.From).ToArray()),
                 "GlobalProductsAsync" => Task.FromResult<IReadOnlyList<GlobalProductDetails>>(GlobalProducts.Select(GlobalProductDetails.From).ToArray()),
                 "ProductsAsync" => RecordProductFilters((CatalogProductFilters?)a[4]),
                 "ProductAsync" => Task.FromResult(Products.SingleOrDefault(value => value.Id == (Guid)a[1]!) is { } product ? new CatalogProductView(BusinessProductDetails.From(product), Units.Where(value => value.BusinessProductId == product.Id).Select(ProductUnitDetails.From).ToArray()) : null),
@@ -252,6 +260,7 @@ public sealed partial class TenantHttpTestState
         if (type == typeof(IPurchasingStore))
             return method switch
             {
+                "HasSupplierInvoiceAsync" => Task.FromResult(ArchivedInvoicePurchases.Contains((Guid)a[1]!)),
                 "FindSupplierAsync" => Task.FromResult(Suppliers.SingleOrDefault(value => value.Id == (Guid)a[1]!)),
                 "FindByDocumentReferenceAsync" => Task.FromResult<IReadOnlyList<Purchase>>(Purchases.Where(value => value.DocumentReference == (string)a[1]!).ToArray()),
                 "FindSuppliersByRucAsync" => Task.FromResult<IReadOnlyList<Supplier>>(Suppliers.Where(value => value.TenantId == (Guid)a[0]! && value.Ruc == (string)a[1]!).Take(2).ToArray()),

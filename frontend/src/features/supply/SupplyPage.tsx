@@ -1,27 +1,27 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router'
 import { ClipboardList } from 'lucide-react'
 import { ApiErrorState, isUuid, useRuntime, useTenantWorkspace, useWorkspace } from '../access'
-import { ChooseOperationBranch } from '../branches/ChooseOperationBranch'
-import { catalogApi } from '../catalog/api'
-import { inventoryApi } from '../inventory/api'
-import { purchasingApi } from '../purchasing/api'
-import type { PurchaseDistributionAllocation, PurchasePriceChange, Supplier } from '../purchasing/api'
-import { PurchaseHistory } from '../purchasing/PurchaseHistory'
-import { PurchaseLineGrid } from '../purchasing/PurchaseLineGrid'
-import { PurchasePaymentPanel } from '../purchasing/PurchasePaymentPanel'
-import { PurchaseReview } from '../purchasing/PurchaseReview'
-import { PurchaseTermsFields } from '../purchasing/PurchaseTermsFields'
-import { emptyTerms, readTerms } from '../purchasing/purchaseTerms'
-import type { ReceiptLine } from '../purchasing/receipt'
-import { OutstandingPurchases, PurchaseCostsDirectory } from '../purchasing/SupplyReadViews'
-import { SuppliersPanel } from '../purchasing/SuppliersPanel'
-import { usePurchaseReceipt } from '../purchasing/usePurchaseReceipt'
-import { useSuppliers } from '../purchasing/useSuppliers'
+import { ChooseOperationBranch } from '../branches'
+import { catalogApi } from '../catalog'
+import { inventoryApi } from '../inventory'
+import { purchasingApi } from '../purchasing'
+import type { PurchaseDistributionAllocation, PurchasePriceChange, Supplier } from '../purchasing'
+import { PurchaseHistory } from '../purchasing'
+import { PurchaseLineGrid } from '../purchasing'
+import { PurchasePaymentPanel } from '../purchasing'
+import { PurchaseReview } from '../purchasing'
+import { PurchaseTermsFields } from '../purchasing'
+import { emptyTerms, readTerms } from '../purchasing'
+import type { ReceiptLine } from '../purchasing'
+import { OutstandingPurchases, PurchaseCostsDirectory } from '../purchasing'
+import { SuppliersPanel } from '../purchasing'
+import { usePurchaseReceipt } from '../purchasing'
+import { useSuppliers } from '../purchasing'
 import { usePostedDocument } from '../../shared/api/usePostedDocument'
-import { tenantKey, scopedKey } from '../../shared/api/contracts'
-import { invalidateWorkspaceReads } from '../../shared/api/workspaceFreshness'
+import { scopedKey } from '../../shared/api/contracts'
+import { invalidateSupplyReads } from '../purchasing'
 import { useNavigationProtection } from '../../shared/ui/NavigationProtection'
 import { Button } from '../../shared/ui/Button'
 import { DataTable } from '../../shared/ui/DataTable'
@@ -32,7 +32,8 @@ import { PageControls } from '../../shared/ui/PageControls'
 import { PageHeader } from '../../shared/ui/PageHeader'
 import { Panel } from '../../shared/ui/Panel'
 import { SectionTabs } from '../../shared/ui/SectionTabs'
-import { SelectField, TextField } from '../../shared/ui/TextField'
+import { SelectField, SmartSearch, TextField } from '../../shared/ui/TextField'
+import { useDebouncedCommit } from '../../shared/ui/useDebouncedCommit'
 import { SupplierDocumentArchive } from './SupplierDocumentArchive'
 import '../../shared/styles/operations.css'
 
@@ -62,10 +63,13 @@ function SupplyDirectory({ open, openingId, openOpening }: { open?: (id: string)
   const w = useTenantWorkspace()
   const [section, setSection] = useState<Section>('entries')
   const [offset, setOffset] = useState(0)
+  const [draftSearch, setDraftSearch] = useState('')
+  const [search, setSearch] = useState('')
+  useDebouncedCommit(draftSearch.trim(), search, () => { setSearch(draftSearch.trim()); setOffset(0) })
   const [provider, setProvider] = useState<Supplier>()
   const [showArchive, setShowArchive] = useState(false)
   const [showOpenings, setShowOpenings] = useState(false)
-  const suppliers = useSuppliers(offset, section === 'suppliers')
+  const suppliers = useSuppliers(offset, section === 'suppliers' && !provider, search)
   return <Panel className="operation-body"><SectionTabs label="Secciones de abastecimiento"
     items={w.access.role === 'owner' ? sections : sections.slice(0, 2)} value={section} change={setSection}>
     {section === 'entries' ? <>
@@ -95,11 +99,14 @@ function SupplyDirectory({ open, openingId, openOpening }: { open?: (id: string)
           <OutstandingPurchases open={open} supplierId={provider.id} />
         </>}
       </div> : <>
+        <SmartSearch label="Buscar proveedor por nombre o RUC" value={draftSearch} maxLength={128}
+          onChange={event => setDraftSearch(event.target.value)} onClear={() => setDraftSearch('')} />
         {suppliers.isError && <ApiErrorState error={suppliers.error} />}
         {suppliers.isPending && <p role="status">Consultando proveedores…</p>}
-        {suppliers.data && <DataTable label="Proveedores de la botica" density="compact">
+        {suppliers.data?.length === 0 && <p>No se encontraron proveedores.</p>}
+        {Boolean(suppliers.data?.length) && <DataTable label="Proveedores de la botica" density="compact">
           <thead><tr><th scope="col">Proveedor</th><th scope="col">RUC</th><th scope="col">Contacto</th><th scope="col">Acción</th></tr></thead>
-          <tbody>{suppliers.data.map(row => <tr key={row.id}><th scope="row">{row.name}</th><td>{row.ruc ?? 'No informado'}</td>
+          <tbody>{suppliers.data?.map(row => <tr key={row.id}><th scope="row">{row.name}</th><td>{row.ruc ?? 'No informado'}</td>
             <td>{row.contact ?? 'Sin contacto'}</td>
             <td><Button variant="quiet" onClick={() => setProvider(row)}>Ver proveedor</Button></td></tr>)}</tbody>
         </DataTable>}
@@ -178,14 +185,11 @@ function BranchSupply({ productId }: { productId?: string }) {
     setTermsDraft(emptyTerms)
     setParams(new URLSearchParams({ nueva: '1' }))
   }
-  function invalidate() {
-    void invalidateWorkspaceReads(client, w.tenantId, [w.branchId],
-      ['stock-availability', 'home-dashboard', 'branch-overview', 'stock-movements', 'purchase-history', 'product-search',
-        'catalog-detail', 'catalog-products', 'pos-products', 'stock', 'inventory-lots', 'inventory-expiring', 'inventory-openings'])
-    for (const resource of ['purchase-costs', 'purchase-payables', 'catalog-products', 'catalog-detail']) {
-      void client.invalidateQueries({ queryKey: tenantKey(w, resource) })
-    }
-  }
+  const verified = receiving.verified || opening.verified
+  const { tenantId, branchId } = w
+  useEffect(() => {
+    if (verified) invalidateSupplyReads(client, tenantId, branchId)
+  }, [verified, client, tenantId, branchId])
   function post(lines: ReceiptLine[], prices?: PurchasePriceChange[], distribution?: PurchaseDistributionAllocation[], dispatchNow?: boolean) {
     if (!api || !inventory || busy || pending || !lines.length ||
       lines.some(line => !/^[1-9]\d{0,9}$/.test(line.revision) || Number(line.revision) > 4294967295)) return
@@ -208,10 +212,8 @@ function BranchSupply({ productId }: { productId?: string }) {
       action={editing || purchase.id ? <Button variant="quiet" disabled={busy || pending || purchase.locked} onClick={returnToIncome}>Volver a ingresos</Button>
         : <Button disabled={busy || pending || !api} onClick={start}>Nuevo ingreso</Button>} />
     {[{ label: 'Recepción', operation: receiving, visit: (id: string) => {
-      invalidate()
       setParams(new URLSearchParams({ purchase: id }))
     } }, { label: 'Apertura', operation: opening, visit: (id: string) => {
-      invalidate()
       setParams(new URLSearchParams({ apertura: id }))
     } }].map(({ label, operation, visit }) => <div key={label}>
       {operation.error != null && <ApiErrorState error={operation.error} />}

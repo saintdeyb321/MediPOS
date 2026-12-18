@@ -50,7 +50,7 @@ public sealed class ReplenishmentQueriesTests
         var empty = SaleDomainTests.Product(tenant); var inactive = SaleDomainTests.Product(tenant); inactive.SetStatus(false);
         BusinessProduct[] products = [medicine, expiredOnly, retail, exhausted, minimumOnly, empty, inactive, SaleDomainTests.Product(Guid.NewGuid())];
         InventoryLot[] lots = [Lot(medicine, branch.Id, 3m, Today.AddDays(-1)), Lot(medicine, branch.Id, 1m, Today), Lot(medicine, branch.Id, 2m, null),
-            Lot(retail, branch.Id, 2m, Today.AddDays(-1)), Lot(inactive, branch.Id, 5m, null), Lot(expiredOnly, branch.Id, 2m, Today.AddDays(-1))];
+            Lot(retail, branch.Id, 2m, Today.AddDays(-1)), Lot(retail, branch.Id, 1m, null), Lot(inactive, branch.Id, 5m, null), Lot(expiredOnly, branch.Id, 2m, Today.AddDays(-1))];
         BranchProductStockThreshold[] minima = [BranchProductStockThreshold.Create(tenant, branch.Id, minimumOnly.Id, 5m, Guid.NewGuid(), Now),
             BranchProductStockThreshold.Create(tenant, branch.Id, expiredOnly.Id, 1m, Guid.NewGuid(), Now)];
         BranchProductQuantity[] sold = [new() { BranchId = branch.Id, BusinessProductId = exhausted.Id, Quantity = 60m }];
@@ -60,7 +60,8 @@ public sealed class ReplenishmentQueriesTests
         Assert.Equal(5, candidates.Length);
         var med = Assert.Single(candidates, r => r.BusinessProductId == medicine.Id);
         Assert.Equal(6m, med.PhysicalStockBase); Assert.Equal(1m, med.SellableStockBase); Assert.Equal(3m, med.ExpiredStockBase);
-        var ret = Assert.Single(candidates, r => r.BusinessProductId == retail.Id); Assert.Equal(2m, ret.SellableStockBase); Assert.Equal(0m, ret.ExpiredStockBase);
+        var ret = Assert.Single(candidates, r => r.BusinessProductId == retail.Id);
+        Assert.Equal(3m, ret.PhysicalStockBase); Assert.Equal(1m, ret.SellableStockBase); Assert.Equal(2m, ret.ExpiredStockBase);
         Assert.Equal(0m, Assert.Single(candidates, r => r.BusinessProductId == exhausted.Id).SellableStockBase);
         var min = Assert.Single(candidates, r => r.BusinessProductId == minimumOnly.Id); Assert.Equal(5m, min.MinimumStockBase); Assert.Equal(0m, min.TotalSoldBase);
         Assert.Null(min.BaseUnitName); Assert.False(min.HasActiveBaseUnit);

@@ -38,13 +38,6 @@ public static class OwnerReplenishmentQueries
         IQueryable<BranchProductQuantity> incoming, ReplenishmentReadRequest request)
     {
         var scope = request.Scope; var stock = OperationalInventoryQueries.Stock(lots, products, scope);
-        var expired = (from lot in lots
-                       where lot.TenantId == scope.TenantId && (!scope.BranchId.HasValue || lot.BranchId == scope.BranchId) && lot.QuantityAvailableBase > 0 && lot.ExpirationDate < scope.TodayLocal
-                       join product in products.Where(p => p.TenantId == scope.TenantId && p.ProductType == ProductType.Medicine)
-                           on new { lot.TenantId, Id = lot.BusinessProductId } equals new { product.TenantId, product.Id }
-                       select new { lot.BranchId, lot.BusinessProductId, lot.QuantityAvailableBase })
-            .GroupBy(row => new { row.BranchId, row.BusinessProductId }).Select(group => new BranchProductQuantity
-            { BranchId = group.Key.BranchId, BusinessProductId = group.Key.BusinessProductId, Quantity = group.Sum(row => row.QuantityAvailableBase) });
         return from branch in branches
                where branch.TenantId == scope.TenantId && (!scope.BranchId.HasValue || branch.Id == scope.BranchId)
                from product in products.Where(p => p.TenantId == scope.TenantId && p.IsActive)
@@ -52,8 +45,6 @@ public static class OwnerReplenishmentQueries
                from sale in sales.DefaultIfEmpty()
                join balance in stock on new { BranchId = branch.Id, BusinessProductId = product.Id } equals new { balance.BranchId, balance.BusinessProductId } into balances
                from balance in balances.DefaultIfEmpty()
-               join old in expired on new { BranchId = branch.Id, BusinessProductId = product.Id } equals new { old.BranchId, old.BusinessProductId } into oldLots
-               from old in oldLots.DefaultIfEmpty()
                join pending in incoming on new { BranchId = branch.Id, BusinessProductId = product.Id } equals new { pending.BranchId, pending.BusinessProductId } into pendings
                from pending in pendings.DefaultIfEmpty()
                join threshold in thresholds.Where(t => t.TenantId == scope.TenantId)
@@ -76,7 +67,7 @@ public static class OwnerReplenishmentQueries
                    TotalSoldBase = (decimal?)sale.Quantity ?? 0m,
                    PhysicalStockBase = (decimal?)balance.PhysicalStockBase ?? 0m,
                    SellableStockBase = (decimal?)balance.SellableStockBase ?? 0m,
-                   ExpiredStockBase = (decimal?)old.Quantity ?? 0m,
+                   ExpiredStockBase = (decimal?)balance.ExpiredStockBase ?? 0m,
                    MinimumStockBase = threshold == null ? null : threshold.MinimumStockBase,
                    IncomingTransferQuantityBase = (decimal?)pending.Quantity ?? 0m,
                };

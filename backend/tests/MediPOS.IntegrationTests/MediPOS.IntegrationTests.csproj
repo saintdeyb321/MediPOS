@@ -6,6 +6,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Include="../Fixtures/UblHistory/*.cs" Link="Fixtures/UblHistory/%(Filename)%(Extension)" />
     <InternalsVisibleTo Include="MediPOS.E2E" />
     <Compile Include="..\Fixtures\PlatformSessionFixture.cs" Link="Fixtures\PlatformSessionFixture.cs" />
     <ProjectReference Include="../../src/MediPOS.Api/MediPOS.Api.csproj" />

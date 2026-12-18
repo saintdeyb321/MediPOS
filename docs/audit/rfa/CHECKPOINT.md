@@ -1,6 +1,12 @@
 ## Ejecución activa · B05
 
-- Base `cc3346858a71a309692654a9f49b2a5a694cdc00`. Árbol limpio al inicio.
+- B05-CIERRE sobre `817aedcc75ad6ba3d8d8b13ec396ba7eec22ffa2`, con árbol limpio al inicio. Las notas R0–R6 preservan el corte anterior.
+- C1 recuperó las 11 aserciones de `backend/obj/b05/unit-focal.xml`. El pase focal aprobó los cuatro recorridos pendientes de catálogo, compras, categorías y personal. Se verifica también el inventario exacto de rutas de archivo.
+- C2 movió importación, revisión, conversión y parser UBL a fixtures de pruebas y dejó un lector exclusivo en runtime. El piloto de archivo sintético está en ejecución. La UI conserva conciliación y edición de borradores existentes.
+- C3 pasó 36 Vitest focales. El directorio busca por nombre o RUC antes de paginar. Confirmación y recuperación invalidan stock, costos, pendientes, POS, reparto y reportes.
+- C4 aprobado en el alcance focal. Reparto, PWA, proveedores y archivo UBL enlazado pasaron en PostgreSQL efímero. La recepción duplicada devuelve 409 y no genera stock. Pasaron 59 Vitest y 27 .NET del impacto final. La comparación aislada reprodujo los fallos amplios del candidato en la base. La batería amplia conserva fallos heredados y el fixture Docker queda NOT_RUN.
+- C5 PASS técnico. DEV 5434 TLS VerifyFull y HTTPS 7243 sirve `index-ZXlZonSM.js`, 44 hashes coinciden y readiness devuelve 200. Chrome confirmó `/sw.js` y navegación controlada por `medipos-shell-03b9afc6981d93d7fde4`. Esquema 59, sin migración, con dos boticas, 6.437 referencias DIGEMID y conteos comerciales iguales. Recuperación de aplicación disponible con el candidato anterior verificado.
+- Pendiente del operador. Ejecutar la [aceptación comercial](B05_ACTIVO.md#aceptación-comercial-en-dev) con Owner real. La certificación integral sigue abierta por los fallos heredados registrados en VALIDATION y la integración Docker NOT_RUN. SUNAT/CPE deshabilitado. Producción NO-GO.
 - R0–R2 completados. [B05_ACTIVO.md](B05_ACTIVO.md) es el único paquete activo y contiene AS-IS, escritores, decisiones, TO-BE y criterios de R3–R6.
 - Auditoría diferencial de Productos, Inventario, compras, reservas, POS, contingencia y archivo UBL contrastada con Git y `rg`. El paquete histórico B04 se conserva en `docs/audit/rfa` y su enlace anterior remite al archivo.
 - R3 PASS focal. Abastecimiento independiente, grilla manual/XLSX, constancias, comprobantes, pagos y proveedor contextual QF verificados con PostgreSQL efímero. 47 Vitest y 129 verificaciones .NET focales aprobadas.

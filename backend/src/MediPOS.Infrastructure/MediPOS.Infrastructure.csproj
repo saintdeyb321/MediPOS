@@ -28,4 +28,7 @@
     <ProjectReference Include="../MediPOS.Domain/MediPOS.Domain.csproj" />
     <ProjectReference Include="../MediPOS.SharedKernel/MediPOS.SharedKernel.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="MediPOS.IntegrationTests" />
+  </ItemGroup>
 </Project>

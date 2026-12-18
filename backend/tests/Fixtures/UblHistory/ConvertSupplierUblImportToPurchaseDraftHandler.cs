@@ -23,7 +23,7 @@ public sealed class ConvertSupplierUblImportToPurchaseDraftHandler(ISupplierUblI
             await SupplierUblAccess.ReauthorizeAsync(resolver, access, clock, token).ConfigureAwait(false);
             await scope.CompleteAsync(token).ConfigureAwait(false); return SupplierUblImportDetails.From(import);
         }
-        var legal = await SupplierUblAccess.ReceiverAsync(branches, command.TenantId, command.BranchId, import.BuyerRuc, token).ConfigureAwait(false);
+        var legal = await SupplierUblPostingFixture.ReceiverAsync(branches, command.TenantId, command.BranchId, import.BuyerRuc, token).ConfigureAwait(false);
         if (legal != import.LegalEntityId) throw SupplierUblErrors.Error("buyer_mismatch");
         var supplier = import.SupplierId.HasValue ? await purchasing.FindSupplierAsync(command.TenantId, import.SupplierId.Value, token).ConfigureAwait(false) : null;
         if (supplier is null || !supplier.IsActive || supplier.Ruc != import.SupplierRuc) throw SupplierUblErrors.Error("supplier_mismatch");
@@ -62,7 +62,7 @@ public sealed class ConvertSupplierUblImportToPurchaseDraftHandler(ISupplierUblI
             var offset = 0;
             foreach (var line in lines) foreach (var receipt in line.Receipts) links.Add(SupplierUblPurchaseLineLink.Create(import, line, purchaseLines[offset++]));
         }
-        catch (Exception error) when (error is ArgumentException or ArithmeticException or InvalidOperationException) { throw SupplierUblErrors.Domain(error); }
+        catch (Exception error) when (error is ArgumentException or ArithmeticException or InvalidOperationException) { throw SupplierUblPostingFixture.Domain(error); }
         await store.SaveConversionAsync(import, purchase, purchaseLines, links, access.UserId, token).ConfigureAwait(false);
         await SupplierUblAccess.ReauthorizeAsync(resolver, access, clock, token).ConfigureAwait(false);
         if (!scope.AllowsOperation(clock.GetUtcNow())) throw SupplierUblErrors.Error("license_denied", ErrorCategory.Forbidden);

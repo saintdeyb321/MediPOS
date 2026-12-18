@@ -26,9 +26,10 @@ public sealed class NotificationTests
     [InlineData(31, true, 1, false)]
     [InlineData(-1, true, 1, false)]
     [InlineData(null, true, 1, false)]
-    [InlineData(10, false, 1, false)]
+    [InlineData(10, false, 1, true)]
+    [InlineData(null, false, 1, false)]
     [InlineData(10, true, 0, false)]
-    public void SharedSelectionEnforcesMedicineStockAndInclusiveWindow(int? days, bool medicine, int quantity, bool expected)
+    public void SharedSelectionEnforcesDatedAvailableStockAndInclusiveWindow(int? days, bool medicine, int quantity, bool expected)
     {
         var tenant = Guid.NewGuid(); var product = Product(tenant, medicine);
         var lot = InventoryLot.Receive(tenant, Guid.NewGuid(), product.Id, Guid.NewGuid(), 1m, "L1", days.HasValue ? Today.AddDays(days.Value) : null, Clock.Now);
@@ -189,7 +190,11 @@ public sealed class NotificationTests
         var cursor = Guid.NewGuid();
         var scan = InventoryExpirationQueries.InRange(context.InventoryLots, context.BusinessProducts, tenant, null, Today, Today.AddDays(30))
             .Where(value => value.InventoryLotId.CompareTo(cursor) > 0).OrderBy(value => value.InventoryLotId).Take(100).ToQueryString();
-        Assert.Contains("LIMIT", scan, StringComparison.Ordinal); Assert.Contains("medicine", scan, StringComparison.Ordinal);
+        Assert.Contains("LIMIT", scan, StringComparison.Ordinal);
+        Assert.Contains("expiration_date", scan, StringComparison.Ordinal);
+        Assert.Contains("quantity_available_base", scan, StringComparison.Ordinal);
+        Assert.Contains("tenant_id", scan, StringComparison.Ordinal);
+        Assert.DoesNotContain("'medicine'", scan, StringComparison.Ordinal);
     }
 
     [Theory]

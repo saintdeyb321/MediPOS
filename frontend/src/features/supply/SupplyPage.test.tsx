@@ -1,7 +1,9 @@
 import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { id, json, mountOperation, operationServer, purchase, storedLine, time, workspace } from '../../test/operations'
 import { SupplyPage } from './SupplyPage'
+import { consolidatedKey, scopedKey, tenantKey } from '../../shared/api/contracts'
 
 beforeEach(() => sessionStorage.clear())
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); localStorage.clear() })
@@ -40,11 +42,32 @@ it('receives reviewed lots with one POST and recovers a lost acknowledgement on 
   expect(String(fake.writes()[0]?.[1]?.body)).toContain('"expectedProductVersion":17')
   expect(String(fake.writes()[0]?.[1]?.body)).toContain('"unitCost":0.125')
   before.unmount()
-  mountOperation(fake, <SupplyPage />)
-  fireEvent.click(await screen.findByRole('button', { name: 'Ver recepción confirmada' }))
+  const client = new QueryClient()
+  const affected = [scopedKey(workspace, 'stock'), scopedKey(workspace, 'pos-products'),
+    consolidatedKey(workspace, 'owner-report'), tenantKey(workspace, 'purchase-costs'), tenantKey(workspace, 'purchase-payables'),
+    scopedKey({ ...workspace, branchId: id(98) }, 'transfers')]
+  const outside = [scopedKey({ ...workspace, tenantId: id(99) }, 'transfers'), scopedKey({ ...workspace, branchId: id(98) }, 'stock')]
+  for (const key of [...affected, ...outside]) client.setQueryData(key, { fixture: true })
+  mountOperation(fake, <QueryClientProvider client={client}><SupplyPage /></QueryClientProvider>)
+  const verified = await screen.findByRole('button', { name: 'Ver recepción confirmada' })
+  await waitFor(() => affected.forEach(key => expect(client.getQueryState(key)?.isInvalidated).toBe(true)))
+  outside.forEach(key => expect(client.getQueryState(key)?.isInvalidated).toBe(false))
+  fireEvent.click(verified)
   await waitFor(() => expect(screen.getByTestId('location').textContent).toContain('purchase=' + purchase.id))
   expect(await screen.findByRole('heading', { name: 'MERCADERÍA REGISTRADA' })).toBeVisible()
   expect(fake.writes()).toHaveLength(1)
+})
+
+it('searches across the supplier directory on the server without writing', async () => {
+  const fake = operationServer()
+  mountOperation(fake, <SupplyPage />)
+  fireEvent.click(screen.getByRole('tab', { name: 'Proveedores' }))
+  fireEvent.change(screen.getByRole('searchbox', { name: 'Buscar proveedor por nombre o RUC' }), { target: { value: '20123456786' } })
+  await waitFor(() => {
+    const request = fake.fetcher.mock.calls.find(([url]) => String(url).includes('/suppliers?') && String(url).includes('q=20123456786'))
+    expect(String(request?.[0])).toContain('offset=0')
+  })
+  expect(fake.writes()).toHaveLength(0)
 })
 
 async function pickProduct() {

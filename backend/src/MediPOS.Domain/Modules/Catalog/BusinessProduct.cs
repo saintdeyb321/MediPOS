@@ -90,9 +90,9 @@ public sealed class BusinessProduct
         return true;
     }
 
-    private static string CheckBrand(ProductType type, string brand) => type == ProductType.Medicine
-        ? CatalogFields.Required(brand, 200, nameof(brand))
-        : CatalogFields.Optional(brand, 200, nameof(brand)) ?? string.Empty;
+    private static string CheckBrand(ProductType type, string brandOrLaboratory) => type == ProductType.Medicine
+        ? CatalogFields.Required(brandOrLaboratory, 200, nameof(brandOrLaboratory))
+        : CatalogFields.Optional(brandOrLaboratory, 200, nameof(brandOrLaboratory)) ?? string.Empty;
 
     public bool SetStatus(bool isActive)
     {

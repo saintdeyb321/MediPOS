@@ -295,7 +295,7 @@ public static class DependencyInjection
         services.AddSingleton<IElectronicDeliveryIdentity, DisabledElectronicDeliveryIdentity>();
         services.AddSingleton<IElectronicAuthorityEvidenceVerifier, DisabledElectronicEvidenceVerifier>();
         services.AddScoped<RunElectronicDocumentDelivery>();
-        services.AddScoped<ISupplierUblImportStore, SupplierUblImportStore>();
+        services.AddScoped<ISupplierUblArchiveReader, SupplierUblArchiveReader>();
         services.AddScoped<CreatePurchaseHandler>();
         services.AddScoped<ReplacePurchaseLinesHandler>();
         services.AddScoped<ConfirmPurchaseHandler>();

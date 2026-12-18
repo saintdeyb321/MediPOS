@@ -1,4 +1,4 @@
-import { invalidateWorkspaceReads } from '../../shared/api/workspaceFreshness'
+import { invalidateTenantResources, invalidateWorkspaceReads } from '../../shared/api/workspaceFreshness'
 import { useCallback, useMemo, useState } from 'react'
 import { DataTable } from '../../shared/ui/DataTable'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -39,10 +39,11 @@ function TransfersWorkspace() {
   const [requesting, setRequesting] = useState(false); const [requestEpoch, setRequestEpoch] = useState(0)
   const read = useCallback((id: string, signal: AbortSignal) => { if (!api) throw new ApiError(0, 'client.https_required'); return api.read(w, id, signal) }, [api, w])
   const verified = useCallback((value: Transfer) => {
-    void client.invalidateQueries({ predicate: query => query.queryKey[0] === 'tenant' && query.queryKey[1] === w.tenantId && query.queryKey[3] === 'transfers' })
+    void invalidateTenantResources(client, w.tenantId, ['transfers'])
+    const affectsStock = value.status === 'in_transit' || value.status === 'received' || value.status === 'cancelled'
     void invalidateWorkspaceReads(client, w.tenantId, [value.sourceBranchId, value.destinationBranchId],
-      value.status === 'in_transit' || value.status === 'received' ? ['stock-availability', 'home-dashboard', 'branch-overview'] : ['branch-overview'])
-    if (value.status === 'in_transit' || value.status === 'received') void client.invalidateQueries({ predicate: query => query.queryKey[0] === 'tenant' && query.queryKey[1] === w.tenantId && [value.sourceBranchId, value.destinationBranchId].includes(String(query.queryKey[2])) && ['stock', 'inventory-lots', 'inventory-expiring', 'product-search'].includes(String(query.queryKey[3])) })
+      affectsStock ? ['stock-availability', 'home-dashboard', 'branch-overview', 'owner-report', 'pos-products',
+        'stock', 'inventory-lots', 'inventory-expiring', 'product-search'] : ['branch-overview'])
   }, [client, w.tenantId])
   const tracked = useTrackedTransfer('goods', read, goodsSettled, verified, goodsSuperseded, {
     storageKey: `medipos-goods-request/${w.session.userId}/${w.access.membershipId}/${w.tenantId}/${w.branchId}`,

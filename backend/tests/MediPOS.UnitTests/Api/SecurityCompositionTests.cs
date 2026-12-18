@@ -142,12 +142,29 @@ public sealed class SecurityCompositionTests
         using var context = new MediPosDbContext(new DbContextOptionsBuilder<MediPosDbContext>().UseNpgsql().Options, new MediPOS.Application.Tenancy.TenantDataContext());
         var entities = context.Model.GetEntityTypes().Where(entity => !entity.IsOwned() && entity.FindProperty("TenantId") is not null).ToArray();
         Assert.NotEmpty(entities);
+        var migration = new MediPOS.Infrastructure.Persistence.Migrations.AddOwnerDirectoryMaintenance();
+        var sql = string.Join('\n', migration.UpOperations.OfType<Microsoft.EntityFrameworkCore.Migrations.Operations.SqlOperation>().Select(operation => operation.Sql));
         foreach (var entity in entities)
         {
-            Assert.NotNull(entity.GetDeclaredQueryFilters().SingleOrDefault());
+            if (entity.ClrType == typeof(MediPOS.Domain.Modules.Catalog.Category))
+            {
+                Assert.True(entity.FindProperty("TenantId")!.IsNullable);
+                Assert.Contains("ALTER TABLE public.categories FORCE ROW LEVEL SECURITY", sql, StringComparison.Ordinal);
+                Assert.Contains("USING (tenant_id IS NULL OR tenant_id = NULLIF(current_setting('medipos.tenant_id', true), '')::uuid)", sql, StringComparison.Ordinal);
+            }
+            else Assert.True(entity.GetDeclaredQueryFilters().SingleOrDefault() is not null, entity.Name);
             Assert.Equal("tenant_id", entity.FindProperty("TenantId")!.GetColumnName());
             foreach (var foreignKey in entity.GetForeignKeys().Where(key => key.PrincipalEntityType.FindProperty("TenantId") is not null))
             {
+                // Local products accept both shared and same-tenant categories. A composite FK alone cannot express that union.
+                if (entity.ClrType == typeof(MediPOS.Domain.Modules.Catalog.BusinessProduct) &&
+                    foreignKey.PrincipalEntityType.ClrType == typeof(MediPOS.Domain.Modules.Catalog.Category))
+                {
+                    Assert.Equal("CategoryId", Assert.Single(foreignKey.Properties).Name);
+                    Assert.Contains("tenant_id IS NULL OR (tenant_id = NEW.tenant_id AND NEW.global_product_id IS NULL)", sql, StringComparison.Ordinal);
+                    Assert.Contains("CREATE TRIGGER business_products_category_scope BEFORE INSERT OR UPDATE OF category_id, tenant_id, global_product_id", sql, StringComparison.Ordinal);
+                    continue;
+                }
                 Assert.Contains(foreignKey.Properties, property => property.Name == "TenantId");
                 Assert.Contains(foreignKey.PrincipalKey.Properties, property => property.Name == "TenantId");
             }
