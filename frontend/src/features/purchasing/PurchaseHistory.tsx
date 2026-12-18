@@ -13,7 +13,7 @@ import { PageControls } from '../../shared/ui/PageControls'
 import { purchasingApi } from './api'
 import type { Purchase } from './api'
 
-export function PurchaseHistory({ open }: { open?: (id: string) => void }) {
+export function PurchaseHistory({ open, supplierId }: { open?: (id: string) => void; supplierId?: string }) {
   const w = useTenantWorkspace()
   const { http } = useRuntime()
   const [offset, setOffset] = useState(0)
@@ -21,17 +21,17 @@ export function PurchaseHistory({ open }: { open?: (id: string) => void }) {
   const [search, setSearch] = useState('')
   useDebouncedCommit(draftSearch.trim(), search, () => { setOffset(0); setSearch(draftSearch.trim()) })
   const branches = useBranchDirectory(w.tenantId, w.session)
-  const parameters = [...sessionAudience(w.session)!, w.access.membershipId, offset, search]
+  const parameters = [...sessionAudience(w.session)!, w.access.membershipId, offset, search, supplierId]
   const history = useQuery({
     queryKey: w.branchId ? scopedKey({ ...w, branchId: w.branchId }, 'purchase-history', ...parameters)
       : consolidatedKey(w, 'purchase-history', ...parameters),
-    queryFn: ({ signal }) => purchasingApi(http!).history(w, w.branchId, offset, signal, search),
+    queryFn: ({ signal }) => purchasingApi(http!).history(w, w.branchId, offset, signal, search, supplierId),
     enabled: Boolean(http && w.viewReady !== false && (w.branchId || w.access.role === 'owner')),
   })
   function action(row: Purchase) {
     if (open) return <button type="button" className="button quiet" onClick={() => open(row.id)}>Ver ingreso</button>
     if (branches.data?.some(branch => branch.id === row.branchId))
-      return <Link className="button quiet" to={`/boticas/${w.tenantId}/sucursales/${row.branchId}/compras?purchase=${row.id}`}>Ver ingreso</Link>
+      return <Link className="button quiet" to={`/boticas/${w.tenantId}/sucursales/${row.branchId}/abastecimiento?purchase=${row.id}`}>Ver ingreso</Link>
     return <span>Sin acceso verificado</span>
   }
   return <>

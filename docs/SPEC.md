@@ -22,6 +22,7 @@ Not MVP: full accounting/payroll/advanced AR/AP/CRM, loyalty, patient clinical h
 - **BR-003** Server rejects online operations that would make stock negative; offline conflicts go to reconciliation.
 - **BR-004** Medication outbound allocation proposes FEFO.
 - **BR-005** Standard MVP expiration alert: 30 days.
+- Expiration alerts and FEFO apply to every dated lot. Lot and product queries distinguish physical, reserved and sellable quantities. Inventory capital uses the documented source cost of the lot and shows expired, reserved and sellable capital within physical stock. Dispatched stock is valued separately in transit at the destination until receipt.
 - **BR-006** Mixed-payment sum must equal sale total exactly.
 - **BR-007** Voided sale is not deleted; compensate/reverse and audit.
 - **Provisional MVP decision — functional validation pending (not original BR-007):** cash refunds must not exceed current expected cash under the original CashSession lock, including cash-transfer inflows/outflows; retry after sufficient cash arrives.
@@ -32,6 +33,8 @@ Not MVP: full accounting/payroll/advanced AR/AP/CRM, loyalty, patient clinical h
 - Branch administration requires Owner access and a current license. Rename, deactivate and reactivate preserve the branch identity and create an audit record. Deactivation requires an alternate main hub and at least one active branch. An open cash session, draft sale or purchase, unfinished transfer or pending sync event blocks deactivation. Inactive branches still consume the license quota and retain recorded stock and history. Operational directories and POS availability use active branches, while historical reports and authorized receipts continue to resolve the original branch.
 - **BR-012** Retail/wholesale prices are tenant-private, never global catalog data.
 - **BR-013** Non-pharmaceutical retail products do not require medicine composition fields.
+- Abastecimiento is the merchandise intake workspace. Purchases and inventory openings use the same manual/XLSX capture. An opening records its own source document and can reserve and transfer stock through the same authorized dispatch and receipt workflow. Product cards link to intake with the product selected and show product-scoped inventory and cost history.
+- The Owner manages suppliers and accesses costs and outstanding purchase obligations. An authorized Pharmacist can register a supplier in the context of an assigned branch during an allowed shift. Supplier documents previously imported via UBL remain available through the authorized archive. Presentations use versioned configuration. SUNAT/CPE remains disabled for this workflow.
 - **BR-014** Internal ticket and electronic tax document are separate concepts.
 - **BR-015** Owner may see consolidated branches; cashier only operationally necessary data.
 - **BR-016** MediPOS does not store Google credentials; use OIDC/session mechanisms.

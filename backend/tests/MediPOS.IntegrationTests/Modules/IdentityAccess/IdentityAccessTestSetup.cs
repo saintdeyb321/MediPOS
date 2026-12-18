@@ -17,7 +17,7 @@ internal static class IdentityAccessTestSetup
 {
     internal static readonly DateTimeOffset Now = new(2026, 10, 6, 14, 0, 0, TimeSpan.Zero);
 
-    internal static ServiceProvider CreateServices(PostgreSqlFixture fixture, TimeProvider? clock = null, bool fixtureAuthorization = true)
+    internal static ServiceProvider CreateServices(PostgreSqlFixture fixture, TimeProvider? clock = null, bool fixtureAuthorization = true, Action<IServiceCollection>? configureFixtures = null)
     {
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
@@ -28,6 +28,7 @@ internal static class IdentityAccessTestSetup
         services.AddInfrastructure(configuration);
         services.AddIdentityAuthentication<TestGoogleIdentitySource, TestServerSession>();
         if (fixtureAuthorization) services.AddPersistenceFixtureAuthorization();
+        configureFixtures?.Invoke(services);
         return services.BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
     }
 

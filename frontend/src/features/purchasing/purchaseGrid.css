@@ -13,5 +13,5 @@
 .purchase-line-cost { grid-column: 1 / -1; }
 @media (max-width: 40rem) {
   .purchase-line { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .purchase-line .operation-actions { grid-column: 1 / -1; }
+  .purchase-line .operation-actions, .purchase-line-expiration { grid-column: 1 / -1; }
 }

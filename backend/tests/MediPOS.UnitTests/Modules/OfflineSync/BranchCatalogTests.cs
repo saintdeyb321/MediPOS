@@ -72,12 +72,13 @@ public sealed class BranchCatalogTests
     }
 
     [Theory]
-    [InlineData("medicine", "7", "5", "2")]
-    [InlineData("retail", "7", "7", "0")]
-    public void StockSeparatesPhysicalSellableAndExpiredWithoutImposingPharmaceuticalExpiryOnRetail(string type, string physical, string sellable, string expired)
+    [InlineData("medicine", "10", "3", "2")]
+    [InlineData("retail", "10", "6", "2")]
+    public void StockCountsReservedAndDatedLotsAndAllowsUndatedRetail(string type, string physical, string sellable, string expired)
     {
         var setup = new BranchCatalogTestSetup(1); var row = setup.Reader.Products[0]; var day = new DateOnly(2026, 10, 6);
-        row = row with { Projection = row.Projection! with { Product = row.Projection.Product with { ProductType = type }, StockBuckets = [new(day.AddDays(-1), 2m), new(day, 5m)] } };
+        row = row with { Projection = row.Projection! with { Product = row.Projection.Product with { ProductType = type },
+            StockBuckets = [new(day.AddDays(-1), 2m), new(day, 3m, 5m), new(null, 3m)] } };
         var result = BranchCatalogPolicy.Project(row, day, setup.Sync.Clock.Now);
         Assert.Equal(decimal.Parse(physical, System.Globalization.CultureInfo.InvariantCulture), result.Stock!.PhysicalStockBase);
         Assert.Equal(decimal.Parse(sellable, System.Globalization.CultureInfo.InvariantCulture), result.Stock.SellableStockBase);

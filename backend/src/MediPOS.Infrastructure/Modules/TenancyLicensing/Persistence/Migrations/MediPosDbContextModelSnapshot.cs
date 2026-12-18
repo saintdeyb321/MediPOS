@@ -4603,7 +4603,11 @@ namespace MediPOS.Infrastructure.Modules.TenancyLicensing.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("inventory_lot_id");
 
-                    b.Property<Guid>("PurchaseId")
+                    b.Property<Guid?>("OpeningId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("opening_id");
+
+                    b.Property<Guid?>("PurchaseId")
                         .HasColumnType("uuid")
                         .HasColumnName("purchase_id");
 
@@ -4628,6 +4632,8 @@ namespace MediPOS.Infrastructure.Modules.TenancyLicensing.Persistence.Migrations
 
                     b.HasIndex("TenantId", "InventoryLotId");
 
+                    b.HasIndex("TenantId", "OpeningId");
+
                     b.HasIndex("TenantId", "PurchaseId");
 
                     b.HasIndex("TenantId", "TransferId", "BusinessProductId", "TransferLineId");
@@ -4638,6 +4644,8 @@ namespace MediPOS.Infrastructure.Modules.TenancyLicensing.Persistence.Migrations
                     b.ToTable("purchase_transfer_reservations", null, t =>
                         {
                             t.HasCheckConstraint("ck_purchase_transfer_reservation_quantity", "quantity_base > 0 AND quantity_base <= 9999999999999999.999999999999");
+
+                            t.HasCheckConstraint("ck_transfer_reservation_source", "(purchase_id IS NULL) <> (opening_id IS NULL)");
                         });
                 });
 
@@ -6379,12 +6387,17 @@ namespace MediPOS.Infrastructure.Modules.TenancyLicensing.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("MediPOS.Domain.Modules.Inventory.InventoryOpening", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "OpeningId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("MediPOS.Domain.Modules.Purchasing.Purchase", null)
                         .WithMany()
                         .HasForeignKey("TenantId", "PurchaseId")
                         .HasPrincipalKey("TenantId", "Id")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("MediPOS.Domain.Modules.Transfers.TransferLine", null)
                         .WithMany()

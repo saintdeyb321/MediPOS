@@ -78,7 +78,7 @@ public sealed partial class CashPilotTests(ITestOutputHelper output)
             var (origin, destination, other) = await SeedAsync(database);
             if (mode == "b04-workbook")
             {
-                await RunB04WorkbookAsync(host, database, origin);
+                await RunB04WorkbookAsync(host, database, origin, destination);
                 return;
             }
             if (mode == "b04-distribution")

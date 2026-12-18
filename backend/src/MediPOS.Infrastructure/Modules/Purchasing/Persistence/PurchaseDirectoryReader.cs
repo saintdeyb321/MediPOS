@@ -24,13 +24,14 @@ internal sealed class PurchaseDirectoryReader(MediPosDbContext context, IPurchas
             ORDER BY l.business_product_id, p.commercial_date DESC NULLS LAST, p.confirmed_at DESC, p.id DESC, l.id DESC
             """).ToArrayAsync(token).ConfigureAwait(false);
     }
-    public async Task<IReadOnlyList<PurchaseCostObservation>> HistoryAsync(Guid tenantId, Guid productId, int offset, CancellationToken token)
+    public async Task<IReadOnlyList<PurchaseCostObservation>> HistoryAsync(Guid tenantId, Guid productId, int offset, Guid? supplierId, CancellationToken token)
     {
         context.SelectTenant(tenantId);
         return await (from line in context.PurchaseLines.AsNoTracking()
                       join purchase in context.Purchases.AsNoTracking()
                           on new { line.TenantId, Id = line.PurchaseId } equals new { purchase.TenantId, purchase.Id }
                       where line.TenantId == tenantId && line.BusinessProductId == productId
+                          && (!supplierId.HasValue || purchase.SupplierId == supplierId)
                           && line.NetCostConfirmed && purchase.Status == PurchaseStatus.Confirmed && purchase.ConfirmedAt != null
                       orderby purchase.CommercialDate.HasValue descending, purchase.CommercialDate descending,
                           purchase.ConfirmedAt descending, purchase.Id descending, line.Id descending
@@ -38,11 +39,11 @@ internal sealed class PurchaseDirectoryReader(MediPosDbContext context, IPurchas
                           purchase.SupplierId, purchase.SupplierNameSnapshot, line.UnitNameSnapshot, line.UnitCost, line.ConversionToBaseSnapshot))
             .Skip(offset).Take(20).ToArrayAsync(token).ConfigureAwait(false);
     }
-    public async Task<IReadOnlyList<PurchaseDetails>> HistoryAsync(Guid tenantId, Guid? branchId, int offset, int limit, CancellationToken token, string? search = null)
+    public async Task<IReadOnlyList<PurchaseDetails>> HistoryAsync(Guid tenantId, Guid? branchId, int offset, int limit, CancellationToken token, string? search = null, Guid? supplierId = null)
     {
         context.SelectTenant(tenantId);
         var query = context.Purchases.AsNoTracking().Where(row => row.TenantId == tenantId &&
-            (!branchId.HasValue || row.BranchId == branchId));
+            (!branchId.HasValue || row.BranchId == branchId) && (!supplierId.HasValue || row.SupplierId == supplierId));
         if (!string.IsNullOrEmpty(search))
         {
             var pattern = ContainsPattern(search);

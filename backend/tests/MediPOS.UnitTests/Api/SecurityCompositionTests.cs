@@ -91,7 +91,7 @@ public sealed class SecurityCompositionTests
     [InlineData("CreateLocalBusinessProductHandler", "access.unauthenticated")]
     [InlineData("UpdateBusinessProductPricesHandler", "access.unauthenticated")]
     [InlineData("SetBusinessProductStatusHandler", "access.unauthenticated")]
-    [InlineData("ReplaceProductUnitsHandler", "access.unauthenticated")]
+    [InlineData("ProductUnitConfigurationHandler", "access.unauthenticated")]
     [InlineData("ImportProductsFromExcelHandler", "access.unauthenticated")]
     [InlineData("GetImportJobResultHandler", "access.unauthenticated")]
     [InlineData("CreateSupplierHandler", "access.unauthenticated")]
@@ -162,6 +162,7 @@ public sealed class SecurityCompositionTests
         var type = parameter.ParameterType;
         if (parameter.HasDefaultValue) return parameter.DefaultValue;
         if (type == typeof(Guid)) return Guid.NewGuid();
+        if (type == typeof(uint)) return 1u;
         if (type == typeof(string)) return "synthetic";
         if (type == typeof(DateTimeOffset)) return DateTimeOffset.UtcNow;
         if (type == typeof(Stream)) return Stream.Null;

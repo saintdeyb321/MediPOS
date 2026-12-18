@@ -50,18 +50,22 @@ internal static class OperationalReportValidation
     }
     internal static void Capital(InventoryCapitalSnapshot snapshot, OperationalReadScope scope)
     {
-        var total = 0m; var expired = 0m; var expiring = 0m;
         if (snapshot.Branches.Count > 5 || snapshot.Branches.Select(row => row.BranchId).Distinct().Count() != snapshot.Branches.Count)
             throw new ArgumentException("Capital branch rows must be distinct and respect the standard branch bound.");
         foreach (var row in snapshot.Branches)
         {
             OperationalReportMoney.Validate(row.TotalInventoryCapital); OperationalReportMoney.Validate(row.ExpiredInventoryCapital); OperationalReportMoney.Validate(row.ExpiringInventoryCapital);
+            OperationalReportMoney.Validate(row.ReservedInventoryCapital);
+            OperationalReportMoney.Validate(row.SellableInventoryCapital);
+            OperationalReportMoney.Validate(row.InTransitInventoryCapital);
             if (row.BranchId == Guid.Empty || (scope.BranchId.HasValue && row.BranchId != scope.BranchId) ||
-                row.ExpiredInventoryCapital + row.ExpiringInventoryCapital > row.TotalInventoryCapital) throw new ArgumentException("Invalid capital branch metrics.");
-            total = checked(total + row.TotalInventoryCapital); expired = checked(expired + row.ExpiredInventoryCapital); expiring = checked(expiring + row.ExpiringInventoryCapital);
+                row.ExpiredInventoryCapital + row.ExpiringInventoryCapital > row.TotalInventoryCapital ||
+                row.ReservedInventoryCapital > row.TotalInventoryCapital || row.SellableInventoryCapital > row.TotalInventoryCapital)
+                throw new ArgumentException("Invalid capital branch metrics.");
         }
-        OperationalReportMoney.Validate(total); OperationalReportMoney.Validate(expired); OperationalReportMoney.Validate(expiring);
-        if (snapshot.Totals != new InventoryCapitalTotals(total, expired, expiring)) throw new ArgumentException("Capital totals must equal complete branch sums.");
+        if (snapshot.Totals != InventoryCapitalTotals.From(snapshot.Branches)) throw new ArgumentException("Capital totals must equal complete branch sums.");
+        OperationalReportMoney.Validate(snapshot.Totals.TotalInventoryCapital);
+        OperationalReportMoney.Validate(snapshot.Totals.InTransitInventoryCapital);
     }
     internal static void Rotation(ProductRotationPage page, ProductRotationReadRequest request)
     {

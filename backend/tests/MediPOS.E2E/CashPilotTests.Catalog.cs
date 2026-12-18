@@ -327,8 +327,7 @@ public sealed partial class CashPilotTests
         var newUnits = units.Select(unit => new { id = (Guid?)null, unit.name, unit.conversionToBase, unit.isBaseUnit, unit.isActive }).ToArray();
         await VerifyVersionedUnitsAsync(host, database, browser, owner, product, target + "/unit-configuration", newUnits, trace);
         trace.Step("LEGACY_UNITS");
-        await PutCatalogAsync(host, browser, target + "/units", new { units });
-        await PutCatalogAsync(host, browser, target + "/units", new { units = units.Take(1) }, 409, "catalog.units_legacy_write_blocked");
+        await PutCatalogAsync(host, browser, target + "/units", new { units }, 404, "http.404");
         trace.Step("STATUS");
         await PutCatalogAsync(host, browser, target + "/status", new { isActive = false });
         var saved = (await GetAsync(host, browser, detailPath)).GetProperty("product");

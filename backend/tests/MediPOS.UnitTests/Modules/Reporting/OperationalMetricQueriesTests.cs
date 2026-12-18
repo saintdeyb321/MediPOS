@@ -84,7 +84,8 @@ public sealed class OperationalMetricQueriesTests
         Assert.Equal(7m, med.PhysicalStockBase); Assert.Equal(2m, med.SellableStockBase); Assert.True(med.IsCritical);
         var noLots = Assert.Single(rows, row => row.BusinessProductId == empty.Id); Assert.Equal(0m, noLots.PhysicalStockBase); Assert.True(noLots.IsCritical);
         var unconfigured = Assert.Single(rows, row => row.BusinessProductId == retail.Id);
-        Assert.Equal("not_configured", unconfigured.ThresholdStatus); Assert.Equal(3m, unconfigured.SellableStockBase); Assert.False(unconfigured.IsCritical);
+        Assert.Equal("not_configured", unconfigured.ThresholdStatus); Assert.Equal(3m, unconfigured.PhysicalStockBase);
+        Assert.Equal(0m, unconfigured.SellableStockBase); Assert.False(unconfigured.IsCritical);
         medicine.SetStatus(false);
         Assert.Equal(0m, OperationalInventoryQueries.Stock(lots.AsQueryable(), new[] { medicine }.AsQueryable(), scope).Single().SellableStockBase);
         var inactive = OperationalInventoryQueries.Risk(new[] { branch }.AsQueryable(), new[] { medicine }.AsQueryable(), lots.AsQueryable(),
@@ -155,15 +156,16 @@ public sealed class OperationalMetricQueriesTests
     }
 
     [Fact]
-    public void ExpirationClassificationIncludesTodayAndDay30ExcludesRetailAndZeroBalances()
+    public void ExpirationClassificationIncludesDatedRetailTodayAndDay30AndExcludesZeroBalances()
     {
         var tenant = Guid.NewGuid(); var branch = Guid.NewGuid(); var med = Product(tenant, ProductType.Medicine); var retail = Product(tenant, ProductType.Retail);
         InventoryLot[] lots = [Lot(med, branch, Today.AddDays(-1)), Lot(med, branch, Today), Lot(med, branch, Today.AddDays(30)),
             Lot(med, branch, Today.AddDays(31)), Lot(retail, branch, Today)];
         var rows = OperationalInventoryQueries.Expirations(lots.AsQueryable(), new[] { med, retail }.AsQueryable(),
             new(new(tenant, null, Today), Today.AddDays(-1), Today.AddDays(31), 0, 100)).ToArray();
-        Assert.Equal(4, rows.Length); Assert.Single(rows, row => row.State == OwnerExpirationState.Expired);
-        Assert.Equal(2, rows.Count(row => row.State == OwnerExpirationState.Expiring)); Assert.Single(rows, row => row.State == OwnerExpirationState.Later);
+        Assert.Equal(5, rows.Length); Assert.Single(rows, row => row.State == OwnerExpirationState.Expired);
+        Assert.Equal(3, rows.Count(row => row.State == OwnerExpirationState.Expiring)); Assert.Single(rows, row => row.State == OwnerExpirationState.Later);
+        Assert.Equal(OwnerExpirationState.Expiring, Assert.Single(rows, row => row.BusinessProductId == retail.Id).State);
         lots[0].ApplyAdjustment(StockMovement.Adjust(lots[0], -1m, "Agotado", Guid.NewGuid(), Now));
         Assert.Equal(3, OperationalInventoryQueries.Expirations(lots.AsQueryable(), new[] { med }.AsQueryable(),
             new(new(tenant, null, Today), Today.AddDays(-1), Today.AddDays(31), 0, 100)).Count());

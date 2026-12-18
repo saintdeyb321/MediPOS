@@ -1,11 +1,13 @@
 ## Ejecución activa · B05
 
-- Base `45d7c9942233cc9ae9755a05c75b03036c7bada3`, coincide con upstream local. Árbol limpio al inicio.
+- Base `cc3346858a71a309692654a9f49b2a5a694cdc00`. Árbol limpio al inicio.
 - R0–R2 completados. [B05_ACTIVO.md](B05_ACTIVO.md) es el único paquete activo y contiene AS-IS, escritores, decisiones, TO-BE y criterios de R3–R6.
-- Verificado el código de Productos, Inventario, compras, reservas, POS, offline y retiro UBL. Enlaces locales y skill validados. Pruebas de aplicación NOT_RUN en este corte documental.
-- GitNexus 1.6.12 conservó `ecfb687f` tras el fallo de indexado. Auditoría contrastada con Git y `rg`. Ambas copias B04 tienen el mismo blob.
-- Pendientes de decisión el alcance de proveedor, vencimientos en avisos/capital y reparto de aperturas. Producción NO-GO.
-- Siguiente acción con aprobación: R3. Caracterizar compra y apertura con el mismo producto/presentación en PostgreSQL efímero y preservar la recuperación de intenciones previas.
+- Auditoría diferencial de Productos, Inventario, compras, reservas, POS, contingencia y archivo UBL contrastada con Git y `rg`. El paquete histórico B04 se conserva en `docs/audit/rfa` y su enlace anterior remite al archivo.
+- R3 PASS focal. Abastecimiento independiente, grilla manual/XLSX, constancias, comprobantes, pagos y proveedor contextual QF verificados con PostgreSQL efímero. 47 Vitest y 129 verificaciones .NET focales aprobadas.
+- R4 PASS focal. Reserva, capital en tránsito, recepción y procedencia verificados. Distribución comprobó escritores concurrentes. La PWA pasó preparación, venta, reconciliación, reinicio y actualización de la cola en PostgreSQL efímero.
+- R5 PASS focal. Las mutaciones UBL y el cambio de unidades sin versión salieron del runtime. Se conservan el archivo UBL, las constancias y los borradores compatibles. Las dos boticas DEV tenían cero documentos UBL históricos para cotejar en pantalla.
+- R6 PASS técnico. DEV 5434 VerifyFull en 59 y HTTPS 7243 con `index-BzQCNXPy.js`, 38 hashes, readiness 200 y Service Worker activo `medipos-shell-be8827843a2703a1b1ec`. Recuperación 58→59 comprobada en el clon 55434 y 1.809 archivos SHA-256. Dos boticas, 6.437 referencias DIGEMID y conteos comerciales conservados.
+- Siguiente acción del operador: iniciar sesión Owner en DEV y ejecutar la [aceptación comercial](B05_ACTIVO.md#aceptación-comercial-en-dev). La sesión disponible en navegador mostraba la pantalla de Google. Producción NO-GO.
 
 ## Histórico · B04
 

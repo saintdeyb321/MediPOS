@@ -3,6 +3,7 @@ import type { OperationIntention } from '../../shared/api/operations'
 import { ApiError, HttpClient } from '../../shared/api/http'
 import { array, branchPath, dateOnly, decimal, nullable, object, requireScope, text, utc, uuid } from '../../shared/api/contracts'
 import type { BranchScope, TenantScope } from '../../shared/api/contracts'
+import type { PurchaseDistributionAllocation } from '../purchasing/api'
 import type { JsonNumber } from '../../shared/api/exactJson'
 
 // Backend: Inventory/InventoryDirectoryQueries.cs, ProductStockDetails.
@@ -13,6 +14,7 @@ const stock = array(object<ProductStock>({ businessProductId: uuid, productName:
 export interface LotStock { inventoryLotId: string; businessProductId: string; productName?: string | null; batchNumber: string | null; expirationDate: string | null; quantityAvailableBase: JsonNumber; reservedQuantityBase?: JsonNumber; sellableQuantityBase?: JsonNumber }
 export interface ExpiringLot { inventoryLotId: string; branchId: string; businessProductId: string; productName: string; quantityAvailableBase: JsonNumber; expirationDate: string; costValue: JsonNumber | null; potentialSaleValue: JsonNumber }
 export interface OpeningRow { productCode: string; quantityBase: JsonNumber; unitCostBase: JsonNumber; batchNumber: string | null; expirationDate: string | null }
+export interface ReviewedOpeningRow { productCode: string; productUnitId: string; expectedProductVersion: number; quantity: JsonNumber; unitCost: JsonNumber; batchNumber: string | null; expirationDate: string | null }
 const openingRow = object<OpeningRow>({ productCode: text, quantityBase: decimal, unitCostBase: decimal, batchNumber: nullable(text), expirationDate: nullable(dateOnly) })
 export interface Adjustment { inventoryLotId: string; stockMovementId: string; before: JsonNumber; after: JsonNumber }
 export interface StockThreshold { id: string; tenantId: string; branchId: string; businessProductId: string; minimumStockBase: JsonNumber; updatedAt: string; updatedByActorId: string }
@@ -23,6 +25,9 @@ const adjustment = object<Adjustment>({ inventoryLotId: uuid, stockMovementId: u
 const threshold = object<StockThreshold>({ id: uuid, tenantId: uuid, branchId: uuid, businessProductId: uuid, minimumStockBase: decimal, updatedAt: utc, updatedByActorId: uuid })
 const movement = object({ id: uuid, branchId: uuid, branchName: text, businessProductId: uuid, productName: text, kind: text,
   quantityDeltaBase: decimal, occurredAt: utc })
+const openingSummary = object({ id: uuid, branchId: uuid, reference: text, createdAt: utc })
+const openingDetails = object({ document: openingSummary, lines: array(object({ id: uuid, productName: text, quantityBase: decimal,
+  unitCostBase: decimal, batchNumber: nullable(text), expirationDate: nullable(dateOnly) })) })
 export function inventoryApi(http: HttpClient) {
   async function read<T>(scope: BranchScope, resource: string, decode: (data: unknown) => T, productId: string | undefined, offset: number, limit: number, signal?: AbortSignal) {
     if (!Number.isInteger(offset) || offset < 0 || offset > 10000 || !Number.isInteger(limit) || limit < 1 || limit > 100) throw new RangeError('Invalid paging')
@@ -36,6 +41,17 @@ export function inventoryApi(http: HttpClient) {
   }
   const openings = (scope: BranchScope) => branchPath(scope) + '/inventory/openings'
   return {
+    async openings(scope: BranchScope, offset: number, signal?: AbortSignal) {
+      const rows = array(openingSummary)(await http.request(`${openings(scope)}?offset=${offset}&limit=20`, { signal }))
+      if (rows.length > 20 || rows.some(row => row.branchId !== scope.branchId)) throw new ApiError(0, 'client.unexpected_response')
+      return rows
+    },
+    async opening(scope: BranchScope, id: string, signal?: AbortSignal) {
+      const result = openingDetails(await http.request(`${openings(scope)}/${uuid(id)}`, { signal, exactNumbers: true }))
+      if (result.document.id !== id || result.document.branchId !== scope.branchId || result.lines.length > 200)
+        throw new ApiError(0, 'client.unexpected_response')
+      return result
+    },
     async movements(scope: TenantScope, branchId: string | null, offset: number, signal?: AbortSignal, productId?: string) {
       const query = new URLSearchParams({ offset: String(offset), limit: '20' })
       if (branchId) query.set('branchId', uuid(branchId))
@@ -54,6 +70,10 @@ export function inventoryApi(http: HttpClient) {
     },
     receiveOpening: (scope: BranchScope, reference: string, rows: OpeningRow[], id: string, signal: AbortSignal) =>
       postDocument(http, scope, '/inventory/openings', { reference, rows }, id, signal),
+    receiveReviewedOpening: (scope: BranchScope, reference: string, rows: ReviewedOpeningRow[], id: string, signal: AbortSignal,
+      distribution?: PurchaseDistributionAllocation[], dispatchNow?: boolean) =>
+      postDocument(http, scope, '/inventory/openings/reviewed', { reference, rows,
+        ...(distribution?.length ? { distribution } : {}), ...(dispatchNow ? { dispatchNow } : {}) }, id, signal),
     async recoverOpening(scope: BranchScope, id: string, signal: AbortSignal) {
       return postedDocument(await recoverOperation(http, scope, id, 'inventory-opening-v1', signal))
     },

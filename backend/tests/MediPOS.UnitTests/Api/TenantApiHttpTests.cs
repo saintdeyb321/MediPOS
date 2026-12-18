@@ -67,7 +67,7 @@ public sealed class TenantApiHttpTests
         var productId = product.RootElement.GetProperty("id").GetGuid();
         Assert.False(product.RootElement.TryGetProperty("equivalenceKey", out _));
         using (var legacy = await Send(host, "PUT", tenant + $"/products/{productId:D}/units", new { units = new[] { new { name = "unidad", conversionToBase = 1m, isBaseUnit = true } } }, csrf))
-            await Problem(legacy, 409, "catalog.units_legacy_write_blocked");
+            await Problem(legacy, 404, "http.404");
         using var configuration = await Json(host, "GET", tenant + $"/products/{productId:D}/unit-configuration");
         var unitRequest = new { expectedVersion = configuration.RootElement.GetProperty("version").GetUInt32(), units = new[] { new { id = (Guid?)null, name = "unidad", conversionToBase = 1m, isBaseUnit = true, isActive = true } } };
         using var units = await Json(host, "PUT", tenant + $"/products/{productId:D}/unit-configuration", unitRequest, csrf);

@@ -20,7 +20,7 @@ public sealed class SupplierUblStructureIntegrationTests(PostgreSqlFixture fixtu
     [Fact]
     public async Task MissingInvoiceTaxTotalIsAuditedWithoutPartialImportsOrCommercialEffectsAndIsTenantPrivate()
     {
-        await using var services = IdentityAccessTestSetup.CreateServices(fixture);
+        await using var services = SupplierUblTestData.CreateServices(fixture);
         await using var scope = services.CreateAsyncScope(); var source = scope.ServiceProvider;
         var a = await SupplierUblTestData.Setup(source);
         await using var foreignScope = services.CreateAsyncScope();
@@ -61,7 +61,7 @@ public sealed class SupplierUblStructureIntegrationTests(PostgreSqlFixture fixtu
     [Fact]
     public async Task ValidFileAfterStructuralRejectionStillReviewsAndConvertsOnceToDraft()
     {
-        await using var services = IdentityAccessTestSetup.CreateServices(fixture);
+        await using var services = SupplierUblTestData.CreateServices(fixture);
         await using var scope = services.CreateAsyncScope(); var source = scope.ServiceProvider;
         var rows = await SupplierUblTestData.Setup(source);
         var valid = SupplierUblTestData.Document();

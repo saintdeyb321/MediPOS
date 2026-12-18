@@ -12,6 +12,7 @@ using MediPOS.Domain.Modules.Catalog;
 using MediPOS.Domain.Modules.IdentityAccess;
 using MediPOS.Domain.Modules.Purchasing.Ubl;
 using MediPOS.Infrastructure.Persistence;
+using MediPOS.Infrastructure.Modules.Purchasing.Ubl;
 using MediPOS.IntegrationTests.Modules.IdentityAccess;
 using MediPOS.IntegrationTests.Modules.TenancyLicensing;
 using MediPOS.TestFixtures;
@@ -22,6 +23,16 @@ namespace MediPOS.IntegrationTests.Modules.Purchasing.Ubl;
 
 internal static class SupplierUblTestData
 {
+    // Only integration fixtures can seed pre-B05 documents through the previous handlers.
+    internal static ServiceProvider CreateServices(PostgreSqlFixture fixture) =>
+        IdentityAccessTestSetup.CreateServices(fixture, configureFixtures: services =>
+        {
+            services.AddSingleton<ISupplierUblInvoiceParser, SupplierUblInvoiceParser>();
+            services.AddScoped<ImportSupplierUblInvoiceHandler>();
+            services.AddScoped<ReviewSupplierUblImportHandler>();
+            services.AddScoped<ConvertSupplierUblImportToPurchaseDraftHandler>();
+        });
+
     internal static CancellationToken Token => TestContext.Current.CancellationToken;
     internal sealed record Rows(Guid TenantId, Guid BranchId, Guid LegalId, Guid UserId, Guid MembershipId, Guid SupplierId, Guid CategoryId, IReadOnlyList<Guid> ProductIds);
     internal static void Authenticate(IServiceProvider provider, Guid? user) => ((IdentityAccessTestSetup.TestServerSession)provider.GetRequiredService<IAuthenticatedMediPosUser>()).UserId = user;

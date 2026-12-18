@@ -1,11 +1,16 @@
 using System.Text.Json;
 using ClosedXML.Excel;
 using MediPOS.Application.Modules.OfflineSync;
+using MediPOS.Application.Modules.IdentityAccess.CreateMembership;
+using MediPOS.Application.Modules.IdentityAccess.ReplaceWorkSchedule;
+using MediPOS.Application.Modules.IdentityAccess.SetMembershipBranches;
 using MediPOS.Domain.Modules.Catalog;
+using MediPOS.Domain.Modules.IdentityAccess;
 using MediPOS.Domain.Modules.OfflineSync;
 using MediPOS.IntegrationTests.Modules.IdentityAccess;
 using MediPOS.IntegrationTests.Modules.TenancyLicensing;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Playwright;
 using static Microsoft.Playwright.Assertions;
 
@@ -13,7 +18,8 @@ namespace MediPOS.E2E;
 
 public sealed partial class CashPilotTests
 {
-    private async Task RunB04WorkbookAsync(BrowserHost host, PostgreSqlFixture database, IdentityAccessTestSetup.Setup owner)
+    private async Task RunB04WorkbookAsync(BrowserHost host, PostgreSqlFixture database, IdentityAccessTestSetup.Setup owner,
+        IdentityAccessTestSetup.Setup? openingDestination = null)
     {
         await using var browser = await host.NewBrowserContextAsync();
         var page = await browser.NewPageAsync();
@@ -85,6 +91,78 @@ public sealed partial class CashPilotTests
         var lot = await db.InventoryLots.SingleAsync(row => row.BusinessProductId == id, Token);
         Assert.Equal(2m, lot.QuantityAvailableBase);
         output.WriteLine("B04 C5 XLSX FÓRMULA RECHAZADA, SKU AJENO NO RESUELTO, PREVIEW SIN STOCK Y CONFIRMACIÓN POR GRILLA PASS");
+        if (openingDestination is null) return;
+
+        await GoToAsync(page, host.Origin + Workspace(owner) + $"/abastecimiento?nueva=1&origen=opening&producto={id:D}");
+        await Expect(page.GetByLabel("Origen de la mercadería")).ToHaveValueAsync("opening");
+        await page.GetByLabel("Referencia de apertura").FillAsync("Existencias de simulación B05");
+        var line = page.Locator("fieldset.purchase-line");
+        await line.GetByLabel("Cantidad", new() { Exact = true }).FillAsync("5");
+        await line.GetByLabel("Costo por presentación (S/)").FillAsync("1.25");
+        await line.GetByLabel("Lote (opcional)", new() { Exact = true }).FillAsync("B05-APERTURA");
+        await line.GetByText("Repartir este lote", new() { Exact = true }).ClickAsync();
+        await line.GetByLabel("Cantidad para Destino B02").FillAsync("2");
+        await CaptureB03Async(page, confirm, "b05-apertura", tablet: true);
+        var errors = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        void CaptureOpeningError(object? sender, System.Runtime.ExceptionServices.FirstChanceExceptionEventArgs args)
+        {
+            if (args.Exception is Npgsql.PostgresException databaseError)
+                errors.Enqueue($"PostgreSQL {databaseError.SqlState} {databaseError.ConstraintName}: {databaseError.MessageText}");
+            else if (args.Exception.StackTrace?.Contains("InventoryOpeningHandler", StringComparison.Ordinal) == true)
+                errors.Enqueue($"{args.Exception.GetType().Name}: {args.Exception.Message}");
+        }
+        AppDomain.CurrentDomain.FirstChanceException += CaptureOpeningError;
+        try
+        {
+            var posted = await page.RunAndWaitForResponseAsync(() => confirm.ClickAsync(), response =>
+                response.Request.Method == "POST" && response.Url.EndsWith("/inventory/openings/reviewed", StringComparison.Ordinal));
+            Assert.True(posted.Status == 201, await posted.TextAsync() + Environment.NewLine + string.Join(Environment.NewLine, errors.Distinct()));
+        }
+        finally { AppDomain.CurrentDomain.FirstChanceException -= CaptureOpeningError; }
+        await Button(page, "Ver apertura confirmada").ClickAsync();
+        await Expect(page.GetByRole(AriaRole.Region, new() { Name = "Líneas de apertura" })).ToBeVisibleAsync();
+        var opening = await db.InventoryOpenings.SingleAsync(row => row.Reference == "Existencias de simulación B05", Token);
+        var openingLot = await db.InventoryLots.SingleAsync(row => row.BusinessProductId == id && row.SourceOpeningLineId != null, Token);
+        var reservation = await db.PurchaseTransferReservations.SingleAsync(row => row.OpeningId == opening.Id, Token);
+        Assert.Null(reservation.PurchaseId);
+        Assert.Equal(openingLot.Id, reservation.InventoryLotId);
+        Assert.Equal(5m, openingLot.QuantityAvailableBase);
+        Assert.Equal(2m, openingLot.ReservedQuantityBase);
+        Assert.Equal(1, await db.Purchases.CountAsync(Token));
+        var stock = Assert.Single((await FoundationReadAsync(page, tenant + $"/inventory/availability?productIds={id:D}")).GetProperty("products").EnumerateArray());
+        Assert.Equal(7m, stock.GetProperty("physicalStockBase").GetDecimal());
+        Assert.Equal(5m, stock.GetProperty("sellableStockBase").GetDecimal());
+        Assert.Equal("B05-APERTURA", openingLot.BatchNumber);
+        var capitalPath = tenant + "/reports/inventory-capital";
+        async Task<JsonElement> CapitalAsync() => (await FoundationReadAsync(page, capitalPath)).GetProperty("totals");
+        var reservedCapital = await CapitalAsync();
+        Assert.Equal(2.50m, reservedCapital.GetProperty("reservedInventoryCapital").GetDecimal());
+        Assert.Equal(0m, reservedCapital.GetProperty("inTransitInventoryCapital").GetDecimal());
+        var transferPath = tenant + $"/transfers/{reservation.TransferId:D}";
+        foreach (var (transition, body) in new (string, object)[] { ("approve", new { }), ("dispatch", new { allocations = Array.Empty<object>() }) })
+        {
+            var response = await FoundationRequestAsync(page, transferPath + "/" + transition, "POST", body, csrfToken: csrf);
+            Assert.True(response.GetProperty("status").GetInt32() == 200, response.ToString());
+        }
+        var transitCapital = await CapitalAsync();
+        Assert.Equal(0m, transitCapital.GetProperty("reservedInventoryCapital").GetDecimal());
+        Assert.Equal(2.50m, transitCapital.GetProperty("inTransitInventoryCapital").GetDecimal());
+        Assert.Equal(reservedCapital.GetProperty("totalInventoryCapital").GetDecimal() - 2.50m,
+            transitCapital.GetProperty("totalInventoryCapital").GetDecimal());
+        var transfer = await FoundationReadAsync(page, transferPath);
+        var allocation = Assert.Single(transfer.GetProperty("allocations").EnumerateArray());
+        var received = await FoundationRequestAsync(page, transferPath + "/receive", "POST",
+            new { quantities = new[] { new { allocationId = allocation.GetProperty("id").GetGuid(), quantityBase = 2m } } }, csrfToken: csrf);
+        Assert.True(received.GetProperty("status").GetInt32() == 200, received.ToString());
+        var destination = await db.InventoryLots.SingleAsync(row => row.BranchId == openingDestination.BranchId && row.BusinessProductId == id, Token);
+        Assert.Equal(openingLot.SourceOpeningLineId, destination.SourceOpeningLineId);
+        var receivedCapital = await CapitalAsync();
+        Assert.Equal(0m, receivedCapital.GetProperty("inTransitInventoryCapital").GetDecimal());
+        Assert.Equal(reservedCapital.GetProperty("totalInventoryCapital").GetDecimal(), receivedCapital.GetProperty("totalInventoryCapital").GetDecimal());
+        await FoundationReadAsync(page, BranchApi(owner) + "/supplier-ubl-imports");
+        var retired = await FoundationRequestAsync(page, BranchApi(owner) + "/supplier-ubl-imports", "POST", new { }, csrfToken: csrf);
+        Assert.Equal(405, retired.GetProperty("status").GetInt32());
+        output.WriteLine("B05 GRILLA ÚNICA, APERTURA CON RESERVA Y PROCEDENCIA EN DESTINO, UBL SOLO LECTURA PASS");
     }
 
     private async Task RunB04DistributionAsync(BrowserHost host, PostgreSqlFixture database, IdentityAccessTestSetup.Setup owner,
@@ -409,7 +487,7 @@ public sealed partial class CashPilotTests
         await FoundationReadAsync(page, $"/api/tenants/{other.TenantId:D}/purchases/payables", 403);
         await FoundationReadAsync(page, $"/api/tenants/{other.TenantId:D}/purchases/costs/{productId:D}", 403);
         await GoToAsync(page, host.Origin + Workspace(owner) + "/abastecimiento");
-        await page.GetByRole(AriaRole.Tab, new() { Name = "Pagos pendientes", Exact = true }).ClickAsync();
+        await page.GetByRole(AriaRole.Tab, new() { Name = "Pendientes", Exact = true }).ClickAsync();
         var payables = page.GetByRole(AriaRole.Region, new() { Name = "Obligaciones de compra pendientes" });
         await Expect(payables.GetByText("S/ 5.00", new() { Exact = true })).ToBeVisibleAsync();
         await Button(page, "Ver compra").ClickAsync();
@@ -456,7 +534,11 @@ public sealed partial class CashPilotTests
             new { supplierId = id, documentReference = "B04-001" }, csrfToken: csrf);
         Assert.Equal(201, draft.GetProperty("status").GetInt32());
         await GoToAsync(page, host.Origin + Workspace(owner) + "/compras");
-        await page.GetByRole(AriaRole.Tab, new() { Name = "Historial", Exact = true }).ClickAsync();
+        await page.GetByRole(AriaRole.Tab, new() { Name = "Proveedores", Exact = true }).ClickAsync();
+        var provider = page.GetByRole(AriaRole.Row).Filter(new() { HasText = input.name });
+        var scoped = await page.RunAndWaitForResponseAsync(() => provider.GetByRole(AriaRole.Button, new() { Name = "Ver proveedor" }).ClickAsync(),
+            response => response.Url.Contains("/purchases/history?", StringComparison.Ordinal) && response.Url.Contains($"supplierId={id:D}", StringComparison.Ordinal));
+        Assert.Equal(200, scoped.Status);
         var search = page.GetByLabel("Buscar por proveedor o referencia");
         var filtered = await page.RunAndWaitForResponseAsync(() => search.FillAsync(input.ruc),
             response => response.Url.Contains("/purchases/history?", StringComparison.Ordinal) &&
@@ -469,6 +551,31 @@ public sealed partial class CashPilotTests
         await using var persisted = database.CreateContext(owner.TenantId);
         Assert.Equal(id, (await persisted.Suppliers.SingleAsync(row => row.Ruc == input.ruc, Token)).Id);
         Assert.Equal(1, await persisted.Purchases.CountAsync(row => row.SupplierId == id, Token));
-        output.WriteLine("B04 C1 PROVEEDOR REUTILIZADO, CONFLICTO POR IDENTIDAD, HISTORIAL FILTRADO Y AISLAMIENTO PASS");
+
+        await using var services = IdentityAccessTestSetup.CreateServices(database, TimeProvider.System);
+        await using var setup = services.CreateAsyncScope();
+        var employee = await IdentityAccessTestSetup.CreateUserAsync(setup.ServiceProvider);
+        var member = await setup.ServiceProvider.GetRequiredService<CreateMembershipHandler>()
+            .HandleAsync(new(owner.TenantId, employee.Id, TenantRole.Pharmacist, owner.UserId), Token);
+        await setup.ServiceProvider.GetRequiredService<SetMembershipBranchesHandler>()
+            .HandleAsync(new(owner.TenantId, member.Id, [owner.BranchId], owner.UserId), Token);
+        var hours = Enum.GetValues<DayOfWeek>().Select(day => new WorkWindow(day, TimeOnly.MinValue, new(23, 59, 59))).ToArray();
+        await setup.ServiceProvider.GetRequiredService<ReplaceWorkScheduleHandler>()
+            .HandleAsync(new(owner.TenantId, member.Id, hours, owner.UserId), Token);
+        await using var worker = await host.NewBrowserContextAsync();
+        var workerPage = await worker.NewPageAsync();
+        await SignInPersonalOwnerAsync(host, database, workerPage, employee.Id);
+        var limited = await FoundationRequestAsync(workerPage, directory, "POST", new { name = "Solo Owner" }, csrfToken: await host.CsrfAsync(worker));
+        Assert.Equal(403, limited.GetProperty("status").GetInt32());
+        await GoToAsync(workerPage, host.Origin + Workspace(owner) + "/abastecimiento?nueva=1");
+        await Button(workerPage, "Nuevo proveedor").ClickAsync();
+        await workerPage.GetByLabel("Nombre del proveedor").FillAsync("Proveedor contextual B05");
+        await workerPage.GetByLabel("Contacto (opcional)", new() { Exact = true }).FillAsync("Contacto sintético");
+        var saved = await workerPage.RunAndWaitForResponseAsync(() => Button(workerPage, "Crear proveedor una vez").ClickAsync(),
+            response => response.Request.Method == "POST" && response.Url.EndsWith(BranchApi(owner) + "/suppliers", StringComparison.Ordinal));
+        Assert.True(saved.Status == 201, await saved.TextAsync());
+        await Expect(workerPage.GetByText("Proveedor seleccionado: Proveedor contextual B05.")).ToBeVisibleAsync();
+        Assert.Equal("Contacto sintético", (await persisted.Suppliers.SingleAsync(row => row.Name == "Proveedor contextual B05", Token)).Contact);
+        output.WriteLine("B05 PROVEEDOR REUTILIZADO, HISTORIAL POR ID, AISLAMIENTO, ALTA CONTEXTUAL QF Y ADMINISTRACIÓN DENEGADA PASS");
     }
 }

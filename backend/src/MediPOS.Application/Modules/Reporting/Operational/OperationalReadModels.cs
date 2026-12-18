@@ -97,8 +97,21 @@ public sealed record OwnerBranchInventoryCapital
     public decimal TotalInventoryCapital { get; init; }
     public decimal ExpiredInventoryCapital { get; init; }
     public decimal ExpiringInventoryCapital { get; init; }
+    public decimal ReservedInventoryCapital { get; init; }
+    public decimal SellableInventoryCapital { get; init; }
+    public decimal InTransitInventoryCapital { get; init; }
 }
-public sealed record InventoryCapitalTotals(decimal TotalInventoryCapital, decimal ExpiredInventoryCapital, decimal ExpiringInventoryCapital);
+public sealed record InventoryCapitalTotals(decimal TotalInventoryCapital, decimal ExpiredInventoryCapital, decimal ExpiringInventoryCapital,
+    decimal ReservedInventoryCapital = 0m, decimal SellableInventoryCapital = 0m, decimal InTransitInventoryCapital = 0m)
+{
+    public static InventoryCapitalTotals From(IEnumerable<OwnerBranchInventoryCapital> branches)
+    {
+        var rows = branches as IReadOnlyCollection<OwnerBranchInventoryCapital> ?? branches.ToArray();
+        return new(rows.Sum(row => row.TotalInventoryCapital), rows.Sum(row => row.ExpiredInventoryCapital),
+            rows.Sum(row => row.ExpiringInventoryCapital), rows.Sum(row => row.ReservedInventoryCapital),
+            rows.Sum(row => row.SellableInventoryCapital), rows.Sum(row => row.InTransitInventoryCapital));
+    }
+}
 public sealed record InventoryCapitalSnapshot(IReadOnlyList<OwnerBranchInventoryCapital> Branches, InventoryCapitalTotals Totals);
 public sealed record OwnerInventoryCapitalReport(Guid TenantId, Guid? BranchId, DateOnly TodayLocal, DateTimeOffset GeneratedAtUtc,
     IReadOnlyList<OwnerBranchInventoryCapital> Branches, InventoryCapitalTotals Totals)

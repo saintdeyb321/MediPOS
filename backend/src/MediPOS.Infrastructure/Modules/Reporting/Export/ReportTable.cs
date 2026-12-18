@@ -63,9 +63,13 @@ internal sealed record ReportTable(string Title, string[] Headers, IReadOnlyList
                         ReportCell.D(row.ExpirationDate), ReportCell.Q(row.QuantityAvailableBase), ReportCell.T(row.State switch { OwnerExpirationState.Expired => "Vencido", OwnerExpirationState.Expiring => "Por vencer", _ => "Posterior" }) }).ToArray(),
                     [("Lotes", ReportCell.I(v.Page.Totals.LotCount)), ("Vencidos", ReportCell.I(v.Page.Totals.ExpiredLotCount)), ("Por vencer", ReportCell.I(v.Page.Totals.ExpiringLotCount)), ("Posteriores", ReportCell.I(v.Page.Totals.LaterLotCount))]);
             case CapitalExportData v:
-                return new("Capital de inventario", ["Sede", "Capital total PEN", "Vencido PEN", "Por vencer PEN"],
-                    v.Snapshot.Branches.Select(row => new[] { ReportCell.T(Branch(row.BranchId)), ReportCell.M(row.TotalInventoryCapital), ReportCell.M(row.ExpiredInventoryCapital), ReportCell.M(row.ExpiringInventoryCapital) }).ToArray(),
-                    [("Capital total PEN", ReportCell.M(v.Snapshot.Totals.TotalInventoryCapital)), ("Vencido total PEN", ReportCell.M(v.Snapshot.Totals.ExpiredInventoryCapital)), ("Por vencer total PEN", ReportCell.M(v.Snapshot.Totals.ExpiringInventoryCapital))]);
+                return new("Capital de inventario", ["Sede", "Capital físico PEN", "Vencido PEN", "Por vencer PEN", "Reservado PEN", "Vendible PEN", "En tránsito PEN"],
+                    v.Snapshot.Branches.Select(row => new[] { ReportCell.T(Branch(row.BranchId)), ReportCell.M(row.TotalInventoryCapital),
+                        ReportCell.M(row.ExpiredInventoryCapital), ReportCell.M(row.ExpiringInventoryCapital), ReportCell.M(row.ReservedInventoryCapital),
+                        ReportCell.M(row.SellableInventoryCapital), ReportCell.M(row.InTransitInventoryCapital) }).ToArray(),
+                    [("Capital físico PEN", ReportCell.M(v.Snapshot.Totals.TotalInventoryCapital)), ("Vencido total PEN", ReportCell.M(v.Snapshot.Totals.ExpiredInventoryCapital)),
+                        ("Por vencer total PEN", ReportCell.M(v.Snapshot.Totals.ExpiringInventoryCapital)), ("Reservado total PEN", ReportCell.M(v.Snapshot.Totals.ReservedInventoryCapital)),
+                        ("Vendible total PEN", ReportCell.M(v.Snapshot.Totals.SellableInventoryCapital)), ("En tránsito total PEN", ReportCell.M(v.Snapshot.Totals.InTransitInventoryCapital))]);
             case RotationExportData v:
                 return new("Rotación de productos", ["Producto", "Categoría actual", "Ventas distintas", "Unidades base vendidas", "Importe PEN", "Stock vendible actual (base)"],
                     v.Page.Rows.Select(row => new[] { ReportCell.T(row.ProductName), ReportCell.T(Category(row.CategoryId)), ReportCell.I(row.SalesCount),

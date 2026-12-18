@@ -117,11 +117,7 @@ public static partial class TenantEndpoints
             }
             return TenantHttp.Response(await handler.HandleAsync(new(TenantHttp.Tenant(c), TenantHttp.Id(c, "productId"), input.ExpectedVersion, input.Units, TenantHttp.Actor(c), prices), c.RequestAborted));
         }).Accepts<UnitConfigurationRequest>("application/json").Produces<ProductUnitConfigurationDetails>().WithName("tenant.products.unit_configuration.write");
-        tenants.MapPut("/products/{productId}/units", async (HttpContext c, ReplaceProductUnitsHandler handler) =>
-        {
-            var input = await TenantHttp.Read<UnitsRequest>(c);
-            return TenantHttp.Response(await handler.HandleAsync(new(TenantHttp.Tenant(c), TenantHttp.Id(c, "productId"), input.Units, TenantHttp.Actor(c)), c.RequestAborted));
-        }).Accepts<UnitsRequest>("application/json").Produces<IReadOnlyList<ProductUnitDetails>>().WithName("tenant.products.units");
+
     }
 
     public sealed record NewCategoryRequest([property: JsonRequired] string Name);
@@ -141,7 +137,6 @@ public static partial class TenantEndpoints
         string? InternalCode = null, decimal? WholesalePrice = null, bool IsActive = true, string? Barcode = null, string? Traceability = null, IReadOnlyList<ProductUnitDefinition>? InitialUnits = null);
     public sealed record PricesRequest([property: JsonRequired] decimal RetailPrice, decimal? WholesalePrice = null);
     public sealed record ProductStatusRequest([property: JsonRequired] bool IsActive);
-    public sealed record UnitsRequest([property: JsonRequired] IReadOnlyList<ProductUnitDefinition> Units);
     public sealed record UnitConfigurationRequest([property: JsonRequired] uint ExpectedVersion, [property: JsonRequired] IReadOnlyList<ProductUnitChange> Units, IReadOnlyList<UnitPriceRequest>? PresentationPrices = null);
     public sealed record UnitPriceRequest([property: JsonRequired] Guid UnitId, [property: JsonRequired] PresentationPricesRequest Prices);
     public sealed record PresentationPricesRequest([property: JsonRequired] decimal? Retail,

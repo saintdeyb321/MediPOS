@@ -1,5 +1,7 @@
 # B04 · Abastecimiento y ciclo comercial del producto
 
+**Paquete histórico.** El trabajo vigente se rige por [B05](B05_ACTIVO.md). La evidencia de B04 permanece en [VALIDATION](VALIDATION.md#b04--recuperación-c0c6).
+
 ## 0. Mandato y alcance
 Base auditada remota: `ee57e3ca0af2379f0f7442951aeeaed59abdeabe` (B03). Trabajar sobre HEAD y diff locales, preservar avances posteriores. Este paquete sustituye los requisitos comerciales incompatibles de B02/B03; no cancela seguridad, aceptación ni hallazgos pendientes. Aplicar AGENTS.md, protocolo Codex vigente y contratos canónicos pertinentes. Consolidar duplicados B03 sin perder obligaciones; mantener un solo paquete activo y checkpoint. No repetir radiografía histórica.
 

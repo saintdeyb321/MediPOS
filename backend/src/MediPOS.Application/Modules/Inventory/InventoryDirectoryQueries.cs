@@ -7,10 +7,13 @@ namespace MediPOS.Application.Modules.Inventory;
 public sealed record ProductStockDetails(Guid BusinessProductId, decimal QuantityAvailableBase, string? ProductName = null,
     decimal? PhysicalQuantityBase = null);
 public sealed record LotStockDetails(Guid InventoryLotId, Guid BusinessProductId, string? BatchNumber, DateOnly? ExpirationDate, decimal QuantityAvailableBase,
-    string? ProductName = null, decimal ReservedQuantityBase = 0)
+    string? ProductName = null, decimal ReservedQuantityBase = 0, bool IsSellable = true)
 {
-    public decimal SellableQuantityBase => QuantityAvailableBase - ReservedQuantityBase;
+    public decimal SellableQuantityBase => IsSellable ? QuantityAvailableBase - ReservedQuantityBase : 0m;
 }
+public sealed record OpeningSummary(Guid Id, Guid BranchId, string Reference, DateTimeOffset CreatedAt);
+public sealed record OpeningLineDetails(Guid Id, string ProductName, decimal QuantityBase, decimal UnitCostBase, string? BatchNumber, DateOnly? ExpirationDate);
+public sealed record OpeningDetails(OpeningSummary Document, IReadOnlyList<OpeningLineDetails> Lines);
 public sealed record BranchAvailability(Guid BranchId, string BranchName, decimal PhysicalStockBase, decimal SellableStockBase);
 public sealed record ProductAvailability(Guid BusinessProductId, string ProductName, decimal PhysicalStockBase, decimal SellableStockBase,
     IReadOnlyList<BranchAvailability> Branches, string InternalCode, decimal? RetailPrice = null, string? ProductType = null);
@@ -26,9 +29,28 @@ public interface IInventoryDirectoryReader
         DateOnly today, int offset, int limit, bool activeOnly, CancellationToken token) => throw new NotSupportedException();
     Task<IReadOnlyList<InventoryMovement>> MovementsAsync(Guid tenantId, Guid? branchId, Guid? productId,
         int offset, int limit, CancellationToken token) => throw new NotSupportedException();
+    Task<IReadOnlyList<OpeningSummary>> OpeningsAsync(Guid tenantId, Guid branchId, int offset, int limit, CancellationToken token) => throw new NotSupportedException();
+    Task<OpeningDetails?> OpeningAsync(Guid tenantId, Guid branchId, Guid id, CancellationToken token) => throw new NotSupportedException();
 }
 public sealed class InventoryDirectoryQueries(IInventoryDirectoryReader reader, ITenantOperationAuthorizer authorization, TimeProvider clock)
 {
+    public async Task<IReadOnlyList<OpeningSummary>> OpeningsAsync(Guid tenantId, Guid branchId, int offset, int limit, CancellationToken token)
+    {
+        if (offset is < 0 or > 10_000 || limit is < 1 or > 50) throw new ApplicationErrorException(ApplicationErrors.InvalidRequest);
+        await authorization.RequireAsync(tenantId, branchId, null, TenantOperation.Administration, token);
+        var result = await reader.OpeningsAsync(tenantId, branchId, offset, limit, token);
+        await authorization.RequireAsync(tenantId, branchId, null, TenantOperation.Administration, token);
+        return result;
+    }
+
+    public async Task<OpeningDetails> OpeningAsync(Guid tenantId, Guid branchId, Guid id, CancellationToken token)
+    {
+        await authorization.RequireAsync(tenantId, branchId, null, TenantOperation.Administration, token);
+        var result = await reader.OpeningAsync(tenantId, branchId, id, token);
+        await authorization.RequireAsync(tenantId, branchId, null, TenantOperation.Administration, token);
+        return result ?? throw new ApplicationErrorException(new("inventory.opening_not_found", ErrorCategory.NotFound, "Opening was not found."));
+    }
+
     public async Task<IReadOnlyList<InventoryMovement>> MovementsAsync(Guid tenantId, Guid? branchId, Guid? productId,
         int offset, int limit, CancellationToken token)
     {

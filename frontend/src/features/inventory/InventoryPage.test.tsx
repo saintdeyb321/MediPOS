@@ -186,90 +186,9 @@ it('aborts reads on context change without leaking the previous branch stock', a
 
 afterEach(() => { vi.unstubAllGlobals(); localStorage.clear() })
 
-it.each(['manual', 'workbook'])('uses the same exact opening document for %s rows', async (source) => {
-  vi.stubGlobal('navigator', Object.assign(Object.create(navigator), {
-    locks: { request: async (_key: string, _options: unknown, work: (lock: object) => Promise<void>) => work({}) },
-  }))
+it('opens the sole intake route from inventory', () => {
   const fake = operationServer()
-  const previous = fake.fetcher.getMockImplementation()!
-  const row = { productCode: '0001', quantityBase: n('12.125000000001'), unitCostBase: n('0.5'), batchNumber: '0007', expirationDate: '2027-12-31' }
-  fake.fetcher.mockImplementation(async (path, options) => {
-    if (String(path).endsWith('/openings/preview')) return json([row])
-    if (String(path).endsWith('/openings')) return json({ id: id(60) }, 201)
-    return previous(path, options)
-  })
   mountOperation(fake, <InventoryPage />)
-  fireEvent.click(await screen.findByText('Registrar existencias iniciales'))
-  if (source === 'manual') {
-    fireEvent.click(screen.getByText('Agregar filas manualmente'))
-    for (const [label, value] of [['Código del producto', row.productCode], ['Cantidad inicial en unidades base', row.quantityBase.literal],
-      ['Costo por unidad base', row.unitCostBase.literal], ['Lote de apertura', row.batchNumber], ['Vencimiento del lote de apertura', row.expirationDate]] as const)
-      fireEvent.change(screen.getByLabelText(label), { target: { value } })
-    fireEvent.click(screen.getByRole('button', { name: 'Agregar al conteo' }))
-  } else {
-    fireEvent.change(screen.getByLabelText('Archivo de existencias iniciales'), { target: {
-      files: [new File(['synthetic workbook transport'], 'opening.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })],
-    } })
-  }
-  const review = await screen.findByRole('table', { name: 'Filas revisadas antes de registrar existencias' })
-  expect(within(review).getByRole('cell', { name: '0.5000' })).toBeInTheDocument()
-  if (source === 'workbook') {
-    expect(screen.queryByText('Agregar filas manualmente')).not.toBeInTheDocument()
-    expect(screen.getByText('Retira las filas del Excel antes de cambiar a captura manual.')).toBeVisible()
-  }
-  expect(fake.writes().filter(([path]) => String(path).endsWith('/openings'))).toHaveLength(0)
-  const confirm = screen.getByRole('button', { name: 'Confirmar ingreso de existencias iniciales' })
-  expect(confirm).toBeDisabled()
-  fireEvent.change(screen.getByLabelText('Referencia del conteo o documento de apertura'), { target: { value: 'Conteo verificado' } })
-  fireEvent.click(confirm)
-  fireEvent.click(confirm)
-  await screen.findByRole('button', { name: 'Actualizar inventario con la apertura confirmada' })
-  const [request] = fake.writes().filter(([path]) => String(path).endsWith('/openings'))
-  expect(fake.writes().filter(([path]) => String(path).endsWith('/openings'))).toHaveLength(1)
-  expect(request?.[1]?.body).toBe('{"reference":"Conteo verificado","rows":[{"productCode":"0001","quantityBase":12.125000000001,"unitCostBase":0.5,"batchNumber":"0007","expirationDate":"2027-12-31"}]}')
-  expect(new Headers(request?.[1]?.headers).get('Idempotency-Key')).toMatch(/^[0-9a-f-]{36}$/)
-  expect(fake.writes().filter(([path]) => String(path).endsWith('/purchases'))).toHaveLength(0)
-})
-
-it('keeps the staged opening read-only after response loss and recovers the same key after reload', async () => {
-  vi.stubGlobal('navigator', Object.assign(Object.create(navigator), {
-    locks: { request: async (_key: string, _options: unknown, work: (lock: object) => Promise<void>) => work({}) },
-  }))
-  const fake = operationServer()
-  const fallback = fake.fetcher.getMockImplementation()!
-  const row = { productCode: '0001', quantityBase: n('12.125000000001'), unitCostBase: n('0.5'), batchNumber: '0007', expirationDate: '2027-12-31' }
-  let intent: string | null = null
-  const receipts: string[] = []
-  fake.fetcher.mockImplementation(async (path, options) => {
-    if (String(path).endsWith('/openings/preview')) return json([row])
-    if (String(path).endsWith('/openings')) {
-      intent = new Headers(options?.headers).get('Idempotency-Key')
-      throw new TypeError('Synthetic lost opening acknowledgement')
-    }
-    if (intent && String(path).endsWith('/operations/' + intent)) {
-      receipts.push(intent)
-      return json({ requestId: intent, kind: 'inventory-opening-v1', resultJson: JSON.stringify({ id: id(60) }) })
-    }
-    return fallback(path, options)
-  })
-  const view = mountOperation(fake, <InventoryPage />)
-  fireEvent.click(screen.getByRole('button', { name: 'Registrar existencias iniciales' }))
-  fireEvent.change(screen.getByLabelText('Archivo de existencias iniciales'), {
-    target: { files: [new File(['Workbook fixture'], 'opening.xlsx')] },
-  })
-  await screen.findByRole('cell', { name: '0001' })
-  fireEvent.change(screen.getByLabelText('Referencia del conteo o documento de apertura'), { target: { value: 'Conteo recuperable' } })
-  fireEvent.click(screen.getByRole('button', { name: 'Confirmar ingreso de existencias iniciales' }))
-  await screen.findByText('Revisa el archivo o la operación pendiente')
-  expect(screen.getByRole('cell', { name: '0001' })).toBeVisible()
-  expect(screen.getByRole('button', { name: 'Confirmar ingreso de existencias iniciales' })).toBeDisabled()
-  expect(intent).toBeTruthy()
-  view.unmount()
-
-  mountOperation(fake, <InventoryPage />)
-  fireEvent.click(screen.getByRole('button', { name: 'Revisar apertura pendiente' }))
-  fireEvent.click(await screen.findByRole('button', { name: 'Actualizar inventario con la apertura confirmada' }))
-  expect(await screen.findByText('Existencias iniciales registradas.')).toBeVisible()
-  expect(receipts).toEqual([intent])
-  expect(fake.writes().filter(([path]) => String(path).endsWith('/openings'))).toHaveLength(1)
+  expect(screen.getByRole('link', { name: 'Registrar recepción' })).toHaveAttribute('href', workspace.base + '/abastecimiento?nueva=1')
+  expect(fake.writes()).toHaveLength(0)
 })

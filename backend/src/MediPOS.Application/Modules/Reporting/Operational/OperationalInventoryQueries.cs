@@ -3,6 +3,7 @@ using MediPOS.Domain.Modules.Branches;
 using MediPOS.Domain.Modules.Catalog;
 using MediPOS.Domain.Modules.Inventory;
 using MediPOS.Domain.Modules.Purchasing;
+using MediPOS.Domain.Modules.Transfers;
 
 namespace MediPOS.Application.Modules.Reporting.Operational;
 
@@ -22,6 +23,8 @@ public sealed record OperationalCapitalLot
 {
     public Guid BranchId { get; init; }
     public decimal Value { get; init; }
+    public decimal ReservedValue { get; init; }
+    public decimal SellableValue { get; init; }
     public bool IsExpired { get; init; }
     public bool IsExpiring { get; init; }
 }
@@ -112,8 +115,12 @@ public static class OperationalInventoryQueries
                          {
                              BranchId = lot.BranchId,
                              Value = OperationalReportMoney.LotCapital(lot.QuantityAvailableBase, line.UnitCost, line.ConversionToBaseSnapshot),
-                             IsExpired = product.ProductType == ProductType.Medicine && lot.ExpirationDate < scope.TodayLocal,
-                             IsExpiring = product.ProductType == ProductType.Medicine && lot.ExpirationDate >= scope.TodayLocal && lot.ExpirationDate <= horizon,
+                             ReservedValue = OperationalReportMoney.LotCapital(lot.ReservedQuantityBase, line.UnitCost, line.ConversionToBaseSnapshot),
+                             SellableValue = product.IsActive && (lot.ExpirationDate >= scope.TodayLocal ||
+                                 product.ProductType == ProductType.Retail && lot.ExpirationDate == null)
+                                 ? OperationalReportMoney.LotCapital(lot.QuantityAvailableBase - lot.ReservedQuantityBase, line.UnitCost, line.ConversionToBaseSnapshot) : 0m,
+                             IsExpired = lot.ExpirationDate < scope.TodayLocal,
+                             IsExpiring = lot.ExpirationDate >= scope.TodayLocal && lot.ExpirationDate <= horizon,
                          };
         if (openings is null) return purchasing;
         var initial = from lot in lots
@@ -125,8 +132,12 @@ public static class OperationalInventoryQueries
                       {
                           BranchId = lot.BranchId,
                           Value = OperationalReportMoney.LotCapital(lot.QuantityAvailableBase, line.UnitCostBase, 1m),
-                          IsExpired = product.ProductType == ProductType.Medicine && lot.ExpirationDate < scope.TodayLocal,
-                          IsExpiring = product.ProductType == ProductType.Medicine && lot.ExpirationDate >= scope.TodayLocal && lot.ExpirationDate <= horizon,
+                          ReservedValue = OperationalReportMoney.LotCapital(lot.ReservedQuantityBase, line.UnitCostBase, 1m),
+                          SellableValue = product.IsActive && (lot.ExpirationDate >= scope.TodayLocal ||
+                              product.ProductType == ProductType.Retail && lot.ExpirationDate == null)
+                              ? OperationalReportMoney.LotCapital(lot.QuantityAvailableBase - lot.ReservedQuantityBase, line.UnitCostBase, 1m) : 0m,
+                          IsExpired = lot.ExpirationDate < scope.TodayLocal,
+                          IsExpiring = lot.ExpirationDate >= scope.TodayLocal && lot.ExpirationDate <= horizon,
                       };
         return purchasing.Concat(initial);
     }
@@ -138,7 +149,49 @@ public static class OperationalInventoryQueries
             TotalInventoryCapital = group.Sum(lot => lot.Value),
             ExpiredInventoryCapital = group.Sum(lot => lot.IsExpired ? lot.Value : 0m),
             ExpiringInventoryCapital = group.Sum(lot => lot.IsExpiring ? lot.Value : 0m),
+            ReservedInventoryCapital = group.Sum(lot => lot.ReservedValue),
+            SellableInventoryCapital = group.Sum(lot => lot.SellableValue),
         });
+
+    public static IQueryable<OwnerBranchInventoryCapital> TransitCapital(IQueryable<Transfer> transfers,
+        IQueryable<TransferLotAllocation> allocations, IQueryable<PurchaseLine> purchases,
+        IQueryable<InventoryOpeningLine> openings, OperationalReadScope scope)
+    {
+        var inTransit = from allocation in allocations
+                        join transfer in transfers on new { allocation.TenantId, Id = allocation.TransferId }
+                            equals new { transfer.TenantId, transfer.Id }
+                        where transfer.TenantId == scope.TenantId && transfer.Status == TransferStatus.InTransit
+                            && allocation.ReceivedQuantityBase == null
+                            && (!scope.BranchId.HasValue || allocation.DestinationBranchId == scope.BranchId)
+                        select allocation;
+        var purchaseValues = from allocation in inTransit
+                             join line in purchases on new { allocation.TenantId, Id = allocation.SourcePurchaseLineId, allocation.BusinessProductId }
+                                 equals new { line.TenantId, Id = (Guid?)line.Id, line.BusinessProductId }
+                             select new CapitalInTransit
+                             {
+                                 BranchId = allocation.DestinationBranchId,
+                                 Value = OperationalReportMoney.LotCapital(allocation.DispatchedQuantityBase, line.UnitCost, line.ConversionToBaseSnapshot),
+                             };
+        var openingValues = from allocation in inTransit
+                            join line in openings on new { allocation.TenantId, Id = allocation.SourceOpeningLineId, allocation.BusinessProductId }
+                                equals new { line.TenantId, Id = (Guid?)line.Id, line.BusinessProductId }
+                            select new CapitalInTransit
+                            {
+                                BranchId = allocation.DestinationBranchId,
+                                Value = OperationalReportMoney.LotCapital(allocation.DispatchedQuantityBase, line.UnitCostBase, 1m),
+                            };
+        return purchaseValues.Concat(openingValues).GroupBy(lot => lot.BranchId).Select(group => new OwnerBranchInventoryCapital
+        {
+            BranchId = group.Key,
+            InTransitInventoryCapital = group.Sum(lot => lot.Value),
+        });
+    }
+
+    private sealed record CapitalInTransit
+    {
+        public Guid BranchId { get; init; }
+        public decimal Value { get; init; }
+    }
 
     public static IQueryable<OwnerProductRotationRow> Rotation(IQueryable<BusinessProduct> products, IQueryable<OperationalSalesLine> lines,
         IQueryable<InventoryLot> lots, ProductRotationReadRequest request)

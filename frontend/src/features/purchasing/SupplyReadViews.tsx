@@ -13,20 +13,20 @@ import { purchasingApi } from './api'
 
 const negativeOne = new JsonNumber('-1')
 
-export function PurchaseCostsDirectory() {
+export function PurchaseCostsDirectory({ supplierId }: { supplierId?: string }) {
   const [product, setProduct] = useState<{ id: string; name: string }>()
   return <div className="operation-body">
     <ProductLookup administrative onSelect={detail => setProduct(detail.product)} />
-    {product && <><h2>{product.name}</h2><PurchaseCostHistory key={product.id} productId={product.id} /></>}
+    {product && <><h2>{product.name}</h2><PurchaseCostHistory key={product.id} productId={product.id} supplierId={supplierId} /></>}
   </div>
 }
 
-export function PurchaseCostHistory({ productId }: { productId: string }) {
+export function PurchaseCostHistory({ productId, supplierId }: { productId: string; supplierId?: string }) {
   const w = useTenantWorkspace()
   const { http } = useRuntime()
   const [offset, setOffset] = useState(0)
-  const history = useQuery({ queryKey: tenantKey(w, 'purchase-costs', w.session.userId, w.access.membershipId, 'history', productId, offset),
-    queryFn: ({ signal }) => purchasingApi(http!).costHistory(w, productId, offset, signal), enabled: Boolean(http) })
+  const history = useQuery({ queryKey: tenantKey(w, 'purchase-costs', w.session.userId, w.access.membershipId, 'history', productId, offset, supplierId),
+    queryFn: ({ signal }) => purchasingApi(http!).costHistory(w, productId, offset, signal, supplierId), enabled: Boolean(http) })
   return <>
     {history.isError && <ApiErrorState error={history.error} />}
     {history.isPending && <p role="status">Consultando costos…</p>}
@@ -43,13 +43,13 @@ export function PurchaseCostHistory({ productId }: { productId: string }) {
   </>
 }
 
-export function OutstandingPurchases({ open }: { open?: (purchaseId: string) => void }) {
+export function OutstandingPurchases({ open, supplierId }: { open?: (purchaseId: string) => void; supplierId?: string }) {
   const w = useTenantWorkspace()
   const { http } = useRuntime()
   const branches = useBranchDirectory(w.tenantId, w.session)
   const [offset, setOffset] = useState(0)
-  const payables = useQuery({ queryKey: tenantKey(w, 'purchase-payables', w.session.userId, w.access.membershipId, offset),
-    queryFn: ({ signal }) => purchasingApi(http!).payables(w, offset, signal), enabled: Boolean(http) })
+  const payables = useQuery({ queryKey: tenantKey(w, 'purchase-payables', w.session.userId, w.access.membershipId, offset, supplierId),
+    queryFn: ({ signal }) => purchasingApi(http!).payables(w, offset, signal, supplierId), enabled: Boolean(http) })
   return <>
     {payables.isError && <ApiErrorState error={payables.error} />}
     {payables.isPending && <p role="status">Consultando pagos pendientes…</p>}

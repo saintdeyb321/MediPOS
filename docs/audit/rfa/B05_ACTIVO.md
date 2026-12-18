@@ -1,6 +1,15 @@
 # B05 · Dominio comercial de MediPOS
 
-**R0–R2 terminados por inspección de código en `45d7c9942233cc9ae9755a05c75b03036c7bada3`. R3–R6 esperan aprobación. Producción NO-GO.**
+**R0–R2 aprobados. R3–R6 autorizados sobre `cc3346858a71a309692654a9f49b2a5a694cdc00`. Producción NO-GO.**
+
+## Decisiones aprobadas para la reconstrucción
+
+- Productos ofrece Venta general, Medicamentos y Categorías. Sus fichas consultan stock, lotes, costos e historial con proyecciones acotadas. Añadir existencias deriva a Abastecimiento con el producto preseleccionado.
+- `features/supply` posee Ingresos, Proveedores, Costos y Pendientes. Una grilla manual/XLSX captura compra y apertura con sus permisos, documentos y transacciones propios.
+- Proveedores reúne identificación, contacto, historial, costos y obligaciones. Owner administra. Farmacéutico puede dar un alta contextual mínima con autorización explícita de sede y turno.
+- Todo lote sujeto a vencimiento participa en avisos, consultas, elegibilidad y FEFO. Capital abarca todos los productos con costo conocido. Físico, vencido, reservado, vendible y tránsito conservan su significado y se concilian sin duplicar existencias.
+- La apertura puede distribuirse mediante las reservas y traslados existentes. Sus lotes conservan procedencia de apertura. Inventario conserva ajustes, mermas, mínimos, vencimientos y movimientos.
+- Presentaciones converge en el contrato versionado preservando clientes y recuperaciones admitidos. Retirar mutaciones y componentes exclusivos de XML UBL, PDF, consulta SUNAT y Clave SOL del flujo operativo. Conservar custodia, lectura histórica y deduplicación documental. SUNAT/CPE deshabilitado.
 
 HEAD y upstream registrado localmente coincidían, con diff inicial vacío. Este paquete gobierna B05. B04 conserva su evidencia y sus invariantes verificadas. Las rutas de los cuadros se leen bajo `frontend/src` o `backend/src` según el proyecto. En HTTP, `T` representa `/api/tenants/{tenantId}` y `S`, `T/branches/{branchId}`.
 
@@ -152,11 +161,11 @@ Las aristas representan navegación, contratos y lecturas. Se conservan las capa
 
 ### Flujo, estados y fronteras transaccionales
 
-1. Abastecimiento presenta Compras, Costos y Pendientes, con proveedor en contexto. Nueva entrada fija sede activa y origen. La ficha abre el editor oficial con preselección. Vista global exige sede antes de confirmar. Apertura mantiene Owner y referencia operativa obligatoria.
+1. Abastecimiento presenta Ingresos, Proveedores, Costos y Pendientes. Nueva entrada fija sede activa y origen. La ficha abre el editor oficial con preselección. Vista global exige sede antes de confirmar. Apertura mantiene Owner y referencia operativa obligatoria.
 2. Una grilla manual/XLSX por presentación y lote cuando aplica. Seleccionar producto, alta local o adopción DIGEMID devuelve automáticamente a la misma fila. Si el catálogo ya guardó el producto aparte, mostrar el resultado y su constancia. Usar Blue Studio, teclado, errores por fila y una acción principal. Mantener 200 filas, opciones según permisos y validación de producto, versión, factor, cantidad, lote y vencimiento en servidor.
 3. Compra pide proveedor, documento manual, condición, fecha, vencimiento y total según origen y contrato. La identidad estructurada mantiene dedupe con UBL vinculado. Apertura registra existencia previa y costo base sin deuda de compra. Las sugerencias requieren dato comparable y decisión Owner. El proveedor muestra identificación, contacto, compras, costos comparables y obligaciones. RUC de referencia conserva validación local y procedencia.
 4. Borrador local → validando/confirmando → confirmada, rechazada editable o incierta. La acción ejecuta un único POST del origen seleccionado. Reusar `S/purchase-receipts` y `S/inventory/openings`. En apertura v1 mantener recuperación actual. Cuando se requiera presentación y versión, evolucionar con contrato aditivo y resolver y convertir bajo los bloqueos de producto de la misma transacción. Las intenciones v1 se siguen leyendo por su tipo. Un 404 de la constancia no acredita que una escritura falló.
-5. Compra mantiene documento, lotes/movimientos, auditoría, precio aceptado, reparto y constancia en la transacción existente. Apertura mantiene documento, líneas, lotes/movimientos, auditoría y constancia. Crear la reserva en origen junto a la compra. El despacho posterior, recepción del destino, pagos, venta y ajuste son transacciones propias. El reparto automático de apertura queda pendiente. Se conserva el traslado ordinario de ese stock con su procedencia.
+5. Compra mantiene documento, lotes/movimientos, auditoría, precio aceptado, reparto y constancia en la transacción existente. Apertura mantiene documento, líneas, lotes/movimientos, auditoría y constancia. Crear la reserva en origen junto a la compra o apertura. El despacho diferido, la recepción del destino, los pagos, la venta y el ajuste son transacciones propias. La procedencia del lote sigue vinculada al documento de ingreso.
 6. Tras commit, revalidar historial, catálogo afectado, saldo global y por sede, lotes, movimientos, costos, pendientes y reparto con claves de tenant, sede y audiencia. El físico cuenta reservado y vencido. El vendible los excluye junto a stock fuera de ámbito. Tránsito aparte. Offline conserva cola, versión y conflicto y revalida por dispositivo y fecha de negocio.
 
 ```mermaid
@@ -166,14 +175,14 @@ sequenceDiagram
   participant DB as Transacción PostgreSQL
   participant V as Consumidores
   opt Excel
-    UI->>A: Vista previa acotada por sede
+    UI->>A: Vista previa XLSX acotada por sede
     A-->>UI: Filas y errores sin escritura comercial
   end
   UI->>A: Confirmar una vez con origen e intención
   alt Compra
     A->>DB: Compra, lotes, movimientos y plan autorizado
   else Apertura
-    A->>DB: Apertura, lotes y movimientos
+    A->>DB: Apertura, lotes, movimientos y plan autorizado
   end
   DB-->>A: Commit con auditoría y constancia
   alt Respuesta recibida
@@ -189,9 +198,9 @@ sequenceDiagram
 
 - **Alias y recuperaciones.** Sustituir primero accesos ordinarios. Preservar `purchase` y el destino de constancias en redirecciones por rol y sede. Si hay intención pendiente en URL o almacenamiento, abrir su conciliación antes de redirigir. Mantener detalle y reanudación por ID mientras haya clientes, borradores o intenciones admitidos. Mantener códigos en `RecoverableOperations.Policy` mientras existan recibos que leer. Comprobar HTML previo, Service Worker, recarga, historial y pérdida de respuesta.
 - **UBL.** Inventariar importados, revisados y borradores convertidos mediante lecturas acotadas cuando se autorice R5. Los confirmados conservan compras, archivos y vínculos. Los documentos sin compra quedan disponibles como archivo autorizado. Un borrador convertido se recupera por ID y continúa sujeto a reglas del documento original si la política lo autoriza. Casos sin resolución se dejan por conciliar. Luego retirar mutaciones de carga, revisión y conversión. Mantener GET de historia, protecciones de edición, dedupe normalizado, FK y pruebas que los cubren. Conservar modelos, DI y restricciones de EF que sigan prestando lectura o custodia.
-- **Proveedor.** El operador decide si el Farmacéutico requiere nuevas capacidades para alta de proveedor. Rige el alcance actual hasta esa decisión. Si se habilitan edición de contacto o baja, definir auditoría, deduplicación y preservación de snapshots. Mantener el pago como asiento administrativo. La validación remota y las credenciales fiscales no participan en la recepción.
-- **Stock y proyecciones.** Abastecimiento, despacho y cobro compiten sobre los mismos lotes. Acreditar orden de locks y reconciliación en dos conexiones. Preservar la exclusión de venta vencida existente. Operador define si los avisos y capital incorporan lotes retail con fecha. Caracterizar el uso del campo físico offline antes de versionarlo. Cambiar su significado sin protocolo podría romper clientes. Comparar costos en unidad base y base tributaria equivalente.
-- **Límites.** No hay autorización para borrar historia, tocar migraciones aplicadas, alterar RLS o modificar entornos. Conservar rollback de aplicación compatible con el esquema. La copia documental de B04 fuera de RFA puede pasar a referencia histórica en R6 tras verificar enlaces.
+- **Proveedor.** El Farmacéutico puede dar de alta un proveedor en su sucursal y turno autorizados. La administración y las obligaciones permanecen bajo Owner. Si se habilitan edición de contacto o baja, definir auditoría, deduplicación y preservación de snapshots. Mantener el pago como asiento administrativo. La validación remota y las credenciales fiscales no participan en la recepción.
+- **Stock y proyecciones.** Abastecimiento, despacho y cobro compiten sobre los mismos lotes. Acreditar orden de locks y reconciliación en dos conexiones. Preservar la exclusión de venta vencida existente. Los lotes retail con fecha participan en avisos y capital. El backend de contingencia distingue la cantidad física de la vendible con una proyección interna aditiva y conserva la lectura de buckets históricos. Comparar costos en unidad base y base tributaria equivalente.
+- **Límites.** La instalación incremental está autorizada únicamente en DEV aislado. Se conserva historia, migraciones aplicadas y RLS. Conservar rollback de aplicación compatible con el esquema. La copia documental de B04 fuera de RFA puede pasar a referencia histórica en R6 tras verificar enlaces.
 
 ### Frontera HTTP y de persistencia para el corte
 
@@ -203,15 +212,28 @@ sequenceDiagram
 | Retirada UBL | Inventario exacto bajo `S/supplier-ubl-imports`: POST raíz, PUT `/{importId}/review`, POST `/{importId}/purchase-draft` son mutaciones a retirar. GET raíz, `/{importId}` y `/{importId}/lines` conservan lectura mientras den acceso al archivo. Verificar `UblReviewRequest`, `UblVersionRequest`, `SupplierUblImportDetails`, `SupplierUblLinePage` y `SupplierUblEvidence`. Mantener tablas `supplier_ubl_imports`, `supplier_ubl_import_lines`, `supplier_ubl_purchase_line_links`, el hash del documento y la consulta de duplicidad. |
 | Invariantes PostgreSQL | Inspeccionar `MediPosDbContext` y las configuraciones `InventoryLotConfiguration.cs`, `InventoryOpeningConfiguration.cs`, `StockMovementConfiguration.cs`, `PurchaseConfiguration.cs`, `PurchaseLineConfiguration.cs`, `PurchasePaymentConfiguration.cs`, `BusinessProductConfiguration.cs`. Conservar el histórico de migraciones de apertura `20261128213636` y las guardas de sucursal, pagos, costos y reservas identificadas en R0. Mantener inmovilidad de historial, datos de prueba existentes y autoridad del runtime. |
 
-## R3–R6 · Paquete ejecutable sujeto a aprobación
+## R3–R6 · Paquete ejecutable autorizado
 
 | Circuito | Cambio tras aprobación | Criterio verificable de salida |
 |---|---|---|
 | **R3 · Entrada única** | Crear feature independiente e integrar grilla, origen, autorización, navegación contextual, proveedor y Excel. Usar casos de compra/apertura existentes. Primera prueba compara compra y apertura del mismo producto/presentación y verifica procedencias distintas. | Playwright y PostgreSQL efímero con individual y múltiple, medicamento y retail, alta local/DIGEMID que vuelve a fila, apertura, proveedor nuevo/reutilizado, crédito y XLSX inválido. Cero stock al previsualizar. Confirmación atómica con una intención. Pérdida de respuesta y recarga sin otro POST. Negar versión obsoleta, tenant y sede ajenos. |
 | **R4 · Inventario, ventas y distribución** | Reemplazar páginas embebidas por proyecciones acotadas. Alinear lecturas de saldo, reserva, vencimiento y costos donde corresponda. Mantener ajustes/mermas, anulación, caja y traslados en sus fronteras. | Conciliar físico, reservado, vendible y tránsito por lote. Correr carreras de recepción/reparto, venta/ajuste/traslado y cierre de caja/cobro con conexiones separadas. Probar cancelación, parcial, diferencia, FEFO, sede inactiva y reactivación, RUC incompatible, anulación y conflicto offline. Verificar actualización de consumidores tras confirmación y reconexión. |
 | **R5 · Retirada segura** | Inventariar llamadas y pendientes históricos. Eliminar entradas ordinarias redundantes y mutaciones UBL exclusivas cuando exista paridad y custodia. Consolidar alias de frontend. Revisar el contrato antiguo de unidades con inventario de consumidores. | Verificar métodos y rutas antes/después, constancias anteriores y archivo UBL consultable. Cargas XML retiradas, dedupe cruzado con documento histórico vigente, borradores e intenciones conciliables. Confirmar que Excel, DIGEMID, checkout y contingencia siguen operativos y SUNAT/CPE permanece deshabilitado. |
-| **R6 · Cierre técnico y aceptación** | Integrar evidencias, actualizar contratos canónicos afectados y preparar rollback y aceptación. Consolidar referencias históricas de B04 en los enlaces. | Build, tipos, lint, pruebas focales y Playwright móvil/tablet/escritorio, teclado y foco. PostgreSQL efímero con runtime restringido, dos boticas y los tres roles operativos. Verificar RLS, recuperaciones, paridad, snapshots, saldos y conservación de historia. Despliegue y aceptación en entorno real requieren autorización separada conforme al protocolo. |
+| **R6 · Cierre técnico y aceptación** | Integrar evidencias, actualizar contratos canónicos afectados y preparar rollback y aceptación. Consolidar referencias históricas de B04 en los enlaces. | Build, tipos, lint, pruebas focales y Playwright móvil/tablet/escritorio, teclado y foco. PostgreSQL efímero con runtime restringido, dos boticas y los tres roles operativos. Verificar RLS, recuperaciones, paridad, snapshots, saldos y conservación de historia. Instalación autorizada en DEV tras comprobar recuperación. La aceptación comercial con cuenta real corresponde al operador. |
 
 **Pruebas a reutilizar por impacto.** `CashPilotTests.B04.cs` para grilla, costos/pagos, Excel y reservas. `CashPilotTests.B03.cs` para compatibilidad. `InventoryOpeningTests.cs`, `InventoryOpeningWorkbookTests.cs`. `PurchaseWorkflowIntegrationTests.cs`, `RecoverableOperationPostgreSqlTests.cs`. `SupplierUblStructureIntegrationTests.cs` y `SupplierUblIntegrationTests.cs` para historia, custodia y dedupe. `TransferConcurrencyTests.cs`, `SaleCheckoutConcurrencyTests.cs`, `SaleCheckoutIsolationTests.cs`, `OfflineSalePostingTests.cs`. `PurchasesPage.test.tsx`, `receipt.test.ts`, `purchaseCosts.test.ts`, `InventoryPage.test.tsx`, `IntegratedPos.test.tsx`, `WorkspaceOutboxSync.test.tsx`. Las pruebas que escriben van a PostgreSQL efímero autorizado. Añadir solo regresiones faltantes.
 
-**Estado.** R0 inspección, R1 decisiones propuestas y R2 diseño listos. Pruebas nuevas de aplicación NOT_RUN en este corte. R3 comienza al obtener aprobación con la caracterización de compra y apertura. Producción NO-GO.
+**Estado.** R0–R2 aprobados. R3, R4 y R5 pasan la validación focal. R6 pasa la certificación técnica instalada en DEV. Consulte el [checkpoint](CHECKPOINT.md#ejecución-activa--b05) y la [evidencia](VALIDATION.md#b05--dominio-comercial). Producción NO-GO.
+
+## Implementación verificada
+
+- `SupplyPage` y `PurchaseLineGrid` concentran compra y apertura. `DirectPurchaseHandler` e `InventoryOpeningHandler` confirman cada documento y reutilizan el planificador `PurchaseDistribution`. `InventoryLot`, `StockMovement` y Transferencias conservan la autoridad sobre el stock y la procedencia.
+- `ProductsPage` conserva las tres pestañas y usa proyecciones por producto. Inventario mantiene ajustes y consultas. Capital y exportación comparten la misma lectura de saldos y tránsito. La ruta `/compras` reenvía a Abastecimiento y mantiene el destino de las constancias.
+- Salieron `PurchasesPage`, `GlobalPurchases`, `CatalogIntake`, `InventoryOpeningPanel`, `ReceiptEditor`, `PurchaseLookup`, `SupplierUblReceipt` y su transporte XML. Se retiraron las mutaciones UBL y el PUT `/units`. El archivo, la identidad documental, los borradores recuperables y el PUT `/unit-configuration` permanecen.
+
+## Aceptación comercial en DEV
+
+1. Como Owner, abre Productos en las dos boticas. Confirma las tres pestañas y que «Añadir stock» abra Abastecimiento con el producto seleccionado.
+2. En una sucursal autorizada, registra una compra y una apertura manual o XLSX y consulta sus constancias. Comprueba existencias, lotes, movimientos, costo y deuda cuando corresponda.
+3. Reserva una parte, despacha y recibe en la sede de destino. Comprueba vendible en origen, tránsito durante el traslado y procedencia al recibir.
+4. En los roles operativos disponibles, comprueba POS, Caja, permisos de sede y alta contextual de proveedor. Contrasta que la segunda botica conserve un directorio y saldos propios.

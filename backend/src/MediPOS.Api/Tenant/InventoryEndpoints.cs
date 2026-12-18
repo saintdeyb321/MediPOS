@@ -27,6 +27,13 @@ public static partial class TenantEndpoints
                 TenantHttp.Query(c, "activeOnly") == "true", c.RequestAborted));
         }).Produces<InventoryAvailability>().WithName("tenant.inventory.availability").WithQuery<AvailabilityQuery>();
         const string openings = "/branches/{branchId}/inventory/openings";
+        tenants.MapGet(openings, async (HttpContext c, InventoryDirectoryQueries queries) =>
+            TenantHttp.Response(await queries.OpeningsAsync(TenantHttp.Tenant(c), TenantHttp.Branch(c), TenantHttp.Offset(c),
+                TenantHttp.BoundedCount(c, "limit", 20, 1, 50), c.RequestAborted)))
+            .Produces<IReadOnlyList<OpeningSummary>>().WithName("tenant.inventory.openings");
+        tenants.MapGet(openings + "/{openingId:guid}", async (HttpContext c, InventoryDirectoryQueries queries) =>
+            TenantHttp.Response(await queries.OpeningAsync(TenantHttp.Tenant(c), TenantHttp.Branch(c), TenantHttp.Id(c, "openingId"), c.RequestAborted)))
+            .Produces<OpeningDetails>().WithName("tenant.inventory.opening_detail");
         tenants.MapGet(openings + "/template", async (HttpContext c, IInventoryOpeningWorkbook workbook, ITenantOperationAuthorizer authorization) =>
         {
             await authorization.RequireAsync(TenantHttp.Tenant(c), TenantHttp.Branch(c), TenantHttp.Actor(c), TenantOperation.Administration, c.RequestAborted);
@@ -47,6 +54,12 @@ public static partial class TenantEndpoints
             var input = await TenantHttp.Read<InventoryOpeningInput>(c);
             return TenantHttp.Response(await handler.ReceiveAsync(TenantHttp.Tenant(c), TenantHttp.Branch(c), TenantHttp.Actor(c), key, input, c.RequestAborted), 201);
         }).Accepts<InventoryOpeningInput>("application/json").Produces<PostedDocument>(201).WithName("tenant.inventory.opening_receive");
+        tenants.MapPost(openings + "/reviewed", async (HttpContext c, InventoryOpeningHandler handler) =>
+        {
+            var key = TenantHttp.ParseId(c.Request.Headers["Idempotency-Key"].ToString());
+            var input = await TenantHttp.Read<ReviewedOpeningInput>(c);
+            return TenantHttp.Response(await handler.ReceiveReviewedAsync(TenantHttp.Tenant(c), TenantHttp.Branch(c), TenantHttp.Actor(c), key, input, c.RequestAborted), 201);
+        }).Accepts<ReviewedOpeningInput>("application/json").Produces<PostedDocument>(201).WithName("tenant.inventory.reviewed_opening");
 
         tenants.MapGet("/branches/{branchId}/inventory/expiring-lots", async (HttpContext c, InventoryDirectoryQueries queries) =>
             TenantHttp.Response(await queries.ExpiringAsync(TenantHttp.Tenant(c), TenantHttp.Branch(c), TenantHttp.OptionalId(c, "productId"), TenantHttp.Offset(c), TenantHttp.Limit(c), c.RequestAborted)))

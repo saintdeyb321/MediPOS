@@ -24,7 +24,7 @@ export interface StockRow { branchId: string; branchName: string; businessProduc
 export interface StockRisk extends Scoped, Page { todayLocal: string; businessProductId: string | null; criticalOnly: boolean; rows: StockRow[]; totals: { branchProductCount: JsonNumber; criticalStockProductCount: JsonNumber } }
 export interface ExpirationRow { inventoryLotId: string; businessProductId: string; productName: string; branchId: string; batchNumber: string | null; expirationDate: string; quantityAvailableBase: JsonNumber; state: 'expired' | 'expiring' | 'later' }
 export interface Expirations extends Scoped, Page { todayLocal: string; fromExpirationDate: string; toExpirationDate: string; rows: ExpirationRow[]; totals: { lotCount: JsonNumber; expiredLotCount: JsonNumber; expiringLotCount: JsonNumber; laterLotCount: JsonNumber } }
-export interface CapitalMetrics { totalInventoryCapital: JsonNumber; expiredInventoryCapital: JsonNumber; expiringInventoryCapital: JsonNumber }
+export interface CapitalMetrics { totalInventoryCapital: JsonNumber; expiredInventoryCapital: JsonNumber; expiringInventoryCapital: JsonNumber; reservedInventoryCapital?: JsonNumber; sellableInventoryCapital?: JsonNumber; inTransitInventoryCapital?: JsonNumber }
 export interface Capital extends Scoped { todayLocal: string; branches: (CapitalMetrics & { branchId: string })[]; totals: CapitalMetrics }
 export interface RotationRow { businessProductId: string; productName: string; categoryId: string; salesCount: JsonNumber; baseQuantitySold: JsonNumber; salesAmount: JsonNumber; currentSellableStockBase: JsonNumber }
 export interface Rotation extends Scoped, Page { period: Period; mode: 'top' | 'low_activity'; rows: RotationRow[]; totals: { productCount: JsonNumber; salesAmount: JsonNumber } }
@@ -37,7 +37,9 @@ export type ReportResult = { [K in ReportKind]: { kind: K; data: ReportTypes[K] 
 const base = { tenantId: uuid, generatedAtUtc: utc }; const scoped = { ...base, branchId: nullable(uuid) }; const page = { offset: uint, limit: uint }
 const period = object<Period>({ type: oneOf(...periodKinds), fromLocalDate: dateOnly, toLocalDate: dateOnly, startUtc: utc, endExclusiveUtc: utc, timeZoneId: text })
 const overviewMetrics = { netSalesAmount: decimal, confirmedSaleCount: count, voidedSaleCount: count, openCashSessionCount: count, expiringLotCount: count, expiredLotCount: count, pendingProductTransfersBeforeDispatchInCount: count, inTransitProductTransfersInCount: count, pendingProductTransfersBeforeDispatchOutCount: count, pendingCashTransfersInCount: count }
-const capitalMetrics = { totalInventoryCapital: decimal, expiredInventoryCapital: decimal, expiringInventoryCapital: decimal }
+const optionalCapital = (value: unknown) => value === undefined ? undefined : decimal(value)
+const capitalMetrics = { totalInventoryCapital: decimal, expiredInventoryCapital: decimal, expiringInventoryCapital: decimal,
+  reservedInventoryCapital: optionalCapital, sellableInventoryCapital: optionalCapital, inTransitInventoryCapital: optionalCapital }
 export const reportDecoders: { [K in ReportKind]: Decoder<ReportTypes[K]> } = {
   overview: object<Overview>({ ...base, periodStartUtc: utc, periodEndExclusiveUtc: utc, branches: array(object({ ...overviewMetrics, branchId: uuid, branchName: text, isMainHub: boolean, productsWithAvailableStockCount: count })), consolidatedTotals: object({ ...overviewMetrics, branchProductAvailabilityCount: count }) }),
   dashboard: object<Dashboard>({ ...scoped, period, averageTicketAmount: decimal, metrics: object({ netSalesAmount: decimal, confirmedSaleCount: count, voidedSaleCount: count, openCashSessionCount: count, currentInventoryCapitalAmount: decimal, expiredInventoryCapitalAmount: decimal, expiringInventoryCapitalAmount: decimal, expiringLotCount: count, expiredLotCount: count, criticalStockProductCount: count }) }),

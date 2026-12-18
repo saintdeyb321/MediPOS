@@ -127,7 +127,7 @@ internal sealed class PurchasingStore(MediPosDbContext context) : IPurchasingSto
             .OrderBy(row => row.RegisteredAt).ThenBy(row => row.Id).ToArrayAsync(token).ConfigureAwait(false);
     }
 
-    public async Task<IReadOnlyList<OutstandingPurchase>> OutstandingAsync(Guid tenantId, int offset, int limit, CancellationToken token)
+    public async Task<IReadOnlyList<OutstandingPurchase>> OutstandingAsync(Guid tenantId, int offset, int limit, Guid? supplierId, CancellationToken token)
     {
         context.SelectTenant(tenantId);
         return await context.Database.SqlQuery<OutstandingPurchase>($"""
@@ -143,6 +143,7 @@ internal sealed class PurchasingStore(MediPosDbContext context) : IPurchasingSto
             ) ledger
             WHERE p.tenant_id = {tenantId} AND p.status = 'confirmed' AND p.payment_condition = 'credit'
                 AND p.due_date IS NOT NULL AND p.documentary_total > ledger.paid
+                AND ({supplierId.HasValue} = false OR p.supplier_id = CAST({supplierId} AS uuid))
             ORDER BY p.due_date, p.id OFFSET {offset} LIMIT {limit}
             """).ToArrayAsync(token).ConfigureAwait(false);
     }

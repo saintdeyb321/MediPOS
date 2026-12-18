@@ -1,19 +1,19 @@
 import { EditLocalProduct } from './EditLocalProduct'
-import { useCallback, useContext, useEffect, useState } from 'react'
+import { useContext, useEffect, useState } from 'react'
 import { useDebouncedCommit } from '../../shared/ui/useDebouncedCommit'
 import { PageControls } from '../../shared/ui/PageControls'
 import { useQuery } from '@tanstack/react-query'
-import { Link, useSearchParams } from 'react-router'
+import { Link, useNavigate, useSearchParams } from 'react-router'
 import { Package, Pill, Pencil, Plus } from 'lucide-react'
 import { ApiErrorState, errorMessage, isUuid, useRuntime, useTenantWorkspace } from '../access'
 import { ApiError } from '../../shared/api/http'
-import { tenantKey } from '../../shared/api/contracts'
+import { scopedKey, tenantKey } from '../../shared/api/contracts'
 import { decimalLabel } from '../../shared/api/decimal'
 import { Button, IconButton } from '../../shared/ui/Button'
 import { Panel } from '../../shared/ui/Panel'
 import { Notice } from '../../shared/ui/Notice'
 import { PageHeader } from '../../shared/ui/PageHeader'
-import { SmartSearch, TextField } from '../../shared/ui/TextField'
+import { SelectField, SmartSearch, TextField } from '../../shared/ui/TextField'
 import { Drawer, Modal } from '../../shared/ui/Modal'
 import '../../shared/styles/operations.css'
 import { DataSection } from '../../shared/ui/DataSection'
@@ -33,22 +33,17 @@ import { useCatalogWrite } from './useCatalogWrite'
 import { AdoptProductForm, CreateProductForm } from './CreateProductForm'
 import { MedicineView } from './ProductFields'
 import { EditPrices, EditStatus, ProductDetailPanel, UnitEditor } from './ProductDetailPanel'
-import { CatalogIntake } from './CatalogIntake'
-import type { IntakeOrigin } from './CatalogIntake'
 import type { ProductTask } from './ProductDetailPanel'
-import { ChooseOperationBranch } from '../branches/ChooseOperationBranch'
 import { InventoryMovements } from '../inventory/InventoryMovements'
-import { InventoryPage } from '../inventory/InventoryPage'
+import { inventoryApi } from '../inventory/api'
 import { CategoriesPage } from './CategoriesPage'
-import { PurchasesPage } from '../purchasing/PurchasesPage'
 import { purchasingApi } from '../purchasing/api'
 import { PurchaseCostHistory } from '../purchasing/SupplyReadViews'
-import { SupplierUblReceipt } from '../purchasing/SupplierUblReceipt'
 import './catalog.css'
 
 const pageSize = 50
 const sections = [{ id: 'retail', label: 'Venta general' }, { id: 'medicine', label: 'Medicamentos' },
-  { id: 'categories', label: 'Categorías' }, { id: 'lots', label: 'Lotes y existencias' }] as const
+  { id: 'categories', label: 'Categorías' }] as const
 
 function directoryOffset(value: string | null, maximum = 10_000) {
   const offset = Number(value)
@@ -71,20 +66,14 @@ function CatalogWorkspace() {
   const [formEpoch, setFormEpoch] = useState(0)
   const [editSnapshot, setEditSnapshot] = useState<ProductDetail | null>(null); const [editEpoch, setEditEpoch] = useState(0)
   const [params, setParams] = useSearchParams()
-  const rawIntake = params.get('productoIngreso')
-  const intakeId = isUuid(rawIntake) ? rawIntake : ''
-  const requestedOrigin = params.get('origenIngreso')
-  const intakeOrigin = requestedOrigin === 'opening' || requestedOrigin === 'purchase' ? requestedOrigin : ''
+  const navigate = useNavigate()
   const toast = useToast()
   const legacyReference = params.get('catalogo') === 'global'
   const requestedSection = params.get('catalogo')
   const mode = requestedSection === 'medicine' || legacyReference ? 'medicine' : 'retail'
-  const section = requestedSection === 'categories' || requestedSection === 'lots' ? requestedSection : mode
+  const section = requestedSection === 'categories' ? requestedSection : mode
   const showProducts = section === 'retail' || section === 'medicine'
   const [digemid, setDigemid] = useState(legacyReference)
-  const requestedOrder = params.get('pedido')
-  const orderMode = mode === 'medicine' && (requestedOrder === 'manual' || requestedOrder === 'xml') ? requestedOrder : ''
-  const receiptLocked = params.has('receiptPending') || params.has('supplierPending')
   const offset = directoryOffset(params.get('catalogPage'))
   const globalOffset = directoryOffset(params.get('globalPage'), 100_000)
   const globalSearch = (params.get('globalQ') ?? '').trim().slice(0, 128)
@@ -116,7 +105,7 @@ function CatalogWorkspace() {
   }
   function setMode(next: typeof sections[number]['id']) {
     const protectedWrite = navigation && [...navigation.entries.values()].some(entry => entry.busy || entry.pending)
-    if (next !== section && !receiptLocked && !write.locked && !protectedWrite) {
+    if (next !== section && !write.locked && !protectedWrite) {
       updateDirectory({ catalogo: next, catalogPage: null })
     }
   }
@@ -140,38 +129,20 @@ function CatalogWorkspace() {
   useEffect(() => { if (write.notice) toast('success', write.notice) }, [toast, write.notice])
   const key = (resource: string, ...values: unknown[]) => tenantKey(w, resource, w.session.userId, w.access.membershipId, ...values)
   const api = () => { if (!http) throw new ApiError(0, 'client.https_required'); return catalogApi(http) }
-  const products = useQuery({ queryKey: key('catalog-products', offset, filters), queryFn: ({ signal }) => api().list(w, offset, pageSize, signal, filters), enabled: Boolean(http && !orderMode), retry: false, staleTime: 30_000, gcTime: 180_000 })
+  const products = useQuery({ queryKey: key('catalog-products', offset, filters), queryFn: ({ signal }) => api().list(w, offset, pageSize, signal, filters), enabled: Boolean(http && showProducts), retry: false, staleTime: 30_000, gcTime: 180_000 })
   const categories = useCategories()
   const globals = useQuery({ queryKey: key('catalog-global', globalOffset, globalSearch), queryFn: ({ signal }) => api().global(w, globalOffset, pageSize, signal, globalSearch), enabled: Boolean(http && digemid && !global), retry: false, staleTime: 30_000, gcTime: 180_000 })
   const detail = useQuery({ queryKey: key('catalog-detail', selected), queryFn: ({ signal }) => api().ownerDetail(w, selected, signal), enabled: Boolean(http && selected && (detailOpen || taskOpen)), retry: false, staleTime: 30_000, gcTime: 180_000 })
-  const intake = useQuery({ queryKey: key('catalog-detail', intakeId), queryFn: ({ signal }) => api().ownerDetail(w, intakeId, signal),
-    enabled: Boolean(http && intakeId), retry: false, staleTime: 30_000, gcTime: 180_000 })
-  const intakePending = params.has('intakePending')
-  const markIntakePending = useCallback((pending: boolean) => {
-    if (pending === intakePending) return
-    setParams(current => {
-      const next = new URLSearchParams(current)
-      if (pending) next.set('intakePending', '1')
-      else next.delete('intakePending')
-      return next
-    }, { replace: true })
-  }, [intakePending, setParams])
-  function changeIntake(origin: IntakeOrigin, branch: string) {
-    updateDirectory({ origenIngreso: origin || null, sucursalIngreso: branch || null }, true)
-  }
-  function closeIntake() {
-    updateDirectory({ productoIngreso: null, origenIngreso: null, sucursalIngreso: null, intakePending: null }, true)
-  }
   function startIntake(id: string) {
     closeCreate(); setTaskOpen(false)
-    updateDirectory({ productoIngreso: id }, true)
+    void navigate(w.base + '/abastecimiento?nueva=1&producto=' + encodeURIComponent(id))
   }
   const categoryName = (id: string) => categories.data?.find(row => row.id === id)?.name ?? 'No disponible en las categorías consultables'
   const filtered = Boolean(filters.text || filters.categoryId || filters.status !== 'active')
   const draftFilterKey = JSON.stringify({ ...filterInput, text: filterInput.text.trim() })
   const searching = draftFilterKey !== filterKey
   const visibleProducts = searching ? undefined : products.data
-  const balances = useAvailability({ ids: visibleProducts?.map(row => row.id) ?? [] }, false, !orderMode && !products.isError)
+  const balances = useAvailability({ ids: visibleProducts?.map(row => row.id) ?? [] }, false, showProducts && !products.isError)
   const branchBalances = useAvailability({ ids: selected ? [selected] : [] }, true, detailOpen)
   const latestCost = useQuery({ queryKey: tenantKey(w, 'purchase-costs', w.session.userId, w.access.membershipId, '', selected),
     queryFn: ({ signal }) => purchasingApi(http!).costs(w, [selected], signal), enabled: Boolean(http && detailOpen && selected) })
@@ -215,9 +186,8 @@ function CatalogWorkspace() {
   </div></Panel>
   return <div className="catalog-page">
     <PageHeader icon={Package} eyebrow="" title="Productos" action={showProducts && <div className="operation-actions">
-      {!orderMode && <Link className="button secondary" to={importLocation}>Importar Excel</Link>}
-      {!orderMode && mode === 'medicine' && <Button variant="secondary" disabled={write.locked} onClick={() => updateDirectory({ pedido: 'manual' })}>Registrar pedido</Button>}
-      <Button disabled={write.locked || receiptLocked} onClick={() => openCreate(null)}><Plus size={18} aria-hidden="true" />{mode === 'medicine' ? 'Añadir medicamento' : 'Añadir producto'}</Button>
+      <Link className="button secondary" to={importLocation}>Importar Excel</Link>
+      <Button disabled={write.locked} onClick={() => openCreate(null)}><Plus size={18} aria-hidden="true" />{mode === 'medicine' ? 'Añadir medicamento' : 'Añadir producto'}</Button>
     </div>} />
     {!http && <Notice tone="warning">Esta pantalla requiere conexión HTTPS real con MediPOS.</Notice>}
     {recoverySurface === 'page' && recovery}
@@ -257,18 +227,7 @@ function CatalogWorkspace() {
       </div>
     </Modal>
     <SectionTabs label="Tipos de productos" items={sections} value={section} change={setMode}>
-    {section === 'categories' ? <CategoriesPage embedded /> : section === 'lots' ? <InventoryPage embedded initialView="lots" /> :
-    orderMode ? <div className="operation-body catalog-purchase-flow">
-      <div className="operation-actions"><Button variant="quiet" disabled={receiptLocked} onClick={() => updateDirectory({ pedido: null, purchase: null })}>Volver a medicamentos</Button>
-        <Button variant={orderMode === 'manual' ? 'secondary' : 'quiet'} aria-pressed={orderMode === 'manual'} disabled={receiptLocked}
-          onClick={() => updateDirectory({ pedido: 'manual', purchase: null })}>Lista manual</Button>
-        <Button variant={orderMode === 'xml' ? 'secondary' : 'quiet'} aria-pressed={orderMode === 'xml'} disabled={receiptLocked}
-          onClick={() => updateDirectory({ pedido: 'xml', purchase: null })}>Factura XML</Button>
-      </div>
-      {!w.branch ? <Panel className="operation-body"><ChooseOperationBranch path={`productos?catalogo=medicine&pedido=${orderMode}`} action="Continuar en sucursal" /></Panel>
-        : orderMode === 'manual' ? <PurchasesPage embedded />
-        : <SupplierUblReceipt openPurchase={id => updateDirectory({ pedido: 'manual', purchase: id })} addMedicine={() => openCreate(null)} />}
-    </div> : <DataSection className="catalog-directory"
+    {section === 'categories' ? <CategoriesPage embedded /> : <DataSection className="catalog-directory"
       toolbar={
         <form className="catalog-filters" aria-label="Filtros de mis productos" onSubmit={event => {
           event.preventDefault()
@@ -313,6 +272,8 @@ function CatalogWorkspace() {
             <tbody>{branchBalances.data[0].branches.map(branch => <tr key={branch.branchId}><th scope="row">{branch.branchName}</th>
               <td>{decimalLabel(branch.physicalStockBase)}</td><td>{decimalLabel(branch.sellableStockBase)}</td></tr>)}</tbody>
           </DataTable> : <p>Sin existencias consultables.</p>}
+        <ProductLots key={detail.data.product.id} productId={detail.data.product.id}
+          branches={branchBalances.data?.[0]?.branches ?? []} />
         <h3>Último costo neto confirmado</h3>
         {latestCost.isError ? <ApiErrorState error={latestCost.error} /> : latestCost.isPending ? <p role="status">Consultando costo…</p>
           : latestCost.data?.[0] ? <p>S/ {decimalLabel(latestCost.data[0].unitCost, 2)} · {latestCost.data[0].unitName}
@@ -342,12 +303,38 @@ function CatalogWorkspace() {
         </>}
       </div>
     </Modal>
-    <Modal open={Boolean(intakeId)} title="Existencias opcionales" size="lg" dockedActions cancelLabel="Volver a Productos" onClose={closeIntake} recovery={intakePending}>
-      {intake.isPending && intakeId && <p role="status">Consultando producto y presentaciones…</p>}
-      {intake.isError && <ApiErrorState error={intake.error} retry={() => void intake.refetch()} />}
-      {intakeId && intake.data && !intake.isError && <CatalogIntake key={intakeId} detail={intake.data} origin={intakeOrigin}
-        branchId={params.get('sucursalIngreso') ?? ''} change={changeIntake} pending={intakePending} pendingChange={markIntakePending}
-        complete={() => { closeIntake(); toast('success', 'Existencias registradas.') }} />}
-    </Modal>
+  </div>
+}
+
+function ProductLots({ productId, branches }: { productId: string; branches: { branchId: string; branchName: string }[] }) {
+  const w = useTenantWorkspace()
+  const { http } = useRuntime()
+  const [selection, setSelection] = useState('')
+  const [offset, setOffset] = useState(0)
+  const branchId = branches.some(branch => branch.branchId === selection) ? selection : ''
+  const scope = { tenantId: w.tenantId, branchId }
+  const lots = useQuery({ queryKey: scopedKey(scope, 'inventory-lots', w.session.userId, w.access.membershipId, productId, offset),
+    queryFn: ({ signal }) => inventoryApi(http!).lots(scope, productId, offset, 20, signal), enabled: Boolean(http && branchId) })
+  if (!branches.length) return null
+  return <div className="operation-body">
+    <h3>Lotes del producto</h3>
+    <SelectField label="Sucursal para consultar lotes" value={branchId}
+      onChange={event => { setSelection(event.target.value); setOffset(0) }}>
+      <option value="">Selecciona una sucursal</option>
+      {branches.map(branch => <option key={branch.branchId} value={branch.branchId}>{branch.branchName}</option>)}
+    </SelectField>
+    {branchId && <>
+      {lots.isError && <ApiErrorState error={lots.error} />}
+      {lots.isPending && <p role="status">Consultando lotes…</p>}
+      {lots.data && (lots.data.length > 0 ? <DataTable label="Lotes del producto" density="compact">
+        <thead><tr><th scope="col">Lote</th><th scope="col">Vencimiento</th><th scope="col">Físico</th>
+          <th scope="col">Reservado</th><th scope="col">Vendible</th></tr></thead>
+        <tbody>{lots.data.map(lot => <tr key={lot.inventoryLotId}><th scope="row">{lot.batchNumber ?? 'Sin lote registrado'}</th>
+          <td><DateText value={lot.expirationDate} dateOnly /></td><td>{decimalLabel(lot.quantityAvailableBase)}</td>
+          <td>{lot.reservedQuantityBase === undefined ? '—' : decimalLabel(lot.reservedQuantityBase)}</td>
+          <td>{lot.sellableQuantityBase === undefined ? '—' : decimalLabel(lot.sellableQuantityBase)}</td></tr>)}</tbody>
+      </DataTable> : <p>No hay lotes en esta página.</p>)}
+      <PageControls offset={offset} count={lots.data?.length} busy={lots.isFetching} change={setOffset} />
+    </>}
   </div>
 }

@@ -30,7 +30,7 @@ internal sealed class RecoverableOperations(MediPosDbContext db, ITenantOperatio
         TenantExportParts.ReceiptKind => TenantOperation.ExportParts,
         "adjustment" => TenantOperation.Inventory,
         "sale-draft" or "transfer-request" or DirectCheckoutHandler.ReceiptKind => TenantOperation.ProductSearch,
-        "purchase-draft" or DirectPurchaseHandler.ReceiptKind => TenantOperation.Purchasing,
+        "purchase-draft" or "supplier-context" or DirectPurchaseHandler.ReceiptKind => TenantOperation.Purchasing,
         DispatchCashTransferHandler.ReceiptKind => TenantOperation.CashTransferDispatch,
         _ => throw new ApplicationErrorException(ApplicationErrors.InvalidRequest),
     };

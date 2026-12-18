@@ -24,7 +24,6 @@ import { PageToolbar } from '../../shared/ui/PageToolbar'
 import { inventoryApi } from './api'
 import type { LotStock } from './api'
 import { useInventoryWrite } from './useInventoryWrite'
-import { InventoryOpeningPanel } from './InventoryOpeningPanel'
 import { AdjustmentForm, MinimumForm } from './InventoryForms'
 import { GlobalInventory } from './GlobalInventory'
 import '../../shared/styles/operations.css'
@@ -59,7 +58,7 @@ function InventoryWorkspace({ embedded, initialView }: { embedded: boolean; init
     if (write.busy || write.pending) return
     setProduct(value); setOffset(0); setLot(null)
   }
-  const reception = w.base + '/compras?nueva=1&origen=inventario'
+  const reception = w.base + '/abastecimiento?nueva=1'
   return <div className="operations">{embedded ? <div className="operation-actions"><Link className="button primary" to={reception}>Registrar recepción</Link></div>
     : <PageHeader icon={Boxes} eyebrow="" title="Inventario" action={<Link className="button primary" to={reception}>Registrar recepción</Link>} />}
     {!http && <Notice tone="warning">Inventario requiere conexión HTTPS real.</Notice>}
@@ -79,7 +78,6 @@ function InventoryWorkspace({ embedded, initialView }: { embedded: boolean; init
       </div>}
       toolbar={<PageToolbar actions={w.access.role === 'owner' && <>
         {product && <Button variant="secondary" disabled={write.locked} onClick={() => { setMinimumOpen(true) }}>Configurar mínimo</Button>}
-        <InventoryOpeningPanel blocked={write.busy || Boolean(write.pending)} />
       </>}>
         <InlineProductLookup onSelect={filterProduct} disabled={write.busy || write.pending} />
         {product && <Button variant="quiet" disabled={write.busy || write.pending} aria-label={`Quitar filtro ${product.name}`}

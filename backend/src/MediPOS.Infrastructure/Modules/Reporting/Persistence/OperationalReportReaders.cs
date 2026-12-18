@@ -79,18 +79,30 @@ internal sealed class OwnerInventoryRiskReader(MediPosDbContext context) : IOwne
         }, token);
 
     public Task<InventoryCapitalSnapshot> ReadCapitalAsync(OperationalReadScope scope, CancellationToken token) =>
-        OperationalReportSnapshot.ReadAsync(context, scope, async () =>
+        OperationalReportSnapshot.ReadAsync(context, scope, () => ReadCapitalSnapshotAsync(context, scope, token), token);
+
+    internal static async Task<InventoryCapitalSnapshot> ReadCapitalSnapshotAsync(MediPosDbContext context, OperationalReadScope scope, CancellationToken token)
+    {
+        var branches = await context.Branches.AsNoTracking().Where(branch => branch.TenantId == scope.TenantId &&
+            (!scope.BranchId.HasValue || branch.Id == scope.BranchId)).OrderBy(branch => branch.Id)
+            .Select(branch => new { branch.Id, branch.IsActive }).ToArrayAsync(token).ConfigureAwait(false);
+        var values = await OperationalInventoryQueries.CapitalBranches(OperationalInventoryQueries.CapitalLots(context.InventoryLots.AsNoTracking(),
+            context.PurchaseLines.AsNoTracking(), context.BusinessProducts.AsNoTracking(), scope, context.InventoryOpeningLines.AsNoTracking()))
+            .ToDictionaryAsync(row => row.BranchId, token).ConfigureAwait(false);
+        var transit = await OperationalInventoryQueries.TransitCapital(context.Transfers.AsNoTracking(), context.TransferLotAllocations.AsNoTracking(),
+            context.PurchaseLines.AsNoTracking(), context.InventoryOpeningLines.AsNoTracking(), scope)
+            .ToDictionaryAsync(row => row.BranchId, row => row.InTransitInventoryCapital, token).ConfigureAwait(false);
+        var rows = branches.Select(branch =>
         {
-            // Only branch identifiers and SQL aggregates are materialized; no lots or purchase entities are loaded.
-            var branches = await context.Branches.AsNoTracking().Where(branch => branch.TenantId == scope.TenantId &&
-                (!scope.BranchId.HasValue || branch.Id == scope.BranchId)).OrderBy(branch => branch.Id).Select(branch => branch.Id)
-                .ToArrayAsync(token).ConfigureAwait(false);
-            var values = await OperationalInventoryQueries.CapitalBranches(OperationalInventoryQueries.CapitalLots(context.InventoryLots.AsNoTracking(),
-                context.PurchaseLines.AsNoTracking(), context.BusinessProducts.AsNoTracking(), scope, context.InventoryOpeningLines.AsNoTracking())).ToDictionaryAsync(row => row.BranchId, token).ConfigureAwait(false);
-            var rows = branches.Select(id => values.GetValueOrDefault(id) ?? new OwnerBranchInventoryCapital { BranchId = id }).ToArray();
-            return new InventoryCapitalSnapshot(Array.AsReadOnly(rows), new(rows.Sum(row => row.TotalInventoryCapital),
-                rows.Sum(row => row.ExpiredInventoryCapital), rows.Sum(row => row.ExpiringInventoryCapital)));
-        }, token);
+            var balance = values.GetValueOrDefault(branch.Id) ?? new OwnerBranchInventoryCapital { BranchId = branch.Id };
+            return balance with
+            {
+                SellableInventoryCapital = branch.IsActive ? balance.SellableInventoryCapital : 0m,
+                InTransitInventoryCapital = transit.GetValueOrDefault(branch.Id),
+            };
+        }).ToArray();
+        return new InventoryCapitalSnapshot(Array.AsReadOnly(rows), InventoryCapitalTotals.From(rows));
+    }
 }
 
 internal sealed class OwnerProductRotationReader(MediPosDbContext context) : IOwnerProductRotationReader

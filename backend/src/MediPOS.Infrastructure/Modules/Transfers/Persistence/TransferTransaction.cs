@@ -1,5 +1,7 @@
 using System.Data;
 using MediPOS.Application.Errors;
+using MediPOS.Application.Modules.Inventory;
+using MediPOS.Application.Modules.Purchasing;
 using MediPOS.Application.Modules.Transfers;
 using MediPOS.Domain.Modules.AuditSupport;
 using MediPOS.Domain.Modules.Inventory;
@@ -17,7 +19,7 @@ internal sealed class TransferTransaction(MediPosDbContext context) : ITransferT
     {
         context.SelectTenant(tenantId);
         var ownsTransaction = context.Database.CurrentTransaction is null;
-        if (!ownsTransaction && context.RecoverableWriteKind != MediPOS.Application.Modules.Purchasing.DirectPurchaseHandler.ReceiptKind)
+        if (!ownsTransaction && context.RecoverableWriteKind is not (DirectPurchaseHandler.ReceiptKind or InventoryOpeningHandler.ReceiptKind))
             throw new InvalidOperationException("Unexpected ambient transfer write.");
         var transaction = context.Database.CurrentTransaction ?? await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken).ConfigureAwait(false);
         try

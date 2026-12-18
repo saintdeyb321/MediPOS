@@ -7,7 +7,7 @@ using MediPOS.Domain.Modules.Purchasing;
 namespace MediPOS.Application.Modules.Purchasing.CreateSupplier;
 
 // Suppliers are shared tenant configuration; branch purchasing permission does not grant administration.
-public sealed record CreateSupplierCommand(Guid TenantId, string Name, string? Ruc, string? Contact, Guid ActorId);
+public sealed record CreateSupplierCommand(Guid TenantId, string Name, string? Ruc, string? Contact, Guid ActorId, Guid? ContextBranchId = null);
 public sealed record SupplierDetails(Guid Id, string Name, string? Ruc, string? Contact, bool IsActive, DateTimeOffset CreatedAt);
 
 public sealed class CreateSupplierHandler(IPurchasingStore store, ITenantLicenseProvisioning provisioning, TimeProvider clock, ITenantOperationAuthorizer authorization)
@@ -16,9 +16,10 @@ public sealed class CreateSupplierHandler(IPurchasingStore store, ITenantLicense
     {
         ArgumentNullException.ThrowIfNull(command);
         AuditTrail.RequireActor(command.ActorId);
-        await authorization.RequireAsync(command.TenantId, null, command.ActorId, TenantOperation.Administration, cancellationToken).ConfigureAwait(false);
+        var permission = command.ContextBranchId.HasValue ? TenantOperation.Purchasing : TenantOperation.Administration;
+        await authorization.RequireAsync(command.TenantId, command.ContextBranchId, command.ActorId, permission, cancellationToken).ConfigureAwait(false);
         await using var scope = await PurchasingValidation.BeginAsync(command.TenantId, provisioning, clock, cancellationToken).ConfigureAwait(false);
-        await authorization.RequireAsync(command.TenantId, null, command.ActorId, TenantOperation.Administration, cancellationToken).ConfigureAwait(false);
+        await authorization.RequireAsync(command.TenantId, command.ContextBranchId, command.ActorId, permission, cancellationToken).ConfigureAwait(false);
         Supplier supplier;
         try { supplier = Supplier.Create(command.TenantId, command.Name, command.Ruc, command.Contact, clock.GetUtcNow()); }
         catch (ArgumentException) { throw new ApplicationErrorException(ApplicationErrors.InvalidRequest); }
@@ -36,7 +37,7 @@ public sealed class CreateSupplierHandler(IPurchasingStore store, ITenantLicense
             else await store.AddSupplierAsync(supplier, cancellationToken).ConfigureAwait(false);
         }
         else await store.AddSupplierAsync(supplier, cancellationToken).ConfigureAwait(false);
-        await authorization.RequireAsync(command.TenantId, null, command.ActorId, TenantOperation.Administration, cancellationToken).ConfigureAwait(false);
+        await authorization.RequireAsync(command.TenantId, command.ContextBranchId, command.ActorId, permission, cancellationToken).ConfigureAwait(false);
         await scope.CompleteAsync(cancellationToken).ConfigureAwait(false);
         return new(supplier.Id, supplier.Name, supplier.Ruc, supplier.Contact, supplier.IsActive, supplier.CreatedAt);
     }

@@ -14,18 +14,18 @@ public interface IPurchaseDirectoryReader
 {
     Task<IReadOnlyList<SupplierDetails>> SuppliersAsync(Guid tenantId, int offset, int limit, CancellationToken token, string? search = null);
     Task<PurchaseView?> PurchaseAsync(Guid tenantId, Guid branchId, Guid purchaseId, CancellationToken token);
-    Task<IReadOnlyList<PurchaseDetails>> HistoryAsync(Guid tenantId, Guid? branchId, int offset, int limit, CancellationToken token, string? search = null) =>
+    Task<IReadOnlyList<PurchaseDetails>> HistoryAsync(Guid tenantId, Guid? branchId, int offset, int limit, CancellationToken token, string? search = null, Guid? supplierId = null) =>
         throw new NotSupportedException();
 }
 public sealed class PurchaseDirectoryQueries(IPurchaseDirectoryReader reader, ITenantOperationAuthorizer authorization)
 {
-    public async Task<IReadOnlyList<PurchaseDetails>> HistoryAsync(Guid tenantId, Guid? branchId, int offset, int limit, CancellationToken token, string? search = null)
+    public async Task<IReadOnlyList<PurchaseDetails>> HistoryAsync(Guid tenantId, Guid? branchId, int offset, int limit, CancellationToken token, string? search = null, Guid? supplierId = null)
     {
-        if (branchId == Guid.Empty || offset is < 0 or > 10_000 || limit is < 1 or > 100 || search?.Length > 128)
+        if (branchId == Guid.Empty || supplierId == Guid.Empty || offset is < 0 or > 10_000 || limit is < 1 or > 100 || search?.Length > 128)
             throw new ApplicationErrorException(ApplicationErrors.InvalidRequest);
         var operation = branchId.HasValue ? TenantOperation.Purchasing : TenantOperation.Administration;
         await authorization.RequireAsync(tenantId, branchId, null, operation, token);
-        var result = await reader.HistoryAsync(tenantId, branchId, offset, limit, token, search?.Trim());
+        var result = await reader.HistoryAsync(tenantId, branchId, offset, limit, token, search?.Trim(), supplierId);
         await authorization.RequireAsync(tenantId, branchId, null, operation, token);
         return result;
     }

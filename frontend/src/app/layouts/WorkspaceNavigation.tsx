@@ -10,9 +10,8 @@ export function WorkspaceNavigation({ workspace: w, branches, onBranchChange, ac
   workspace: TenantWorkspace; branches: readonly Branch[]; onBranchChange: (id: string) => void;
   activeSection?: string; collapsed?: boolean; ready?: boolean; onNavigate?: () => void
 }) {
-  const links = availableNavigation(w.access.role).filter(item => w.access.role !== 'owner' || item.id !== 'inventario')
-  const active = w.access.role === 'owner' && activeSection === 'inventario' ? 'productos'
-    : w.access.role === 'owner' && activeSection === 'compras' ? 'abastecimiento' : activeSection
+  const links = availableNavigation(w.access.role)
+  const active = activeSection === 'compras' ? 'abastecimiento' : activeSection
   return (
     <>
       <div className="sidebar-brand"><Link to={w.base} aria-label="MediPOS, inicio" onClick={onNavigate}><Brand /></Link></div>

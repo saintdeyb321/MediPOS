@@ -31,11 +31,12 @@ public static class BranchCatalogPolicy
         var physical = 0m; var sellable = 0m; var expired = 0m;
         foreach (var bucket in projection.StockBuckets)
         {
-            if (bucket.QuantityBase < 0) throw new InvalidOperationException("Stock projection cannot be negative.");
-            physical = StockQuantity.Add(physical, bucket.QuantityBase);
+            var bucketPhysical = bucket.PhysicalQuantityBase ?? bucket.QuantityBase;
+            if (bucket.QuantityBase < 0 || bucketPhysical < bucket.QuantityBase) throw new InvalidOperationException("Invalid projected stock balance.");
+            physical = StockQuantity.Add(physical, bucketPhysical);
             if (bucket.ExpirationDate >= today || projection.Product.ProductType == "retail" && bucket.ExpirationDate == null)
                 sellable = StockQuantity.Add(sellable, bucket.QuantityBase);
-            else if (bucket.ExpirationDate < today) expired = StockQuantity.Add(expired, bucket.QuantityBase);
+            else if (bucket.ExpirationDate < today) expired = StockQuantity.Add(expired, bucketPhysical);
         }
         var product = schemaVersion == 1 && projection.Product.Units.Any(unit => unit.PresentationPrice is not null)
             ? projection.Product with { Units = projection.Product.Units.Select(unit => unit with { PresentationPrice = null }).ToArray() }

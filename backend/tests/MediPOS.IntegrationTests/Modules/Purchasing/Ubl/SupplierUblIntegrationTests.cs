@@ -54,7 +54,7 @@ public sealed class SupplierUblIntegrationTests(PostgreSqlFixture fixture)
     [Fact]
     public async Task ImportPreservesExactBytesUnicodeEvidenceAndUnapprovedSuggestions()
     {
-        await using var services = IdentityAccessTestSetup.CreateServices(fixture);
+        await using var services = SupplierUblTestData.CreateServices(fixture);
         await using var scope = services.CreateAsyncScope(); var source = scope.ServiceProvider;
         var rows = await SupplierUblTestData.Setup(source); var xml = SupplierUblTestData.Document();
         var imported = await SupplierUblTestData.Import(source, rows, xml);
@@ -77,7 +77,7 @@ public sealed class SupplierUblIntegrationTests(PostgreSqlFixture fixture)
     [Fact]
     public async Task HighRiskThreeMedicinesRequireHumanReviewAndProduceOneDraftWithoutStock()
     {
-        await using var services = IdentityAccessTestSetup.CreateServices(fixture);
+        await using var services = SupplierUblTestData.CreateServices(fixture);
         await using var scope = services.CreateAsyncScope(); var source = scope.ServiceProvider;
         var rows = await SupplierUblTestData.Setup(source); var xml = SupplierUblTestData.Document(3);
         var imported = await SupplierUblTestData.Import(source, rows, xml);
@@ -119,7 +119,7 @@ public sealed class SupplierUblIntegrationTests(PostgreSqlFixture fixture)
     [InlineData(true)]
     public async Task IdenticalConcurrentRequestsReturnOneDocumentOrOneDraft(bool convert)
     {
-        await using var services = IdentityAccessTestSetup.CreateServices(fixture);
+        await using var services = SupplierUblTestData.CreateServices(fixture);
         await using var setup = services.CreateAsyncScope(); var source = setup.ServiceProvider;
         var rows = await SupplierUblTestData.Setup(source); var xml = SupplierUblTestData.Document();
         SupplierUblImportDetails? reviewed = null;
@@ -140,7 +140,7 @@ public sealed class SupplierUblIntegrationTests(PostgreSqlFixture fixture)
     [Fact]
     public async Task ChangedContentConflictsAndDoesNotOverwriteOriginal()
     {
-        await using var services = IdentityAccessTestSetup.CreateServices(fixture);
+        await using var services = SupplierUblTestData.CreateServices(fixture);
         await using var scope = services.CreateAsyncScope(); var source = scope.ServiceProvider; var rows = await SupplierUblTestData.Setup(source);
         var xml = SupplierUblTestData.Document(); var original = await SupplierUblTestData.Import(source, rows, xml);
         var error = await Assert.ThrowsAsync<ApplicationErrorException>(() => SupplierUblTestData.Import(source, rows, xml.Replace("Distribuidora Ñandú", "Otra razón social", StringComparison.Ordinal)));
@@ -155,7 +155,7 @@ public sealed class SupplierUblIntegrationTests(PostgreSqlFixture fixture)
     [InlineData("total")]
     public async Task DocumentaryIssuesAreStoredButPreventDraftConversion(string issue)
     {
-        await using var services = IdentityAccessTestSetup.CreateServices(fixture);
+        await using var services = SupplierUblTestData.CreateServices(fixture);
         await using var scope = services.CreateAsyncScope(); var source = scope.ServiceProvider; var rows = await SupplierUblTestData.Setup(source);
         var xml = SupplierUblTestData.Document();
         xml = issue == "USD" ? xml.Replace("PEN", "USD", StringComparison.Ordinal) : xml.Replace(">23.60</cbc:PayableAmount>", ">99.00</cbc:PayableAmount>", StringComparison.Ordinal);
@@ -168,7 +168,7 @@ public sealed class SupplierUblIntegrationTests(PostgreSqlFixture fixture)
     [Fact]
     public async Task OtherLegalReceiverIsRejectedWithSanitizedAudit()
     {
-        await using var services = IdentityAccessTestSetup.CreateServices(fixture);
+        await using var services = SupplierUblTestData.CreateServices(fixture);
         await using var scope = services.CreateAsyncScope(); var source = scope.ServiceProvider; var rows = await SupplierUblTestData.Setup(source);
         var xml = SupplierUblTestData.Document().Replace(SupplierUblSyntheticXml.BuyerRuc, "20888888888", StringComparison.Ordinal);
         Assert.Equal("ubl.buyer_mismatch", (await Assert.ThrowsAsync<ApplicationErrorException>(() => SupplierUblTestData.Import(source, rows, xml))).Error.Code);
@@ -188,7 +188,7 @@ public sealed class SupplierUblIntegrationTests(PostgreSqlFixture fixture)
     [InlineData("presentation_unconfirmed")]
     public async Task InvalidReviewCannotPersistApprovalOrDraft(string defect)
     {
-        await using var services = IdentityAccessTestSetup.CreateServices(fixture);
+        await using var services = SupplierUblTestData.CreateServices(fixture);
         await using var scope = services.CreateAsyncScope(); var source = scope.ServiceProvider;
         var own = await SupplierUblTestData.Setup(source);
         await using var foreignScope = services.CreateAsyncScope();
@@ -214,7 +214,7 @@ public sealed class SupplierUblIntegrationTests(PostgreSqlFixture fixture)
     [Fact]
     public async Task ApprovedPriorMappingIsOnlyASuggestionAndConflictingCodesAreAmbiguous()
     {
-        await using var services = IdentityAccessTestSetup.CreateServices(fixture);
+        await using var services = SupplierUblTestData.CreateServices(fixture);
         await using var scope = services.CreateAsyncScope(); var source = scope.ServiceProvider; var rows = await SupplierUblTestData.Setup(source);
         var imported = await SupplierUblTestData.Import(source, rows, SupplierUblTestData.Document());
         await SupplierUblTestData.Review(source, rows, imported, [rows.ProductIds[0]]);
@@ -231,7 +231,7 @@ public sealed class SupplierUblIntegrationTests(PostgreSqlFixture fixture)
     [Fact]
     public async Task RejectedImportKeepsEvidenceAndRetryCannotReopenIt()
     {
-        await using var services = IdentityAccessTestSetup.CreateServices(fixture);
+        await using var services = SupplierUblTestData.CreateServices(fixture);
         await using var scope = services.CreateAsyncScope(); var source = scope.ServiceProvider; var rows = await SupplierUblTestData.Setup(source);
         var xml = SupplierUblTestData.Document(); var imported = await SupplierUblTestData.Import(source, rows, xml);
         var rejected = await source.GetRequiredService<ReviewSupplierUblImportHandler>().HandleAsync(new(rows.TenantId, rows.BranchId, imported.Id, 1, null, "reject", "Supplier documentary evidence rejected by reviewer", []), Token);
@@ -247,7 +247,7 @@ public sealed class SupplierUblIntegrationTests(PostgreSqlFixture fixture)
     [InlineData("<!DOCTYPE Invoice [<!ENTITY a 'expanded'><!ENTITY b '&a;&a;&a;&a;'>]>")]
     public async Task MaliciousXmlCreatesOnlyFileRejectionAudit(string doctype)
     {
-        await using var services = IdentityAccessTestSetup.CreateServices(fixture);
+        await using var services = SupplierUblTestData.CreateServices(fixture);
         await using var scope = services.CreateAsyncScope(); var source = scope.ServiceProvider; var rows = await SupplierUblTestData.Setup(source);
         var xml = SupplierUblTestData.Document().Replace("<Invoice ", doctype + "<Invoice ", StringComparison.Ordinal);
         Assert.Equal("ubl.xml_invalid_or_unsafe", (await Assert.ThrowsAsync<ApplicationErrorException>(() => SupplierUblTestData.Import(source, rows, xml))).Error.Code);
@@ -262,7 +262,7 @@ public sealed class SupplierUblIntegrationTests(PostgreSqlFixture fixture)
     [InlineData("wrong_unit")]
     public async Task CompositeForeignKeysRejectDirectSqlMappings(string defect)
     {
-        await using var services = IdentityAccessTestSetup.CreateServices(fixture);
+        await using var services = SupplierUblTestData.CreateServices(fixture);
         await using var scope = services.CreateAsyncScope(); var source = scope.ServiceProvider;
         var a = await SupplierUblTestData.Setup(source);
         await using var foreignScope = services.CreateAsyncScope();
@@ -283,7 +283,7 @@ public sealed class SupplierUblIntegrationTests(PostgreSqlFixture fixture)
     [Fact]
     public async Task TenantQueriesAndPooledConnectionsHideAllForeignIdentifiers()
     {
-        await using var services = IdentityAccessTestSetup.CreateServices(fixture);
+        await using var services = SupplierUblTestData.CreateServices(fixture);
         await using var scope = services.CreateAsyncScope(); var source = scope.ServiceProvider;
         var a = await SupplierUblTestData.Setup(source);
         await using var foreignScope = services.CreateAsyncScope();
@@ -324,7 +324,7 @@ public sealed class SupplierUblIntegrationTests(PostgreSqlFixture fixture)
     [InlineData("delete")]
     public async Task DatabaseRejectsTamperingAndFalseAuditTransitions(string attempt)
     {
-        await using var services = IdentityAccessTestSetup.CreateServices(fixture);
+        await using var services = SupplierUblTestData.CreateServices(fixture);
         await using var scope = services.CreateAsyncScope(); var source = scope.ServiceProvider; var rows = await SupplierUblTestData.Setup(source);
         var imported = await SupplierUblTestData.Import(source, rows, SupplierUblTestData.Document());
         await using var connection = new NpgsqlConnection(fixture.ConnectionString); await connection.OpenAsync(Token); await SetTenant(connection, rows.TenantId);
@@ -349,7 +349,7 @@ public sealed class SupplierUblIntegrationTests(PostgreSqlFixture fixture)
     [InlineData("commit")]
     public async Task DatabaseFailureRollsBackDraftProvenanceAndAuditAndPermitsRetry(string failure)
     {
-        await using var services = IdentityAccessTestSetup.CreateServices(fixture);
+        await using var services = SupplierUblTestData.CreateServices(fixture);
         await using var scope = services.CreateAsyncScope(); var source = scope.ServiceProvider; var rows = await SupplierUblTestData.Setup(source);
         var imported = await SupplierUblTestData.Import(source, rows, SupplierUblTestData.Document());
         var reviewed = await SupplierUblTestData.Review(source, rows, imported, [rows.ProductIds[0]]);
@@ -388,7 +388,7 @@ public sealed class SupplierUblIntegrationTests(PostgreSqlFixture fixture)
     [InlineData(TenantRole.Cashier, true, true, false)]
     public async Task ServerSessionRoleBranchAndScheduleAreEnforced(TenantRole role, bool assigned, bool scheduled, bool allowed)
     {
-        await using var services = IdentityAccessTestSetup.CreateServices(fixture);
+        await using var services = SupplierUblTestData.CreateServices(fixture);
         await using var scope = services.CreateAsyncScope(); var source = scope.ServiceProvider; var rows = await SupplierUblTestData.Setup(source);
         var user = await IdentityAccessTestSetup.CreateUserAsync(source);
         var membership = await source.GetRequiredService<CreateMembershipHandler>().HandleAsync(new(rows.TenantId, user.Id, role, rows.UserId), Token);
@@ -406,7 +406,7 @@ public sealed class SupplierUblIntegrationTests(PostgreSqlFixture fixture)
     [Fact]
     public async Task SearchFiltersAndLinePagesAreBoundedAndExcludeRawXml()
     {
-        await using var services = IdentityAccessTestSetup.CreateServices(fixture);
+        await using var services = SupplierUblTestData.CreateServices(fixture);
         await using var scope = services.CreateAsyncScope(); var source = scope.ServiceProvider; var rows = await SupplierUblTestData.Setup(source);
         var first = await SupplierUblTestData.Import(source, rows, SupplierUblTestData.Document(3));
         await SupplierUblTestData.Import(source, rows, SupplierUblTestData.Document());

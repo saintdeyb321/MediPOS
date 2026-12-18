@@ -1,5 +1,5 @@
 using System.Text.Json;
-using MediPOS.Application.Modules.Catalog.CreateCategory;
+using MediPOS.Application.Modules.Catalog;
 using MediPOS.Application.Modules.Catalog.CreateLocalBusinessProduct;
 using MediPOS.Application.Modules.Catalog.ReplaceProductUnits;
 using MediPOS.Application.Modules.IdentityAccess.ReplaceWorkSchedule;
@@ -34,7 +34,8 @@ public sealed partial class CashPilotTests
         await services.GetRequiredService<ReplaceWorkScheduleHandler>().HandleAsync(
             new(owner.TenantId, cashier.MembershipId, Enum.GetValues<DayOfWeek>()
                 .Select(day => new WorkWindow(day, TimeOnly.MinValue, new TimeOnly(23, 59, 59))).ToArray(), owner.ActorId), Token);
-        var category = await services.GetRequiredService<CreateCategoryHandler>().HandleAsync(new(categoryName), Token);
+        var category = await services.GetRequiredService<TenantCategoryMaintenance>()
+            .SaveAsync(owner.TenantId, null, categoryName, true, null, owner.UserId, Token);
         var product = await services.GetRequiredService<CreateLocalBusinessProductHandler>().HandleAsync(
             new(owner.TenantId, "POS-B02", ProductType.Retail, PosProduct, category.Id, "Marca B02", null,
                 null, 2.12m, null, owner.ActorId), Token);

@@ -9,8 +9,35 @@ using Microsoft.EntityFrameworkCore;
 
 namespace MediPOS.Infrastructure.Modules.Inventory.Persistence;
 
-internal sealed class InventoryDirectoryReader(MediPosDbContext context) : IInventoryDirectoryReader
+internal sealed class InventoryDirectoryReader(MediPosDbContext context, TimeProvider clock) : IInventoryDirectoryReader
 {
+    private IQueryable<InventoryOpening> Openings(Guid tenantId, Guid branchId) => context.InventoryOpenings.AsNoTracking()
+        .Where(opening => opening.TenantId == tenantId && opening.BranchId == branchId);
+
+    public async Task<IReadOnlyList<OpeningSummary>> OpeningsAsync(Guid tenantId, Guid branchId, int offset, int limit, CancellationToken token)
+    {
+        context.SelectTenant(tenantId);
+        return await Openings(tenantId, branchId).OrderByDescending(row => row.CreatedAt).ThenByDescending(row => row.Id)
+            .Skip(offset).Take(limit).Select(row => new OpeningSummary(row.Id, row.BranchId, row.Reference, row.CreatedAt))
+            .ToArrayAsync(token).ConfigureAwait(false);
+    }
+
+    public async Task<OpeningDetails?> OpeningAsync(Guid tenantId, Guid branchId, Guid id, CancellationToken token)
+    {
+        context.SelectTenant(tenantId);
+        var opening = await Openings(tenantId, branchId).Where(row => row.Id == id)
+            .Select(row => new OpeningSummary(row.Id, row.BranchId, row.Reference, row.CreatedAt)).SingleOrDefaultAsync(token).ConfigureAwait(false);
+        if (opening is null) return null;
+        var lines = await (from line in context.InventoryOpeningLines.AsNoTracking()
+                           where line.TenantId == tenantId && line.BranchId == branchId && line.OpeningId == id
+                           join product in context.BusinessProducts.AsNoTracking()
+                             on new { line.TenantId, Id = line.BusinessProductId } equals new { product.TenantId, product.Id }
+                           orderby line.Id
+                           select new OpeningLineDetails(line.Id, product.Name, line.QuantityBase, line.UnitCostBase, line.BatchNumber, line.ExpirationDate))
+            .ToArrayAsync(token).ConfigureAwait(false);
+        return new(opening, lines);
+    }
+
     public async Task<IReadOnlyList<InventoryMovement>> MovementsAsync(Guid tenantId, Guid? branchId, Guid? productId,
         int offset, int limit, CancellationToken token)
     {
@@ -58,21 +85,21 @@ internal sealed class InventoryDirectoryReader(MediPosDbContext context) : IInve
     {
         context.SelectTenant(tenantId);
         var products = context.BusinessProducts.AsNoTracking().Where(value => value.TenantId == tenantId);
-        var page = context.InventoryLots.AsNoTracking().Where(value => value.TenantId == tenantId && value.BranchId == branchId && (!productId.HasValue || value.BusinessProductId == productId))
-            .GroupBy(value => value.BusinessProductId).OrderBy(group => group.Key).Skip(offset).Take(limit)
-            .Select(group => new { Id = group.Key, Quantity = group.Sum(value => value.QuantityAvailableBase - value.ReservedQuantityBase),
-                Physical = group.Sum(value => value.QuantityAvailableBase) });
+        var lots = context.InventoryLots.AsNoTracking().Where(value => !productId.HasValue || value.BusinessProductId == productId);
+        var page = OperationalInventoryQueries.Stock(lots, products, new(tenantId, branchId, InventoryCalendar.Today(clock)))
+            .OrderBy(row => row.BusinessProductId).Skip(offset).Take(limit);
         return await (from stock in page
-                      join product in products on stock.Id equals product.Id into matches
+                      join product in products on stock.BusinessProductId equals product.Id into matches
                       from product in matches.DefaultIfEmpty()
-                      orderby stock.Id
-                      select new ProductStockDetails(stock.Id, stock.Quantity, product == null ? null : product.Name, stock.Physical))
+                      orderby stock.BusinessProductId
+                      select new ProductStockDetails(stock.BusinessProductId, stock.SellableStockBase, product == null ? null : product.Name, stock.PhysicalStockBase))
             .ToListAsync(token).ConfigureAwait(false);
     }
 
     public async Task<IReadOnlyList<LotStockDetails>> LotsAsync(Guid tenantId, Guid branchId, Guid? productId, int offset, int limit, CancellationToken token)
     {
         context.SelectTenant(tenantId);
+        var today = InventoryCalendar.Today(clock);
         var products = context.BusinessProducts.AsNoTracking().Where(value => value.TenantId == tenantId);
         var page = context.InventoryLots.AsNoTracking().Where(value => value.TenantId == tenantId && value.BranchId == branchId && (!productId.HasValue || value.BusinessProductId == productId))
             .OrderBy(value => value.ExpirationDate).ThenBy(value => value.Id).Skip(offset).Take(limit);
@@ -80,7 +107,9 @@ internal sealed class InventoryDirectoryReader(MediPosDbContext context) : IInve
                       join product in products on lot.BusinessProductId equals product.Id into matches
                       from product in matches.DefaultIfEmpty()
                       orderby lot.ExpirationDate, lot.Id
-                      select new LotStockDetails(lot.Id, lot.BusinessProductId, lot.BatchNumber, lot.ExpirationDate, lot.QuantityAvailableBase, product == null ? null : product.Name, lot.ReservedQuantityBase))
+                      select new LotStockDetails(lot.Id, lot.BusinessProductId, lot.BatchNumber, lot.ExpirationDate, lot.QuantityAvailableBase,
+                          product == null ? null : product.Name, lot.ReservedQuantityBase,
+                          product != null && product.IsActive && (lot.ExpirationDate >= today || product.ProductType == ProductType.Retail && lot.ExpirationDate == null)))
             .ToListAsync(token).ConfigureAwait(false);
     }
 

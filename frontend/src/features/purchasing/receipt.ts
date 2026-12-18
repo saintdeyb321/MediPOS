@@ -4,7 +4,7 @@ import type { JsonNumber } from '../../shared/api/exactJson'
 import type { ProductDetail, ProductUnit } from '../catalog'
 import type { PurchaseLineInput } from './api'
 
-export interface ReceiptLine { key: string; revision: string; name: string; unitName: string; baseQuantity: JsonNumber; input: PurchaseLineInput }
+export interface ReceiptLine { key: string; revision: string; name: string; unitName: string; baseQuantity: JsonNumber; productCode?: string; input: PurchaseLineInput }
 export function receiptRequirements(product: ProductDetail['product']) {
   return {
     batch: product.productType === 'medicine' || product.traceability === 'lot' || product.traceability === 'lot_and_expiration',
@@ -20,7 +20,7 @@ export function prepareLine(detail: ProductDetail, unit: ProductUnit | undefined
   if (expirationText) { try { expirationDate = dateOnly(expirationText) } catch { return null } }
   const requirements = receiptRequirements(detail.product)
   if (requirements.batch && !batchText.trim() || requirements.expiration && !expirationDate) return null
-  return { key: crypto.randomUUID(), revision: detail.revision, name: detail.product.name, unitName: unit.name, baseQuantity,
+  return { key: crypto.randomUUID(), revision: detail.revision, name: detail.product.name, unitName: unit.name, baseQuantity, productCode: detail.product.internalCode,
     input: { businessProductId: detail.product.id, productUnitId: unit.id, quantity, unitCost: cost, batchNumber: batchText.trim() || null, expirationDate } }
 }
 // Documentary estimate, not a new monetary rounding rule or a backend purchase total.

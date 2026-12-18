@@ -25,7 +25,7 @@ export function usePurchaseReceipt() {
   const [busy, setBusy] = useState(false); const running = useRef(false); const [denied, setDenied] = useState(false)
   const [error, setError] = useState<unknown>(null); const [notice, setNotice] = useState('')
   const [expectedId, setExpectedId] = useState(id)
-  const [initialId] = useState(creationPending ? '' : id)
+  const observedId = useRef('')
   const mounted = useRef(true); const controller = useRef<AbortController | null>(null)
   const initialRead = useRef<AbortController | null>(null)
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; controller.current?.abort() } }, [])
@@ -49,6 +49,7 @@ export function usePurchaseReceipt() {
     if (!http) throw new ApiError(0, 'client.https_required')
     const result = await purchasingApi(http).read(w, purchaseId, signal)
     if (!mounted.current || signal.aborted) return
+    observedId.current = result.purchase.id.toLowerCase()
     setServer(result)
     if (result.purchase.status === 'confirmed') {
       // A confirmed search hit cannot prove which creation committed when its response had no ID.
@@ -57,15 +58,17 @@ export function usePurchaseReceipt() {
     }
     return result
   }
-  // Restore only the addressed receipt. Changing scope remounts the controller and aborts its requests.
+  // Directory links and recovered posting keys can address a receipt within the same workspace.
   useEffect(() => {
-    if (!http || !isUuid(initialId)) return
+    if (!http || creationPending || !isUuid(id) || running.current || observedId.current === id.toLowerCase()) return
     const readController = new AbortController(); initialRead.current = readController; let active = true
-    void purchasingApi(http).read({ tenantId, branchId }, initialId, readController.signal).then(result => {
-      if (active && !readController.signal.aborted) setServer(result)
+    void purchasingApi(http).read({ tenantId, branchId }, id, readController.signal).then(result => {
+      if (!active || readController.signal.aborted) return
+      observedId.current = result.purchase.id.toLowerCase()
+      setServer(result)
     }).catch(failure => { if (active && !readController.signal.aborted) setError(failure) })
     return () => { active = false; readController.abort() }
-  }, [initialId, http, tenantId, branchId])
+  }, [id, creationPending, http, tenantId, branchId])
   async function run(kind: Exclude<WriteKind, 'create'>, write: (signal: AbortSignal) => Promise<Purchase | void>) {
     if (!http || !server || running.current || latest.current.has('receiptPending') || denied || !['owner', 'pharmacist'].includes(w.access.role)) return
     initialRead.current?.abort()
@@ -164,6 +167,7 @@ export function usePurchaseReceipt() {
   function startNew() {
     if (running.current || pending || denied) return
     initialRead.current?.abort()
+    observedId.current = ''
     setServer(null); setExpectedId(''); setError(null); setNotice(''); mark(null, '')
   }
   useNavigationProtection({ busy, pending: Boolean(pending) })

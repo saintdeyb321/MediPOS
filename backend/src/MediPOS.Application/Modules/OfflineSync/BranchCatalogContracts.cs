@@ -27,7 +27,7 @@ public sealed record BranchCatalogPage(int SchemaVersion, Guid BranchId, DateTim
 }
 
 // Internal projection data, never an HTTP response: buckets contain quantities/dates, no lot IDs or financial ledger.
-public sealed record BranchCatalogStockBucket(DateOnly? ExpirationDate, decimal QuantityBase);
+public sealed record BranchCatalogStockBucket(DateOnly? ExpirationDate, decimal QuantityBase, decimal? PhysicalQuantityBase = null);
 public sealed record BranchCatalogProjection(BranchCatalogProduct Product, IReadOnlyList<BranchCatalogStockBucket> StockBuckets);
 public sealed record BranchCatalogStoredItem(Guid EntityId, long Version, string Operation, BranchCatalogProjection? Projection);
 

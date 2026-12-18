@@ -21,7 +21,7 @@ internal sealed class InventoryOpeningStore(MediPosDbContext context) : IInvento
         return context.InventoryOpenings.AnyAsync(x => x.BranchId == branch && x.Reference == reference, token);
     }
 
-    public Task StageAsync(InventoryOpening document, AuditLog audit, CancellationToken token)
+    public async Task StageAsync(InventoryOpening document, AuditLog audit, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         if (context.Database.CurrentTransaction is null || context.RecoverableWriteKind != InventoryOpeningHandler.ReceiptKind || document.Lines.Count == 0)
@@ -35,6 +35,6 @@ internal sealed class InventoryOpeningStore(MediPosDbContext context) : IInvento
             context.StockMovements.Add(StockMovement.Open(lot, document.ActorId, document.CreatedAt));
         }
         context.AddAudit(audit, document.TenantId, AuditAction.InventoryOpened, document.Id);
-        return Task.CompletedTask;
+        await context.SaveAuditedChangesAsync(token).ConfigureAwait(false);
     }
 }

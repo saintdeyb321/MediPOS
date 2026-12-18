@@ -9,7 +9,7 @@ public sealed record PurchaseCostObservation(Guid ProductId, Guid PurchaseId, Da
 public interface IPurchaseCostReader
 {
     Task<IReadOnlyList<PurchaseCostObservation>> ReadAsync(Guid tenantId, Guid[] products, Guid? supplierId, CancellationToken token);
-    Task<IReadOnlyList<PurchaseCostObservation>> HistoryAsync(Guid tenantId, Guid productId, int offset, CancellationToken token);
+    Task<IReadOnlyList<PurchaseCostObservation>> HistoryAsync(Guid tenantId, Guid productId, int offset, Guid? supplierId, CancellationToken token);
 }
 
 public sealed class PurchaseCosts(IPurchaseCostReader reader, ITenantOperationAuthorizer authorization)
@@ -25,12 +25,12 @@ public sealed class PurchaseCosts(IPurchaseCostReader reader, ITenantOperationAu
         return result;
     }
 
-    public async Task<IReadOnlyList<PurchaseCostObservation>> HistoryAsync(Guid tenantId, Guid actor, Guid productId, int offset, CancellationToken token)
+    public async Task<IReadOnlyList<PurchaseCostObservation>> HistoryAsync(Guid tenantId, Guid actor, Guid productId, int offset, CancellationToken token, Guid? supplierId = null)
     {
-        if (productId == Guid.Empty || offset is < 0 or > 10000)
+        if (productId == Guid.Empty || supplierId == Guid.Empty || offset is < 0 or > 10000)
             throw new ApplicationErrorException(ApplicationErrors.InvalidRequest);
         await authorization.RequireAsync(tenantId, null, actor, TenantOperation.Administration, token).ConfigureAwait(false);
-        var result = await reader.HistoryAsync(tenantId, productId, offset, token).ConfigureAwait(false);
+        var result = await reader.HistoryAsync(tenantId, productId, offset, supplierId, token).ConfigureAwait(false);
         await authorization.RequireAsync(tenantId, null, actor, TenantOperation.Administration, token).ConfigureAwait(false);
         return result;
     }

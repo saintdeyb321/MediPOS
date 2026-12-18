@@ -12,7 +12,7 @@ public interface IPurchasePaymentStore
 {
     Task<Purchase?> FindPurchaseAsync(Guid tenantId, Guid purchaseId, CancellationToken token);
     Task<IReadOnlyList<PurchasePayment>> ReadAsync(Guid tenantId, Guid purchaseId, CancellationToken token);
-    Task<IReadOnlyList<OutstandingPurchase>> OutstandingAsync(Guid tenantId, int offset, int limit, CancellationToken token);
+    Task<IReadOnlyList<OutstandingPurchase>> OutstandingAsync(Guid tenantId, int offset, int limit, Guid? supplierId, CancellationToken token);
     Task SaveAsync(PurchasePayment payment, AuditLog audit, CancellationToken token);
 }
 
@@ -32,11 +32,11 @@ public sealed class PurchasePayments(IPurchasingStore purchases, IPurchasePaymen
 {
     private static readonly ApplicationError InvalidPayment = new("purchasing.invalid_payment", ErrorCategory.Conflict, "The payment does not match the outstanding obligation.");
 
-    public async Task<IReadOnlyList<OutstandingPurchase>> OutstandingAsync(Guid tenantId, Guid actorId, int offset, int limit, CancellationToken token)
+    public async Task<IReadOnlyList<OutstandingPurchase>> OutstandingAsync(Guid tenantId, Guid actorId, int offset, int limit, CancellationToken token, Guid? supplierId = null)
     {
-        if (offset is < 0 or > 10000 || limit is < 1 or > 50) throw new ApplicationErrorException(ApplicationErrors.InvalidRequest);
+        if (supplierId == Guid.Empty || offset is < 0 or > 10000 || limit is < 1 or > 50) throw new ApplicationErrorException(ApplicationErrors.InvalidRequest);
         await AuthorizeAsync(tenantId, actorId, token).ConfigureAwait(false);
-        var rows = await payments.OutstandingAsync(tenantId, offset, limit, token).ConfigureAwait(false);
+        var rows = await payments.OutstandingAsync(tenantId, offset, limit, supplierId, token).ConfigureAwait(false);
         await AuthorizeAsync(tenantId, actorId, token).ConfigureAwait(false);
         return rows;
     }

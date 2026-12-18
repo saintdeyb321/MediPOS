@@ -27,7 +27,7 @@ public static class InventoryExpirationQueries
         from lot in lots
         where lot.TenantId == tenantId && (!branchId.HasValue || lot.BranchId == branchId) &&
             lot.QuantityAvailableBase > 0 && lot.ExpirationDate >= fromDate && lot.ExpirationDate <= through
-        join product in products.Where(product => product.TenantId == tenantId && product.ProductType == ProductType.Medicine)
+        join product in products.Where(product => product.TenantId == tenantId)
             on new { lot.TenantId, Id = lot.BusinessProductId } equals new { product.TenantId, product.Id }
         select new InventoryExpirationLot
         {

@@ -8,7 +8,7 @@ import { CashPage } from '../../features/cash'
 import { SettingsPage, TenantOnboardingPage } from '../../features/settings'
 import { ContingencyPage, OfflinePage } from '../../features/offline'
 import { OwnerDashboard } from '../../features/reporting'
-import { useTenantWorkspace } from '../../features/access'
+import { isUuid, useTenantWorkspace } from '../../features/access'
 import { WorkspaceLayout } from '../layouts/WorkspaceLayout'
 import { SelectionLayout } from '../layouts/SelectionLayout'
 import { PlatformLayout } from '../layouts/PlatformLayout'
@@ -25,8 +25,7 @@ import { Panel } from '../../shared/ui/Panel'
 
 const CategoriesPage = lazyRoute(() => import('../../features/catalog/CategoriesPage').then(module => ({ default: module.CategoriesPage })))
 const ProductsPage = lazyEmbeddedRoute(() => import('../../features/catalog/ProductsPage').then(module => ({ default: module.ProductsPage })))
-const PurchasesPage = lazyRoute(() => import('../../features/purchasing').then(module => ({ default: module.PurchasesPage })))
-const SupplyPage = lazyRoute(() => import('../../features/purchasing').then(module => ({ default: module.SupplyPage })))
+const SupplyPage = lazyRoute(() => import('../../features/supply/SupplyPage').then(module => ({ default: module.SupplyPage })))
 const InventoryPage = lazyEmbeddedRoute(() => import('../../features/inventory').then(module => ({ default: module.InventoryPage })))
 const InventoryMovements = lazyRoute(() => import('../../features/inventory/InventoryMovements').then(module => ({ default: module.InventoryMovements })))
 const EmployeesPage = lazyRoute(() => import('../../features/employees/EmployeesPage').then(module => ({ default: module.EmployeesPage })))
@@ -67,9 +66,26 @@ function ProductsRoute({ inventoryAlias = false }: { inventoryAlias?: boolean })
   const [params] = useSearchParams()
   if (w.access.role !== 'owner') return <RouteChunk>{inventoryAlias ? <InventoryPage /> : <ProductsPage />}</RouteChunk>
   const mode = params.get('catalogo')
+  const intake = params.get('productoIngreso')
+  const intakeBranch = params.get('sucursalIngreso')
+  if (!inventoryAlias && (isUuid(intake) || params.has('pedido'))) {
+    const target = isUuid(intakeBranch) ? `/boticas/${w.tenantId}/sucursales/${intakeBranch}` : w.base
+    const retained = new URLSearchParams(params)
+    for (const key of ['productoIngreso', 'sucursalIngreso', 'origenIngreso', 'intakePending', 'pedido', 'catalogo', 'ubl']) retained.delete(key)
+    if (isUuid(intake)) retained.set('producto', intake)
+    if (params.get('origenIngreso') === 'opening') retained.set('origen', 'opening')
+    if (!retained.has('purchase') && !retained.has('receiptPending')) retained.set('nueva', '1')
+    return <Navigate replace to={`${target}/abastecimiento?${retained}`} />
+  }
   if (mode === 'movements') return <RouteChunk><InventoryMovements key={w.branchId ?? 'global'} /></RouteChunk>
   if (inventoryAlias || mode === 'stock') return <RouteChunk><InventoryPage /></RouteChunk>
   return <RouteChunk><ProductsPage /></RouteChunk>
+}
+
+function PurchasesAlias() {
+  const w = useTenantWorkspace()
+  const [params] = useSearchParams()
+  return <Navigate replace to={`${w.base}/abastecimiento?${params}`} />
 }
 
 export function AppRoutes() {
@@ -89,7 +105,7 @@ export function AppRoutes() {
           <Route path="caja" element={<BranchRoute title="Arqueos y cajas" path="caja" action="Ir a la caja de la sucursal" overview="cash"><CashPage /></BranchRoute>} />
           <Route path="categorias" element={<RouteChunk><CategoriesPage /></RouteChunk>} />
           <Route path="productos" element={<ProductsRoute />} />
-          <Route path="compras" element={<RouteChunk><PurchasesPage /></RouteChunk>} />
+          <Route path="compras" element={<PurchasesAlias />} />
           <Route path="abastecimiento" element={<RouteChunk><SupplyPage /></RouteChunk>} />
           <Route path="inventario" element={<ProductsRoute inventoryAlias />} />
           <Route path="empleados" element={<RouteChunk><EmployeesPage /></RouteChunk>} />

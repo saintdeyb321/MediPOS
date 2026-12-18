@@ -83,7 +83,7 @@ public sealed class OperationalReportsPersistenceTests(PostgreSqlFixture fixture
         Assert.Equal(new ExpirationTotals(6, 1, 4, 1), expirations.Totals);
         Assert.All(expirations.Rows, row => Assert.True(row.InventoryLotId != Guid.Empty && row.QuantityAvailableBase > 0));
         var capital = await source.GetRequiredService<GetOwnerInventoryCapitalReportHandler>().HandleAsync(new(tenant.TenantId, null), OperationalReportTestData.Token);
-        Assert.Equal(new InventoryCapitalTotals(21.1333m, 1m, 9.1333m), capital.Totals);
+        Assert.Equal(new InventoryCapitalTotals(21.1333m, 1m, 9.1333m, SellableInventoryCapital: 20.1333m), capital.Totals);
         Assert.Equal(1m, Assert.Single(capital.Branches, row => row.BranchId == tenant.SpareBranchId).TotalInventoryCapital);
 
         var top = await source.GetRequiredService<GetOwnerProductRotationReportHandler>().HandleAsync(new(tenant.TenantId, null, OperationalReportTestData.SalePeriod), OperationalReportTestData.Token);

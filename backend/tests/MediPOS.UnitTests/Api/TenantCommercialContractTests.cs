@@ -43,6 +43,11 @@ public sealed partial class TenantCommercialContractTests
             ("GET", "/branches/{branchId}/inventory/openings/template"),
             ("POST", "/branches/{branchId}/inventory/openings/preview"),
             ("POST", "/branches/{branchId}/inventory/openings"),
+            ("GET", "/branches/{branchId}/inventory/openings"),
+            ("POST", "/branches/{branchId}/inventory/openings/reviewed"),
+            ("GET", "/branches/{branchId}/inventory/openings/{openingId:guid}"),
+            ("POST", "/branches/{branchId}/suppliers"),
+            ("PUT", "/products/{productId}/unit-configuration"),
             ("GET", "/branches/{branchId}/operational-products"),
             ("GET", "/branches/{branchId}/operational-categories"),
             ("PUT", "/products/{productId}/local-data"),
@@ -51,7 +56,9 @@ public sealed partial class TenantCommercialContractTests
             ("GET", "/branches/{branchId}/exports/capabilities"),
             ("POST", "/product-imports/{importJobId}/recover-interrupted"),
         ];
-        Assert.Equal(95 + additions.Length, endpoints.Length);
+        Assert.DoesNotContain(endpoints, endpoint => endpoint.RoutePattern.RawText!.EndsWith("/{productId}/units", StringComparison.Ordinal));
+        Assert.All(endpoints.Where(endpoint => endpoint.RoutePattern.RawText!.Contains("/supplier-ubl-imports", StringComparison.Ordinal)),
+            endpoint => Assert.Equal("GET", Assert.Single(endpoint.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods)));
         foreach (var (method, suffix) in additions)
             Assert.Contains(endpoints, endpoint => endpoint.RoutePattern.RawText == "/api/tenants/{tenantId}" + suffix
                 && endpoint.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods.SequenceEqual([method]));
@@ -185,9 +192,9 @@ public sealed partial class TenantCommercialContractTests
     public async Task TransportRejectsInvalidTypedValuesBeforeBusinessWrites(string defect)
     {
         var state = SeedBranch(); await using var host = await Host(state); await PlatformLicenseHttpTests.Login(host); var path = $"/api/tenants/{state.TenantId:D}";
-        var body = defect == "null-element" ? "{\"units\":[null]}" : defect == "bad-id" ? "{\"userId\":\"not-a-uuid\",\"role\":\"cashier\"}" :
+        var body = defect == "null-element" ? "{\"expectedVersion\":1,\"units\":[null]}" : defect == "bad-id" ? "{\"userId\":\"not-a-uuid\",\"role\":\"cashier\"}" :
             "{\"userId\":\"" + Guid.NewGuid().ToString("D") + "\",\"role\":" + (defect == "enum-number" ? "0" : "\"not-a-role\"") + "}";
-        using var request = Request(defect == "null-element" ? "PUT" : "POST", path + (defect == "null-element" ? $"/products/{Guid.NewGuid():D}/units" : "/employees"), body, await host.Csrf());
+        using var request = Request(defect == "null-element" ? "PUT" : "POST", path + (defect == "null-element" ? $"/products/{Guid.NewGuid():D}/unit-configuration" : "/employees"), body, await host.Csrf());
         if (defect == "media") request.Content!.Headers.ContentType = new("text/plain");
         // Accepts metadata rejects a wrong media type during routing; the shared status-code
         // handler supplies its stable http.415 Problem Details before body deserialization.

@@ -252,7 +252,6 @@ public static class DependencyInjection
         services.AddScoped<UpdateBusinessProductPricesHandler>();
         services.AddScoped<SetBusinessProductStatusHandler>();
         services.AddScoped<IProductUnitStore, ProductUnitStore>();
-        services.AddScoped<ReplaceProductUnitsHandler>();
         services.AddScoped<IProductUnitConfigurationStore, ProductUnitConfigurationStore>();
         services.AddScoped<ProductUnitConfigurationHandler>();
         services.AddScoped<IProductImportStore, ProductImportStore>();
@@ -275,7 +274,6 @@ public static class DependencyInjection
         services.AddScoped<IPurchaseWorkbookDirectory, PurchaseWorkbookDirectory>();
         services.AddScoped<PurchaseWorkbookService>();
         services.AddScoped<IPurchaseDistributionStore, PurchaseDistributionStore>();
-        services.AddScoped<PurchaseDistribution>();
         services.AddScoped<IPurchaseDirectoryReader, PurchaseDirectoryReader>();
         services.AddScoped<PurchaseDirectoryQueries>();
         services.AddScoped<IPurchaseReceiptWriter, PurchaseReceiptWriter>();
@@ -297,12 +295,10 @@ public static class DependencyInjection
         services.AddSingleton<IElectronicDeliveryIdentity, DisabledElectronicDeliveryIdentity>();
         services.AddSingleton<IElectronicAuthorityEvidenceVerifier, DisabledElectronicEvidenceVerifier>();
         services.AddScoped<RunElectronicDocumentDelivery>();
-        services.AddSingleton<ISupplierUblInvoiceParser, SupplierUblInvoiceParser>();
         services.AddScoped<ISupplierUblImportStore, SupplierUblImportStore>();
         services.AddScoped<CreatePurchaseHandler>();
         services.AddScoped<ReplacePurchaseLinesHandler>();
         services.AddScoped<ConfirmPurchaseHandler>();
-        services.AddScoped<DirectPurchaseHandler>();
         services.AddScoped<FindPurchasesByDocumentReferenceHandler>();
 
         return services;
@@ -328,9 +324,6 @@ public static class DependencyInjection
         services.AddScoped<RequestElectronicDocumentHandler>();
         services.AddScoped<ReviewElectronicDocumentHandler>();
         services.AddScoped<QueryElectronicDocumentsHandler>();
-        services.AddScoped<ImportSupplierUblInvoiceHandler>();
-        services.AddScoped<ReviewSupplierUblImportHandler>();
-        services.AddScoped<ConvertSupplierUblImportToPurchaseDraftHandler>();
         services.AddScoped<GetSupplierUblImportHandler>();
         services.AddScoped<GetSupplierUblImportLinesHandler>();
         services.AddScoped<SearchSupplierUblImportsHandler>();
@@ -383,6 +376,8 @@ public static class DependencyInjection
         services.AddScoped<GetSaleStateHandler>();
         services.AddScoped<GetInternalTicketHandler>();
         services.AddScoped<RequestTransferHandler>();
+        services.AddScoped<PurchaseDistribution>();
+        services.AddScoped<DirectPurchaseHandler>();
         services.AddScoped<ApproveTransferHandler>();
         services.AddScoped<CancelTransferHandler>();
         services.AddScoped<DispatchTransferHandler>();

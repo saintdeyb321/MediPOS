@@ -60,12 +60,13 @@ export function purchasingApi(http: HttpClient) {
       if (preview.lines.length > 200 || preview.products.some(row => row.product.tenantId !== scope.tenantId)) throw new ApiError(0, 'client.unexpected_response')
       return preview
     },
-    async history(scope: TenantScope, branchId: string | null, offset: number, signal?: AbortSignal, search = '') {
+    async history(scope: TenantScope, branchId: string | null, offset: number, signal?: AbortSignal, search = '', supplierId?: string) {
       const query = purchasePage(offset, 20)
       if (search) query.set('q', search)
+      if (supplierId) query.set('supplierId', uuid(supplierId))
       if (branchId) query.set('branchId', uuid(branchId))
       const rows = array(purchase)(await http.request(`${root(scope)}/purchases/history?${query}`, { signal, exactNumbers: true }))
-      if (rows.length > 20 || branchId && rows.some(row => row.branchId !== branchId)) throw new ApiError(0, 'client.unexpected_response')
+      if (rows.length > 20 || rows.some(row => (branchId && row.branchId !== branchId) || (supplierId && row.supplierId !== supplierId))) throw new ApiError(0, 'client.unexpected_response')
       return rows
     },
     receive: (scope: BranchScope, supplierId: string | null, documentReference: string | null, lines: { line: PurchaseLineInput; expectedProductVersion: number }[], id: string, signal: AbortSignal, terms?: PurchaseTerms, priceChanges?: PurchasePriceChange[], distribution?: PurchaseDistributionAllocation[], dispatchNow?: boolean) =>
@@ -75,10 +76,10 @@ export function purchasingApi(http: HttpClient) {
       if (supplierId) query.set('supplierId', uuid(supplierId))
       return array(costObservation)(await http.request(`${root(scope)}/purchases/costs?${query}`, { signal, exactNumbers: true }))
     },
-    costHistory: async (scope: TenantScope, productId: string, offset: number, signal?: AbortSignal) =>
-      array(costObservation)(await http.request(`${root(scope)}/purchases/costs/${uuid(productId)}?offset=${offset}`, { signal, exactNumbers: true })),
-    payables: async (scope: TenantScope, offset: number, signal?: AbortSignal) =>
-      array(outstandingPurchase)(await http.request(`${root(scope)}/purchases/payables?offset=${offset}&limit=20`, { signal, exactNumbers: true })),
+    costHistory: async (scope: TenantScope, productId: string, offset: number, signal?: AbortSignal, supplierId?: string) =>
+      array(costObservation)(await http.request(`${root(scope)}/purchases/costs/${uuid(productId)}?offset=${offset}${supplierId ? `&supplierId=${uuid(supplierId)}` : ''}`, { signal, exactNumbers: true })),
+    payables: async (scope: TenantScope, offset: number, signal?: AbortSignal, supplierId?: string) =>
+      array(outstandingPurchase)(await http.request(`${root(scope)}/purchases/payables?offset=${offset}&limit=20${supplierId ? `&supplierId=${uuid(supplierId)}` : ''}`, { signal, exactNumbers: true })),
     payments: async (scope: TenantScope, id: string, signal?: AbortSignal) =>
       paymentBalance(await http.request(`${root(scope)}/purchases/${uuid(id)}/payments`, { signal, exactNumbers: true })),
     pay: (scope: TenantScope, id: string, input: PaymentInput, requestId: string, signal: AbortSignal) =>
@@ -87,6 +88,7 @@ export function purchasingApi(http: HttpClient) {
       return postedDocument(await recoverOperation(http, scope, id, 'purchase-receipt-v1', signal))
     },
     async recoverSupplier(scope: BranchScope, id: string, signal?: AbortSignal) { return supplier(await recoverOperation(http, scope, id, 'supplier', signal)) },
+    async recoverContextualSupplier(scope: BranchScope, id: string, signal?: AbortSignal) { return supplier(await recoverOperation(http, scope, id, 'supplier-context', signal)) },
     async recoverCreation(scope: BranchScope, id: string, signal?: AbortSignal) { return scoped(await recoverOperation(http, scope, id, 'purchase-draft', signal), scope) },
     async suppliers(scope: BranchScope, offset = 0, limit = 20, signal?: AbortSignal, search = '') {
       const query = purchasePage(offset, limit)
@@ -99,6 +101,8 @@ export function purchasingApi(http: HttpClient) {
       return array(supplier)(await http.request(`${root(scope)}/suppliers?${query}`, { signal, exactNumbers: true }))
     },
     createSupplier: (scope: BranchScope, input: SupplierInput, signal?: AbortSignal, intention?: OperationIntention) => write(http, root(scope) + '/suppliers', 'POST', input, supplier, signal, intention),
+    createContextualSupplier: (scope: BranchScope, input: SupplierInput, signal: AbortSignal, intention: OperationIntention) =>
+      write(http, branchPath(scope) + '/suppliers', 'POST', input, supplier, signal, intention),
     create: (scope: BranchScope, supplierId: string | null, documentReference: string | null, signal: AbortSignal, intention: OperationIntention) =>
       write(http, branchPath(scope) + '/purchases', 'POST', { supplierId: supplierId === null ? null : uuid(supplierId), documentReference }, data => scoped(data, scope), signal, intention),
     async read(scope: BranchScope, id: string, signal?: AbortSignal): Promise<PurchaseView> {
