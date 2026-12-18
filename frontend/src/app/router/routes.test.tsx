@@ -124,7 +124,7 @@ describe('F1 navigation and access boundaries', () => {
     await screen.findByRole('heading', { name: 'Inicio' })
     const menu = within(screen.getByRole('navigation', { name: 'Navegación principal' }))
     expect(menu.getByRole('link', { name: 'Inventario' })).toBeInTheDocument()
-    expect(menu.getByRole('link', { name: 'Ingresos de mercadería' })).toBeInTheDocument()
+    expect(menu.getByRole('link', { name: 'Abastecimiento' })).toHaveAttribute('href', expect.stringContaining('/abastecimiento'))
     expect(screen.queryByRole('link', { name: 'Reportes' })).not.toBeInTheDocument()
   })
   it('blocks operational content outside the assigned schedule', async () => {

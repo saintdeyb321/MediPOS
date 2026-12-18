@@ -32,7 +32,11 @@ function fixture() {
         context: { ...workspace.access, membershipId: state.actor === workspace.session.userId ? workspace.access.membershipId : id(800), userId: state.actor, role: state.role, branchId } })
     }
     const kind = u.pathname.endsWith('/branches') ? 'branch' : u.pathname.endsWith('/legal-entities') ? 'legal' : ''
-    if (init?.method === 'GET' && kind === 'branch' && state.staleBranches) return state.staleBranches
+    if (init?.method === 'GET' && kind === 'branch' && state.staleBranches) {
+      const original = state.staleBranches
+      state.staleBranches = null
+      return original
+    }
     if (init?.method === 'POST' && kind) {
       if (kind === 'branch') await state.beforeBranch
       if (kind === 'branch' && state.branchFailure) return json({ code: state.branchFailure === 409 ? 'branch.limit_reached' : 'unit.rejected' }, state.branchFailure)
@@ -79,7 +83,7 @@ it('creates both records in order using the accepted legal id, then verifies ent
   expect(await screen.findByText('Synthetic branchless botica')).toBeInTheDocument()
   expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1)
   await first()
-  expect(await screen.findByText('Datos del negocio guardados. Falta crear tu sucursal.')).toBeVisible()
+  expect(await screen.findByText('Datos del negocio guardados. Falta crear tu sucursal.', { selector: 'p.form-support' })).toBeVisible()
   await waitFor(() => expect(fake.writes().map(([route]) => route)).toEqual([path + '/legal-entities', path + '/branches']))
   expect(screen.getByRole('button', { name: 'Creando tu sucursal…' })).toBeDisabled()
   expect(screen.queryByRole('heading', { name: 'Inicio de la sede' })).not.toBeInTheDocument()
@@ -93,7 +97,9 @@ it('creates both records in order using the accepted legal id, then verifies ent
   expect(fake.fetcher.mock.calls.filter(([route]) => route === path + '/access')).toHaveLength(3)
   expect(fake.fetcher.mock.calls.filter(([route]) => route === '/auth/csrf')).toHaveLength(2)
   expect(fake.fetcher.mock.calls.filter(([route]) => String(route).includes('/legal-entities?'))).toHaveLength(2)
-  expect(fake.fetcher.mock.calls.filter(([route]) => String(route).includes('/branches?'))).toHaveLength(2)
+  const branchReads = fake.fetcher.mock.calls.filter(([route]) => String(route).includes('/branches?'))
+  expect(branchReads).toHaveLength(3)
+  expect(branchReads.every(([route]) => String(route).startsWith(path + '/branches?'))).toBe(true)
 })
 it('preselects a unique authorized legal entity and uses one branch POST', async () => {
   const fake = fixture(); fake.management.legal = [legalEntity]; fake.mount()

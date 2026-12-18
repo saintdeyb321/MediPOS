@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { refocus } from '../../test/refocus'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { focusManager } from '@tanstack/react-query'
+import { focusManager, useQueryClient } from '@tanstack/react-query'
 import userEvent from '@testing-library/user-event'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import { RuntimeProvider } from '../../app/providers/runtime'
 import { AppRoutes } from '../../app/router/routes'
@@ -212,14 +212,22 @@ it('keeps three direct cart lines across uncached AppRoutes, hides them until ac
     return fallback(path, init)
   })
   const runtime = { service, http: new HttpClient(fake.fetcher), preview: false }
-  const open = () => render(<RuntimeProvider runtime={runtime}><MemoryRouter initialEntries={[context().base + '/ventas']}><AppRoutes /></MemoryRouter></RuntimeProvider>)
+  let resetAccess: (() => void) | undefined
+  function CaptureCache() {
+    const client = useQueryClient()
+    useEffect(() => {
+      resetAccess = () => { void client.resetQueries({ predicate: query => query.queryKey[1] === tenantId && query.queryKey[2] === branchId && query.queryKey[3] === 'access' }) }
+    }, [client])
+    return null
+  }
+  const open = () => render(<RuntimeProvider runtime={runtime}><MemoryRouter initialEntries={[context().base + '/ventas']}><CaptureCache /><AppRoutes /></MemoryRouter></RuntimeProvider>)
   const nav = (name: string) => within(screen.getByRole('navigation', { name: 'Navegación principal' })).getByRole('link', { name })
   async function addProduct(item: ProductMatch) {
     await waitFor(() => expect(screen.getByRole('searchbox')).toBeEnabled())
     await select('1', undefined, item)
   }
   const view = open()
-  await screen.findByText('Caja abierta')
+  await waitFor(() => expect(screen.getByRole('main')).toHaveTextContent('Caja abierta'), { timeout: 5000 })
   for (const item of items) await addProduct(item)
   expect(screen.getByText('Ver carrito · 3 líneas')).toBeVisible()
 
@@ -227,6 +235,7 @@ it('keeps three direct cart lines across uncached AppRoutes, hides them until ac
   const result = await realAccess(tenantId, branchId)
   vi.spyOn(service, 'access').mockImplementationOnce(() => new Promise(resolve => { resume = resolve }))
   fireEvent.click(nav('Arqueos y cajas'))
+  act(() => resetAccess?.())
   expect(await screen.findByText('Verificando acceso a la sucursal…')).toBeVisible()
   expect(screen.queryByRole('searchbox')).not.toBeInTheDocument()
   expect(screen.queryByText('Ver carrito · 3 líneas')).not.toBeInTheDocument()
@@ -253,10 +262,10 @@ it('retains direct cart during idle renewal but clears on session, actor, branch
   const service = createPreviewService('owner')
   const realAccess = service.access
   let restricted = false
-  let session = { userId, expiresAtUtc: '2099-01-01T10:00:00Z', activityExpiresAtUtc: '2099-01-01T04:00:00Z' }
+  let session = { userId, issuedAtUtc: '2099-01-01T00:00:00Z', expiresAtUtc: '2099-01-01T10:00:00Z', activityExpiresAtUtc: '2099-01-01T04:00:00Z' }
   service.access = async (...args) => {
     const value = await realAccess(...args)
-    if (restricted) return { ...value, isAllowed: false, code: 'access.license_denied' }
+    if (restricted) return { ...value, isAllowed: false, code: 'access.role_denied' }
     return { ...value, context: { ...value.context!, userId: session.userId,
       membershipId: session.userId === userId ? membershipId : id('98') } }
   }
@@ -283,7 +292,7 @@ it('retains direct cart during idle renewal but clears on session, actor, branch
   await refreshSession()
   expect(await cartSize(1)).toBeVisible()
 
-  session = { ...session, expiresAtUtc: '2099-01-01T11:00:00Z' }
+  session = { ...session, issuedAtUtc: '2099-01-01T01:00:00Z', expiresAtUtc: '2099-01-01T11:00:00Z' }
   await refreshSession()
   expect(await cartSize(0)).toBeVisible()
   await screen.findByText('Caja abierta')

@@ -139,6 +139,12 @@ Persistent queues are required where restart must not lose work (e.g. CPE, sync-
 
 ## 12. Catalog ingestion, supplier documents and offline backend contracts
 ### Supplier purchase-document boundary (B7.1)
+In B05, Abastecimiento posts new purchases through the existing receipt transaction. The UBL runtime exposes authorized archive reads. The import, review and conversion implementations remain in test fixtures for historical compatibility evidence. Persisted documentary bytes, links, deduplication, tenant restrictions and prior draft recovery remain effective.
+
+- The tenant supplier directory restricts maintenance to Owner. Revision, mutation and audit share the tenant license transaction. Inactive records remain linked to historical commerce and are ineligible for new purchases. The assigned Pharmacist's contextual creation uses the same Supplier aggregate and RUC rules without maintenance permission.
+
+Historical import rules:
+
 - Internal Application use cases require trusted server identity, active tenant/license/membership and Owner or Pharmacist. Pharmacist additionally requires assigned branch and valid Lima work schedule. No public HTTP route or production authentication bypass is added.
 - The initial documentary profile is Invoice UBL 2.1, Customization 2.0, type `01`, explicit UBL namespaces, electronic series `F[A-Z0-9]{3}` and positive 1–8 digit correlative. Issuer/buyer RUC uses scheme `6` and exactly 11 ASCII digits; this is syntax, not external tax authentication. The buyer must match the selected branch's legal entity RUC. No SUNAT service or signature/CDR verification is involved.
 - Boundaries: 5 MiB XML, 1000 lines, depth 64, 200000 nodes, 32 attributes/element and bounded fields. DTD/entities/external resolution and ZIP are rejected. The exact bytes, SHA-256, original document ID, quantities, units and monetary evidence remain immutable. Decimal parsing is invariant; documentary amounts use two decimals with an explicit absolute tolerance of PEN/foreign-currency 0.01 per arithmetic comparison, without rounding intermediate quantities/prices. Unsupported currencies or inconsistent totals remain reviewable evidence but block conversion. Purchases support PEN only; no exchange rate is inferred.

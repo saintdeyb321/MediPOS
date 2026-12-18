@@ -108,7 +108,12 @@ public sealed class RecoveryMigrationIntegrityTests
         Assert.DoesNotContain("ALTER TABLE", correction, StringComparison.Ordinal);
         Assert.StartsWith(model.GetService<IMigrator>().GenerateScript(RecoveryMigrationIntegrity.Source34, RecoveryMigrationIntegrity.Target37), script, StringComparison.Ordinal);
         Assert.Contains("ALTER TABLE public.tenant_export_parts FORCE ROW LEVEL SECURITY", script, StringComparison.Ordinal);
-        Assert.Equal(15, script.Split("INSERT INTO \"__EFMigrationsHistory\"", StringSplitOptions.None).Length - 1);
+        var migrations = model.Database.GetMigrations().SkipWhile(id => id != RecoveryMigrationIntegrity.Source34).Skip(1).ToArray();
+        var recorded = System.Text.RegularExpressions.Regex.Matches(script,
+            "INSERT INTO \"__EFMigrationsHistory\"[^;]+VALUES\\s*\\('([^']+)'", System.Text.RegularExpressions.RegexOptions.CultureInvariant)
+            .Select(match => match.Groups[1].Value);
+        Assert.Equal(migrations, recorded);
+        Assert.Contains("20261218221854_AddSupplierDirectoryMaintenance", migrations);
         Assert.Contains("CREATE TABLE employee_invitations", script, StringComparison.Ordinal);
         Assert.Contains("CREATE OR REPLACE FUNCTION official_refresh_global_guard", script, StringComparison.Ordinal);
         Assert.Contains("CREATE OR REPLACE FUNCTION official_refresh_guard", script, StringComparison.Ordinal);

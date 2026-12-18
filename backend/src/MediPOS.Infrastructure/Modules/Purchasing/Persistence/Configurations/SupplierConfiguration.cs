@@ -12,6 +12,7 @@ internal sealed class SupplierConfiguration : IEntityTypeConfiguration<Supplier>
         builder.ToTable("suppliers", table =>
         {
             table.HasCheckConstraint("ck_suppliers_name", "name ~ '[^[:space:]]' AND name = btrim(name)");
+            table.HasCheckConstraint("ck_suppliers_revision", "revision >= 0");
         });
         builder.HasKey(value => value.Id);
         builder.HasAlternateKey(value => new { value.TenantId, value.Id });
@@ -21,6 +22,7 @@ internal sealed class SupplierConfiguration : IEntityTypeConfiguration<Supplier>
         builder.Property(value => value.Ruc).HasColumnName("ruc").HasMaxLength(32);
         builder.Property(value => value.Contact).HasColumnName("contact").HasMaxLength(512);
         builder.Property(value => value.IsActive).HasColumnName("is_active");
+        builder.Property(value => value.Revision).HasColumnName("revision").HasDefaultValue(0).IsConcurrencyToken();
         builder.Property(value => value.CreatedAt).HasColumnName("created_at").HasColumnType("timestamp with time zone");
         builder.HasOne<Tenant>().WithMany().HasForeignKey(value => value.TenantId).OnDelete(DeleteBehavior.Restrict);
         builder.HasIndex(value => new { value.TenantId, value.Name });

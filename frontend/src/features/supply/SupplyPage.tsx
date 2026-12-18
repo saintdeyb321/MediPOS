@@ -16,7 +16,7 @@ import { PurchaseTermsFields } from '../purchasing'
 import { emptyTerms, readTerms } from '../purchasing'
 import type { ReceiptLine } from '../purchasing'
 import { OutstandingPurchases, PurchaseCostsDirectory } from '../purchasing'
-import { SuppliersPanel } from '../purchasing'
+import { OwnerSupplierEditor, SuppliersPanel } from '../purchasing'
 import { usePurchaseReceipt } from '../purchasing'
 import { useSuppliers } from '../purchasing'
 import { usePostedDocument } from '../../shared/api/usePostedDocument'
@@ -67,9 +67,11 @@ function SupplyDirectory({ open, openingId, openOpening }: { open?: (id: string)
   const [search, setSearch] = useState('')
   useDebouncedCommit(draftSearch.trim(), search, () => { setSearch(draftSearch.trim()); setOffset(0) })
   const [provider, setProvider] = useState<Supplier>()
+  const [editingSupplier, setEditingSupplier] = useState<Supplier | null>()
+  const [includeInactive, setIncludeInactive] = useState(false)
   const [showArchive, setShowArchive] = useState(false)
   const [showOpenings, setShowOpenings] = useState(false)
-  const suppliers = useSuppliers(offset, section === 'suppliers' && !provider, search)
+  const suppliers = useSuppliers(offset, section === 'suppliers' && !provider, search, includeInactive)
   return <Panel className="operation-body"><SectionTabs label="Secciones de abastecimiento"
     items={w.access.role === 'owner' ? sections : sections.slice(0, 2)} value={section} change={setSection}>
     {section === 'entries' ? <>
@@ -99,16 +101,25 @@ function SupplyDirectory({ open, openingId, openOpening }: { open?: (id: string)
           <OutstandingPurchases open={open} supplierId={provider.id} />
         </>}
       </div> : <>
-        <SmartSearch label="Buscar proveedor por nombre o RUC" value={draftSearch} maxLength={128}
-          onChange={event => setDraftSearch(event.target.value)} onClear={() => setDraftSearch('')} />
+        <div className="operation-actions">
+          <SmartSearch label="Buscar proveedor por nombre o RUC" value={draftSearch} maxLength={128}
+            onChange={event => setDraftSearch(event.target.value)} onClear={() => setDraftSearch('')} />
+          <label><input type="checkbox" checked={includeInactive} onChange={event => { setIncludeInactive(event.target.checked); setOffset(0) }} /> Mostrar inactivos</label>
+          <Button onClick={() => setEditingSupplier(null)}>Nuevo proveedor</Button>
+        </div>
+        {w.access.role === 'owner' && <OwnerSupplierEditor key={editingSupplier?.id ?? (editingSupplier === null ? 'new' : 'closed')}
+          editing={editingSupplier} close={() => { setEditingSupplier(undefined); void suppliers.refetch() }} />}
         {suppliers.isError && <ApiErrorState error={suppliers.error} />}
         {suppliers.isPending && <p role="status">Consultando proveedores…</p>}
         {suppliers.data?.length === 0 && <p>No se encontraron proveedores.</p>}
         {Boolean(suppliers.data?.length) && <DataTable label="Proveedores de la botica" density="compact">
-          <thead><tr><th scope="col">Proveedor</th><th scope="col">RUC</th><th scope="col">Contacto</th><th scope="col">Acción</th></tr></thead>
+          <thead><tr><th scope="col">Proveedor</th><th scope="col">RUC</th><th scope="col">Contacto</th><th scope="col">Estado</th><th scope="col">Acciones</th></tr></thead>
           <tbody>{suppliers.data?.map(row => <tr key={row.id}><th scope="row">{row.name}</th><td>{row.ruc ?? 'No informado'}</td>
             <td>{row.contact ?? 'Sin contacto'}</td>
-            <td><Button variant="quiet" onClick={() => setProvider(row)}>Ver proveedor</Button></td></tr>)}</tbody>
+            <td>{row.isActive ? 'Activo' : 'Inactivo'}</td>
+            <td><Button variant="quiet" onClick={() => setProvider(row)}>Ver proveedor</Button>
+              {row.revision !== undefined && <Button variant="quiet" onClick={() => setEditingSupplier(row)} aria-label={`Editar proveedor ${row.name}`}>Editar</Button>}
+            </td></tr>)}</tbody>
         </DataTable>}
         <PageControls offset={offset} count={suppliers.data?.length} busy={suppliers.isFetching} change={setOffset} />
       </>}

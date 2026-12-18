@@ -1,4 +1,4 @@
-import { postDocument, postedDocument, recoverOperation } from '../../shared/api/operations'
+import { postDocument, postedDocument, recoverCatalogOperation, recoverOperation } from '../../shared/api/operations'
 import type { OperationIntention } from '../../shared/api/operations'
 import { ApiError, HttpClient } from '../../shared/api/http'
 import { array, boolean, branchPath, dateOnly, decimal, nullable, object, oneOf, text, uint, utc, uuid } from '../../shared/api/contracts'
@@ -7,7 +7,7 @@ import type { BranchScope, TenantScope } from '../../shared/api/contracts'
 import type { JsonNumber } from '../../shared/api/exactJson'
 
 // PurchasingEndpoints + PurchaseDirectoryQueries + ReplacePurchaseLinesHandler.
-export interface Supplier { id: string; name: string; ruc: string | null; contact: string | null; isActive: boolean; createdAt: string }
+export interface Supplier { id: string; name: string; ruc: string | null; contact: string | null; isActive: boolean; createdAt: string; revision?: number }
 export interface SupplierInput { name: string; ruc: string | null; contact: string | null }
 export interface Purchase { id: string; branchId: string; supplierId: string | null; documentReference: string | null; status: 'draft' | 'confirmed'; createdAt: string; confirmedAt: string | null; createdByActorId: string; confirmedByActorId: string | null; commercialDate?: string | null; supplierNameSnapshot?: string | null; documentarySource?: string | null; paymentCondition?: 'cash' | 'credit' | null; dueDate?: string | null; documentaryTotal?: JsonNumber | null }
 export interface PurchaseTerms { commercialDate: string; paymentCondition: 'cash' | 'credit'; dueDate: string | null; documentaryTotal: JsonNumber; document: { type: string; series: string; number: string } | null }
@@ -19,7 +19,8 @@ export interface PurchaseDistributionAllocation { lineIndex: number; destination
 export interface PurchaseLine { id: string; businessProductId: string; quantity: JsonNumber; unitNameSnapshot: string; conversionToBaseSnapshot: JsonNumber; baseQuantity: JsonNumber; unitCost: JsonNumber; batchNumber: string | null; expirationDate: string | null }
 export interface PurchaseDistributionStatus { transferId: string; destinationBranchId: string; destinationBranchName: string; status: 'requested' | 'approved' | 'in_transit' | 'received' | 'cancelled' }
 export interface PurchaseView { purchase: Purchase; lines: PurchaseLine[]; revision: string; fromSupplierInvoice?: boolean; distribution?: PurchaseDistributionStatus[] }
-const supplier = object<Supplier>({ id: uuid, name: text, ruc: nullable(text), contact: nullable(text), isActive: boolean, createdAt: utc })
+const supplier = object<Supplier>({ id: uuid, name: text, ruc: nullable(text), contact: nullable(text), isActive: boolean, createdAt: utc,
+  revision: value => value === undefined ? undefined : uint(value) })
 const purchase = object<Purchase>({ id: uuid, branchId: uuid, supplierId: nullable(uuid), documentReference: nullable(text), status: oneOf('draft', 'confirmed'), createdAt: utc, confirmedAt: nullable(utc), createdByActorId: uuid, confirmedByActorId: nullable(uuid), commercialDate: value => nullable(dateOnly)(value ?? null), supplierNameSnapshot: value => nullable(text)(value ?? null), documentarySource: value => nullable(text)(value ?? null), paymentCondition: value => nullable(oneOf('cash', 'credit'))(value ?? null), dueDate: value => nullable(dateOnly)(value ?? null), documentaryTotal: value => nullable(decimal)(value ?? null) })
 const payment = object<PurchasePayment>({ id: uuid, requestId: uuid, amount: decimal, reference: text, reversesPaymentId: nullable(uuid), registeredAt: utc })
 const paymentBalance = object({ principal: decimal, paid: decimal, balance: decimal, dueDate: dateOnly, status: oneOf('pending', 'partial', 'paid'), entries: array(payment) })
@@ -88,6 +89,9 @@ export function purchasingApi(http: HttpClient) {
       return postedDocument(await recoverOperation(http, scope, id, 'purchase-receipt-v1', signal))
     },
     async recoverSupplier(scope: BranchScope, id: string, signal?: AbortSignal) { return supplier(await recoverOperation(http, scope, id, 'supplier', signal)) },
+    async recoverOwnerSupplier(scope: TenantScope, id: string, edit: boolean, signal: AbortSignal) {
+      return supplier(await recoverCatalogOperation(http, scope, id, edit ? 'supplier-maintenance' : 'supplier', signal))
+    },
     async recoverContextualSupplier(scope: BranchScope, id: string, signal?: AbortSignal) { return supplier(await recoverOperation(http, scope, id, 'supplier-context', signal)) },
     async recoverCreation(scope: BranchScope, id: string, signal?: AbortSignal) { return scoped(await recoverOperation(http, scope, id, 'purchase-draft', signal), scope) },
     async suppliers(scope: BranchScope, offset = 0, limit = 20, signal?: AbortSignal, search = '') {
@@ -95,12 +99,19 @@ export function purchasingApi(http: HttpClient) {
       if (search) query.set('q', search)
       return array(supplier)(await http.request(`${branchPath(scope)}/suppliers?${query}`, { signal, exactNumbers: true }))
     },
-    async ownerSuppliers(scope: TenantScope, offset = 0, limit = 20, signal?: AbortSignal, search = '') {
+    async ownerSuppliers(scope: TenantScope, offset = 0, limit = 20, signal?: AbortSignal, search = '', includeInactive = false) {
       const query = purchasePage(offset, limit)
       if (search) query.set('q', search)
+      if (includeInactive) query.set('includeInactive', 'true')
       return array(supplier)(await http.request(`${root(scope)}/suppliers?${query}`, { signal, exactNumbers: true }))
     },
-    createSupplier: (scope: BranchScope, input: SupplierInput, signal?: AbortSignal, intention?: OperationIntention) => write(http, root(scope) + '/suppliers', 'POST', input, supplier, signal, intention),
+    createSupplier: (scope: TenantScope, input: SupplierInput, signal?: AbortSignal, intention?: OperationIntention) => write(http, root(scope) + '/suppliers', 'POST', input, supplier, signal, intention),
+    maintainSupplier: (scope: TenantScope, row: Supplier, input: SupplierInput & { isActive: boolean }, id: string, signal: AbortSignal) =>
+      write(http, `${root(scope)}/suppliers/${uuid(row.id)}`, 'PUT', { ...input, expectedRevision: row.revision }, result => {
+        const updated = supplier(result)
+        if (updated.id !== row.id || updated.revision === undefined) throw new ApiError(0, 'client.unexpected_response')
+        return updated
+      }, signal, { id }),
     createContextualSupplier: (scope: BranchScope, input: SupplierInput, signal: AbortSignal, intention: OperationIntention) =>
       write(http, branchPath(scope) + '/suppliers', 'POST', input, supplier, signal, intention),
     // Compatibility contract for older clients. Supply only uses reviewed posting and receipt recovery.

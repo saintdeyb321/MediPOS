@@ -13,10 +13,10 @@ async function selectCash() {
 }
 async function dispatch() {
   openDispatch()
-  await selectCash(); fireEvent.change(screen.getByRole('combobox', { name: 'Sucursal destino de sencillo' }), { target: { value: other.id } }); fireEvent.change(screen.getByRole('textbox', { name: 'Importe de sencillo PEN' }), { target: { value: '1.0001' } })
+  await selectCash(); fireEvent.change(screen.getByRole('combobox', { name: 'Sucursal destino de sencillo' }), { target: { value: other.id } }); fireEvent.change(screen.getByRole('textbox', { name: 'Importe de sencillo PEN' }), { target: { value: '1.01' } })
   const button = screen.getByRole('button', { name: 'Confirmar despacho de sencillo' })
   expect(button).toBeEnabled()
-  expect(screen.getByText(/Entrega S\/ 1\.0001/)).toBeInTheDocument(); fireEvent.click(button); fireEvent.click(button)
+  expect(screen.getByText(/Entrega S\/ 1\.01/)).toBeInTheDocument(); fireEvent.click(button); fireEvent.click(button)
 }
 it('opens the cash selector only in the editor and resumes the same unsent amount', async () => {
   const fake = cashServer(); mountTransfers(fake, <CashTransfersPage />)
@@ -33,7 +33,7 @@ it('opens the cash selector only in the editor and resumes the same unsent amoun
 it('dispatches once from a selected open cash with exact amount and rereads without changing ledger locally', async () => {
   const fake = cashServer(); mountTransfers(fake, <CashTransfersPage />); await dispatch()
   await screen.findByRole('heading', { name: 'Sencillo: EN TRÁNSITO' }); expect(fake.writes()).toHaveLength(1)
-  expect(fake.writes()[0]?.[1]?.body).toContain('"amount":1.0001')
+  expect(fake.writes()[0]?.[1]?.body).toContain('"amount":1.01')
   expect(new Headers(fake.writes()[0]?.[1]?.headers).get('Idempotency-Key')).toMatch(/^[a-f\d-]{36}$/)
   await waitFor(() => expect(screen.getByTestId('location')).not.toHaveTextContent('cashTransferPending'))
   expect(screen.getByRole('button', { name: 'Confirmar recepción de sencillo' })).toBeDisabled()
@@ -77,18 +77,18 @@ it('lets the server reject insufficient funds and keeps the original inputs edit
   expect(Array.from(destination.querySelectorAll('option')).map(option => option.value)).not.toContain(workspace.branchId)
   const amount = screen.getByRole('textbox', { name: 'Importe de sencillo PEN' })
   const button = screen.getByRole('button', { name: 'Confirmar despacho de sencillo' })
-  fireEvent.change(amount, { target: { value: '10.0001' } })
+  fireEvent.change(amount, { target: { value: '10.01' } })
   expect(button).toBeDisabled()
   fireEvent.change(destination, { target: { value: other.id } })
   expect(button).toBeEnabled()
   fireEvent.click(button)
   await screen.findByText(/El efectivo disponible en la caja no alcanza para este envío/)
   expect(fake.writes()).toHaveLength(1)
-  expect(fake.writes()[0]?.[1]?.body).toContain('"amount":10.0001')
+  expect(fake.writes()[0]?.[1]?.body).toContain('"amount":10.01')
   expect(fake.cash.records).toHaveLength(0)
   await waitFor(() => expect(screen.getByTestId('location')).not.toHaveTextContent('cashTransferRequest'))
   expect(destination).toHaveValue(other.id); expect(destination).toBeEnabled()
-  expect(amount).toHaveValue('10.0001'); expect(amount).toBeEnabled()
+  expect(amount).toHaveValue('10.01'); expect(amount).toBeEnabled()
 })
 it.each(['closed', 'unavailable', 'other-branch'])('blocks dispatch while reading cash status and when it returns %s', async state => {
   const fake = cashServer()

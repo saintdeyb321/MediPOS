@@ -288,6 +288,7 @@ public static class DependencyInjection
         services.AddScoped<PlanFefoAllocationHandler>();
         services.AddScoped<GetExpiringLotsHandler>();
         services.AddScoped<CreateSupplierHandler>();
+        services.AddScoped<MaintainSupplierHandler>();
         services.AddScoped<IElectronicDocumentStore, ElectronicDocumentStore>();
         services.AddScoped<IElectronicDeliveryWorkStore, ElectronicDeliveryWorkStore>();
         services.AddSingleton(new ElectronicDeliveryPreparation(configuration));

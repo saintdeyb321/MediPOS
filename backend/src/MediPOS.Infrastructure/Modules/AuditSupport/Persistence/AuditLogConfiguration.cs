@@ -22,6 +22,7 @@ internal sealed class AuditLogConfiguration : IEntityTypeConfiguration<AuditLog>
                 (entity_type = 'license' AND action IN ('license.renewed', 'license.suspended', 'license.reactivated')) OR
                 (entity_type = 'legal_entity' AND action IN ('legal_entity.created', 'legal_entity.corrected')) OR
                 (entity_type = 'category' AND action = 'category.maintained') OR
+                (entity_type = 'supplier' AND action = 'supplier.maintained') OR
                 (entity_type = 'branch' AND action IN ('branch.created', 'branch.main_hub_changed', 'branch.maintained')) OR
                 (entity_type = 'membership' AND action IN ('membership.created', 'membership.branches_replaced', 'membership.schedule_replaced', 'membership.deactivated', 'membership.worker_updated')) OR
                 (entity_type = 'employee_invitation' AND action IN ('employee_invitation.created','employee_invitation.accepted','employee_invitation.approved','employee_invitation.revoked')) OR

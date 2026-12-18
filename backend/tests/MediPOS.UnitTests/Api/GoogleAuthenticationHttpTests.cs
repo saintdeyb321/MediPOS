@@ -88,7 +88,7 @@ public sealed class GoogleAuthenticationHttpTests
             return Task.FromResult(new GoogleClaimTargets([], []));
         }
     }
-    private static readonly string[] SessionFields = ["expiresAtUtc", "serverTimeUtc", "userId"];
+    private static readonly string[] SessionFields = ["commercialOwnerActivity", "displayName", "expiresAtUtc", "issuedAtUtc", "serverTimeUtc", "userId"];
     private static readonly Action<ILogger, string, string, string, Exception?> SensitiveLogProbe = LoggerMessage.Define<string, string, string>(
         LogLevel.Warning, new EventId(999901), "Token {Token}; cookie {Cookie}; secret {Secret}");
     private static CancellationToken Token => TestContext.Current.CancellationToken;
@@ -154,6 +154,8 @@ public sealed class GoogleAuthenticationHttpTests
         using var json = JsonDocument.Parse(await me.Content.ReadAsStringAsync(Token));
         Assert.Equal(Guid.Parse(claim.Value), json.RootElement.GetProperty("userId").GetGuid());
         Assert.Equal(SessionFields, json.RootElement.EnumerateObject().Select(property => property.Name).Order(StringComparer.Ordinal));
+        Assert.False(json.RootElement.GetProperty("commercialOwnerActivity").GetBoolean());
+        Assert.Equal(serverTicket.Properties.IssuedUtc, json.RootElement.GetProperty("issuedAtUtc").GetDateTimeOffset());
         Assert.Equal(serverTicket.Properties.ExpiresUtc, json.RootElement.GetProperty("expiresAtUtc").GetDateTimeOffset());
         Assert.InRange(json.RootElement.GetProperty("serverTimeUtc").GetDateTimeOffset(), serverTicket.Properties.IssuedUtc!.Value, serverTicket.Properties.ExpiresUtc!.Value);
         Assert.Equal("no-store", me.Headers.CacheControl!.ToString());

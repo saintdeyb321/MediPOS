@@ -13,7 +13,7 @@ public sealed class RecoverableWriteFilter(string kind) : IEndpointFilter
     internal static int ReplayStatus(string operationKind) => operationKind switch
     {
         "supplier" or "supplier-context" or "sale-draft" or "purchase-draft" or "product-import" or "product-adoption-v1" or "product-local-v1" => StatusCodes.Status201Created,
-        "adjustment" or "minimum" => StatusCodes.Status200OK,
+        "adjustment" or "minimum" or "supplier-maintenance" => StatusCodes.Status200OK,
         _ => throw new InvalidOperationException("Unsupported recoverable operation."),
     };
 
@@ -23,8 +23,10 @@ public sealed class RecoverableWriteFilter(string kind) : IEndpointFilter
         if (!c.Request.Headers.TryGetValue("Idempotency-Key", out var keys)) return await next(context);
         if (keys.Count != 1) throw new HttpBoundaryException(400, "api.invalid_identifier");
         var requestId = TenantHttp.ParseId(keys[0]);
-        var tenantCatalog = kind is "product-adoption-v1" or "product-local-v1" && !c.Request.Headers.ContainsKey("X-MediPOS-Branch");
-        Guid? branchId = tenantCatalog ? null : c.Request.RouteValues.ContainsKey("branchId") ? TenantHttp.Branch(c) : TenantHttp.ParseId(c.Request.Headers["X-MediPOS-Branch"].ToString());
+        var routeBranch = c.Request.RouteValues.ContainsKey("branchId");
+        var tenantCatalog = kind is "supplier-maintenance" ||
+            kind is "supplier" or "product-adoption-v1" or "product-local-v1" && !routeBranch && !c.Request.Headers.ContainsKey("X-MediPOS-Branch");
+        Guid? branchId = tenantCatalog ? null : routeBranch ? TenantHttp.Branch(c) : TenantHttp.ParseId(c.Request.Headers["X-MediPOS-Branch"].ToString());
         var maximum = kind == "product-import" ? 5 * 1024 * 1024 : TenantHttp.MaximumBodyBytes;
         var buffer = new byte[maximum + 1];
         var count = await c.Request.Body.ReadAtLeastAsync(buffer, buffer.Length, false, c.RequestAborted);

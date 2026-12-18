@@ -9,6 +9,9 @@ public interface IPurchasingStore
     Task<Supplier?> FindSupplierAsync(Guid tenantId, Guid supplierId, CancellationToken cancellationToken);
     Task<IReadOnlyList<Supplier>> FindSuppliersByRucAsync(Guid tenantId, string ruc, CancellationToken cancellationToken);
     Task AddSupplierAsync(Supplier supplier, CancellationToken cancellationToken);
+    Task<Supplier?> ReadSupplierForMaintenanceAsync(Guid tenantId, Guid supplierId, CancellationToken token) => throw new NotSupportedException();
+    Task<bool> HasSupplierDocumentHistoryAsync(Supplier supplier, CancellationToken token) => throw new NotSupportedException();
+    Task SaveSupplierAsync(Supplier supplier, AuditLog audit, CancellationToken token) => throw new NotSupportedException();
     Task AddPurchaseAsync(Purchase purchase, CancellationToken cancellationToken);
     Task<bool> DocumentExistsAsync(Purchase purchase, CancellationToken cancellationToken);
     Task<Purchase?> LockPurchaseAsync(Guid tenantId, Guid purchaseId, CancellationToken cancellationToken);

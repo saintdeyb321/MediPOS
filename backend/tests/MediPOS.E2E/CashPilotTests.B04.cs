@@ -564,6 +564,16 @@ public sealed partial class CashPilotTests
             .GetByText("S/ 7.50", new() { Exact = false })).ToBeVisibleAsync();
         await GoToAsync(page, host.Origin + Workspace(owner) + $"/compras?purchase={purchaseId:D}");
         await Expect(page.GetByRole(AriaRole.Region, new() { Name = "Pagos de la compra" }).GetByText("Saldo S/ 5.00", new() { Exact = false })).ToBeVisibleAsync();
+        var supplierPath = tenant + $"/suppliers/{supplierId:D}";
+        var edits = new { name = "Proveedor renombrado B05", ruc = "20512345678", contact = "Contacto de simulación", isActive = false, expectedRevision = 0 };
+        var identityChange = await Write(supplierPath, edits with { ruc = "20512345679" }, 409, "PUT");
+        Assert.Equal("purchasing.supplier_ruc_locked", identityChange.GetProperty("code").GetString());
+        var deactivated = await Write(supplierPath, edits, 200, "PUT");
+        Assert.False(deactivated.GetProperty("isActive").GetBoolean());
+        var rejected = await Write(branch + "/purchase-receipts", credit with { terms = credit.terms with { document = new { type = "01", series = "F001", number = "2" } } }, 409);
+        Assert.Equal("purchasing.supplier_inactive", rejected.GetProperty("code").GetString());
+        Assert.Equal(5m, (await FoundationReadAsync(page, path)).GetProperty("balance").GetDecimal());
+        Assert.Equal(2, (await FoundationReadAsync(page, historyPath)).GetArrayLength());
         await using var persisted = database.CreateContext(owner.TenantId);
         Assert.Equal(3, await persisted.PurchasePayments.CountAsync(Token));
         Assert.Equal(2, await persisted.InventoryLots.CountAsync(row => row.BusinessProductId == productId, Token));
@@ -584,9 +594,16 @@ public sealed partial class CashPilotTests
         var tenant = $"/api/tenants/{owner.TenantId:D}";
         var directory = tenant + "/suppliers";
         var input = new { name = "Distribuidora B04 100%", ruc = "20123456786" };
-        var first = await FoundationRequestAsync(page, directory, "POST", input, csrfToken: csrf);
-        Assert.Equal(201, first.GetProperty("status").GetInt32());
-        var id = first.GetProperty("body").GetProperty("id").GetGuid();
+        await GoToAsync(page, host.Origin + $"/boticas/{owner.TenantId:D}/vista/global/abastecimiento");
+        await page.GetByRole(AriaRole.Tab, new() { Name = "Proveedores", Exact = true }).ClickAsync();
+        await Button(page, "Nuevo proveedor").ClickAsync();
+        await page.GetByLabel("Nombre del proveedor").FillAsync(input.name);
+        await page.GetByLabel("RUC del proveedor (opcional)").FillAsync(input.ruc);
+        var created = await page.RunAndWaitForResponseAsync(() => Button(page, "Crear proveedor").ClickAsync(),
+            response => response.Request.Method == "POST" && response.Url.EndsWith(directory, StringComparison.Ordinal));
+        Assert.True(created.Status == 201, await created.TextAsync());
+        var id = (await created.JsonAsync())!.Value.GetProperty("id").GetGuid();
+        await Expect(page.GetByRole(AriaRole.Dialog, new() { Name = "Nuevo proveedor" })).ToBeHiddenAsync();
         var reuse = await FoundationRequestAsync(page, directory, "POST", input, csrfToken: csrf);
         Assert.Equal(201, reuse.GetProperty("status").GetInt32());
         Assert.Equal(id, reuse.GetProperty("body").GetProperty("id").GetGuid());
@@ -600,6 +617,28 @@ public sealed partial class CashPilotTests
         var draft = await FoundationRequestAsync(page, BranchApi(owner) + "/purchases", "POST",
             new { supplierId = id, documentReference = "B04-001" }, csrfToken: csrf);
         Assert.Equal(201, draft.GetProperty("status").GetInt32());
+        await Button(page, $"Editar proveedor {input.name}").ClickAsync();
+        await page.GetByLabel("Contacto (opcional)").FillAsync("Contacto editado por Owner");
+        await page.GetByLabel("Proveedor activo").UncheckAsync();
+        var changed = await page.RunAndWaitForResponseAsync(() => Button(page, "Guardar cambios").ClickAsync(),
+            response => response.Request.Method == "PUT" && response.Url.EndsWith(directory + $"/{id:D}", StringComparison.Ordinal));
+        Assert.True(changed.Status == 200, await changed.TextAsync());
+        await Expect(page.GetByRole(AriaRole.Dialog, new() { Name = "Editar proveedor" })).ToBeHiddenAsync();
+        await Expect(page.GetByText("No se encontraron proveedores.")).ToBeVisibleAsync();
+        await page.GetByLabel("Mostrar inactivos").CheckAsync();
+        await Expect(page.GetByText("Contacto editado por Owner")).ToBeVisibleAsync();
+        var stale = await FoundationRequestAsync(page, directory + $"/{id:D}", "PUT", new
+        { input.name, input.ruc, contact = (string?)null, isActive = true, expectedRevision = 0 }, csrfToken: csrf);
+        Assert.Equal(409, stale.GetProperty("status").GetInt32());
+        Assert.Equal("purchasing.supplier_changed", stale.GetProperty("body").GetProperty("code").GetString());
+        var inactive = await FoundationRequestAsync(page, BranchApi(owner) + "/purchases", "POST",
+            new { supplierId = id, documentReference = "B05-INACTIVO" }, csrfToken: csrf);
+        Assert.Equal(409, inactive.GetProperty("status").GetInt32());
+        Assert.Equal("purchasing.supplier_inactive", inactive.GetProperty("body").GetProperty("code").GetString());
+        await Button(page, $"Editar proveedor {input.name}").ClickAsync();
+        await page.GetByLabel("Proveedor activo").CheckAsync();
+        await Button(page, "Guardar cambios").ClickAsync();
+        await Expect(page.GetByRole(AriaRole.Dialog, new() { Name = "Editar proveedor" })).ToBeHiddenAsync();
         await GoToAsync(page, host.Origin + Workspace(owner) + "/compras");
         await page.GetByRole(AriaRole.Tab, new() { Name = "Proveedores", Exact = true }).ClickAsync();
         var provider = page.GetByRole(AriaRole.Row).Filter(new() { HasText = input.name });
@@ -616,7 +655,11 @@ public sealed partial class CashPilotTests
         await search.FillAsync("OTRO-DOCUMENTO");
         await Expect(page.GetByText("Sin ingresos que coincidan.")).ToBeVisibleAsync();
         await using var persisted = database.CreateContext(owner.TenantId);
-        Assert.Equal(id, (await persisted.Suppliers.SingleAsync(row => row.Ruc == input.ruc, Token)).Id);
+        var stored = await persisted.Suppliers.SingleAsync(row => row.Ruc == input.ruc, Token);
+        Assert.Equal(id, stored.Id);
+        Assert.Equal(2, stored.Revision);
+        Assert.True(stored.IsActive);
+        Assert.Equal(2, await persisted.AuditLogs.CountAsync(row => row.EntityId == id && row.Action == MediPOS.Domain.Modules.AuditSupport.AuditAction.SupplierMaintained, Token));
         Assert.Equal(1, await persisted.Purchases.CountAsync(row => row.SupplierId == id, Token));
 
         await using var services = IdentityAccessTestSetup.CreateServices(database, TimeProvider.System);
@@ -634,6 +677,9 @@ public sealed partial class CashPilotTests
         await SignInPersonalOwnerAsync(host, database, workerPage, employee.Id);
         var limited = await FoundationRequestAsync(workerPage, directory, "POST", new { name = "Solo Owner" }, csrfToken: await host.CsrfAsync(worker));
         Assert.Equal(403, limited.GetProperty("status").GetInt32());
+        var editDenied = await FoundationRequestAsync(workerPage, directory + $"/{id:D}", "PUT", new
+        { input.name, input.ruc, contact = (string?)null, isActive = false, expectedRevision = 2 }, csrfToken: await host.CsrfAsync(worker));
+        Assert.Equal(403, editDenied.GetProperty("status").GetInt32());
         await GoToAsync(workerPage, host.Origin + Workspace(owner) + "/abastecimiento?nueva=1");
         await Button(workerPage, "Nuevo proveedor").ClickAsync();
         await workerPage.GetByLabel("Nombre del proveedor").FillAsync("Proveedor contextual B05");

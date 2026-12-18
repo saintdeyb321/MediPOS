@@ -116,15 +116,15 @@ Initial Owner onboarding by email (SA1–SA2): the independently approved platfo
 - **FR-INV-006 P0** Audited manual adjustment with reason and before/after.
 - **FR-INV-007 P0** Cost and potential-sale value for expiring stock.
 - **FR-INV-008 P1** Simple historical-consumption replenishment suggestion; no automatic purchase.
-- **FR-PUR-001 P0** Basic supplier.
-- **FR-PUR-002 P0** Confirm multi-line purchases through one receipt workflow with idempotent posting of lots, movements and approved commercial changes. Excel and uploaded UBL supply reviewable input. A preview creates no stock. Credit balances and corrections use an administrative ledger independent of cash disbursements.
+- **FR-PUR-001 P0** The Owner can create, search, edit, deactivate and reactivate suppliers from the Abastecimiento directory. Search matches name or RUC and can include inactive records. Edits require the last observed revision and record an audit event. A supplier RUC tied to documentary history cannot be replaced. Inactive suppliers are excluded from new purchases. Existing purchases, obligations, cost observations and documentary snapshots retain their original identity.
+- **FR-PUR-002 P0** Confirm multi-line purchases through one receipt workflow with idempotent posting of lots, movements and approved commercial changes. Manual capture and Excel share the reviewed input. A preview creates no stock. Credit balances and corrections use an administrative ledger independent of cash disbursements.
 - **FR-PUR-003 P0** Catalog-assisted product entry during purchase.
-- The medication directory opens the existing multi-line receipt editor or accepts a local supplier UBL XML file for review. The import retains the original document and every line, including retail items. Product and presentation approval, physical quantities, costs and required lot data precede conversion to a linked draft. Confirmation uses the existing purchase transaction. Local XML import carries documentary evidence; tax authority verification and electronic issuing have separate workflows.
+- The medication directory opens the Abastecimiento receipt editor with the product selected. The UBL archive preserves original documents, lines, deduplication and links to existing purchases. It provides authorized historical reads. Previously admitted drafts and receipts keep their recovery contracts.
 - **FR-PUR-004 P0** Purchase document/reference searchable.
   Purchase history can filter by recorded reference, supplier name or supplier RUC before pagination. An active supplier with a matching eleven-digit RUC and name is reused within the tenant. An ambiguous or conflicting RUC requires explicit supplier selection. The lookup compares stored identity and does not verify tax registration.
 Manual purchasing operations require Owner, or Pharmacist with a valid license, active membership, assigned branch and permitted schedule. Reference queries by Pharmacist are confined to that authorized branch.
-Supplier creation affects the shared tenant catalog and requires Owner; branch purchasing permission alone does not grant supplier administration.
-- **FR-PUR-005 P1** Import supplier UBL XML into reviewable pre-purchase.
+Only the Owner administers the supplier directory. A Pharmacist can create a supplier from the purchase flow in an assigned branch during an authorized shift.
+- **FR-PUR-005** Authorized read access to historical supplier UBL. New supplier XML submission, review and conversion have been retired.
 - **FR-PUR-006 P2** Evaluate SIRE/SUNAT purchase prefill only after real technical validation.
 
 ### POS & payments

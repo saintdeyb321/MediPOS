@@ -21,7 +21,7 @@ internal sealed class OperationReceiptConfiguration : IEntityTypeConfiguration<O
     public void Configure(EntityTypeBuilder<OperationReceiptRow> b)
     {
         b.ToTable("tenant_operation_receipts", table => table.HasCheckConstraint("ck_receipts_tenant_catalog",
-            "branch_id IS NOT NULL OR kind IN ('product-local-v1','product-adoption-v1')"));
+            "branch_id IS NOT NULL OR kind IN ('product-local-v1','product-adoption-v1','supplier','supplier-maintenance')"));
         b.HasKey(x => x.Id);
         b.Property(x => x.Id).HasColumnName("id").HasDefaultValueSql("gen_random_uuid()");
         b.HasIndex(x => new { x.TenantId, x.BranchId, x.ActorId, x.RequestId }).IsUnique().AreNullsDistinct(false)

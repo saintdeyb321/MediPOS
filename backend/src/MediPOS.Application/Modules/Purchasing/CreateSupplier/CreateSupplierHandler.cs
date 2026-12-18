@@ -8,7 +8,11 @@ namespace MediPOS.Application.Modules.Purchasing.CreateSupplier;
 
 // Suppliers are shared tenant configuration; branch purchasing permission does not grant administration.
 public sealed record CreateSupplierCommand(Guid TenantId, string Name, string? Ruc, string? Contact, Guid ActorId, Guid? ContextBranchId = null);
-public sealed record SupplierDetails(Guid Id, string Name, string? Ruc, string? Contact, bool IsActive, DateTimeOffset CreatedAt);
+public sealed record SupplierDetails(Guid Id, string Name, string? Ruc, string? Contact, bool IsActive, DateTimeOffset CreatedAt, int Revision = 0)
+{
+    public static SupplierDetails From(Supplier supplier) => new(supplier.Id, supplier.Name, supplier.Ruc,
+        supplier.Contact, supplier.IsActive, supplier.CreatedAt, supplier.Revision);
+}
 
 public sealed class CreateSupplierHandler(IPurchasingStore store, ITenantLicenseProvisioning provisioning, TimeProvider clock, ITenantOperationAuthorizer authorization)
 {
@@ -39,6 +43,6 @@ public sealed class CreateSupplierHandler(IPurchasingStore store, ITenantLicense
         else await store.AddSupplierAsync(supplier, cancellationToken).ConfigureAwait(false);
         await authorization.RequireAsync(command.TenantId, command.ContextBranchId, command.ActorId, permission, cancellationToken).ConfigureAwait(false);
         await scope.CompleteAsync(cancellationToken).ConfigureAwait(false);
-        return new(supplier.Id, supplier.Name, supplier.Ruc, supplier.Contact, supplier.IsActive, supplier.CreatedAt);
+        return SupplierDetails.From(supplier);
     }
 }

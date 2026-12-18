@@ -1,5 +1,5 @@
 import { refocus } from '../../test/refocus'
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { focusManager } from '@tanstack/react-query'
 import { afterEach, expect, it, vi } from 'vitest'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
@@ -70,7 +70,8 @@ it('reuses a fresh directory when selecting a tenant instead of fetching the sam
   await screen.findByRole('button', { name: 'Gestionar Synthetic admission regression' })
   expect(app.lists()).toBe(1)
   fireEvent.click(screen.getByRole('button', { name: 'Gestionar Synthetic admission regression' }))
-  await screen.findByText(/Botica anterior sin asignación pendiente/)
+  const detail = await screen.findByRole('dialog', { name: 'Ficha de botica' })
+  expect(await within(detail).findByText('Esta botica todavía no tiene un primer propietario designado.')).toBeVisible()
   expect(app.lists()).toBe(1)
 })
 

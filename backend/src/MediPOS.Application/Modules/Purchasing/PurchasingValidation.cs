@@ -16,6 +16,7 @@ public static class PurchasingErrors
     public static readonly ApplicationError SupplierIdentityConflict = new("purchasing.supplier_identity_conflict",
         ErrorCategory.Conflict, "This supplier RUC already exists and requires explicit resolution.");
     public static readonly ApplicationError DraftRequired = new("purchasing.draft_required", ErrorCategory.Conflict, "Confirmed purchases cannot be edited or confirmed again.");
+    public static readonly ApplicationError SupplierInactive = new("purchasing.supplier_inactive", ErrorCategory.Conflict, "Select an active supplier for a new purchase.");
 }
 
 internal static class PurchasingValidation
@@ -25,7 +26,7 @@ internal static class PurchasingValidation
     {
         AuditTrail.RequireActor(actorId);
         if (branchId == Guid.Empty || supplierId == Guid.Empty) throw new ApplicationErrorException(ApplicationErrors.InvalidRequest);
-        await ReferencesAsync(tenantId, branchId, supplierId, branches, store, token).ConfigureAwait(false);
+        await ReferencesAsync(tenantId, branchId, supplierId, branches, store, token, requireActiveSupplier: true).ConfigureAwait(false);
         try { return Purchase.Create(tenantId, branchId, supplierId, reference, actorId, now); }
         catch (ArgumentException) { throw new ApplicationErrorException(ApplicationErrors.InvalidRequest); }
     }
@@ -59,7 +60,7 @@ internal static class PurchasingValidation
     }
 
     public static async Task ReferencesAsync(Guid tenantId, Guid branchId, Guid? supplierId,
-        IBranchesStore branches, IPurchasingStore store, CancellationToken cancellationToken)
+        IBranchesStore branches, IPurchasingStore store, CancellationToken cancellationToken, bool requireActiveSupplier = false)
     {
         var branch = await branches.FindBranchAsync(tenantId, branchId, cancellationToken).ConfigureAwait(false)
             ?? throw new ApplicationErrorException(ApplicationErrors.BranchNotFound);
@@ -69,6 +70,7 @@ internal static class PurchasingValidation
             var supplier = await store.FindSupplierAsync(tenantId, supplierId.Value, cancellationToken).ConfigureAwait(false)
                 ?? throw new ApplicationErrorException(PurchasingErrors.SupplierNotFound);
             if (supplier.TenantId != tenantId) throw new ApplicationErrorException(ApplicationErrors.TenantScopeConflict);
+            if (requireActiveSupplier && !supplier.IsActive) throw new ApplicationErrorException(PurchasingErrors.SupplierInactive);
         }
     }
 

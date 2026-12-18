@@ -7,7 +7,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router'
 import { Package, Pill, Pencil, Plus } from 'lucide-react'
 import { ApiErrorState, errorMessage, isUuid, useRuntime, useTenantWorkspace } from '../access'
 import { ApiError } from '../../shared/api/http'
-import { scopedKey, tenantKey } from '../../shared/api/contracts'
+import { consolidatedKey, scopedKey, tenantKey } from '../../shared/api/contracts'
 import { decimalLabel } from '../../shared/api/decimal'
 import { Button, IconButton } from '../../shared/ui/Button'
 import { Panel } from '../../shared/ui/Panel'
@@ -313,7 +313,8 @@ function ProductLots({ productId, branches }: { productId: string; branches: { b
   const [offset, setOffset] = useState(0)
   const branchId = branches.some(branch => branch.branchId === selection) ? selection : ''
   const scope = { tenantId: w.tenantId, branchId }
-  const lots = useQuery({ queryKey: scopedKey(scope, 'inventory-lots', w.session.userId, w.access.membershipId, productId, offset),
+  const audience = [w.session.userId, w.access.membershipId, productId, offset] as const
+  const lots = useQuery({ queryKey: branchId ? scopedKey(scope, 'inventory-lots', ...audience) : consolidatedKey(w, 'inventory-lots', ...audience),
     queryFn: ({ signal }) => inventoryApi(http!).lots(scope, productId, offset, 20, signal), enabled: Boolean(http && branchId) })
   if (!branches.length) return null
   return <div className="operation-body">

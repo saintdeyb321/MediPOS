@@ -75,8 +75,16 @@ public static partial class TenantEndpoints
         }).Accepts<SupplierRequest>("application/json").Produces<SupplierDetails>(201)
             .WithName("tenant.suppliers.create_contextual").AddEndpointFilter(new RecoverableWriteFilter("supplier-context"));
         tenants.MapGet("/suppliers", async (HttpContext c, PurchaseDirectoryQueries queries) =>
-            TenantHttp.Response(await queries.OwnerSuppliersAsync(TenantHttp.Tenant(c), TenantHttp.Offset(c), TenantHttp.Limit(c), c.RequestAborted, TenantHttp.Query(c, "q"))))
-            .Produces<IReadOnlyList<SupplierDetails>>().WithName("tenant.suppliers.owner_list").WithQuery<SupplierSearchQuery>();
+            TenantHttp.Response(await queries.OwnerSuppliersAsync(TenantHttp.Tenant(c), TenantHttp.Offset(c), TenantHttp.Limit(c), c.RequestAborted,
+                TenantHttp.Query(c, "q"), TenantHttp.Flag(c, "includeInactive", false))))
+            .Produces<IReadOnlyList<SupplierDetails>>().WithName("tenant.suppliers.owner_list").WithQuery<OwnerSupplierSearchQuery>();
+        tenants.MapPut("/suppliers/{supplierId}", async (HttpContext c, MaintainSupplierHandler handler) =>
+        {
+            var input = await TenantHttp.Read<MaintainSupplierRequest>(c);
+            return TenantHttp.Response(await handler.HandleAsync(new(TenantHttp.Tenant(c), TenantHttp.Id(c, "supplierId"), TenantHttp.Actor(c),
+                input.Name, input.Ruc, input.Contact, input.IsActive, input.ExpectedRevision), c.RequestAborted));
+        }).Accepts<MaintainSupplierRequest>("application/json").Produces<SupplierDetails>().WithName("tenant.suppliers.maintain")
+            .AddEndpointFilter(new RecoverableWriteFilter("supplier-maintenance"));
         tenants.MapGet("/branches/{branchId}/suppliers", async (HttpContext c, PurchaseDirectoryQueries queries) =>
             TenantHttp.Response(await queries.SuppliersAsync(TenantHttp.Tenant(c), TenantHttp.Branch(c), TenantHttp.Offset(c), TenantHttp.Limit(c), c.RequestAborted, TenantHttp.Query(c, "q"))))
             .Produces<IReadOnlyList<SupplierDetails>>().WithName("tenant.suppliers.list").WithQuery<SupplierSearchQuery>();
@@ -109,6 +117,8 @@ public static partial class TenantEndpoints
     public sealed record PurchaseCostsQuery(string Products, Guid? SupplierId = null);
     public sealed record PurchaseWorkbookPreviewResponse(IReadOnlyList<ProductWithUnitsResponse> Products, IReadOnlyList<PurchaseWorkbookLine> Lines);
     public sealed record SupplierSearchQuery(int Offset = 0, int Limit = 50, string? Q = null);
+    public sealed record OwnerSupplierSearchQuery(int Offset = 0, int Limit = 50, string? Q = null, bool IncludeInactive = false);
+    public sealed record MaintainSupplierRequest(string Name, string? Ruc, string? Contact, bool IsActive, int ExpectedRevision);
     public sealed record SupplierRequest([property: JsonRequired] string Name, string? Ruc = null, string? Contact = null);
     public sealed record PurchaseRequest(Guid? SupplierId = null, string? DocumentReference = null);
     public sealed record PurchaseLinesRequest([property: JsonRequired] IReadOnlyList<PurchaseLineInput> Lines, [property: JsonRequired] string ExpectedRevision);

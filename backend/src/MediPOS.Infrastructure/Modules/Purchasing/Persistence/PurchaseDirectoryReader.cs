@@ -54,10 +54,10 @@ internal sealed class PurchaseDirectoryReader(MediPosDbContext context, IPurchas
         var rows = await query.OrderByDescending(row => row.CreatedAt).ThenByDescending(row => row.Id).Skip(offset).Take(limit).ToArrayAsync(token);
         return rows.Select(PurchaseDetails.From).ToArray();
     }
-    public async Task<IReadOnlyList<SupplierDetails>> SuppliersAsync(Guid tenantId, int offset, int limit, CancellationToken token, string? search = null)
+    public async Task<IReadOnlyList<SupplierDetails>> SuppliersAsync(Guid tenantId, int offset, int limit, CancellationToken token, string? search = null, bool includeInactive = false)
     {
         context.SelectTenant(tenantId);
-        var query = context.Suppliers.AsNoTracking().Where(value => value.TenantId == tenantId && value.IsActive);
+        var query = context.Suppliers.AsNoTracking().Where(value => value.TenantId == tenantId && (includeInactive || value.IsActive));
         if (!string.IsNullOrEmpty(search))
         {
             var pattern = ContainsPattern(search);
@@ -65,7 +65,7 @@ internal sealed class PurchaseDirectoryReader(MediPosDbContext context, IPurchas
                 || value.Ruc != null && EF.Functions.ILike(value.Ruc, pattern, "!"));
         }
         return await query.OrderBy(value => value.Id).Skip(offset).Take(limit)
-            .Select(value => new SupplierDetails(value.Id, value.Name, value.Ruc, value.Contact, value.IsActive, value.CreatedAt)).ToListAsync(token).ConfigureAwait(false);
+            .Select(value => new SupplierDetails(value.Id, value.Name, value.Ruc, value.Contact, value.IsActive, value.CreatedAt, value.Revision)).ToListAsync(token).ConfigureAwait(false);
     }
     private static string ContainsPattern(string search) =>
         "%" + search.Replace("!", "!!").Replace("%", "!%").Replace("_", "!_") + "%";

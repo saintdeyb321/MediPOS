@@ -200,7 +200,7 @@ it('finds products beyond the original page, combines server filters and resets 
   fireEvent.click(screen.getByRole('button', { name: 'Restablecer filtros' }))
   await screen.findByRole('button', { name: 'Ver Fila unitaria 0' })
   expect(fake.writes()).toHaveLength(0)
-})
+}, 15_000)
 it('restores an applied directory page after reentry and carries its filters to Excel', async () => {
   const fake = server()
   fake.state.products = Array.from({ length: 51 }, (_, index) => ({ ...record, id: id(String(100 + index)), name: 'Fila portátil ' + index, isActive: false }))

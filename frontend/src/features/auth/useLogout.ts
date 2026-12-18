@@ -16,8 +16,9 @@ export function useLogout() {
     },
     onSuccess: async () => {
       await client.cancelQueries()
-      client.clear()
+      client.removeQueries({ predicate: query => query.queryKey[0] !== 'session' })
       client.setQueryData(['session'], null)
+      client.getMutationCache().clear()
       auth.reset()
       navigate('/', { replace: true })
     },

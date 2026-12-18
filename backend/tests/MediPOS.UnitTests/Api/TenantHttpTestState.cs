@@ -276,7 +276,14 @@ public sealed partial class TenantHttpTestState
         if (type == typeof(IPurchaseReceiptWriter)) return Save(() => { Lots.AddRange((IReadOnlyList<InventoryLot>)a[0]!); Movements.AddRange((IReadOnlyList<StockMovement>)a[1]!); });
         if (type == typeof(IPurchaseDirectoryReader))
         {
-            if (method == "SuppliersAsync") return Task.FromResult<IReadOnlyList<SupplierDetails>>(Suppliers.Select(value => new SupplierDetails(value.Id, value.Name, value.Ruc, value.Contact, value.IsActive, value.CreatedAt)).ToArray());
+            if (method == "SuppliersAsync")
+            {
+                var search = a[4] as string;
+                return Task.FromResult<IReadOnlyList<SupplierDetails>>(Suppliers.Where(value => value.TenantId == (Guid)a[0]! &&
+                    ((bool)a[5]! || value.IsActive) && (string.IsNullOrWhiteSpace(search) || value.Name.Contains(search, StringComparison.OrdinalIgnoreCase) ||
+                        value.Ruc?.Contains(search, StringComparison.Ordinal) == true))
+                    .OrderBy(value => value.Id).Skip((int)a[1]!).Take((int)a[2]!).Select(SupplierDetails.From).ToArray());
+            }
             var purchase = Purchases.SingleOrDefault(value => value.Id == (Guid)a[2]!);
             return Task.FromResult(purchase is null ? null : new PurchaseView(PurchaseDetails.From(purchase), PurchaseLines.Where(value => value.PurchaseId == purchase.Id).Select(PurchaseLineDetails.From).ToArray()));
         }

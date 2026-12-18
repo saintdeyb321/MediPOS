@@ -1,5 +1,41 @@
 # RFA2 · Validación conductual y persistencia
 
+## B05-FINAL · Congelación comercial
+
+Base auditada `f867d29323984f439f6cf1fca27196076f85dc0c`, árbol inicialmente limpio. Artefactos en `backend/obj/b05/final`.
+
+**F1.** Abastecimiento comparte los campos Blue Studio de alta contextual. El directorio Owner ofrece alta, búsqueda, filtro de inactivos y edición versionada con desactivación y reactivación. La constancia se recupera por intención. Las mutaciones Owner mantienen el lock de licencia compartido con las altas y recepciones. El RUC con comprobantes asociados permanece fijo. Un proveedor inactivo queda fuera del selector y el servidor rechaza nuevos ingresos que lo referencien. Las constancias, costos, obligaciones e historial conservan su vínculo original. El Farmacéutico mantiene únicamente el alta contextual autorizada.
+
+**F2 · Fallos .NET del cierre anterior.** El pase focal ejecutó 11 casos con cero fallos, incluidas las seis aserciones pendientes y los contratos relacionados.
+
+| Casos | Dominio y severidad | Causa conciliada |
+| --- | --- | --- |
+| `DevelopmentCompositionReusesOfficialRoutes…` y las dos variantes válidas de `LocalCatalogManifestRequires…` | HTTPS de desarrollo y DIGEMID · Media | Dependencia del certificado local del host. Se usa el certificado sintético del fixture para conservar la comprobación de composición TLS y permisos. |
+| `CallbackFailureInSecondTenant…` | Admisión Owner · Alta | El contexto sintético carecía de un proveedor de servicios. Se conserva el fallo intencional de la segunda botica y el reclamo idempotente al reintentar. |
+| `ValidatedLoginUsesInternalSubjectIdentity…` | Sesión · Alta | Lista exhaustiva de campos anterior a la actividad Owner. Se conserva la lista cerrada y se comprueban la fecha de emisión y el indicador de actividad. |
+| `CurrentOfflinePlanPreservesTheHistoricalReviewedPrefix…` | Recuperación · Alta | Conteo fijo de migraciones anterior a B05. Se verifica el prefijo revisado y cada registro posterior en orden, incluida la revisión de proveedores. |
+
+**F2 · 32 aserciones frontend.** El inventario se recuperó de `backend/obj/b05/cierre/frontend-all.json`; la aserción adicional de arquitectura ya estaba corregida en B05-CIERRE.
+
+| Casos | Dominio y severidad | Causa conciliada |
+| --- | --- | --- |
+| `ProductsPage` (11 pruebas de detalle, precio, estado, versionado, conciliación, tenant y respuesta tardía) | Productos, Presentaciones, Inventario · Alta | Un identificador de sucursal vacío provocaba una excepción al abrir el detalle antes de elegir la sede de lotes. La consulta queda deshabilitada con una clave válida hasta elegir sede. |
+| `routes` (1 acceso QF) | Abastecimiento · Media | Rótulo y destino anteriores a la ruta canónica de Abastecimiento. Se comprueba el destino y se mantienen las denegaciones Owner. |
+| `PosPage` (2, conservación durante navegación y descarte según identidad/alcance) | POS y contingencia · Alta | El fixture usa ahora la emisión real para distinguir renovación y nueva sesión, y controla una lectura de acceso sin caché. Se conserva la comprobación de descarte por actor, sede, caja o revocación. |
+| `CashPage` (1, apertura explícita) y `CashTransfersPage` (7, envío, rechazo, conciliación y cuatro estados HTTP) | Caja y sencillo · Media | Los escenarios de escritura usaban cuatro decimales en PEN. Los fixtures usan importes exactos admitidos y mantienen los casos de precisión inválida. |
+| `employees/api` (1, directorio) y `PlatformAdmission` (1, detalle sin refetch redundante) | Personal y plataforma · Baja | Listado con marcador de archivo y ficha accesible vigentes. Se conservan paginación y cantidad de lecturas. |
+| `TenantOnboardingPage` (2, alta encadenada y lectura obsoleta) | Configuración Owner · Media | Se distingue el estado del formulario del toast. El doble simula una sola lectura anterior pendiente y permite resolver la siguiente; se conserva la aserción de cancelación. |
+| `OwnerDashboard` (2, métricas y foco tras fallo) | Reportes · Media | Vista y revalidación vigentes. Verifica contexto de sucursal y una relectura del mismo recurso sin inventar métricas. |
+| `TenantExportPanel` (4, integridad, corrupción, revocación y cancelación) | Custodia de exportación · Alta | El manifiesto simulado venía de otro contexto JavaScript. Se entrega el mismo tipo binario que devuelve HTTP al consumidor. Se conservan commit, abort y verificación de hash. |
+
+**F3 · Evidencia diferencial.** Frontend integral 774/774 y arquitectura .NET 8/8. Playwright sobre PostgreSQL 18.4 efímero verificó el formulario Owner, auditoría y revisión, alta contextual QF, el estado inactivo en compra directa y legado, RUC documental bloqueado, preservación del saldo de S/ 5,00, dos costos históricos, deduplicación y carreras de pagos. Contingencia verificó la venta offline y su conciliación con las flags aisladas. Se reutiliza la evidencia vigente de DIGEMID, archivo UBL y distribución. Testcontainers PostgreSQL completo **NOT_RUN** por ausencia de Docker y de su endpoint local. [Proveedores](../../../backend/obj/b05/final/suppliers.xml) · [Compras y pagos](../../../backend/obj/b05/final/commercial.xml) · [Contingencia](../../../backend/obj/b05/final/pwa.xml) · [Vitest](../../../backend/obj/b05/final/frontend-all.json)
+
+El pase unitario .NET único terminó en 2.829/2.830, sin omitidas. Su único fallo fue la prioridad del ámbito de sucursal al resolver el replay de proveedor. La corrección conserva la constancia de compatibilidad por sucursal y habilita las constancias Owner de tenant. Pasaron las diez comprobaciones de seguimiento, incluidas las rutas protegidas, los replays originales y los dos casos nuevos sin sucursal. El resultado amplio y el seguimiento quedan registrados por separado. [Pase amplio](../../../backend/obj/b05/final/unit-all.xml) · [Seguimiento](../../../backend/obj/b05/final/receipt-delta.xml)
+
+**F4 · DEV PASS técnico.** SQL `20261218221854_AddSupplierDirectoryMaintenance` de 59 a 60, previamente ensayado en el clon 55434. SHA-256 `75385A8D9183C02566CC599624D314D9CCD8911B7BE462DEA0C9C2949A70200B`. Copia final de 1.811 archivos cotejados, conteos y sumas de inventario antes/después con hash idéntico. Dos boticas y 6.437 referencias y perfiles DIGEMID. PostgreSQL 5434 TLS VerifyFull conservó FORCE RLS y guardas, con UPDATE y sin DELETE de proveedores para el runtime. El bundle `index-DhzPg3HR.js` devolvió 200 y coincidieron los 44 hashes HTTPS. Chrome confirmó la recarga bajo `/sw.js` con caché `medipos-shell-0bfe53e0b08b591656df`. Readiness 200, origen omitido 403 y mismo origen sin sesión 401. [Recuperación](../../../backend/obj/b05/final/dev-recovery.json) · [Instalación](../../../backend/obj/b05/final/dev-install.txt) · [Chrome](../../../backend/obj/b05/final/dev-browser.json)
+
+**Aceptación Owner · NOT_RUN.** En Abastecimiento, buscar, crear, editar y desactivar un proveedor de simulación. Comprobar su exclusión de una compra nueva y la consulta de obligaciones e historial antes de reactivarlo. Ejecutar el checklist comercial de B05 para Productos, compra y apertura, reparto y POS en las dos boticas. SUNAT/CPE deshabilitado. Producción NO-GO. [Checklist comercial](B05_ACTIVO.md#aceptación-comercial-en-dev)
+
 ## B05-CIERRE · Conciliación, archivo y coherencia operativa
 
 Base `817aedcc75ad6ba3d8d8b13ec396ba7eec22ffa2`, árbol inicialmente limpio. Evidencia de ejecución en `backend/obj/b05/cierre`. El paquete activo sigue siendo [B05](B05_ACTIVO.md).

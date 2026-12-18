@@ -20,6 +20,8 @@ public sealed class LocalDevelopmentPlatformTests
         var google = source.App.Services.GetRequiredService<GoogleAuthenticationSettings>();
         var values = GoogleAuthenticationHttpTests.Host.Configuration(google.KeyRingPath, google.CertificatePath, google.CertificatePassword);
         values["environment"] = "Development";
+        values["Kestrel:Certificates:Default:Path"] = google.CertificatePath;
+        values["Kestrel:Certificates:Default:Password"] = google.CertificatePassword;
         foreach (var value in Configuration(Guid.NewGuid()).AsEnumerable())
             if (value.Value is not null) values[value.Key] = value.Value;
         await using var app = global::Program.CreateApplication(values.Select(pair => "--" + pair.Key + "=" + pair.Value).ToArray());

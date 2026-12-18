@@ -31,6 +31,24 @@ internal sealed class PurchasingStore(MediPosDbContext context) : IPurchasingSto
         context.Suppliers.Add(supplier);
         await context.SaveAuditedChangesAsync(cancellationToken).ConfigureAwait(false);
     }
+    public Task<Supplier?> ReadSupplierForMaintenanceAsync(Guid tenantId, Guid supplierId, CancellationToken token)
+    {
+        RequireTransaction(tenantId);
+        return context.Suppliers.SingleOrDefaultAsync(row => row.TenantId == tenantId && row.Id == supplierId, token);
+    }
+    public async Task<bool> HasSupplierDocumentHistoryAsync(Supplier supplier, CancellationToken token)
+    {
+        RequireTransaction(supplier.TenantId);
+        return await context.Purchases.AnyAsync(row => row.TenantId == supplier.TenantId && row.SupplierId == supplier.Id && row.DocumentType != null, token)
+            || await context.SupplierUblImports.AnyAsync(row => row.TenantId == supplier.TenantId &&
+                (row.SupplierId == supplier.Id || supplier.Ruc != null && row.SupplierRuc == supplier.Ruc), token);
+    }
+    public Task SaveSupplierAsync(Supplier supplier, AuditLog audit, CancellationToken token)
+    {
+        RequireTransaction(supplier.TenantId);
+        context.AddAudit(audit, supplier.TenantId, AuditAction.SupplierMaintained, supplier.Id);
+        return context.SaveAuditedChangesAsync(token);
+    }
     public async Task AddPurchaseAsync(Purchase purchase, CancellationToken cancellationToken)
     {
         RequireTransaction(purchase.TenantId);

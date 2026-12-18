@@ -24,7 +24,7 @@ internal sealed class RecoverableOperations(MediPosDbContext db, ITenantOperatio
 
     private static TenantOperation Policy(string kind) => kind switch
     {
-        "supplier" or "minimum" or "product-import" or CreateBusinessProductFromGlobalHandler.ReceiptKind or
+        "supplier" or "supplier-maintenance" or "minimum" or "product-import" or CreateBusinessProductFromGlobalHandler.ReceiptKind or
             CreateLocalBusinessProductHandler.ReceiptKind or InventoryOpeningHandler.ReceiptKind or
             TenantStructureExport.ReceiptKind or TenantCommercialExport.ReceiptKind => TenantOperation.Administration,
         TenantExportParts.ReceiptKind => TenantOperation.ExportParts,
@@ -70,7 +70,7 @@ internal sealed class RecoverableOperations(MediPosDbContext db, ITenantOperatio
 
     public Task<OperationReceipt> ExecuteCatalogAsync(Guid tenantId, Guid requestId, string kind, string payloadHash,
         Func<CancellationToken, Task<string>> execute, CancellationToken token) =>
-        kind is CreateLocalBusinessProductHandler.ReceiptKind or CreateBusinessProductFromGlobalHandler.ReceiptKind
+        kind is "supplier" or "supplier-maintenance" or CreateLocalBusinessProductHandler.ReceiptKind or CreateBusinessProductFromGlobalHandler.ReceiptKind
             ? ExecuteCoreAsync(tenantId, null, requestId, kind, payloadHash, execute, token)
             : throw new ApplicationErrorException(ApplicationErrors.InvalidRequest);
 

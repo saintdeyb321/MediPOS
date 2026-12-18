@@ -196,6 +196,8 @@ public sealed class OfficialCatalogWebHttpTests
         if (isolatedDevelopment)
         {
             config["environment"] = "Development";
+            config["Kestrel:Certificates:Default:Path"] = google.CertificatePath;
+            config["Kestrel:Certificates:Default:Password"] = google.CertificatePassword;
             config[LocalDevelopmentPlatform.EnableKey] = "true";
             config["PlatformAdministration:Development:UseIsolatedDatabase"] = "true";
             config["Authentication:Google:PublicOrigin"] = LocalDevelopmentPlatform.Origin;

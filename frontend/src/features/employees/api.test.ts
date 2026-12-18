@@ -6,7 +6,8 @@ import { employeeServer, id, json, member, owner, worker, workspace } from './em
 it('uses the tenant directory and bounded pagination, preserving names, roles, UUIDs and windows', async () => {
   const fake = employeeServer(); const api = employeesApi(new HttpClient(fake.fetcher))
   const result = await api.list(workspace)
-  expect(result).toEqual([owner, worker]); expect(String(fake.fetcher.mock.calls[0]?.[0])).toBe(`/api/tenants/${id(2)}/employees?offset=0&limit=20`)
+  expect(result).toEqual([owner, worker].map(row => ({ ...row, archivedAt: null })))
+  expect(String(fake.fetcher.mock.calls[0]?.[0])).toBe(`/api/tenants/${id(2)}/employees?offset=0&limit=20`)
   await api.list(workspace, 20, 20)
   await expect(api.list(workspace, 10001)).rejects.toThrow('Invalid employee page')
   expect(fake.fetcher).toHaveBeenCalledTimes(2)

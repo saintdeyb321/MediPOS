@@ -9,6 +9,7 @@ public sealed class Supplier
     public string? Ruc { get; private set; }
     public string? Contact { get; private set; }
     public bool IsActive { get; private set; }
+    public int Revision { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
 
     public static Supplier Create(Guid tenantId, string name, string? ruc, string? contact, DateTimeOffset now)
@@ -24,6 +25,21 @@ public sealed class Supplier
             IsActive = true,
             CreatedAt = now.ToUniversalTime(),
         };
+    }
+
+    public bool Maintain(string name, string? ruc, string? contact, bool active)
+    {
+        var nextName = PurchasingFields.Required(name, 256);
+        var nextRuc = PurchasingFields.Optional(ruc, 32);
+        var nextContact = PurchasingFields.Optional(contact, 512);
+        if (nextName == Name && nextRuc == Ruc && nextContact == Contact && active == IsActive) return false;
+        var nextRevision = checked(Revision + 1);
+        Name = nextName;
+        Ruc = nextRuc;
+        Contact = nextContact;
+        IsActive = active;
+        Revision = nextRevision;
+        return true;
     }
 }
 

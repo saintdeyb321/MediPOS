@@ -14,6 +14,7 @@ using MediPOS.UnitTests.Modules.TenancyLicensing;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace MediPOS.UnitTests.Modules.IdentityAccess;
 
@@ -83,18 +84,19 @@ public sealed class InitialOwnerOnboardingTests
         var state = new State();
         var rows = new[] { state.Invite("owner@example.test"), state.Invite("owner@example.test") }.OrderBy(row => row.TenantId).ToArray();
         state.TenantWithReadFailure = rows[1].TenantId;
+        using var requestServices = new ServiceCollection().BuildServiceProvider();
         var google = new ClaimsPrincipal(new ClaimsIdentity([
             new Claim("sub", "stable-subject"), new Claim("email", "owner@example.test"),
             new Claim("name", "Owner"), new Claim("email_verified", "true")], "validated-provider-test"));
 
-        static (GoogleAuthenticationEvents Events, TicketReceivedContext Ticket) Callback(State state, ClaimsPrincipal google)
+        (GoogleAuthenticationEvents Events, TicketReceivedContext Ticket) Callback(State state, ClaimsPrincipal google)
         {
             const string scheme = "synthetic-oidc";
             var source = new VerifiedGoogleIdentitySource();
             var clock = new Clock();
             var settings = new GoogleAuthenticationSettings("", "", new Uri("https://unit.test"), 30, "", "", "", false, []);
             return (new(source, new Api.SyntheticGoogleSessionAdmission(new(source, state, clock, state.Service())), settings, clock),
-                new(new DefaultHttpContext { RequestAborted = Token }, new AuthenticationScheme(scheme, null, typeof(OpenIdConnectHandler)),
+                new(new DefaultHttpContext { RequestAborted = Token, RequestServices = requestServices }, new AuthenticationScheme(scheme, null, typeof(OpenIdConnectHandler)),
                     new OpenIdConnectOptions(), new AuthenticationTicket(google, new AuthenticationProperties(), scheme)));
         }
 

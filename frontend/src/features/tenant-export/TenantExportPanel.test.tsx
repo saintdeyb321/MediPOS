@@ -205,7 +205,7 @@ it.each(['complete', 'corrupt-tail', 'revoked-before-commit', 'cancelled'])('str
     if (path === original) {
       if (scenario === 'revoked-before-commit' && close.mock.calls.length === 0 && write.mock.calls.length === 33)
         throw new ApiError(403, 'access.member_denied')
-      return new TextEncoder().encode(JSON.stringify(manifest))
+      return Uint8Array.from(new TextEncoder().encode(JSON.stringify(manifest)))
     }
     if (scenario === 'corrupt-tail' && path === original + '/parts/33') return new Uint8Array(part.length)
     return part
