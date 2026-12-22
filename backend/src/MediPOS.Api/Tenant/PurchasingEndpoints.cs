@@ -74,6 +74,13 @@ public static partial class TenantEndpoints
             TenantHttp.Response(await handler.HistoryAsync(TenantHttp.Tenant(c), TenantHttp.Offset(c), TenantHttp.Limit(c),
                 TenantHttp.Query(c, "q") ?? "", c.RequestAborted)))
             .Produces<IReadOnlyList<StockIntakeSummary>>().WithName("tenant.stock_intakes.history").WithQuery<StockIntakeHistoryQuery>();
+        tenants.MapGet("/stock-intakes/history", async (HttpContext c, StockIntakeHandler handler) =>
+            TenantHttp.Response(await handler.UnifiedHistoryAsync(TenantHttp.Tenant(c),
+                TenantHttp.BoundedCount(c, "offset", 0, 0, int.MaxValue), TenantHttp.BoundedCount(c, "limit", 10, 1, 100),
+                TenantHttp.Query(c, "q") ?? "",
+                TenantHttp.Query(c, "date") is null ? null : TenantHttp.Date(c, "date"),
+                TenantHttp.Query(c, "until") is null ? null : TenantHttp.Date(c, "until"), c.RequestAborted)))
+            .Produces<IntakeHistoryPage>().WithName("tenant.stock_intakes.unified_history").WithQuery<UnifiedIntakeHistoryQuery>();
         tenants.MapGet("/stock-intakes/{intakeId:guid}", async (HttpContext c, StockIntakeHandler handler) =>
             TenantHttp.Response(await handler.ReadAsync(TenantHttp.Tenant(c), TenantHttp.Id(c, "intakeId"), c.RequestAborted)))
             .Produces<StockIntakeDetail>().WithName("tenant.stock_intakes.detail");
@@ -86,12 +93,23 @@ public static partial class TenantEndpoints
             return TenantHttp.Response(await handler.ReceiveAsync(TenantHttp.Tenant(c), TenantHttp.Actor(c), key,
                 await TenantHttp.Read<StockIntakeInput>(c), c.RequestAborted), 201);
         }).Accepts<StockIntakeInput>("application/json").Produces<PostedDocument>(201).WithName("tenant.stock_intakes.receive");
+        tenants.MapGet("/stock-intakes/identifier", async (HttpContext c, StockIntakeHandler handler) =>
+            TenantHttp.Response(new { identifier = await handler.SuggestIdentifierAsync(TenantHttp.Tenant(c), TenantHttp.Date(c, "date"), c.RequestAborted) }))
+            .WithName("tenant.stock_intakes.identifier").WithQuery<IntakeIdentifierQuery>();
+        tenants.MapPost("/stock-intakes/v2", async (HttpContext c, StockIntakeHandler handler) =>
+        {
+            var key = TenantHttp.ParseId(c.Request.Headers["Idempotency-Key"].ToString());
+            return TenantHttp.Response(await handler.ReceiveV2Async(TenantHttp.Tenant(c), TenantHttp.Actor(c), key,
+                await TenantHttp.Read<StockIntakeV2Input>(c), c.RequestAborted), 201);
+        }).Accepts<StockIntakeV2Input>("application/json").Produces<PostedDocument>(201)
+            .WithMetadata(new TenantRequestPolicy(256 * 1024, false)).WithName("tenant.stock_intakes.receive_v2");
         tenants.MapPost("/stock-intakes/{intakeId:guid}/distribution", async (HttpContext c, StockIntakeHandler handler) =>
         {
             var key = TenantHttp.ParseId(c.Request.Headers["Idempotency-Key"].ToString());
             return TenantHttp.Response(await handler.DistributeAsync(TenantHttp.Tenant(c), TenantHttp.Id(c, "intakeId"),
                 TenantHttp.Actor(c), key, await TenantHttp.Read<DistributeIntakeInput>(c), c.RequestAborted));
-        }).Accepts<DistributeIntakeInput>("application/json").Produces<PostedDocument>().WithName("tenant.stock_intakes.distribute");
+        }).Accepts<DistributeIntakeInput>("application/json").Produces<PostedDocument>()
+            .WithMetadata(new TenantRequestPolicy(768 * 1024, false)).WithName("tenant.stock_intakes.distribute");
         tenants.MapPost("/stock-intakes/{intakeId:guid}/lots/{lineId:guid}/expiration", async (HttpContext c, StockIntakeHandler handler) =>
         {
             var key = TenantHttp.ParseId(c.Request.Headers["Idempotency-Key"].ToString());
@@ -157,6 +175,8 @@ public static partial class TenantEndpoints
     public sealed record EmptyRequest;
     public sealed record PurchaseHistoryQuery(Guid? BranchId, int Offset = 0, int Limit = 50, string? Q = null, Guid? SupplierId = null);
     public sealed record StockIntakeHistoryQuery(int Offset = 0, int Limit = 50, string? Q = null);
+    public sealed record UnifiedIntakeHistoryQuery(int Offset = 0, int Limit = 10, string? Q = null, DateOnly? Date = null, DateOnly? Until = null);
+    public sealed record IntakeIdentifierQuery(DateOnly Date);
     public sealed record StockIntakeWorkbookQuery(bool Existing = false);
     public sealed record PurchaseCostHistoryQuery(int Offset = 0, Guid? SupplierId = null);
     public sealed record PurchaseCostsQuery(string Products, Guid? SupplierId = null);

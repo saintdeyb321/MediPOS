@@ -1,10 +1,11 @@
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router'
-import { Pencil, Plus, Tags } from 'lucide-react'
+import { ArrowLeft, LayoutGrid, List, Pencil, Plus, Tags } from 'lucide-react'
 import { ApiErrorState, errorMessage, useRuntime, useTenantWorkspace } from '../access'
 import { PageHeader } from '../../shared/ui/PageHeader'
 import { DataSection } from '../../shared/ui/DataSection'
+import { DataTable } from '../../shared/ui/DataTable'
 import { EmptyState } from '../../shared/ui/States'
 import { Panel } from '../../shared/ui/Panel'
 import { Badge } from '../../shared/ui/Badge'
@@ -22,19 +23,28 @@ import { useNavigationProtection } from '../../shared/ui/NavigationProtection'
 import { useToast } from '../../shared/ui/toastContext'
 import './catalog.css'
 
-export function CategoriesPage({ embedded = false }: { embedded?: boolean }) {
+export function CategoriesPage({ onBack }: { onBack?: () => void }) {
   const w = useTenantWorkspace()
   if (w.access.role !== 'owner') return <Panel role="alert">Categorías requiere acceso de propietario.</Panel>
-  return <CategoryDirectory embedded={embedded} />
+  return <CategoryDirectory key={`${w.tenantId}/${w.access.membershipId}`} onBack={onBack} />
 }
 
-function CategoryDirectory({ embedded }: { embedded: boolean }) {
+function CategoryDirectory({ onBack }: { onBack?: () => void }) {
   const w = useTenantWorkspace()
   const { http } = useRuntime()
   const client = useQueryClient()
   const toast = useToast()
   const [includeInactive, setIncludeInactive] = useState(false)
   const [draft, setDraft] = useState(''); const [search, setSearch] = useState(''); const [offset, setOffset] = useState(0)
+  const viewKey = `medipos-categories-view/${w.tenantId}/${w.access.membershipId}`
+  const [view, setView] = useState<'cards' | 'table'>(() => {
+    try { return localStorage.getItem(viewKey) === 'table' ? 'table' : 'cards' }
+    catch { return 'cards' }
+  })
+  function changeView(next: typeof view) {
+    setView(next)
+    try { localStorage.setItem(viewKey, next) } catch { /* Keep the current view if storage is unavailable. */ }
+  }
   const [editor, setEditor] = useState<{ observed?: Category; name: string; active: boolean } | null>(null)
   const [error, setError] = useState<unknown>(); const [busy, setBusy] = useState(false); const [uncertain, setUncertain] = useState(false)
   useNavigationProtection({ busy, pending: uncertain })
@@ -73,25 +83,44 @@ function CategoryDirectory({ embedded }: { embedded: boolean }) {
     } catch (failure) { setError(failure) } finally { setBusy(false) }
   }
   const create = <Button disabled={!api || uncertain} onClick={() => edit()}><Plus size={17} aria-hidden="true" />Nueva categoría</Button>
-  return <section className="catalog-page">{embedded ? <div className="operation-actions">{create}</div>
-    : <PageHeader icon={Tags} eyebrow="" title="Categorías" action={create} />}
-    <DataSection toolbar={<div className="directory-filters"><SmartSearch label="Buscar categorías" placeholder="Nombre de categoría" value={draft} maxLength={128}
+  const backLabel = <><ArrowLeft size={17} aria-hidden="true" />Volver a productos</>
+  const categoryLink = (category: Category) => <Link to={w.base + '/productos?categoria=' + category.id}>{category.name}</Link>
+  const badge = (category: Category) => <Badge tone={category.isActive ? 'success' : 'neutral'}>{category.isActive ? 'Activa' : 'Inactiva'}</Badge>
+  const editAction = (category: Category) => category.tenantId === w.tenantId &&
+    <IconButton disabled={uncertain} onClick={() => edit(category)} label={`Editar ${category.name}`}><Pencil size={17} aria-hidden="true" /></IconButton>
+  const searching = draft.trim() !== search
+  return <section className="catalog-page">
+    <PageHeader icon={Tags} eyebrow="" title="Categorías" action={<div className="operation-actions">
+      {create}
+      {onBack ? <Button variant="secondary" onClick={onBack}>{backLabel}</Button>
+        : <Link className="button secondary" to={w.base + '/productos'}>{backLabel}</Link>}
+    </div>} />
+    <DataSection className="catalog-directory" toolbar={<div className="catalog-filters"><SmartSearch label="Buscar categorías" placeholder="Nombre de categoría" value={draft} maxLength={128}
       onChange={event => setDraft(event.target.value)} onClear={() => setDraft('')} />
-      <label className="form-choice"><input type="checkbox" checked={includeInactive} onChange={event => { setIncludeInactive(event.target.checked); setOffset(0) }} /> Mostrar inactivas</label></div>}
-      footer={<PageControls offset={offset} count={categories.data?.length} busy={categories.isFetching} change={setOffset} />}>
+      <label className="form-choice"><input type="checkbox" checked={includeInactive} onChange={event => { setIncludeInactive(event.target.checked); setOffset(0) }} /> Mostrar inactivas</label>
+      <div className="catalog-view-toggle" role="group" aria-label="Vista de categorías">
+        <Button size="sm" variant={view === 'cards' ? 'secondary' : 'quiet'} aria-pressed={view === 'cards'} onClick={() => changeView('cards')}><LayoutGrid size={16} aria-hidden="true" />Tarjetas</Button>
+        <Button size="sm" variant={view === 'table' ? 'secondary' : 'quiet'} aria-pressed={view === 'table'} onClick={() => changeView('table')}><List size={16} aria-hidden="true" />Tabla</Button>
+      </div></div>}
+      footer={!searching && <PageControls offset={offset} count={categories.isError ? undefined : categories.data?.length} busy={categories.isFetching} change={setOffset} />}>
       {!http ? <p>Se requiere una conexión HTTPS con MediPOS.</p>
+      : searching || categories.isPending ? <p role="status">Consultando categorías…</p>
       : categories.isError ? <ApiErrorState error={categories.error} retry={() => void categories.refetch()} />
-      : categories.isPending ? <p role="status">Consultando categorías…</p>
-      : categories.data.length === 0 ? <EmptyState title={search ? 'Sin coincidencias' : 'No hay categorías disponibles'}
-        description={search ? 'Prueba otro nombre.' : 'Puedes registrar una categoría para tus productos locales.'} />
-      : <ul className="catalog-card-grid">{categories.data.map(category => <li key={category.id}><Panel className="catalog-card selectable-surface">
-        <Tags size={20} aria-hidden="true" />
-        <h2><Link className="selectable-surface-action" to={w.base + '/productos?categoria=' + category.id}>{category.name}</Link></h2>
-        <Badge tone={category.isActive ? 'success' : 'neutral'}>{category.isActive ? 'Activa' : 'Inactiva'}</Badge>
-        {category.productCount != null && <p>{category.productCount} {category.productCount === 1 ? 'producto' : 'productos'}</p>}
-        {category.tenantId === w.tenantId && <IconButton className="selectable-surface-control" onClick={() => edit(category)}
-          label={`Editar ${category.name}`}><Pencil size={17} aria-hidden="true" /></IconButton>}
-      </Panel></li>)}</ul>}</DataSection>
+      : categories.data.length === 0 ? <EmptyState title={offset ? 'No hay categorías en esta página' : search ? 'Sin coincidencias' : 'No hay categorías disponibles'}
+        description={offset ? 'Vuelve a la página anterior.' : search ? 'Prueba otro nombre.' : 'Puedes registrar una categoría para tus productos locales.'} />
+      : view === 'table' ? <DataTable label="Directorio de categorías" density="compact">
+        <thead><tr><th scope="col">Categoría</th><th scope="col">Estado</th><th scope="col" className="table-number">Productos</th><th scope="col" className="table-action">Acciones</th></tr></thead>
+        <tbody>{categories.data.map(category => <tr key={category.id}><th scope="row">{categoryLink(category)}</th>
+          <td>{badge(category)}</td><td className="table-number">{category.productCount ?? '—'}</td>
+          <td className="table-action">{editAction(category)}</td></tr>)}</tbody>
+      </DataTable> : <ul className="catalog-card-grid">{categories.data.map(category => <li key={category.id} className="catalog-product-card category-card">
+        <div className="catalog-card-heading"><span className="module-icon"><Tags size={19} aria-hidden="true" /></span>{badge(category)}</div>
+        <h2>{categoryLink(category)}</h2>
+        <div className="catalog-card-heading category-card-footer">
+          <small>{category.productCount == null ? 'Cantidad no disponible' : `${category.productCount} ${category.productCount === 1 ? 'producto' : 'productos'}`}</small>
+          {editAction(category)}
+        </div>
+      </li>)}</ul>}</DataSection>
     {editor && <Modal open title={editor.observed ? 'Editar categoría' : 'Nueva categoría'} icon={Tags} onClose={() => setEditor(null)} busy={busy} recovery={uncertain}
       cancelLabel="Cancelar" footer={uncertain ? <Button onClick={() => void verify()}>Consultar resultado</Button> :
         <Button type="submit" form="category-maintenance" disabled={!editor.name.trim()}>Guardar categoría</Button>}>

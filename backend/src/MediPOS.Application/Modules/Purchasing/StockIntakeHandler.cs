@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Globalization;
 using MediPOS.Application.Errors;
 using MediPOS.Application.Modules.AuditSupport;
 using MediPOS.Application.Modules.Branches;
@@ -17,24 +18,33 @@ public sealed record StockIntakeInput(string Kind, DateOnly Date, Guid? Supplier
     IReadOnlyList<StockIntakeLineInput> Lines);
 public sealed record StockIntakeLineInput(Guid ProductId, Guid UnitId, uint ExpectedProductVersion,
     decimal Quantity, decimal? Cost, string? ManufacturerBatch, DateOnly? Expiration);
+public sealed record StockIntakeV2Input(DateOnly Date, Guid? SupplierId, string? Identifier, IReadOnlyList<StockIntakeV2LineInput> Lines);
+public sealed record StockIntakeV2LineInput(Guid ProductId, Guid UnitId, uint ExpectedProductVersion,
+    decimal Quantity, decimal? Cost, string? ManufacturerBatch, DateOnly? Expiration, string Nature);
 public sealed record DistributeIntakeInput(int ExpectedVersion, IReadOnlyList<DistributeIntakeRow> Allocations);
 public sealed record ReviseIntakeExpirationInput(int ExpectedRevision, DateOnly? Expiration, string Reason);
 public sealed record DistributeIntakeRow(Guid LineId, Guid BranchId, decimal Quantity, bool InBaseUnits = false);
 public sealed record StockIntakeSummary(Guid Id, string Kind, DateOnly Date, string? SupplierName, string? DocumentReference,
-    decimal? Total, bool IsDistributed, int Version);
+    decimal? Total, bool IsDistributed, int Version, string? Identifier);
 public sealed record StockIntakeLineView(Guid Id, Guid ProductId, string ProductName, string UnitName, decimal ConversionToBase,
     decimal Quantity, decimal QuantityBase, decimal? Cost, string LotCode, string? ManufacturerBatch, DateOnly? Expiration,
-    int ExpirationRevision, DateOnly? OriginalExpiration);
+    int ExpirationRevision, DateOnly? OriginalExpiration, string Nature);
 public sealed record StockIntakeDestination(Guid LineId, Guid BranchId, decimal QuantityBase);
 public sealed record StockIntakeCost(decimal LastCostBase, decimal AverageCostBase, DateOnly LastDate, decimal? PreviousCostBase);
 public sealed record StockIntakeDetail(StockIntakeSummary Intake, IReadOnlyList<StockIntakeLineView> Lines,
     IReadOnlyList<StockIntakeDestination> Destinations);
+public sealed record IntakeHistoryRow(Guid Id, string Source, Guid? BranchId, DateOnly Date, string? Identifier,
+    string? SupplierName, decimal? Total, string? Currency, string? Distribution, bool HasUnknownCost);
+public sealed record IntakeHistoryPage(IReadOnlyList<IntakeHistoryRow> Rows, int Total);
 
 public interface IStockIntakeStore
 {
     Task<long> LastSequenceAsync(Guid tenant, DateOnly intakeDate, CancellationToken token);
+    Task<long> LastIdentifierSequenceAsync(Guid tenant, DateOnly intakeDate, CancellationToken token);
+    Task<bool> ContainsIdentifierAsync(Guid tenant, string identifier, CancellationToken token);
     Task<StockIntake?> FindAsync(Guid tenant, Guid id, bool tracking, CancellationToken token);
     Task<IReadOnlyList<StockIntake>> HistoryAsync(Guid tenant, int offset, int limit, string search, CancellationToken token);
+    Task<IntakeHistoryPage> UnifiedHistoryAsync(Guid tenant, int offset, int limit, string search, DateOnly? from, DateOnly? through, CancellationToken token);
     Task<IReadOnlyList<StockIntakeDestination>> ReadDestinationsAsync(Guid tenant, Guid id, CancellationToken token);
     Task<bool> ContainsDocumentAsync(Guid tenant, Guid? supplierId, string reference, CancellationToken token);
     Task<StockIntakeCost?> ReadCostAsync(Guid tenant, Guid productId, CancellationToken token);
@@ -54,20 +64,43 @@ public sealed class StockIntakeHandler(IStockIntakeStore intakeStore, IPurchasin
     private static readonly ApplicationError NotFound = new("purchasing.intake_not_found", ErrorCategory.NotFound, "Intake not found.");
     private static readonly ApplicationError InvalidAllocation = new("purchasing.intake_invalid_distribution", ErrorCategory.Validation, "Assign each lot in full to active branches.");
     private static readonly ApplicationError Changed = new("purchasing.intake_changed", ErrorCategory.Conflict, "The intake has already changed.");
+    private static readonly ApplicationError IdentifierExists = new("purchasing.intake_identifier_exists", ErrorCategory.Conflict, "This intake identifier is already in use.");
+    private static readonly ApplicationError FractionalDistribution = new("purchasing.intake_fractional_distribution", ErrorCategory.Validation,
+        "Each multi-branch line requires a whole quantity in its presentation or base unit.");
 
     public Task<PostedDocument> ReceiveAsync(Guid tenant, Guid actor, Guid request, StockIntakeInput input, CancellationToken token)
     {
-        var kind = input.Kind switch
-        {
-            "purchase" => StockIntakeKind.Purchase,
-            "existing" => StockIntakeKind.ExistingMerchandise,
-            _ => throw new ApplicationErrorException(ApplicationErrors.InvalidRequest)
-        };
+        var kind = ReadNature(input.Kind);
         if (input.Lines is not { Count: > 0 and <= StockIntake.MaximumLines } ||
             input.Lines.Any(row => row is null || row.ProductId == Guid.Empty || row.UnitId == Guid.Empty || row.ExpectedProductVersion == 0) ||
             input.SupplierId == Guid.Empty || input.DocumentReference?.Length > 256)
             throw new ApplicationErrorException(ApplicationErrors.InvalidRequest);
+        var lines = input.Lines.Select(row => new StockIntakeV2LineInput(row.ProductId, row.UnitId, row.ExpectedProductVersion,
+            row.Quantity, row.Cost, row.ManufacturerBatch, row.Expiration, input.Kind)).ToArray();
+        return PostAsync(tenant, actor, request, input, input.Date, input.SupplierId, kind, input.DocumentReference, lines, false, null, token);
+    }
 
+    public Task<PostedDocument> ReceiveV2Async(Guid tenant, Guid actor, Guid request, StockIntakeV2Input input, CancellationToken token)
+    {
+        if (input.Lines is not { Count: > 0 and <= StockIntake.MaximumLines } ||
+            input.Lines.Any(row => row is null || row.ProductId == Guid.Empty || row.UnitId == Guid.Empty || row.ExpectedProductVersion == 0) ||
+            input.SupplierId == Guid.Empty || input.Identifier?.Length > 64)
+            throw new ApplicationErrorException(ApplicationErrors.InvalidRequest);
+        var identifier = string.IsNullOrWhiteSpace(input.Identifier) ? null : input.Identifier.Trim();
+        if (identifier is not null && (!char.IsAsciiLetterOrDigit(identifier[0]) ||
+            identifier.Any(ch => !char.IsAsciiLetterOrDigit(ch) && ch is not (' ' or '.' or '-' or '_' or '/'))))
+            throw new ApplicationErrorException(ApplicationErrors.InvalidRequest);
+        var kinds = input.Lines.Select(row => ReadNature(row.Nature)).Distinct().ToArray();
+        var kind = kinds.Length == 1 ? kinds[0] : StockIntakeKind.Mixed;
+        return PostAsync(tenant, actor, request, input, input.Date, input.SupplierId, kind, null, input.Lines, true, identifier, token);
+    }
+
+    private Task<PostedDocument> PostAsync<T>(Guid tenant, Guid actor, Guid request, T input, DateOnly date, Guid? supplierId,
+        StockIntakeKind kind, string? documentReference, IReadOnlyList<StockIntakeV2LineInput> lines, bool requiresIdentifier,
+        string? requestedIdentifier, CancellationToken token)
+    {
+        if (date == DateOnly.MinValue || date == DateOnly.MaxValue)
+            throw new ApplicationErrorException(ApplicationErrors.InvalidRequest);
         return RecoverablePosting.ExecuteTenantAsync(receipts, tenant, request, ReceiptKind, input, async ct =>
         {
             await using var scope = await PurchasingValidation.BeginAsync(tenant, licensing, clock, ct).ConfigureAwait(false);
@@ -76,29 +109,35 @@ public sealed class StockIntakeHandler(IStockIntakeStore intakeStore, IPurchasin
             if (active.Count == 0) throw new ApplicationErrorException(ApplicationErrors.BranchNotFound);
 
             Supplier? supplier = null;
-            if (input.SupplierId is { } supplierId)
+            if (supplierId is { } selectedSupplier)
             {
-                supplier = await purchasing.FindSupplierAsync(tenant, supplierId, ct).ConfigureAwait(false)
+                supplier = await purchasing.FindSupplierAsync(tenant, selectedSupplier, ct).ConfigureAwait(false)
                     ?? throw new ApplicationErrorException(PurchasingErrors.SupplierNotFound);
                 if (!supplier.IsActive) throw new ApplicationErrorException(PurchasingErrors.SupplierInactive);
             }
-            var reference = string.IsNullOrWhiteSpace(input.DocumentReference) ? null : input.DocumentReference.Trim();
-            if (reference is not null && await intakeStore.ContainsDocumentAsync(tenant, input.SupplierId, reference, ct).ConfigureAwait(false))
+            var reference = string.IsNullOrWhiteSpace(documentReference) ? null : documentReference.Trim();
+            if (reference is not null && await intakeStore.ContainsDocumentAsync(tenant, supplierId, reference, ct).ConfigureAwait(false))
                 throw new ApplicationErrorException(PurchasingErrors.DocumentExists);
+            var identifier = requestedIdentifier;
+            long? identifierSequence = null;
+            if (requiresIdentifier && identifier is null)
+                (identifier, identifierSequence) = await NextIdentifierAsync(tenant, date, ct).ConfigureAwait(false);
+            else if (identifier is not null && await intakeStore.ContainsIdentifierAsync(tenant, identifier, ct).ConfigureAwait(false))
+                throw new ApplicationErrorException(IdentifierExists);
 
             var versions = new Dictionary<Guid, ProductUnitState>();
-            foreach (var id in input.Lines.Select(row => row.ProductId).Distinct().Order())
+            foreach (var id in lines.Select(row => row.ProductId).Distinct().Order())
                 versions.Add(id, await units.LockAsync(tenant, id, ct).ConfigureAwait(false)
                     ?? throw new ApplicationErrorException(CatalogErrors.ConcurrentChange));
 
             var catalog = await products.ReadByIdsAsync(tenant, versions.Keys.ToArray(), ct).ConfigureAwait(false);
-            var sequence = await intakeStore.LastSequenceAsync(tenant, input.Date, ct).ConfigureAwait(false);
+            var sequence = await intakeStore.LastSequenceAsync(tenant, date, ct).ConfigureAwait(false);
             var now = clock.GetUtcNow();
             StockIntake intake;
             try
             {
-                intake = StockIntake.Create(tenant, kind, input.Date, supplier, reference, actor, now);
-                foreach (var row in input.Lines)
+                intake = StockIntake.Create(tenant, kind, date, supplier, reference, actor, now, identifier, identifierSequence);
+                foreach (var row in lines)
                 {
                     var state = versions[row.ProductId];
                     if (state.Version != row.ExpectedProductVersion)
@@ -107,9 +146,12 @@ public sealed class StockIntakeHandler(IStockIntakeStore intakeStore, IPurchasin
                         throw new ApplicationErrorException(CatalogErrors.BusinessProductNotFound);
                     var unit = state.Units.SingleOrDefault(item => item.Id == row.UnitId)
                         ?? throw new ApplicationErrorException(CatalogErrors.ConcurrentChange);
-                    intake.AddLine(product, unit, row.Quantity, row.Cost, row.ManufacturerBatch, row.Expiration, checked(++sequence));
+                    intake.AddLine(product, unit, row.Quantity, row.Cost, row.ManufacturerBatch, row.Expiration, checked(++sequence), ReadNature(row.Nature));
                 }
-                _ = intake.Total;
+                _ = intake.Lines.Sum(line => line.Subtotal ?? 0m);
+                if (requiresIdentifier && active.Count > 1 && intake.Lines.Any(line =>
+                    decimal.Truncate(line.Quantity) != line.Quantity && decimal.Truncate(line.QuantityBase) != line.QuantityBase))
+                    throw new ApplicationErrorException(FractionalDistribution);
             }
             catch (Exception error) when (error is ArgumentException or ArithmeticException)
             {
@@ -117,7 +159,8 @@ public sealed class StockIntakeHandler(IStockIntakeStore intakeStore, IPurchasin
             }
             intakeStore.Add(intake);
             intakeStore.Record(AuditTrail.Record(tenant, actor, AuditAction.StockIntakeReceived, intake.Id, now, null,
-                JsonSerializer.Serialize(new { date = intake.IntakeDate, count = intake.Lines.Count })));
+                JsonSerializer.Serialize(new { date = intake.IntakeDate, identifier = intake.Identifier, count = intake.Lines.Count,
+                    purchases = intake.Lines.Count(line => line.Kind == StockIntakeKind.Purchase) })));
             if (active.Count == 1)
             {
                 var branch = active[0].Id;
@@ -129,6 +172,38 @@ public sealed class StockIntakeHandler(IStockIntakeStore intakeStore, IPurchasin
             return intake.Id;
         }, token);
     }
+
+    public async Task<string> SuggestIdentifierAsync(Guid tenant, DateOnly date, CancellationToken token)
+    {
+        if (date == DateOnly.MinValue || date == DateOnly.MaxValue) throw new ApplicationErrorException(ApplicationErrors.InvalidRequest);
+        await OwnerAsync(tenant, null, null, token).ConfigureAwait(false);
+        return (await NextIdentifierAsync(tenant, date, token).ConfigureAwait(false)).Identifier;
+    }
+
+    private async Task<(string Identifier, long Sequence)> NextIdentifierAsync(Guid tenant, DateOnly date, CancellationToken token)
+    {
+        var sequence = await intakeStore.LastIdentifierSequenceAsync(tenant, date, token).ConfigureAwait(false);
+        var prefix = date.ToString("dd-MM-yyyy", CultureInfo.InvariantCulture) + "-CP";
+        string identifier;
+        do { identifier = prefix + checked(++sequence).ToString("D4", CultureInfo.InvariantCulture); }
+        while (await intakeStore.ContainsIdentifierAsync(tenant, identifier, token).ConfigureAwait(false));
+        return (identifier, sequence);
+    }
+
+    private static StockIntakeKind ReadNature(string value) => value switch
+    {
+        "purchase" => StockIntakeKind.Purchase,
+        "existing" => StockIntakeKind.ExistingMerchandise,
+        _ => throw new ApplicationErrorException(ApplicationErrors.InvalidRequest)
+    };
+
+    private static string Nature(StockIntakeKind kind) => kind switch
+    {
+        StockIntakeKind.Purchase => "purchase",
+        StockIntakeKind.ExistingMerchandise => "existing",
+        StockIntakeKind.Mixed => "mixed",
+        _ => throw new ArgumentOutOfRangeException(nameof(kind))
+    };
 
     public Task<PostedDocument> DistributeAsync(Guid tenant, Guid id, Guid actor, Guid request, DistributeIntakeInput input,
         CancellationToken token)
@@ -187,7 +262,19 @@ public sealed class StockIntakeHandler(IStockIntakeStore intakeStore, IPurchasin
         await OwnerAsync(tenant, null, null, token).ConfigureAwait(false);
         return new(Summary(row), row.Lines.OrderBy(line => line.Sequence).Select(line => new StockIntakeLineView(
             line.Id, line.BusinessProductId, line.ProductName, line.UnitName, line.ConversionToBase, line.Quantity, line.QuantityBase,
-            line.Cost, line.LotCode, line.ManufacturerBatch, line.EffectiveExpiration, line.ExpirationRevision, line.Expiration)).ToArray(), destinations);
+            line.Cost, line.LotCode, line.ManufacturerBatch, line.EffectiveExpiration, line.ExpirationRevision, line.Expiration, Nature(line.Kind))).ToArray(), destinations);
+    }
+
+    public async Task<IntakeHistoryPage> UnifiedHistoryAsync(Guid tenant, int offset, int limit, string search,
+        DateOnly? from, DateOnly? until, CancellationToken token)
+    {
+        if (offset < 0 || limit is < 1 or > 100 || search.Length > 128 || search.Contains('\0') ||
+            until.HasValue && (!from.HasValue || until < from))
+            throw new ApplicationErrorException(ApplicationErrors.InvalidRequest);
+        await OwnerAsync(tenant, null, null, token).ConfigureAwait(false);
+        var page = await intakeStore.UnifiedHistoryAsync(tenant, offset, limit, search.Trim(), from, until ?? from, token).ConfigureAwait(false);
+        await OwnerAsync(tenant, null, null, token).ConfigureAwait(false);
+        return page;
     }
 
     public Task<PostedDocument> ReviseExpirationAsync(Guid tenant, Guid intakeId, Guid lineId, Guid actor, Guid request,
@@ -235,6 +322,6 @@ public sealed class StockIntakeHandler(IStockIntakeStore intakeStore, IPurchasin
     private Task<AccessContext> OwnerAsync(Guid tenant, Guid? branch, Guid? actor, CancellationToken token) =>
         authorization.RequireAsync(tenant, branch, actor, TenantOperation.Administration, token);
 
-    private static StockIntakeSummary Summary(StockIntake row) => new(row.Id, row.Kind == StockIntakeKind.Purchase ? "purchase" : "existing",
-        row.IntakeDate, row.SupplierName, row.DocumentReference, row.Total, row.DistributedAt.HasValue, row.Version);
+    private static StockIntakeSummary Summary(StockIntake row) => new(row.Id, Nature(row.Kind),
+        row.IntakeDate, row.SupplierName, row.DocumentReference, row.Total, row.DistributedAt.HasValue, row.Version, row.Identifier);
 }

@@ -12,7 +12,11 @@ internal sealed class StockIntakeConfiguration : IEntityTypeConfiguration<StockI
     {
         b.ToTable("stock_intakes", table =>
         {
-            table.HasCheckConstraint("ck_stock_intakes_kind", "kind IN ('purchase','existing')");
+            table.HasCheckConstraint("ck_stock_intakes_kind", "kind IN ('purchase','existing') OR (kind = 'mixed' AND identifier IS NOT NULL)");
+            table.HasCheckConstraint("ck_stock_intakes_identifier", """
+                (identifier IS NULL OR identifier ~ '^[A-Za-z0-9][A-Za-z0-9 ./_-]*$' AND identifier = btrim(identifier))
+                AND (identifier_sequence IS NULL OR identifier_sequence > 0 AND identifier IS NOT NULL)
+                """);
             table.HasCheckConstraint("ck_stock_intakes_state", """
                 (version = 1 AND distributed_at IS NULL AND distributed_by IS NULL) OR
                 (version = 2 AND distributed_at IS NOT NULL AND distributed_by IS NOT NULL AND distributed_at >= created_at)
@@ -23,12 +27,14 @@ internal sealed class StockIntakeConfiguration : IEntityTypeConfiguration<StockI
         b.Property(row => row.Id).HasColumnName("id").ValueGeneratedNever();
         b.Property(row => row.TenantId).HasColumnName("tenant_id");
         b.Property(row => row.Kind).HasColumnName("kind").HasMaxLength(10).HasConversion(
-            value => value == StockIntakeKind.Purchase ? "purchase" : "existing",
-            value => value == "purchase" ? StockIntakeKind.Purchase : StockIntakeKind.ExistingMerchandise);
+            value => value == StockIntakeKind.Purchase ? "purchase" : value == StockIntakeKind.Mixed ? "mixed" : "existing",
+            value => value == "purchase" ? StockIntakeKind.Purchase : value == "mixed" ? StockIntakeKind.Mixed : StockIntakeKind.ExistingMerchandise);
         b.Property(row => row.IntakeDate).HasColumnName("intake_date").HasColumnType("date");
         b.Property(row => row.SupplierId).HasColumnName("supplier_id");
         b.Property(row => row.SupplierName).HasColumnName("supplier_name").HasMaxLength(256);
         b.Property(row => row.DocumentReference).HasColumnName("document_reference").HasMaxLength(256);
+        b.Property(row => row.Identifier).HasColumnName("identifier").HasMaxLength(64);
+        b.Property(row => row.IdentifierSequence).HasColumnName("identifier_sequence");
         b.Property(row => row.CreatedBy).HasColumnName("created_by");
         b.Property(row => row.CreatedAt).HasColumnName("created_at");
         b.Property(row => row.DistributedAt).HasColumnName("distributed_at");
@@ -42,6 +48,8 @@ internal sealed class StockIntakeConfiguration : IEntityTypeConfiguration<StockI
             .HasPrincipalKey(row => new { row.TenantId, row.Id }).OnDelete(DeleteBehavior.Restrict);
         b.Navigation(row => row.Lines).UsePropertyAccessMode(PropertyAccessMode.Field);
         b.HasIndex(row => new { row.TenantId, row.IntakeDate, row.Id });
+        b.HasIndex(row => new { row.TenantId, row.Identifier }).IsUnique().HasFilter("identifier IS NOT NULL");
+        b.HasIndex(row => new { row.TenantId, row.IntakeDate, row.IdentifierSequence }).IsUnique().HasFilter("identifier_sequence IS NOT NULL");
         b.HasIndex(row => new { row.TenantId, row.SupplierId, row.DocumentReference }).IsUnique()
             .AreNullsDistinct(false).HasFilter("document_reference IS NOT NULL").HasDatabaseName("ux_stock_intakes_reference");
     }
@@ -53,6 +61,7 @@ internal sealed class StockIntakeConfiguration : IEntityTypeConfiguration<StockI
             table.HasCheckConstraint("ck_stock_intake_lines_quantities",
                 "quantity > 0 AND conversion_to_base > 0 AND quantity_base = quantity * conversion_to_base AND (cost IS NULL OR cost >= 0)");
             table.HasCheckConstraint("ck_stock_intake_lines_sequence", "sequence > 0");
+            table.HasCheckConstraint("ck_stock_intake_lines_kind", "kind = 'existing' OR (kind = 'purchase' AND cost IS NOT NULL)");
         });
         b.HasKey(row => row.Id);
         b.HasAlternateKey(row => new { row.TenantId, row.BusinessProductId, row.Id });
@@ -67,6 +76,9 @@ internal sealed class StockIntakeConfiguration : IEntityTypeConfiguration<StockI
         b.Property(row => row.Quantity).HasColumnName("quantity").HasColumnType("numeric");
         b.Property(row => row.QuantityBase).HasColumnName("quantity_base").HasColumnType("numeric");
         b.Property(row => row.Cost).HasColumnName("cost").HasColumnType("numeric");
+        b.Property(row => row.Kind).HasColumnName("kind").HasMaxLength(10).HasConversion(
+            value => value == StockIntakeKind.Purchase ? "purchase" : "existing",
+            value => value == "purchase" ? StockIntakeKind.Purchase : StockIntakeKind.ExistingMerchandise);
         b.Property(row => row.ManufacturerBatch).HasColumnName("manufacturer_batch").HasMaxLength(128);
         b.Property(row => row.Expiration).HasColumnName("expiration").HasColumnType("date");
         b.Property(row => row.RevisedExpiration).HasColumnName("revised_expiration").HasColumnType("date");

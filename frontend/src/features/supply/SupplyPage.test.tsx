@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { id, json, mountOperation, operationServer, purchase, storedLine, time, workspace } from '../../test/operations'
@@ -18,13 +18,15 @@ it('receives reviewed lots with one POST and recovers a lost acknowledgement on 
   let intention: string | null = null
   fake.fetcher.mockImplementation(async (input, init) => {
     const path = String(input)
-    if (path.endsWith('/stock-intakes') && init?.method === 'POST') {
+    if (path.endsWith('/stock-intakes/v2') && init?.method === 'POST') {
       intention = new Headers(init?.headers).get('Idempotency-Key')
       throw new TypeError('Lost acknowledgement')
     }
     if (path.endsWith('/operations/' + intention)) return json({ requestId: intention, kind: 'stock-intake-v1', resultJson: JSON.stringify({ id: purchase.id }) })
     if (path.includes('/products?')) return json([fake.state.detail.product])
-    if (path.includes('/stock-intakes?')) return json([])
+    if (path.includes('/branches?')) return json([workspace.branch])
+    if (path.includes('/stock-intakes/identifier?')) return json({ identifier: '16-10-2026-CP0001' })
+    if (path.includes('/stock-intakes/history?')) return historyResponse(path, purchase.id, '16-10-2026-CP0001')
     if (path.endsWith('/stock-intakes/' + purchase.id)) return json({
       intake: { id: purchase.id, kind: 'purchase', date: '2026-12-18', supplierName: null, documentReference: null, total: 0.25, isDistributed: false, version: 1 },
       lines: [], destinations: [],
@@ -33,6 +35,7 @@ it('receives reviewed lots with one POST and recovers a lost acknowledgement on 
   })
   const before = mountOperation(fake, <SupplyPage />)
   fireEvent.click(screen.getByRole('button', { name: 'Nuevo ingreso' }))
+  advanceToProducts()
   await pickProduct()
   fireEvent.change(screen.getByRole('combobox', { name: 'Presentación de ingreso' }), { target: { value: id(12) } })
   fireEvent.change(screen.getByRole('textbox', { name: 'Cantidad' }), { target: { value: '2' } })
@@ -40,7 +43,10 @@ it('receives reviewed lots with one POST and recovers a lost acknowledgement on 
   fireEvent.change(screen.getByRole('textbox', { name: 'Lote fabricante' }), { target: { value: 'BATCH-UNIT' } })
   fireEvent.change(screen.getByLabelText('Vencimiento'), { target: { value: '2027-12-31' } })
   expect(fake.writes()).toHaveLength(0)
-  fireEvent.click(screen.getByRole('button', { name: 'Guardar ingreso' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Siguiente' }))
+  const save = screen.getByRole('button', { name: 'Guardar ingreso' })
+  await waitFor(() => expect(save).toBeEnabled())
+  fireEvent.click(save)
   await screen.findByText('Ingreso por conciliar')
   await waitFor(() => expect(fake.writes()).toHaveLength(1))
   expect(String(fake.writes()[0]?.[1]?.body)).toContain('"expectedProductVersion":17')
@@ -58,6 +64,7 @@ it('receives reviewed lots with one POST and recovers a lost acknowledgement on 
   await waitFor(() => affected.forEach(key => expect(client.getQueryState(key)?.isInvalidated).toBe(true)))
   outside.forEach(key => expect(client.getQueryState(key)?.isInvalidated).toBe(false))
   fireEvent.click(verified)
+  fireEvent.click(await screen.findByRole('button', { name: 'Ver' }))
   await waitFor(() => expect(screen.getByTestId('location').textContent).toContain('ingreso=' + purchase.id))
   expect(await screen.findByRole('heading', { name: 'Detalle del ingreso' })).toBeVisible()
   expect(fake.writes()).toHaveLength(1)
@@ -66,7 +73,6 @@ it('receives reviewed lots with one POST and recovers a lost acknowledgement on 
 it('searches across the supplier directory on the server without writing', async () => {
   const fake = operationServer()
   mountOperation(fake, <SupplyPage />, '?nueva=1')
-  fireEvent.click(screen.getByRole('button', { name: 'Elegir proveedor' }))
   fireEvent.change(screen.getByRole('searchbox', { name: 'Buscar proveedor' }), { target: { value: '20123456786' } })
   await waitFor(() => {
     const request = fake.fetcher.mock.calls.find(([url]) => String(url).includes('/suppliers?') && String(url).includes('q=20123456786'))
@@ -78,8 +84,19 @@ it('searches across the supplier directory on the server without writing', async
 async function pickProduct() {
   fireEvent.click(screen.getByRole('button', { name: 'Buscar producto' }))
   fireEvent.change(screen.getByRole('searchbox', { name: 'Buscar producto por nombre, ingrediente o código' }), { target: { value: 'ingrediente' } })
-  fireEvent.click(await screen.findByRole('button', { name: 'Consultar Producto sintético unitario' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Consultar Producto sintético unitario' }, { timeout: 4000 }))
   fireEvent.click(await screen.findByRole('button', { name: 'Usar producto consultado' }))
+}
+
+function advanceToProducts() {
+  fireEvent.click(screen.getByRole('button', { name: 'Siguiente' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Siguiente' }))
+}
+
+function historyResponse(path: string, receipt: string, identifier: string) {
+  const query = new URL(path, 'https://unit.test').searchParams
+  return json(query.get('q') === receipt ? { rows: [{ id: receipt, source: 'intake', branchId: null, date: '2026-10-16',
+    identifier, supplierName: null, total: null, currency: 'PEN', distribution: 'pending', hasUnknownCost: true }], total: 1 } : { rows: [], total: 0 })
 }
 
 it('restores a prior draft without sending a write', async () => {
@@ -106,14 +123,16 @@ it.each(['manual', 'workbook'])('keeps exact existing-merchandise quantities thr
     if (path.includes('/stock-intakes/workbook/preview?existing=true')) return json({ products: [fake.state.detail], lines: [{ row: 2,
       sku: fake.state.detail.product.internalCode, presentation: 'Unidad', productId: fake.state.detail.product.id,
       unitId: id(12), quantity: '12.125000000001', cost: '0.5', batch: '0007', expiration: '2027-12-31', destinations: [], errors: [] }] })
-    if (path.endsWith('/stock-intakes') && init?.method === 'POST') {
+    if (path.endsWith('/stock-intakes/v2') && init?.method === 'POST') {
       intention = new Headers(init?.headers).get('Idempotency-Key')
       throw new TypeError('Lost opening acknowledgement')
     }
     if (intention && path.endsWith('/operations/' + intention)) return json({ requestId: intention,
       kind: 'stock-intake-v1', resultJson: JSON.stringify({ id: receipt }) })
     if (path.includes('/products?')) return json([fake.state.detail.product])
-    if (path.includes('/stock-intakes?')) return json([])
+    if (path.includes('/branches?')) return json([workspace.branch])
+    if (path.includes('/stock-intakes/identifier?')) return json({ identifier: '16-10-2026-CP0001' })
+    if (path.includes('/stock-intakes/history?')) return historyResponse(path, receipt, 'Conteo verificado')
     if (path.endsWith('/stock-intakes/' + receipt)) return json({
       intake: { id: receipt, kind: 'existing', date: '2026-12-18', supplierName: null, documentReference: 'Conteo verificado', total: null, isDistributed: false, version: 1 },
       lines: [], destinations: [],
@@ -121,6 +140,7 @@ it.each(['manual', 'workbook'])('keeps exact existing-merchandise quantities thr
     return fallback(input, init)
   })
   const before = mountOperation(fake, <SupplyPage />, '?nueva=1&origen=opening')
+  advanceToProducts()
   if (source === 'manual') {
     await pickProduct()
     fireEvent.change(screen.getByRole('combobox', { name: 'Presentación de ingreso' }), { target: { value: id(12) } })
@@ -129,14 +149,15 @@ it.each(['manual', 'workbook'])('keeps exact existing-merchandise quantities thr
     fireEvent.change(screen.getByRole('textbox', { name: 'Lote fabricante' }), { target: { value: '0007' } })
     fireEvent.change(screen.getByLabelText('Vencimiento'), { target: { value: '2027-12-31' } })
   } else {
-    fireEvent.change(screen.getByLabelText('Archivo Excel de compra'), { target: {
+    fireEvent.change(within(screen.getByRole('dialog', { name: 'Nuevo ingreso' })).getByLabelText('Archivo Excel de compra'), { target: {
       files: [new File(['Synthetic workbook transport'], 'opening.xlsx')],
     } })
     await screen.findByText('1 partidas importadas · 0 por revisar')
   }
+  fireEvent.click(screen.getByRole('button', { name: 'Siguiente' }))
   const confirm = screen.getByRole('button', { name: 'Guardar ingreso' })
-  expect(confirm).toBeEnabled()
-  const openings = () => fake.writes().filter(([path]) => String(path).endsWith('/stock-intakes'))
+  await waitFor(() => expect(confirm).toBeEnabled())
+  const openings = () => fake.writes().filter(([path]) => String(path).endsWith('/stock-intakes/v2'))
   expect(openings()).toHaveLength(0)
   fireEvent.click(confirm)
   fireEvent.click(confirm)
@@ -146,6 +167,7 @@ it.each(['manual', 'workbook'])('keeps exact existing-merchandise quantities thr
   expect(body).toContain('"quantity":12.125000000001')
   expect(body).toContain('"manufacturerBatch":"0007"')
   expect(body).toContain('"expectedProductVersion":17')
+  expect(body).toContain('"nature":"existing"')
   expect(intention).toBeTruthy()
   before.unmount()
   mountOperation(fake, <SupplyPage />)

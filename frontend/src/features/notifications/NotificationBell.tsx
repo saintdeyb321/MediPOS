@@ -21,11 +21,24 @@ function NotificationTray() {
   if (openedAt !== null && !open) setOpenedAt(null)
   const toggle = useRef<HTMLButtonElement>(null)
   const entry = useRef<HTMLAnchorElement>(null)
+  const surface = useRef<HTMLDivElement>(null)
   const tray = useId()
-  useEffect(() => { if (open) entry.current?.focus() }, [open])
+  useEffect(() => {
+    if (!open) return
+    entry.current?.focus()
+    function dismissOutside(event: PointerEvent) {
+      if (surface.current?.contains(event.target as Node)) return
+      if (surface.current?.contains(document.activeElement)) toggle.current?.focus()
+      setOpenedAt(null)
+    }
+    document.addEventListener('pointerdown', dismissOutside)
+    return () => document.removeEventListener('pointerdown', dismissOutside)
+  }, [open])
   const notices = useNotifications(w.branchId, false, 0, open)
 
-  return <div className="notification-bell" onKeyDown={event => {
+  return <div className="notification-bell" ref={surface} onBlur={event => {
+    if (open && event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setOpenedAt(null)
+  }} onKeyDown={event => {
     if (event.key !== 'Escape' || !open) return
     event.stopPropagation()
     setOpen(false)

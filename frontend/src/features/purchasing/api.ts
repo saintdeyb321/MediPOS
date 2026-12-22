@@ -32,24 +32,31 @@ const line = object<PurchaseLine>({ id: uuid, businessProductId: uuid, quantity:
 const distributionStatus = array(object<PurchaseDistributionStatus>({ transferId: uuid, destinationBranchId: uuid, destinationBranchName: text,
   status: oneOf('requested', 'approved', 'in_transit', 'received', 'cancelled') }))
 const workbookLine = object({ row: uint, sku: text, presentation: text, productId: nullable(uuid), unitId: nullable(uuid),
-  quantity: text, cost: text, batch: text, expiration: text, destinations: array(object({ branchId: uuid, quantity: decimal })), errors: array(text) })
+  quantity: text, cost: text, batch: text, expiration: text, destinations: array(object({ branchId: uuid, quantity: decimal })), errors: array(text),
+  nature: value => nullable(oneOf('purchase', 'existing'))(value ?? null) })
 export type WorkbookLine = ReturnType<typeof workbookLine>
 export type IntakeKind = 'purchase' | 'existing'
 export interface IntakeLineInput {
   productId: string; unitId: string; expectedProductVersion: number; quantity: JsonNumber
-  cost: JsonNumber | null; manufacturerBatch: string | null; expiration: string | null
+  cost: JsonNumber | null; manufacturerBatch: string | null; expiration: string | null; nature: IntakeKind
 }
 export interface IntakeInput {
-  kind: IntakeKind; date: string; supplierId: string | null; documentReference: string | null; lines: IntakeLineInput[]
+  date: string; supplierId: string | null; identifier: string | null; lines: IntakeLineInput[]
 }
 export interface IntakeAllocation { lineId: string; branchId: string; quantity: JsonNumber; inBaseUnits?: boolean }
-const intakeSummary = object({ id: uuid, kind: oneOf('purchase', 'existing'), date: dateOnly, supplierName: nullable(text),
-  documentReference: nullable(text), total: nullable(decimal), isDistributed: boolean, version: uint })
+const intakeSummary = object({ id: uuid, kind: oneOf('purchase', 'existing', 'mixed'), date: dateOnly, supplierName: nullable(text),
+  documentReference: nullable(text), identifier: value => nullable(text)(value ?? null), total: nullable(decimal), isDistributed: boolean, version: uint })
 const intakeLine = object({ id: uuid, productId: uuid, productName: text, unitName: text, conversionToBase: decimal,
   quantity: decimal, quantityBase: decimal, cost: nullable(decimal), lotCode: text, manufacturerBatch: nullable(text),
-  expiration: nullable(dateOnly), originalExpiration: nullable(dateOnly), expirationRevision: uint })
+  expiration: nullable(dateOnly), originalExpiration: nullable(dateOnly), expirationRevision: uint,
+  nature: value => nullable(oneOf('purchase', 'existing'))(value ?? null) })
 const intakeDetail = object({ intake: intakeSummary, lines: array(intakeLine), destinations: array(object({
   lineId: uuid, branchId: uuid, quantityBase: decimal,
+})) })
+const intakeHistoryPage = object({ total: uint, rows: array(object({
+  id: uuid, source: oneOf('intake', 'purchase', 'opening'), branchId: nullable(uuid), date: dateOnly,
+  identifier: nullable(text), supplierName: nullable(text), total: nullable(decimal), currency: nullable(text),
+  distribution: nullable(oneOf('pending', 'distributed')), hasUnknownCost: boolean,
 })) })
 export type IntakeDetail = ReturnType<typeof intakeDetail>
 export function purchasePage(offset: number, limit: number) {
@@ -85,10 +92,16 @@ export function purchasingApi(http: HttpClient) {
     intakeWorkbook: (scope: TenantScope) => workbook(`${root(scope)}/stock-intakes/workbook`),
     previewIntakeWorkbook: (scope: TenantScope, kind: IntakeKind, file: Blob) =>
       previewWorkbook(scope, `${root(scope)}/stock-intakes/workbook/preview?existing=${kind === 'existing'}`, file),
-    intakeHistory: async (scope: TenantScope, offset: number, search: string, signal?: AbortSignal) => {
-      const query = purchasePage(offset, 20)
+    intakeHistory: async (scope: TenantScope, offset: number, search: string, date: string, until: string, signal?: AbortSignal) => {
+      const query = new URLSearchParams({ offset: String(offset) })
       if (search) query.set('q', search)
-      return array(intakeSummary)(await http.request(`${root(scope)}/stock-intakes?${query}`, { signal, exactNumbers: true }))
+      if (date) query.set('date', dateOnly(date))
+      if (until) query.set('until', dateOnly(until))
+      const page = intakeHistoryPage(await http.request(`${root(scope)}/stock-intakes/history?${query}`, { signal, exactNumbers: true }))
+      if (page.rows.length !== Math.min(10, Math.max(0, page.total - offset)) ||
+          page.rows.some(row => row.source === 'intake' ? row.branchId || !row.distribution : !row.branchId || row.distribution))
+        throw new ApiError(0, 'client.unexpected_response')
+      return page
     },
     intakeCost: async (scope: TenantScope, productId: string, signal?: AbortSignal) =>
       object({ cost: nullable(object({ lastCostBase: decimal, averageCostBase: decimal, lastDate: dateOnly, previousCostBase: nullable(decimal) })) })(
@@ -99,7 +112,9 @@ export function purchasingApi(http: HttpClient) {
       return result
     },
     receiveIntake: (scope: TenantScope, input: IntakeInput, id: string, signal: AbortSignal) =>
-      write(http, `${root(scope)}/stock-intakes`, 'POST', input, postedDocument, signal, { id }),
+      write(http, `${root(scope)}/stock-intakes/v2`, 'POST', input, postedDocument, signal, { id }),
+    intakeIdentifier: async (scope: TenantScope, date: string, signal?: AbortSignal) =>
+      object({ identifier: text })(await http.request(`${root(scope)}/stock-intakes/identifier?date=${dateOnly(date)}`, { signal })).identifier,
     distributeIntake: (scope: TenantScope, intakeId: string, expectedVersion: number, allocations: IntakeAllocation[], id: string, signal: AbortSignal) =>
       write(http, `${root(scope)}/stock-intakes/${uuid(intakeId)}/distribution`, 'POST', { expectedVersion, allocations }, postedDocument, signal, { id }),
     reviseIntakeExpiration: (scope: TenantScope, intakeId: string, lineId: string,

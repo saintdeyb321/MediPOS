@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Truck } from 'lucide-react'
 import { ApiErrorState, useRuntime, useTenantWorkspace } from '../access'
@@ -12,7 +12,7 @@ import { purchasingApi } from './api'
 import type { Supplier } from './api'
 import { SupplierFields } from './SupplierFields'
 
-export function OwnerSupplierEditor({ editing, close }: { editing: Supplier | null | undefined; close: () => void }) {
+export function OwnerSupplierEditor({ editing, close, onSaved }: { editing: Supplier | null | undefined; close: () => void; onSaved?: (supplier: Supplier) => void }) {
   const form = useId()
   const w = useTenantWorkspace()
   const { http } = useRuntime()
@@ -20,9 +20,15 @@ export function OwnerSupplierEditor({ editing, close }: { editing: Supplier | nu
   const client = useQueryClient()
   const [value, setValue] = useState({ name: editing?.name ?? '', ruc: editing?.ruc ?? '', contact: editing?.contact ?? '' })
   const [active, setActive] = useState(editing?.isActive ?? true)
+  const updated = useRef<Supplier>(undefined)
+  async function remember(result: Promise<Supplier>) {
+    const supplier = await result
+    updated.current = supplier
+    return supplier
+  }
   const scope = `medipos-supplier/${w.session.userId}/${w.access.membershipId}/${w.tenantId}`
-  const creation = usePostedDocument(`${scope}/new`, (id, signal) => api!.recoverOwnerSupplier(w, id, false, signal), Boolean(api))
-  const maintenance = usePostedDocument(`${scope}/maintenance`, (id, signal) => api!.recoverOwnerSupplier(w, id, true, signal), Boolean(api))
+  const creation = usePostedDocument(`${scope}/new`, (id, signal) => remember(api!.recoverOwnerSupplier(w, id, false, signal)), Boolean(api))
+  const maintenance = usePostedDocument(`${scope}/maintenance`, (id, signal) => remember(api!.recoverOwnerSupplier(w, id, true, signal)), Boolean(api))
   const pending = creation.pending ? creation : maintenance.pending ? maintenance : undefined
   const operation = editing ? maintenance : creation
   const busy = creation.busy || maintenance.busy
@@ -32,17 +38,18 @@ export function OwnerSupplierEditor({ editing, close }: { editing: Supplier | nu
   function submit() {
     if (!canSubmit || !api) return
     const body = { name: value.name.trim(), ruc: value.ruc.trim() || null, contact: value.contact.trim() || null }
-    void operation.submit((id, signal) => editing
+    void operation.submit((id, signal) => remember(editing
       ? api.maintainSupplier(w, editing, { ...body, isActive: active }, id, signal)
-      : api.createSupplier(w, body, signal, { id }))
+      : api.createSupplier(w, body, signal, { id })))
   }
   useEffect(() => {
     if (!pending?.verified || busy) return
-    void pending.open(() => {
+    void pending.open(id => {
+      if (updated.current?.id === id) onSaved?.(updated.current)
       void invalidateTenantResources(client, w.tenantId, ['suppliers'])
       close()
     })
-  }, [busy, client, close, pending, w.tenantId])
+  }, [busy, client, close, onSaved, pending, w.tenantId])
 
   return <>
     {editing === undefined && pending && <div className="operation-actions" aria-label="Conciliación del proveedor">

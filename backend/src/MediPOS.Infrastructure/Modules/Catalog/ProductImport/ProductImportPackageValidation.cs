@@ -34,7 +34,8 @@ internal static class ProductImportPackageValidation
     { "fonts", "fills", "borders", "cellStyleXfs", "cellXfs", "cellStyles", "dxfs", "numFmts" };
 
     internal static Dictionary<(int Row, int Column), string> Validate(Stream stream, CancellationToken cancellationToken,
-        string expectedSheet = ProductImportTemplate.SheetName, IReadOnlyCollection<string>? additionalSheets = null)
+        string expectedSheet = ProductImportTemplate.SheetName, IReadOnlyCollection<string>? additionalSheets = null,
+        bool allowIntakeValidation = false)
     {
         using var archive = new ZipArchive(stream, ZipArchiveMode.Read, true);
         if (archive.Entries.Count > ProductImportLimits.MaximumPackageEntries) Fail(ProductImportErrors.FileLimit);
@@ -80,7 +81,9 @@ internal static class ProductImportPackageValidation
             foreach (var element in document.Descendants())
             {
                 if (++nodes > ProductImportLimits.MaximumXmlNodes) Fail(ProductImportErrors.FileLimit);
-                if (ActiveElements.Contains(element.Name.LocalName)) Fail(ProductImportErrors.UnsafeWorkbook);
+                if (ActiveElements.Contains(element.Name.LocalName) &&
+                    !(allowIntakeValidation && worksheet && IsIntakeLiteralValidation(element)))
+                    Fail(ProductImportErrors.UnsafeWorkbook);
             }
             if (entry.FullName.EndsWith(".rels", StringComparison.Ordinal))
             {
@@ -131,6 +134,21 @@ internal static class ProductImportPackageValidation
         if (sharedStringReferences.Any(value => value < 0 || value >= sharedStringCount)) Fail(ProductImportErrors.InvalidFile);
         stream.Position = 0;
         return numeric;
+    }
+
+    private static bool IsIntakeLiteralValidation(XElement element)
+    {
+        var rule = element.Parent;
+        if (rule?.Name != Spreadsheet + "dataValidation" || element.HasElements) return false;
+        var first = rule.Element(Spreadsheet + "formula1");
+        if (first is null || first.HasElements ||
+            element != first && (element.Name != Spreadsheet + "formula2" || element.Value.Length != 0)) return false;
+        return ((string?)rule.Attribute("type"), first.Value) switch
+        {
+            ("list", "\"Adquisición,Mercadería existente\"") => true,
+            ("decimal", "0") => true,
+            _ => false,
+        };
     }
 
     private static void ValidateWorksheet(XDocument document, Dictionary<(int, int), string> numeric, List<int> sharedStringReferences)

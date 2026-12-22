@@ -1,4 +1,14 @@
-## Ejecución activa · B06
+## Ejecución activa · B06-UX
+
+- Base `46595a751b4e535ef11c9eccf3e2425c363a6db4` más diff local. Paquete activo `B06_UX_ACTIVO.md`. Base visual capturada en `backend/obj/b06-ux-before`. El piloto base terminó en timeout durante la recuperación final.
+- U1 · Campana fija sin margen global, cierre explícito y foco anidado. Capturas base y candidato en `backend/obj/b06-ux-before` y `backend/obj/b06-ux-after`. Chrome llegó a la comprobación de clic, arrastre y Escape en seis anchos.
+- U2 · Categorías con encabezado, Tarjetas/Tabla y preferencia propia. Chrome capturó ambos directorios en seis anchos. Lint y 66/66 pruebas de Compras, Productos, Avisos y navegación.
+- U3 · Historia Owner con filtro Lima, total exacto y acceso a archivo. Chrome verificó 12 compras históricas en dos páginas sin duplicados, rango inclusivo y exclusión del día calendario UTC.
+- U4 · Piloto comercial PASS en `b06-ux-candidate-gates.trx`. Alta general y DIGEMID, escritura mixta, constancia, correlativo concurrente, conflicto de identificador personalizado, costo nulo, reparto y vencimiento en tránsito.
+- U5 · Excel V2 y recuperación offline 13/13 sobre PostgreSQL aislado en `b06-ux-workbook-offline.trx`. El servidor acepta las validaciones literales del libro y rechaza fórmulas de datos. Chrome importó filas correctas y bloqueó una fila sin código vigente.
+- U6 · Ensayo 61→62 PASS, 1.830 archivos cotejados, 27 tablas idénticas, 2 boticas, 6.437 referencias y RLS forzado. Arquitectura 8/8. Consolidación en marcha. Siguiente comando `dotnet test backend/tests/MediPOS.E2E --no-build --no-restore --filter 'FullyQualifiedName~CashPilotsOnRealStack|FullyQualifiedName~B06IntakeKeepsControlsReachableWithLargeWorkbookAndTouch'` con Chrome nativo y bundle `backend/obj/b06-ux-final-candidate`. DEV sin instalar, Docker/CI NOT_RUN, Owner pendiente, SUNAT/CPE off, producción NO-GO.
+
+## Histórico · B06
 
 - HEAD de reanudación `6f4cda0cac52cc79858849cc12f74ae508a66177` en `ci/postgres-diagnostics-8bc6b4c`, árbol limpio al inicio. Base B05 `bbfa67dee243444897c2aec932674c5b2e1f89b1`. Cambios de cierre sobre B06.
 - C0 diferencial completado. C1 catálogo unificado y alta contextual. C2/C3 ingreso tenant, Excel, lotes, custodia y reparto. Entradas `ProductsPage`, `SupplyPage`, `StockIntakePage`, `StockIntakeHandler`, `StockIntakeStore` y `AddStockIntakeCustody`. Historial B05 disponible por sus rutas y constancias.

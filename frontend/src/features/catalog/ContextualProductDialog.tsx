@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useEffectEvent, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { PackagePlus } from 'lucide-react'
 import { ApiErrorState, useRuntime, useTenantWorkspace } from '../access'
@@ -17,12 +17,15 @@ import { useCatalogWrite } from './useCatalogWrite'
 import { useCategories } from './useCategories'
 import './catalog.css'
 
-export function ContextualProductDialog({ open, close, onSelectProduct, source, initialSearch = '' }: {
-  open: boolean; source: 'digemid' | 'manual'; close: () => void; onSelectProduct: (detail: ProductDetail) => void; initialSearch?: string
+export function ContextualProductDialog({ open, close, onSelectProduct, source: entry, initialSearch = '' }: {
+  open: boolean; source: 'digemid' | 'manual' | 'guided'; close: () => void; onSelectProduct: (detail: ProductDetail) => void; initialSearch?: string
 }) {
   const w = useTenantWorkspace()
   const { http } = useRuntime()
   const [type, setType] = useState<'medicine' | 'retail'>('retail')
+  const [choice, setChoice] = useState<'digemid' | 'manual'>('manual')
+  const guided = entry === 'guided'
+  const source = guided ? choice : entry
   const [reference, setReference] = useState<GlobalProduct | null>(null)
   const [draft, setDraft] = useState(initialSearch)
   const [search, setSearch] = useState(initialSearch.trim())
@@ -37,10 +40,21 @@ export function ContextualProductDialog({ open, close, onSelectProduct, source, 
   const saved = write.notice && !write.pending ? write.observed : null
 
   function reset() {
-    write.clearFeedback(); setReference(null); setType('retail'); setRecoveryCode('')
+    write.clearFeedback(); setReference(null); setType('retail'); setChoice('manual'); setRecoveryCode('')
     setDraft(initialSearch); setSearch(initialSearch.trim()); setOffset(0); close()
   }
-  return <Modal open={open || write.pending} title={source === 'digemid' ? 'Producto desde DIGEMID' : 'Producto manual'} icon={PackagePlus}
+  const acceptSavedProduct = useEffectEvent(() => {
+    if (saved && saved.product.isActive && saved.units.some(unit => unit.isActive && unit.isBaseUnit)) {
+      onSelectProduct(saved); reset()
+    }
+  })
+  useEffect(() => {
+    if (!guided || !open || !saved) return
+    let current = true
+    queueMicrotask(() => { if (current) acceptSavedProduct() })
+    return () => { current = false }
+  }, [guided, open, saved])
+  return <Modal open={open || write.pending} title={guided ? 'Nuevo producto' : source === 'digemid' ? 'Producto desde DIGEMID' : 'Producto manual'} icon={PackagePlus}
     size={source === 'manual' && type === 'retail' ? 'sm' : 'md'}
     dockedActions onClose={reset} busy={write.busy} recovery={write.pending}>
     <div className="catalog-body">
@@ -59,9 +73,17 @@ export function ContextualProductDialog({ open, close, onSelectProduct, source, 
         {!saved.units.some(unit => unit.isActive && unit.isBaseUnit) && <UnitEditor detail={saved} write={write} />}
         <Button disabled={!saved.product.isActive || !saved.units.some(unit => unit.isActive && unit.isBaseUnit)} onClick={() => { onSelectProduct(saved); reset() }}>Agregar al ingreso</Button>
       </> : !write.pending && <>
-        {source === 'manual' && <div className="operation-actions" role="group" aria-label="Tipo de producto">
-          <Button size="sm" variant={type === 'retail' ? 'secondary' : 'quiet'} aria-pressed={type === 'retail'} onClick={() => setType('retail')}>Venta general</Button>
-          <Button size="sm" variant={type === 'medicine' ? 'secondary' : 'quiet'} aria-pressed={type === 'medicine'} onClick={() => setType('medicine')}>Medicamento</Button>
+        {(guided || source === 'manual') && <div className="operation-actions" role="group" aria-label="Tipo de producto">
+          <Button size="sm" variant={type === 'retail' ? 'secondary' : 'quiet'} aria-pressed={type === 'retail'}
+            onClick={() => { setType('retail'); setChoice('manual'); setReference(null) }}>Venta general</Button>
+          <Button size="sm" variant={type === 'medicine' ? 'secondary' : 'quiet'} aria-pressed={type === 'medicine'}
+            onClick={() => setType('medicine')}>Medicamento</Button>
+        </div>}
+        {guided && type === 'medicine' && <div className="operation-actions" role="group" aria-label="Origen del medicamento">
+          <Button size="sm" variant={source === 'digemid' ? 'secondary' : 'quiet'} aria-pressed={source === 'digemid'}
+            onClick={() => setChoice('digemid')}>Desde DIGEMID</Button>
+          <Button size="sm" variant={source === 'manual' ? 'secondary' : 'quiet'} aria-pressed={source === 'manual'}
+            onClick={() => { setChoice('manual'); setReference(null) }}>Manual</Button>
         </div>}
         {source === 'digemid' && !reference ? <>
           <SmartSearch label="Buscar referencias DIGEMID no incorporadas" value={draft} maxLength={128} onChange={event => setDraft(event.target.value)} onClear={() => setDraft('')} />

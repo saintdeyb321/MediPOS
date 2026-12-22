@@ -3755,6 +3755,15 @@ namespace MediPOS.Infrastructure.Modules.TenancyLicensing.Persistence.Migrations
                         .HasColumnType("character varying(256)")
                         .HasColumnName("document_reference");
 
+                    b.Property<string>("Identifier")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("identifier");
+
+                    b.Property<long?>("IdentifierSequence")
+                        .HasColumnType("bigint")
+                        .HasColumnName("identifier_sequence");
+
                     b.Property<DateOnly>("IntakeDate")
                         .HasColumnType("date")
                         .HasColumnName("intake_date");
@@ -3785,7 +3794,15 @@ namespace MediPOS.Infrastructure.Modules.TenancyLicensing.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("TenantId", "Identifier")
+                        .IsUnique()
+                        .HasFilter("identifier IS NOT NULL");
+
                     b.HasIndex("TenantId", "IntakeDate", "Id");
+
+                    b.HasIndex("TenantId", "IntakeDate", "IdentifierSequence")
+                        .IsUnique()
+                        .HasFilter("identifier_sequence IS NOT NULL");
 
                     b.HasIndex("TenantId", "SupplierId", "DocumentReference")
                         .IsUnique()
@@ -3796,7 +3813,9 @@ namespace MediPOS.Infrastructure.Modules.TenancyLicensing.Persistence.Migrations
 
                     b.ToTable("stock_intakes", null, t =>
                         {
-                            t.HasCheckConstraint("ck_stock_intakes_kind", "kind IN ('purchase','existing')");
+                            t.HasCheckConstraint("ck_stock_intakes_identifier", "(identifier IS NULL OR identifier ~ '^[A-Za-z0-9][A-Za-z0-9 ./_-]*$' AND identifier = btrim(identifier))\nAND (identifier_sequence IS NULL OR identifier_sequence > 0 AND identifier IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_stock_intakes_kind", "kind IN ('purchase','existing') OR (kind = 'mixed' AND identifier IS NOT NULL)");
 
                             t.HasCheckConstraint("ck_stock_intakes_state", "(version = 1 AND distributed_at IS NULL AND distributed_by IS NULL) OR\n(version = 2 AND distributed_at IS NOT NULL AND distributed_by IS NOT NULL AND distributed_at >= created_at)");
                         });
@@ -3833,6 +3852,12 @@ namespace MediPOS.Infrastructure.Modules.TenancyLicensing.Persistence.Migrations
                     b.Property<Guid>("IntakeId")
                         .HasColumnType("uuid")
                         .HasColumnName("intake_id");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("kind");
 
                     b.Property<string>("LotCode")
                         .IsRequired()
@@ -3890,6 +3915,8 @@ namespace MediPOS.Infrastructure.Modules.TenancyLicensing.Persistence.Migrations
 
                     b.ToTable("stock_intake_lines", null, t =>
                         {
+                            t.HasCheckConstraint("ck_stock_intake_lines_kind", "kind = 'existing' OR (kind = 'purchase' AND cost IS NOT NULL)");
+
                             t.HasCheckConstraint("ck_stock_intake_lines_quantities", "quantity > 0 AND conversion_to_base > 0 AND quantity_base = quantity * conversion_to_base AND (cost IS NULL OR cost >= 0)");
 
                             t.HasCheckConstraint("ck_stock_intake_lines_sequence", "sequence > 0");

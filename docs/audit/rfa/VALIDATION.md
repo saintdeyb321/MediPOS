@@ -1,5 +1,12 @@
 # RFA2 · Validación conductual y persistencia
 
+## B06-UX · Base 46595a751b4e535ef11c9eccf3e2425c363a6db4
+
+- U1–U2. Capturas Chrome antes y después en `backend/obj/b06-ux-before` y `backend/obj/b06-ux-after`. El piloto base capturó las vistas y terminó en timeout al conciliar un ingreso. El candidato cubrió 320, 390, 768, 1024, 1366 y 1920 px. Se inspeccionaron campana, espacio útil, tarjetas, tablas, modales anidados y reparto. La inspección motivó compactar acciones móviles, espaciar el selector de proveedor y ocultar el acceso a navegación móvil en escritorio.
+- Frontend. Build local `backend/obj/b06-ux-final`, ESLint y 66/66 pruebas focales. Chrome con PostgreSQL 18.4 aislado verificó recuperación de acuse, falta de saldo durante custodia, reparto, corrección de vencimiento con tránsito y alta DIGEMID. La corrida siguiente llegó a Excel y reprodujo el rechazo HTTP 400 del libro generado. La guarda del archivo se corrigió conservando el rechazo de fórmulas en celdas.
+- Recuperación. PostgreSQL 18.4 recuperó una copia aislada de los 1.830 archivos del DEV identificado en 5434. El script 61→62 con SHA-256 `97F48BC6A8FEEAFD75505AE4FBE1837D2ED28CF5CDCEE32250902C05D4AC9995` conservó huellas de 27 tablas, dos boticas, 6.437 referencias y RLS forzado en ingresos y partidas. El ensayo comprobó la naturaleza derivada contra el documento fuente. Evidencia `backend/obj/b06-ux-recovery-e1ba5ac4684344a1b1a1b489698b97fe/rehearsal.json`.
+- El gate consolidado y la instalación del candidato siguen en curso. Docker y CI remoto NOT_RUN. Aceptación Owner pendiente. SUNAT/CPE deshabilitado. Producción NO-GO.
+
 ## B06 · Candidato comercial local
 
 HEAD de reanudación `6f4cda0cac52cc79858849cc12f74ae508a66177` y base B05 `bbfa67dee243444897c2aec932674c5b2e1f89b1`. Candidato de cierre con cambios de trabajo. Windows, .NET 10 y Playwright en Chrome estable con PostgreSQL 18.4 efímero y el rol restringido de prueba.

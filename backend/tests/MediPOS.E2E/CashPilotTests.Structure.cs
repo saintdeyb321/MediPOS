@@ -36,7 +36,7 @@ public sealed partial class CashPilotTests
         await Button(ownerPage, "Añadir sucursal").ClickAsync();
         var capacity = ownerPage.GetByRole(AriaRole.Dialog, new() { Name = "Cupo de sucursales alcanzado", Exact = true });
         await Expect(capacity).ToBeVisibleAsync();
-        await capacity.PressAsync("Escape");
+        await capacity.GetByRole(AriaRole.Button, new() { Name = "Cerrar Cupo de sucursales alcanzado" }).ClickAsync();
         Guid legal;
         await using (var verify = database.CreateContext(tenant))
         {

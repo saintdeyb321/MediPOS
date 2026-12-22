@@ -32,6 +32,8 @@
 .catalog-page .catalog-card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr)); gap: var(--space-5); padding: 0; list-style: none; }
 .catalog-product-card { display: flex; flex-direction: column; min-width: 0; gap: var(--space-3); padding: var(--space-5); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--canvas); }
 .catalog-card-heading { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
+.category-card h2 { font-size: var(--text-md); overflow-wrap: anywhere; }
+.category-card-footer { min-block-size: var(--control-height); margin-block-start: auto; }
 .catalog-product-card h3 { font-size: var(--text-lg); overflow-wrap: anywhere; }
 .catalog-product-card > p, .catalog-product-card small { font-size: var(--text-sm); color: var(--text-muted); }
 .catalog-composition { padding: var(--space-3); border-radius: var(--radius-sm); background: var(--surface); }

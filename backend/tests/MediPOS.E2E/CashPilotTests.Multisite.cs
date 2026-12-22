@@ -227,6 +227,8 @@ public sealed partial class CashPilotTests
             if (evidence is not null) await page.ScreenshotAsync(new() { Path = Path.Combine(evidence, $"multisite-formulario-{width}.png") });
         }
         await modal.PressAsync("Escape");
+        await Expect(modal).ToBeVisibleAsync();
+        await modal.GetByRole(AriaRole.Button, new() { NameRegex = new("^Cerrar ") }).ClickAsync();
         await Expect(modal).ToHaveCountAsync(0);
         await Expect(Button(page, "Nuevo producto")).ToBeFocusedAsync();
         await GoToAsync(page, global + "/configuracion");

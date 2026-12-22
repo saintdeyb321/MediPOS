@@ -64,8 +64,9 @@
 .page-heading-copy > p:not(.eyebrow) { margin-top: var(--space-1); font-size: var(--text-sm); color: var(--text-muted); }
 .module-heading-icon { inline-size: 2.75rem; block-size: 2.75rem; display: grid; place-items: center;
   border-radius: var(--radius-md); color: var(--primary); background: var(--primary-soft); }
-.page-heading-action { min-width: 0; max-inline-size: 20rem; justify-self: end; }
+.page-heading-action { min-width: 0; max-inline-size: 26rem; justify-self: end; }
 .page-heading-action > * { max-inline-size: 100%; }
+.page-heading-action > .operation-actions { justify-content: end; }
 .page-heading-copy { flex: 1; min-width: 0; }
 .module-navigation { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-3); margin-bottom: var(--space-4); }
 .breadcrumbs { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); list-style: none; padding: 0; font-size: var(--text-sm); color: var(--text-muted); }
@@ -127,6 +128,7 @@
 .task-dialog[open] { display: flex; flex-direction: column; animation: task-enter var(--motion-normal) var(--motion-ease) both; }
 @keyframes task-enter { from { opacity: 0; translate: 0 5px; } to { opacity: 1; translate: 0 0; } }
 .task-dialog:not([open]) { display: none; }
+html:has(dialog:modal) { overflow: hidden; }
 .task-dialog::backdrop { background: var(--overlay); }
 .task-dialog-sm { --dialog-width: 28rem; }
 .task-dialog-lg { --dialog-width: 55rem; }
@@ -141,14 +143,17 @@
 .task-dialog-heading .icon-button:hover:not(:disabled) { background: var(--primary-hover); }
 .task-dialog-heading .icon-button:focus-visible { outline-color: var(--on-primary); }
 .task-dialog-heading .icon-button:disabled { opacity: .65; }
+.task-dialog-heading-actions { display: flex; align-items: center; gap: var(--space-1); }
+.task-dialog-progress { flex-shrink: 0; padding: var(--space-2) var(--dialog-padding); border-block-end: 1px solid var(--border); }
 .task-dialog-body { padding: var(--dialog-padding); overflow: auto; overscroll-behavior: contain; min-height: 0; background: var(--surface-muted); }
-.task-dialog-content { display: grid; gap: var(--space-3); min-inline-size: 0; }
+.task-dialog-content { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); min-inline-size: 0; }
 .task-dialog-body .operation-body { padding: 0; }
 .task-dialog-content fieldset { margin: 0; min-inline-size: 0; }
 .input-shell input[type="file"] { min-width: 0; padding-block: var(--space-2); overflow: hidden; text-overflow: ellipsis; }
 .input-shell input[type="file"]::file-selector-button { margin-inline-end: var(--space-3); padding: var(--space-2) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--section-fill); color: inherit; font: inherit; cursor: pointer; }
 .input-shell input[type="file"]:disabled::file-selector-button { cursor: not-allowed; }
 .task-dialog-body .panel { border: 0; box-shadow: none; }
+.task-dialog-body .panel.operation-body { padding: var(--space-3); }
 .task-dialog-body .catalog-body { padding: 0; }
 .page-heading > div > p { max-width: 70ch; }
 .page-heading .button { white-space: normal; }
@@ -309,6 +314,7 @@
 @media (max-width: 740px) {
   .page-heading { grid-template-columns: auto minmax(0, 1fr); align-items: start; }
   .page-heading-action { grid-column: 1 / -1; max-inline-size: 100%; justify-self: stretch; }
+  .page-heading-action > .operation-actions { justify-content: start; }
   .page-heading-action > .button { width: 100%; }
   .page-heading h1 { font-size: 1.375rem; }
   .module-navigation { gap: var(--space-1); }
@@ -332,6 +338,8 @@
   .steps li { gap: var(--space-1); }
   .panel-heading { padding: var(--space-4); }
   .task-dialog { width: calc(100vw - 1rem); max-height: 94dvh; }
+  .task-dialog.task-dialog-lg { inline-size: 100%; block-size: 100dvh; max-block-size: 100dvh; border: 0; border-radius: 0; }
+  .task-dialog-lg > .task-dialog-body { flex: 1; }
   .task-dialog-footer { padding: var(--space-3) var(--dialog-padding) max(var(--space-3), env(safe-area-inset-bottom)); }
   .task-drawer { width: 100vw; max-height: 100dvh; border-radius: 0; }
   .page-toolbar, .page-toolbar-fields { align-items: stretch; }

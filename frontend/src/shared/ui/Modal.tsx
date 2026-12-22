@@ -13,6 +13,8 @@ export interface ModalProps {
   description?: string
   children: ReactNode
   footer?: ReactNode
+  headingActions?: ReactNode
+  progress?: ReactNode
   dockedActions?: boolean
   cancelLabel?: string
   onClose: () => void
@@ -28,7 +30,7 @@ export interface ModalProps {
 
 // Children remain mounted: closing a surface must not discard an operation's hook,
 // identity or reconciliation state. The feature owns those states and resets them.
-export function Modal({ open, title, description, children, footer, dockedActions = false, cancelLabel = dockedActions ? 'Cancelar' : undefined,
+export function Modal({ open, title, description, children, footer, headingActions, progress, dockedActions = false, cancelLabel = dockedActions ? 'Cancelar' : undefined,
   onClose, onRecoveryClose, busy = false, recovery = false, wide = false, size = wide ? 'lg' : 'md', icon: Icon = PanelTop,
   trackNavigation = true, side = false }: ModalProps & { side?: boolean }) {
   useNavigationProtection({ busy: trackNavigation && open && busy, pending: trackNavigation && open && recovery })
@@ -66,7 +68,7 @@ export function Modal({ open, title, description, children, footer, dockedAction
     const finished = wasBusy.current && !busy
     wasBusy.current = busy
     if (!finished || !open) return
-    const alert = Array.from(dialog.current?.querySelectorAll<HTMLElement>('[role="alert"]') ?? []).find(element => element.getClientRects().length && !element.closest('[inert]'))
+    const alert = Array.from(dialog.current?.querySelectorAll<HTMLElement>('[role="alert"]') ?? []).find(element => element.closest('dialog') === dialog.current && element.getClientRects().length && !element.closest('[inert]'))
     if (alert) { alert.setAttribute('tabindex', '-1'); alert.focus({ preventScroll: true }) }
   }, [busy, open])
   function requestClose() {
@@ -74,14 +76,16 @@ export function Modal({ open, title, description, children, footer, dockedAction
     if (recovery) onRecoveryClose?.()
     else onClose()
   }
-  return <Dialog dialogRef={dialog} label={title} labelledBy={titleId} describedBy={description ? descriptionId : undefined} className={`task-dialog task-dialog-${size}${side ? ' task-drawer' : ''}`}
-    closeDisabled={blocked} onRequestClose={requestClose}>
+  return <Dialog dialogRef={dialog} label={title} labelledBy={titleId} describedBy={description ? descriptionId : undefined} className={`task-dialog task-dialog-${size}${side ? ' task-drawer' : ''}`}>
     <header className="task-dialog-heading">
       <Icon className="task-dialog-icon" size={20} aria-hidden="true" />
       <div><h2 id={titleId} ref={heading} tabIndex={-1}>{title}</h2>
         {description && <p id={descriptionId}>{description}</p>}</div>
-      <IconButton label={recovery && onRecoveryClose ? `Volver a la página conservando ${title}` : `Cerrar ${title}`} disabled={blocked} onClick={requestClose}><X size={20} /></IconButton>
+      <div className="task-dialog-heading-actions">{headingActions}
+        <IconButton label={recovery && onRecoveryClose ? `Volver a la página conservando ${title}` : `Cerrar ${title}`} disabled={blocked} onClick={requestClose}><X size={20} /></IconButton>
+      </div>
     </header>
+    {progress && <div className="task-dialog-progress">{progress}</div>}
     <div className="task-dialog-body">
       <DialogActions.Provider value={dockedActions ? actions : undefined}>
         <div className="task-dialog-content">{children}</div>

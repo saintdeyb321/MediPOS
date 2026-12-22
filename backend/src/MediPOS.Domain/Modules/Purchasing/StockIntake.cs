@@ -4,7 +4,7 @@ using MediPOS.Domain.Modules.Inventory;
 
 namespace MediPOS.Domain.Modules.Purchasing;
 
-public enum StockIntakeKind { Purchase, ExistingMerchandise }
+public enum StockIntakeKind { Purchase, ExistingMerchandise, Mixed }
 
 public sealed record StockIntakeShare(Guid LineId, Guid BranchId, decimal QuantityBase);
 
@@ -22,6 +22,8 @@ public sealed class StockIntake
     public Guid? SupplierId { get; private set; }
     public string? SupplierName { get; private set; }
     public string? DocumentReference { get; private set; }
+    public string? Identifier { get; private set; }
+    public long? IdentifierSequence { get; private set; }
     public Guid CreatedBy { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
     public DateTimeOffset? DistributedAt { get; private set; }
@@ -33,26 +35,31 @@ public sealed class StockIntake
         : null;
 
     public static StockIntake Create(Guid tenantId, StockIntakeKind kind, DateOnly intakeDate, Supplier? supplier,
-        string? documentReference, Guid actor, DateTimeOffset now)
+        string? documentReference, Guid actor, DateTimeOffset now, string? identifier = null, long? identifierSequence = null)
     {
         if (tenantId == Guid.Empty || actor == Guid.Empty || !Enum.IsDefined(kind) ||
-            intakeDate == DateOnly.MinValue || intakeDate == DateOnly.MaxValue ||
+            intakeDate == DateOnly.MinValue || intakeDate == DateOnly.MaxValue || identifierSequence is <= 0 ||
+            identifierSequence.HasValue && identifier is null || kind == StockIntakeKind.Mixed && identifier is null ||
             supplier is not null && (supplier.TenantId != tenantId || !supplier.IsActive))
             throw new ArgumentException("The intake must have a valid kind, date and owner.");
         return new StockIntake
         {
             Id = Guid.CreateVersion7(), TenantId = tenantId, Kind = kind, IntakeDate = intakeDate, SupplierId = supplier?.Id,
             SupplierName = supplier?.Name, DocumentReference = PurchasingFields.Optional(documentReference, 256),
+            Identifier = PurchasingFields.Optional(identifier, 64), IdentifierSequence = identifierSequence,
             CreatedBy = actor, CreatedAt = now.ToUniversalTime(), Version = 1
         };
     }
 
     public void AddLine(BusinessProduct product, ProductUnit unit, decimal quantity, decimal? cost, string? manufacturerBatch,
-        DateOnly? expiration, long sequence)
+        DateOnly? expiration, long sequence, StockIntakeKind? kind = null)
     {
         if (DistributedAt.HasValue || _lines.Count >= MaximumLines || _lines.Any(line => line.Sequence == sequence))
             throw new InvalidOperationException("The intake cannot accept another lot.");
-        _lines.Add(StockIntakeLine.Create(this, product, unit, quantity, cost, manufacturerBatch, expiration, sequence));
+        var nature = kind ?? Kind;
+        if (nature is not (StockIntakeKind.Purchase or StockIntakeKind.ExistingMerchandise) ||
+            Kind != StockIntakeKind.Mixed && nature != Kind) throw new ArgumentException("The lot nature must match the intake.");
+        _lines.Add(StockIntakeLine.Create(this, product, unit, quantity, cost, manufacturerBatch, expiration, sequence, nature));
     }
 
     public IReadOnlyList<InventoryLot> Distribute(IReadOnlyList<StockIntakeShare> shares, Guid actor, DateTimeOffset now)
@@ -94,6 +101,7 @@ public sealed class StockIntakeLine
     public decimal Quantity { get; private set; }
     public decimal QuantityBase { get; private set; }
     public decimal? Cost { get; private set; }
+    public StockIntakeKind Kind { get; private set; }
     public decimal? Subtotal => Cost is > 0 ? ProductUnit.ConvertExactly(Quantity, Cost.Value) : Cost;
     public string? ManufacturerBatch { get; private set; }
     public DateOnly? Expiration { get; private set; }
@@ -113,11 +121,11 @@ public sealed class StockIntakeLine
     }
 
     internal static StockIntakeLine Create(StockIntake intake, BusinessProduct product, ProductUnit unit, decimal quantity, decimal? cost,
-        string? manufacturerBatch, DateOnly? expiration, long sequence)
+        string? manufacturerBatch, DateOnly? expiration, long sequence, StockIntakeKind kind)
     {
         if (product.TenantId != intake.TenantId || !product.IsActive || unit.TenantId != intake.TenantId ||
             unit.BusinessProductId != product.Id || !unit.IsActive || quantity <= 0 || cost < 0 ||
-            intake.Kind == StockIntakeKind.Purchase && !cost.HasValue || sequence <= 0 ||
+            kind == StockIntakeKind.Purchase && !cost.HasValue || sequence <= 0 ||
             expiration == DateOnly.MinValue || expiration == DateOnly.MaxValue)
             throw new ArgumentException("Invalid intake lot.");
         var batch = PurchasingFields.Optional(manufacturerBatch, 128);
@@ -130,7 +138,7 @@ public sealed class StockIntakeLine
         {
             Id = Guid.CreateVersion7(), TenantId = intake.TenantId, IntakeId = intake.Id, BusinessProductId = product.Id,
             ProductUnitId = unit.Id, ProductName = product.Name, UnitName = unit.Name, ConversionToBase = unit.ConversionToBase,
-            Quantity = quantity, QuantityBase = baseQuantity, Cost = cost, ManufacturerBatch = batch, Expiration = expiration,
+            Quantity = quantity, QuantityBase = baseQuantity, Cost = cost, Kind = kind, ManufacturerBatch = batch, Expiration = expiration,
             Sequence = sequence, LotCode = intake.IntakeDate.ToString("yyyyMMdd", CultureInfo.InvariantCulture) +
                 "-LOT-" + sequence.ToString("D3", CultureInfo.InvariantCulture)
         };

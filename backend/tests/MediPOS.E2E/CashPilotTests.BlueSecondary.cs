@@ -99,6 +99,8 @@ public sealed partial class CashPilotTests
         async Task DismissAsync(IPage page, ILocator dialog)
         {
             await page.Keyboard.PressAsync("Escape");
+            await Expect(dialog).ToBeVisibleAsync();
+            await dialog.GetByRole(AriaRole.Button, new() { NameRegex = new("^Cerrar ") }).ClickAsync();
             await Expect(dialog).ToBeHiddenAsync();
         }
 
@@ -253,10 +255,13 @@ public sealed partial class CashPilotTests
             Assert.Equal(1, Volatile.Read(ref browseRequests));
             var bell = pointOfSale.GetByRole(AriaRole.Button, new() { NameRegex = new("^Notificaciones recientes") });
             await Expect(bell).ToHaveCountAsync(1);
-            Assert.Equal(0, (await pointOfSale.Locator(".workspace-header").BoundingBoxAsync())!.Height);
-            var content = (await pointOfSale.Locator(".pos-heading").BoundingBoxAsync())!;
-            Assert.True((await bell.BoundingBoxAsync())!.X >= content.X + content.Width);
+            var content = pointOfSale.Locator(".workspace-main");
+            var beforeBell = await content.EvaluateAsync<int>("node => node.clientWidth");
+            Assert.True(await pointOfSale.Locator(".workspace-main").EvaluateAsync<bool>(
+                "node => getComputedStyle(node).paddingInlineStart === getComputedStyle(node).paddingInlineEnd"));
+            await Expect(pointOfSale.Locator(".notification-bell")).ToHaveCSSAsync("position", "fixed");
             await bell.ClickAsync();
+            Assert.Equal(beforeBell, await content.EvaluateAsync<int>("node => node.clientWidth"));
             await Expect(pointOfSale.GetByRole(AriaRole.Link, new() { Name = "Ver notificaciones" })).ToBeFocusedAsync();
             await pointOfSale.Keyboard.PressAsync("Escape");
             await Expect(bell).ToBeFocusedAsync();

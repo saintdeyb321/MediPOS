@@ -100,6 +100,8 @@ public sealed partial class CashPilotTests
         await page.Keyboard.PressAsync("Tab");
         await Expect(dialog.GetByRole(AriaRole.Button, new() { Name = "Cerrar Añadir producto a mi botica", Exact = true })).ToBeFocusedAsync();
         await page.Keyboard.PressAsync("Escape");
+        await Expect(dialog).ToBeVisibleAsync();
+        await dialog.GetByRole(AriaRole.Button, new() { Name = "Cerrar Añadir producto a mi botica", Exact = true }).ClickAsync();
         await Expect(Button(page, "Añadir Referencia RFA a mi botica")).ToBeFocusedAsync();
         await AdoptionFormAsync(page);
         var retail = form.GetByLabel("Precio minorista por unidad base (S/)", new() { Exact = true });
@@ -172,6 +174,8 @@ public sealed partial class CashPilotTests
             output.WriteLine($"BLUE_DIALOG {page.ViewportSize!.Width} {title} desplazamiento={metrics[0]}");
             if (capture is not null) await CaptureAsync(page, capture);
             await page.Keyboard.PressAsync("Escape");
+            await Expect(dialog).ToBeVisibleAsync();
+            await dialog.GetByRole(AriaRole.Button, new() { Name = $"Cerrar {title}", Exact = true }).ClickAsync();
             await Expect(Button(page, trigger)).ToBeFocusedAsync();
         }
 
@@ -192,7 +196,7 @@ public sealed partial class CashPilotTests
         await Expect(newTenant.GetByText("Escribe el nombre de la botica.")).ToBeVisibleAsync();
         await Expect(newTenant.GetByLabel("Nombre comercial")).ToBeFocusedAsync();
         await CaptureAsync(administration, "blue-plataforma-escritorio");
-        await administration.Keyboard.PressAsync("Escape");
+        await newTenant.GetByRole(AriaRole.Button, new() { NameRegex = new("^Cerrar ") }).ClickAsync();
         await OpenAsync(administration, "/plataforma?area=catalog&tab=categories");
         await CheckTaskAsync(administration, "Nueva categoría", "Crear categoría global", "Crear categoría");
 

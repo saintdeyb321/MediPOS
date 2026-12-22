@@ -1,22 +1,23 @@
-import { useEffect, useId, useState } from 'react'
-import type { ReactNode } from 'react'
+import { useEffect, useEffectEvent, useId, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ClipboardList, Pencil } from 'lucide-react'
-import { useSearchParams } from 'react-router'
+import { CalendarPlus, ClipboardList, Maximize, Minimize, Pencil } from 'lucide-react'
+import { Link, useSearchParams } from 'react-router'
 import { ApiErrorState, isUuid, useBranchDirectory, useRuntime, useTenantWorkspace } from '../access'
 import { catalogApi } from '../catalog'
-import { purchasingApi, StockIntakeGrid, SuppliersPanel, invalidateSupplyReads } from '../purchasing'
-import type { IntakeAllocation, IntakeDetail, IntakeKind, IntakeLineInput, Supplier } from '../purchasing'
+import { purchasingApi, PurchaseWorkbookActions, StockIntakeGrid, SuppliersPanel, invalidateSupplyReads } from '../purchasing'
+import type { IntakeAllocation, IntakeDetail, IntakeReviewLine, IntakeWorkbookPreview, Supplier } from '../purchasing'
 import { dateOnly, tenantKey } from '../../shared/api/contracts'
 import { add, compare, decimalInput, decimalLabel, maximumQuantity, multiply, zero } from '../../shared/api/decimal'
 import { JsonNumber } from '../../shared/api/exactJson'
 import { usePostedDocument } from '../../shared/api/usePostedDocument'
 import { Badge } from '../../shared/ui/Badge'
 import { Button, IconButton } from '../../shared/ui/Button'
+import { ActionMenu } from '../../shared/ui/ActionMenu'
 import { DataSection } from '../../shared/ui/DataSection'
 import { DataTable } from '../../shared/ui/DataTable'
+import { EmptyState } from '../../shared/ui/States'
 import { DateText } from '../../shared/ui/DateText'
-import { FormGrid } from '../../shared/ui/FormLayout'
+import { FormFooter, FormGrid } from '../../shared/ui/FormLayout'
 import { Modal } from '../../shared/ui/Modal'
 import { useNavigationProtection } from '../../shared/ui/NavigationProtection'
 import { PageControls } from '../../shared/ui/PageControls'
@@ -26,12 +27,14 @@ import { QuantityField } from '../../shared/ui/NumericFields'
 import { DatePicker } from '../../shared/ui/TemporalFields'
 import { SelectField, SmartSearch, TextField } from '../../shared/ui/TextField'
 import { useDebouncedCommit } from '../../shared/ui/useDebouncedCommit'
+import { useToast } from '../../shared/ui/toastContext'
 
 const businessDates = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Lima', year: 'numeric', month: '2-digit', day: '2-digit' })
 const one = new JsonNumber('1')
 const negativeOne = new JsonNumber('-1')
+const steps = ['Proveedor', 'Datos', 'Productos', 'Revisión'] as const
 
-export function StockIntakePage({ initialProductId, history }: { initialProductId?: string; history?: ReactNode }) {
+export function StockIntakePage({ initialProductId }: { initialProductId?: string }) {
   const w = useTenantWorkspace()
   const { http } = useRuntime()
   const queryClient = useQueryClient()
@@ -39,20 +42,33 @@ export function StockIntakePage({ initialProductId, history }: { initialProductI
   const [params, setParams] = useSearchParams()
   const entry = params.get('ingreso')
   const entryId = isUuid(entry) ? entry : undefined
-  const creating = params.get('nueva') === '1' || Boolean(initialProductId)
+  const supplierPending = params.has('supplierPending')
+  const catalogPending = params.has('catalogPending')
+  const creating = params.get('nueva') === '1' || Boolean(initialProductId) || supplierPending || catalogPending
   const distributing = Boolean(entryId) && params.get('distribuir') === '1'
   const key = `${w.session.userId}/${w.access.membershipId}/${w.tenantId}`
   const receipt = usePostedDocument(`medipos-stock-intake/${key}`, (id, signal) => api!.recoverIntake(w, id, false, signal), Boolean(api))
   const allocation = usePostedDocument(`medipos-stock-intake-distribution/${key}`, (id, signal) => api!.recoverIntake(w, id, true, signal), Boolean(api))
   const expiration = usePostedDocument(`medipos-stock-intake-expiration/${key}`, (id, signal) => api!.recoverIntakeExpiration(w, id, signal), Boolean(api))
-  const [kind, setKind] = useState<IntakeKind>(params.get('origen') === 'opening' ? 'existing' : 'purchase')
+  const defaultNature = params.get('origen') === 'opening' ? 'existing' : 'purchase'
   const [date, setDate] = useState(() => businessDates.format(new Date(w.access.evaluatedAtUtc)))
-  const [reference, setReference] = useState('')
+  const [identifier, setIdentifier] = useState<string>()
   const [supplier, selectSupplier] = useState<Supplier | null>(null)
   const [supplierBusy, setSupplierBusy] = useState(false)
+  const [excelBusy, setExcelBusy] = useState(false)
+  const [initialPreview, setInitialPreview] = useState<IntakeWorkbookPreview>()
+  const [step, setStep] = useState(() => catalogPending ? 2 : 0)
+  const [expanded, setExpanded] = useState(false)
+  const [review, setReview] = useState<IntakeReviewLine[]>([])
+  const [createdProducts, setCreatedProducts] = useState(0)
+  const [confirmedId, setConfirmedId] = useState<string>()
+  const stepHeading = useRef<HTMLHeadingElement>(null)
+  const formId = useId()
+  const toast = useToast()
+  const directory = useBranchDirectory(w.tenantId, w.session)
   const audience = [w.session.userId, w.access.membershipId]
-  const busy = receipt.busy || allocation.busy || expiration.busy || supplierBusy
-  const pending = Boolean(receipt.pending || allocation.pending || expiration.pending || params.has('supplierPending'))
+  const busy = receipt.busy || allocation.busy || expiration.busy || supplierBusy || excelBusy
+  const pending = Boolean(receipt.pending || allocation.pending || expiration.pending || supplierPending || catalogPending)
   const detail = useQuery({
     queryKey: tenantKey(w, 'stock-intake', ...audience, entryId),
     queryFn: ({ signal }) => api!.intake(w, entryId!, signal),
@@ -63,40 +79,91 @@ export function StockIntakePage({ initialProductId, history }: { initialProductI
     queryFn: ({ signal }) => catalogApi(http!).ownerDetail(w, initialProductId!, signal),
     enabled: Boolean(http && creating && initialProductId),
   })
+  const suggested = useQuery({
+    queryKey: tenantKey(w, 'stock-intake-identifier', ...audience, date),
+    queryFn: ({ signal }) => api!.intakeIdentifier(w, date, signal),
+    enabled: Boolean(api && creating && step >= 1 && date && date > '0001-01-01' && date < '9999-12-31'),
+  })
   useNavigationProtection({ busy, pending })
   const confirmed = allocation.verified || receipt.verified || expiration.verified
   useEffect(() => {
     if (!confirmed) return
     void queryClient.invalidateQueries({ queryKey: tenantKey({ tenantId: w.tenantId }, 'stock-intakes') })
     void queryClient.invalidateQueries({ queryKey: tenantKey({ tenantId: w.tenantId }, 'stock-intake') })
+    void queryClient.invalidateQueries({ queryKey: tenantKey({ tenantId: w.tenantId }, 'stock-intake-identifier') })
     invalidateSupplyReads(queryClient, w.tenantId)
   }, [confirmed, queryClient, w.tenantId, w.branchId])
+
+  useEffect(() => {
+    if (!creating) return
+    const target = stepHeading.current
+    target?.closest('.task-dialog-body')?.scrollTo?.(0, 0)
+    target?.focus()
+  }, [creating, step])
 
   function open(id: string, distribute = false) {
     setParams(new URLSearchParams({ ingreso: id, ...(distribute ? { distribuir: '1' } : {}) }))
   }
-  function create(lines: IntakeLineInput[]) {
-    if (!api || busy || pending) return
-    void receipt.submit((id, signal) => api.receiveIntake(w, { kind, date: dateOnly(date), supplierId: supplier?.id ?? null,
-      documentReference: reference.trim() || null, lines }, id, signal))
+  function create() {
+    if (!api || busy || pending || !review.length || !directory.data?.length) return
+    void receipt.submit((id, signal) => api.receiveIntake(w, { date: dateOnly(date), supplierId: supplier?.id ?? null,
+      identifier: identifier?.trim() || null, lines: review.map(row => row.input) }, id, signal))
   }
+  function start(preview?: IntakeWorkbookPreview) {
+    setInitialPreview(preview); setIdentifier(undefined); selectSupplier(null); setStep(0); setExpanded(false); setReview([]); setCreatedProducts(0)
+    setDate(businessDates.format(new Date(w.access.evaluatedAtUtc)))
+    setParams({ nueva: '1' })
+  }
+  function closeWizard() {
+    if (createdProducts) toast('success', 'Los productos creados siguen en el catálogo sin stock de este ingreso.')
+    setParams({})
+  }
+  function visitConfirmed(id: string) {
+    setConfirmedId(id)
+    setParams({})
+    toast('success', 'Ingreso registrado.')
+  }
+  const conclude = useEffectEvent(() => { void receipt.open(visitConfirmed) })
+  useEffect(() => {
+    if (creating && receipt.verified && !receipt.busy) conclude()
+  }, [creating, receipt.verified, receipt.busy])
+  const summary = review.reduce((sum, { input: row }) => row.cost ? add(sum, multiply(row.quantity, row.cost)) : sum, zero)
+  const pendingIntake = creating && Boolean(receipt.pending)
+  const identifierInput = identifier ?? suggested.data ?? ''
+  const previous = () => setStep(value => Math.max(0, value - 1))
+  const next = () => setStep(value => value + 1)
   return <section className="operations">
-    <PageHeader icon={ClipboardList} title={distributing ? 'Distribuir ingreso' : entryId ? 'Detalle del ingreso' : creating ? 'Nuevo ingreso' : 'Compras e ingresos'}
-      action={creating || entryId
-        ? <Button variant="secondary" disabled={busy || pending} onClick={() => setParams({})}>Volver a ingresos</Button>
-        : <Button disabled={busy || pending || !api} onClick={() => {
-          setKind('purchase'); setReference(''); selectSupplier(null)
-          setDate(businessDates.format(new Date(w.access.evaluatedAtUtc))); setParams({ nueva: '1' })
-        }}>Nuevo ingreso</Button>} />
+    <PageHeader icon={ClipboardList} eyebrow="" title="Compras e ingresos"
+      action={<div className="operation-actions">
+          <Button disabled={busy || pending || !api} onClick={() => start()}>Nuevo ingreso</Button>
+          <ActionMenu label="Excel">
+            <PurchaseWorkbookActions disabled={busy || pending || creating || !api} intakeKind="purchase" busyChange={setExcelBusy}
+              imported={preview => { start(preview); return '' }} />
+          </ActionMenu>
+          <Link className="button quiet" to="?archivo=1">Archivo y obligaciones</Link>
+        </div>} />
     {[{ operation: receipt, name: 'Ingreso' }, { operation: allocation, name: 'Distribución' }, { operation: expiration, name: 'Vencimiento' }].map(({ operation, name }) =>
+      !(creating && operation === receipt) && !(entryId && (operation === allocation || operation === expiration)) &&
       (operation.pending || operation.error != null) && <Panel key={name} className="operation-body">
         {operation.error != null && <ApiErrorState error={operation.error} />}
         {operation.pending && <><h2>{operation.verified ? 'Operación confirmada' : `${name} por conciliar`}</h2>
           {operation.verified
-            ? <Button onClick={() => void operation.open(id => open(id))}>Ver ingreso confirmado</Button>
+            ? <Button onClick={() => void operation.open(operation === receipt ? visitConfirmed : id => open(id))}>Ver ingreso confirmado</Button>
             : <Button disabled={!api || busy} onClick={() => void operation.recover()}>Consultar constancia original</Button>}</>}
       </Panel>)}
-    {entryId ? <>
+    <IntakeHistory key={confirmedId ?? ''} confirmedId={confirmedId} clearConfirmed={() => setConfirmedId(undefined)}
+      open={open} start={!busy && !pending && api ? () => start() : undefined} />
+    {entryId && <Modal open size={distributing ? 'lg' : 'md'} title={distributing ? 'Distribuir ingreso' : 'Detalle del ingreso'} icon={ClipboardList}
+      busy={allocation.busy || expiration.busy} recovery={Boolean(allocation.pending || expiration.pending)}
+      dockedActions onClose={() => setParams({})}>
+      {allocation.error != null && <ApiErrorState error={allocation.error} />}
+      {allocation.pending && (allocation.verified
+        ? <Button onClick={() => void allocation.open(id => open(id))}>Ver ingreso confirmado</Button>
+        : <Button disabled={busy} onClick={() => void allocation.recover()}>Consultar constancia original</Button>)}
+      {expiration.error != null && <ApiErrorState error={expiration.error} />}
+      {expiration.pending && (expiration.verified
+        ? <Button onClick={() => void expiration.open(id => open(id))}>Ver vencimiento confirmado</Button>
+        : <Button disabled={busy} onClick={() => void expiration.recover()}>Consultar constancia de vencimiento</Button>)}
       {detail.isPending && <p role="status">Consultando ingreso…</p>}
       {detail.isError && <ApiErrorState error={detail.error} retry={() => void detail.refetch()} />}
       {detail.data && !detail.isError && <IntakeDetailPane key={detail.data.intake.id} detail={detail.data}
@@ -107,55 +174,135 @@ export function StockIntakePage({ initialProductId, history }: { initialProductI
         }} openDistribution={() => open(entryId, true)}
         submit={rows => { if (api && !busy && !pending) void allocation.submit((request, signal) =>
           api.distributeIntake(w, entryId, detail.data.intake.version, rows, request, signal)) }} />}
-    </> : creating ? <>
-      <Panel className="operation-body"><FormGrid columns={3}>
-        <DatePicker label="Fecha de ingreso" required value={date} onChange={event => setDate(event.target.value)} disabled={busy || pending} />
-        <SelectField label="Tipo de ingreso" value={kind} disabled={busy || pending}
-          onChange={event => setKind(event.target.value === 'existing' ? 'existing' : 'purchase')}>
-          <option value="purchase">Compra</option><option value="existing">Mercadería existente</option>
-        </SelectField>
-        <TextField label="Referencia del documento (opcional)" value={reference} maxLength={256} disabled={busy || pending}
-          onChange={event => setReference(event.target.value)} />
-      </FormGrid></Panel>
-      <SuppliersPanel compact selected={supplier} select={selectSupplier} disabled={receipt.busy || Boolean(receipt.pending)} onBusyChange={setSupplierBusy} />
-      <Panel className="operation-body">
+    </Modal>}
+    {creating && <Modal open title="Nuevo ingreso" size={expanded ? 'editor' : 'lg'} icon={ClipboardList} onClose={closeWizard}
+      busy={busy} recovery={pendingIntake || supplierPending || catalogPending} cancelLabel="Cancelar"
+      headingActions={<IconButton className="intake-expand" label={expanded ? 'Reducir asistente' : 'Ampliar asistente'}
+        onClick={() => setExpanded(!expanded)}>{expanded ? <Minimize size={20} /> : <Maximize size={20} />}</IconButton>}
+      progress={<ol className="intake-progress" aria-label="Pasos del ingreso">{steps.map((label, index) =>
+        <li key={label} aria-current={step === index ? 'step' : undefined}><span>{index + 1}</span><strong>{label}</strong></li>)}</ol>}
+      footer={pendingIntake ? receipt.verified
+        ? <Button onClick={() => void receipt.open(visitConfirmed)}>Ver ingreso confirmado</Button>
+        : <Button disabled={busy || !api} onClick={() => void receipt.recover()}>Consultar constancia original</Button>
+        : <>
+          {step > 0 && <Button variant="secondary" disabled={busy || pending} onClick={previous}>Anterior</Button>}
+          {step === 0 ? <Button key="supplier-next" disabled={busy || pending}
+            onClick={event => { event.preventDefault(); next() }}>Siguiente</Button>
+            : step < 3 ? <Button key={step === 1 ? 'details-next' : 'products-next'} disabled={busy || pending || step === 2 && Boolean(initialProductId && !initial.data)} type="submit"
+              form={step === 1 ? formId + '-datos' : formId}>Siguiente</Button>
+              : <Button disabled={busy || pending || !directory.isSuccess || !directory.data.length || !api} onClick={create}>Guardar ingreso</Button>}
+        </>}>
+      <h3 className="intake-step-heading" ref={stepHeading} tabIndex={-1}>{steps[step]}</h3>
+      {receipt.error != null && <ApiErrorState error={receipt.error} />}
+      {pendingIntake && <p role="status">{receipt.verified ? 'Ingreso registrado.' : 'Ingreso por conciliar'}</p>}
+      <div hidden={step !== 0}>
+        <SuppliersPanel compact wizard selected={supplier} select={selectSupplier} disabled={receipt.busy || Boolean(receipt.pending)} onBusyChange={setSupplierBusy} />
+      </div>
+      <form id={formId + '-datos'} hidden={step !== 1} onSubmit={event => { event.preventDefault(); if (!busy && !pending) next() }}>
+        <FormGrid columns={2}>
+          <DatePicker label="Fecha de ingreso" required min="0001-01-02" max="9999-12-30" value={date}
+            onChange={event => setDate(event.target.value)} disabled={busy || pending} />
+          <TextField label="Identificador de ingreso" value={identifierInput} maxLength={64} disabled={busy || pending}
+            pattern="[A-Za-z0-9][A-Za-z0-9 ._\/\-]*" placeholder="Automático"
+            hint="Puedes editarlo o dejarlo vacío para generar uno al guardar."
+            onChange={event => setIdentifier(event.target.value)} />
+        </FormGrid>
+        {suggested.isError && <ApiErrorState error={suggested.error} title="No pudimos consultar la sugerencia" retry={() => void suggested.refetch()} />}
+      </form>
+      <div hidden={step !== 2}>
         {initialProductId && initial.isPending && <p role="status">Consultando producto…</p>}
         {initial.isError && <ApiErrorState error={initial.error} retry={() => void initial.refetch()} />}
-        {(!initialProductId || initial.data) && <StockIntakeGrid key={initialProductId ?? 'new'} initial={initial.data} kind={kind}
-          disabled={!api || busy || pending || !date} post={create} />}
-      </Panel>
-    </> : <><IntakeHistory open={open} />{history}</>}
+        {(!initialProductId || initial.data) && <StockIntakeGrid key={initialProductId ?? 'new'} initial={initial.data} defaultNature={defaultNature}
+          formId={formId} initialPreview={initialPreview} onCreated={() => setCreatedProducts(count => count + 1)} onBusyChange={setExcelBusy}
+          disabled={!api || receipt.busy || pending || !date} review={lines => { setReview(lines); next() }} />}
+      </div>
+      {step === 3 && <>
+        <dl className="data-summary">
+          <div><dt>Identificador</dt><dd>{identifier?.trim() || (identifier === undefined && suggested.data) || 'Automático al guardar'}</dd></div>
+          <div><dt>Fecha</dt><dd><DateText value={date} dateOnly /></dd></div>
+          <div><dt>Proveedor</dt><dd>{supplier?.name ?? 'Sin proveedor'}</dd></div>
+          <div><dt>Importe conocido</dt><dd>S/ {decimalLabel(summary, 2)}</dd></div>
+        </dl>
+        {review.some(row => row.input.cost === null) && <p role="status">Hay partidas con costo desconocido.</p>}
+        {directory.isError ? <ApiErrorState error={directory.error} retry={() => void directory.refetch()} />
+          : directory.isPending ? <p role="status">Consultando sucursales…</p>
+          : <p>{directory.data.length === 1 ? `El stock se asignará a ${directory.data[0]?.name}.`
+            : directory.data.length > 1 ? 'La mercadería quedará pendiente de distribución por sucursal.' : 'Se requiere una sucursal activa.'}</p>}
+        <DataTable label="Revisión de partidas" density="compact">
+          <thead><tr><th>Producto</th><th>Presentación</th><th>Cantidad</th><th>Subtotal</th></tr></thead>
+          <tbody>{review.map(({ key, productName, unitName, input }) => <tr key={key}>
+            <th scope="row">{productName}</th><td>{unitName}</td><td>{decimalLabel(input.quantity)}</td>
+            <td>{input.cost ? `S/ ${decimalLabel(multiply(input.quantity, input.cost), 2)}` : 'Desconocido'}</td>
+          </tr>)}</tbody>
+        </DataTable>
+      </>}
+      {createdProducts > 0 && <p role="status">Los productos creados quedan en el catálogo. El stock se registra al guardar el ingreso.</p>}
+    </Modal>}
   </section>
 }
 
-function IntakeHistory({ open }: { open: (id: string, distribute?: boolean) => void }) {
+function IntakeHistory({ open, start, confirmedId, clearConfirmed }: {
+  open: (id: string, distribute?: boolean) => void; start?: () => void; confirmedId?: string; clearConfirmed: () => void
+}) {
   const w = useTenantWorkspace()
   const { http } = useRuntime()
   const [offset, setOffset] = useState(0)
   const [draft, setDraft] = useState('')
   const [search, setSearch] = useState('')
+  const [date, setDate] = useState('')
+  const [range, setRange] = useState(false)
+  const [until, setUntil] = useState('')
+  const invalidRange = Boolean(until && (!date || until < date))
+  const searching = draft.trim() !== search
+  const term = search || confirmedId || ''
   useDebouncedCommit(draft.trim(), search, () => { setSearch(draft.trim()); setOffset(0) })
   const history = useQuery({
-    queryKey: tenantKey(w, 'stock-intakes', w.session.userId, w.access.membershipId, offset, search),
-    queryFn: ({ signal }) => purchasingApi(http!).intakeHistory(w, offset, search, signal), enabled: Boolean(http),
+    queryKey: tenantKey(w, 'stock-intakes', w.session.userId, w.access.membershipId, offset, term, date, until),
+    queryFn: ({ signal }) => purchasingApi(http!).intakeHistory(w, offset, term, date, until, signal),
+    enabled: Boolean(http && !invalidRange && !searching),
   })
-  return <DataSection toolbar={<SmartSearch label="Buscar ingreso" placeholder="Proveedor o referencia" maxLength={128}
-    value={draft} onChange={event => setDraft(event.target.value)} onClear={() => setDraft('')} />}
-    footer={<PageControls offset={offset} count={history.data?.length} busy={history.isFetching} change={setOffset} />}>
-    {history.isPending && <p role="status">Consultando ingresos…</p>}
-    {history.isError && <ApiErrorState error={history.error} retry={() => void history.refetch()} />}
-    {history.isSuccess && !history.data.length && <p>{search ? 'Sin ingresos que coincidan.' : 'Aún no hay ingresos registrados.'}</p>}
-    {history.isSuccess && history.data.length > 0 && <DataTable label="Historial de ingresos" density="compact">
-      <thead><tr><th scope="col">Ingreso</th><th scope="col">Fecha</th><th scope="col">Proveedor</th>
-        <th scope="col">Total</th><th scope="col">Estado</th><th scope="col">Acción</th></tr></thead>
-      <tbody>{history.data.map(row => <tr key={row.id}>
-        <th scope="row">{row.documentReference ?? row.id.slice(0, 8).toUpperCase()}</th>
+  const lastOffset = history.data && Math.max(0, Math.ceil(history.data.total / 10) - 1) * 10
+  if (lastOffset !== undefined && offset > lastOffset) setOffset(lastOffset)
+  const rows = invalidRange || searching || history.isError ? undefined : history.data
+  return <DataSection density="compact" toolbar={confirmedId ? <div className="operation-actions">
+    <strong>Ingreso confirmado</strong><Button variant="quiet" onClick={clearConfirmed}>Ver todo el historial</Button>
+  </div> : <div className="intake-history-filters">
+    <SmartSearch label="Buscar ingreso" placeholder="Proveedor o identificador" maxLength={128}
+      value={draft} onChange={event => setDraft(event.target.value)} onClear={() => setDraft('')} />
+    <DatePicker label={range ? 'Desde' : 'Fecha'} value={date} onChange={event => {
+      setDate(event.target.value); setOffset(0)
+      if (!event.target.value) { setUntil(''); setRange(false) }
+    }} />
+    {range && <DatePicker label="Hasta" min={date} value={until} onChange={event => { setUntil(event.target.value); setOffset(0) }} />}
+    <Button size="sm" variant="secondary" disabled={!date} aria-pressed={range}
+      onClick={() => { setRange(!range); setUntil(''); setOffset(0) }}><CalendarPlus size={16} aria-hidden="true" />{range ? 'Día único' : 'Usar rango'}</Button>
+    {(draft || date) && <Button size="sm" variant="quiet" onClick={() => {
+      setDraft(''); setSearch(''); setDate(''); setUntil(''); setRange(false); setOffset(0)
+    }}>Limpiar filtros</Button>}
+  </div>}
+    footer={rows && <PageControls size={10} offset={offset} total={rows.total} busy={history.isFetching} change={setOffset} />}>
+    {!http ? <p>Se requiere una conexión HTTPS con MediPOS.</p>
+      : invalidRange ? <p role="alert">La fecha Hasta debe ser igual o posterior a Desde.</p>
+      : searching || history.isPending ? <p role="status">Consultando ingresos…</p>
+      : history.isError && <ApiErrorState error={history.error} retry={() => void history.refetch()} />}
+    {rows?.total === 0 && <EmptyState title={search || date ? 'Sin ingresos que coincidan' : 'Aún no hay ingresos registrados'}
+      description={search || date ? 'Ajusta el término o la fecha de búsqueda.' : 'Registra los productos y partidas de tu primer ingreso.'}
+      action={!search && !date && start && <Button onClick={start}>Registrar primer ingreso</Button>} />}
+    {Boolean(rows?.rows.length) && <DataTable label="Historial de ingresos" density="compact" layout="directory" contained>
+      <thead><tr><th scope="col">Identificador</th><th scope="col">Fecha</th><th scope="col">Proveedor</th>
+        <th scope="col" className="table-number">Total conocido</th><th scope="col">Distribución</th><th scope="col" className="table-action">Acciones</th></tr></thead>
+      <tbody>{rows?.rows.map(row => <tr key={`${row.source}/${row.id}`}>
+        <th scope="row">{row.identifier ?? row.id}</th>
         <td><DateText value={row.date} dateOnly /></td><td>{row.supplierName ?? 'Sin proveedor'}</td>
-        <td>{row.total ? `S/ ${decimalLabel(row.total, 2)}` : 'Sin costo completo'}</td>
-        <td><Badge tone={row.isDistributed ? 'success' : 'info'}>{row.isDistributed ? 'Ingresado' : 'Distribución pendiente'}</Badge></td>
-        <td><Button variant="quiet" size="sm" onClick={() => open(row.id, !row.isDistributed)}>
-          {row.isDistributed ? 'Ver detalle' : 'Distribuir'}
-        </Button></td>
+        <td className="table-number">{row.total ? `${row.currency === 'PEN' ? 'S/' : row.currency ?? ''} ${decimalLabel(row.total, 2)}` : row.hasUnknownCost ? 'Costo desconocido' : 'Sin total registrado'}
+          {row.total && row.hasUnknownCost && <div className="data-caption">Importe parcial</div>}</td>
+        <td>{row.distribution ? <Badge tone={row.distribution === 'distributed' ? 'success' : 'info'}>
+          {row.distribution === 'distributed' ? 'Distribuido' : 'Pendiente'}</Badge> : 'Sin estado registrado'}</td>
+        <td className="table-action">{row.source === 'intake' ? <div className="operation-actions">
+          <Button variant="quiet" size="sm" onClick={() => open(row.id)}>Ver</Button>
+          {row.distribution === 'pending' && <Button variant="secondary" size="sm" onClick={() => open(row.id, true)}>Distribuir</Button>}
+        </div> : <Link className="button quiet button-sm"
+          to={`/boticas/${w.tenantId}/sucursales/${row.branchId}/abastecimiento?${row.source === 'opening' ? 'apertura' : 'purchase'}=${row.id}`}>Ver</Link>}</td>
       </tr>)}</tbody>
     </DataTable>}
   </DataSection>
@@ -191,7 +338,7 @@ function IntakeDetailPane({ detail, distributing, disabled, submit, openDistribu
   })
   return <Panel className="operation-body">
     <dl className="data-summary">
-      <div><dt>Ingreso</dt><dd>{detail.intake.documentReference ?? detail.intake.id.slice(0, 8).toUpperCase()}</dd></div>
+      <div><dt>Ingreso</dt><dd>{detail.intake.identifier ?? detail.intake.documentReference ?? detail.intake.id}</dd></div>
       <div><dt>Fecha</dt><dd><DateText value={detail.intake.date} dateOnly /></dd></div>
       <div><dt>Proveedor</dt><dd>{detail.intake.supplierName ?? 'Sin proveedor'}</dd></div>
       <div><dt>Estado</dt><dd>{detail.intake.isDistributed ? 'Ingresado' : 'Distribución pendiente'}</dd></div>
@@ -207,7 +354,7 @@ function IntakeDetailPane({ detail, distributing, disabled, submit, openDistribu
           }} /> {branch.name}
         </label>)}
       </fieldset>
-      <DataTable label="Distribución por partida">
+      <DataTable label="Distribución por partida" tableClassName="intake-distribution">
         <thead><tr><th scope="col">Partida</th>{branches.map(branch => <th key={branch.id} scope="col">{branch.name}</th>)}
           <th scope="col">Asignado</th><th scope="col">Restante</th></tr></thead>
         <tbody>{rows.map(({ line, total, remaining, inBaseUnits }) => <tr key={line.id}>
@@ -226,8 +373,8 @@ function IntakeDetailPane({ detail, distributing, disabled, submit, openDistribu
       </DataTable>
       <label className="form-choice"><input type="checkbox" checked={arrived} disabled={disabled || !rows.every(row => row.valid)}
         onChange={event => setArrived(event.target.checked)} /> Confirmo que la mercadería está disponible en las sucursales indicadas</label>
-      <Button disabled={disabled || !arrived || !rows.every(row => row.valid)}
-        onClick={() => submit(rows.flatMap(row => row.allocations))}>Confirmar distribución</Button>
+      <FormFooter docked><Button disabled={disabled || !arrived || !rows.every(row => row.valid)}
+        onClick={() => submit(rows.flatMap(row => row.allocations))}>Confirmar distribución</Button></FormFooter>
     </> : <>
       <DataTable label="Partidas del ingreso" density="compact">
         <thead><tr><th scope="col">Producto</th><th scope="col">Partida</th><th scope="col">Lote fabricante</th><th scope="col">Vencimiento</th>

@@ -8,10 +8,10 @@ namespace MediPOS.Application.Modules.Purchasing;
 
 public sealed record PurchaseWorkbookBranch(Guid Id, string Name);
 public sealed record PurchaseWorkbookRow(int Row, string Sku, string Presentation, string Quantity, string Cost,
-    string Batch, string Expiration, string Destinations, string Factor, string? ReadError = null);
+    string Batch, string Expiration, string Destinations, string Factor, string? ReadError = null, string? Nature = null);
 public sealed record PurchaseWorkbookDestination(Guid BranchId, decimal Quantity);
 public sealed record PurchaseWorkbookLine(int Row, string Sku, string Presentation, Guid? ProductId, Guid? UnitId, string Quantity, string Cost, string Batch,
-    string Expiration, IReadOnlyList<PurchaseWorkbookDestination> Destinations, IReadOnlyList<string> Errors);
+    string Expiration, IReadOnlyList<PurchaseWorkbookDestination> Destinations, IReadOnlyList<string> Errors, string? Nature = null);
 public sealed record PurchaseWorkbookPreview(IReadOnlyList<CatalogProductView> Products, IReadOnlyList<PurchaseWorkbookLine> Lines);
 
 public interface IPurchaseWorkbook
@@ -78,6 +78,14 @@ public sealed class PurchaseWorkbookService(IPurchaseWorkbook workbook, IPurchas
     {
         var errors = new List<string>();
         if (row.ReadError is not null) errors.Add(row.ReadError);
+        var nature = stockIntake ? row.Nature switch
+        {
+            null => existing ? "existing" : "purchase",
+            "" or "Adquisición" => "purchase",
+            "Mercadería existente" => "existing",
+            _ => null
+        } : null;
+        if (stockIntake && nature is null) errors.Add("Naturaleza: elige Adquisición o Mercadería existente.");
         if (product?.Product.IsActive != true) errors.Add("SKU: producto inexistente o inactivo.");
         var unit = product?.Units.SingleOrDefault(unit => unit.IsActive && string.Equals(unit.Name, row.Presentation, StringComparison.Ordinal));
         if (unit is null) errors.Add("Presentación: no existe o está inactiva para el SKU.");
@@ -86,7 +94,7 @@ public sealed class PurchaseWorkbookService(IPurchaseWorkbook workbook, IPurchas
         var validQuantity = Number(row.Quantity, out var quantity) && quantity > 0;
         var validCost = Number(row.Cost, out var cost);
         if (!validQuantity) errors.Add("Cantidad: ingresa un decimal positivo.");
-        if (!validCost && !(existing && row.Cost.Length == 0)) errors.Add("Costo: ingresa un decimal mayor o igual a cero.");
+        if (!validCost && !(nature == "existing" && row.Cost.Length == 0)) errors.Add("Costo: ingresa un decimal mayor o igual a cero.");
         var expirationValid = DateOnly.TryParseExact(row.Expiration, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _);
         if (row.Expiration.Length > 0 && !expirationValid || (product?.Product.ProductType == ProductType.Medicine ||
             !stockIntake && product?.Product.Traceability is "expiration" or "lot_and_expiration") && !expirationValid)
@@ -109,7 +117,7 @@ public sealed class PurchaseWorkbookService(IPurchaseWorkbook workbook, IPurchas
         return new(row.Row, row.Sku, row.Presentation, product?.Product.Id, unit?.Id,
             validQuantity ? quantity.ToString(CultureInfo.InvariantCulture) : row.Quantity,
             validCost ? cost.ToString(CultureInfo.InvariantCulture) : row.Cost, row.Batch, row.Expiration,
-            allocations.Select(value => new PurchaseWorkbookDestination(value.Key, value.Value)).ToArray(), errors);
+            allocations.Select(value => new PurchaseWorkbookDestination(value.Key, value.Value)).ToArray(), errors, nature);
     }
 
     private static bool Number(string raw, out decimal value)

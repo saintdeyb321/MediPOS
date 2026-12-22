@@ -51,7 +51,7 @@ public sealed partial class CashPilotTests
         await CaptureB03Async(page, dialog, "producto");
         await dialog.GetByRole(AriaRole.Button, new() { Name = "Guardar producto" }).ClickAsync();
         await Expect(dialog.GetByText("Producto guardado ·", new() { Exact = false })).ToBeVisibleAsync();
-        await dialog.PressAsync("Escape");
+        await dialog.GetByRole(AriaRole.Button, new() { NameRegex = new("^Cerrar ") }).ClickAsync();
         await Expect(page.GetByRole(AriaRole.Button, new() { Name = "Editar Cortauñas B03" })).ToBeVisibleAsync();
         var retail = Assert.Single((await FoundationReadAsync(page, tenant + "/products?type=retail&q=Cortauñas")).EnumerateArray());
         Assert.Equal("", retail.GetProperty("brandOrLaboratory").GetString());
@@ -82,7 +82,7 @@ public sealed partial class CashPilotTests
         await Expect(digemid.GetByText("Producto guardado ·", new() { Exact = false })).ToBeVisibleAsync();
         var adopted = Assert.Single((await FoundationReadAsync(page, tenant + "/products?type=medicine&q=Referencia%20DIGEMID%20B03")).EnumerateArray());
         Assert.Equal(reference.Id, adopted.GetProperty("globalProductId").GetGuid());
-        await digemid.PressAsync("Escape");
+        await digemid.GetByRole(AriaRole.Button, new() { NameRegex = new("^Cerrar ") }).ClickAsync();
         await page.SetViewportSizeAsync(1366, 844);
         output.WriteLine("B03 C DIGEMID EN TARJETAS, ACCIÓN VISIBLE A 390 PX Y ADOPCIÓN UI PERSISTIDA PASS");
         var intention = Guid.NewGuid().ToString("D");

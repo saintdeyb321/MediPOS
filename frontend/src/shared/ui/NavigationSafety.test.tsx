@@ -26,16 +26,42 @@ function mount(search = '', busyInitially = false) {
   return { router, ...view, finish: () => finish() }
 }
 import * as React from 'react'
-it.each([['Cancelar', Modal], ['Cerrar Prueba', Drawer], ['Escape', Modal]] as const)('closes an edited surface through %s without posting', (action, Surface) => {
+it.each([['Cancelar', Modal], ['Cerrar Prueba', Drawer]] as const)('closes an edited surface through %s without posting', (action, Surface) => {
   function Editor() {
     const [open, setOpen] = React.useState(true)
     return <Surface open={open} title="Prueba" cancelLabel="Cancelar" onClose={() => setOpen(false)}><input aria-label="Dato local" /></Surface>
   }
   render(<Editor />)
   fireEvent.change(screen.getByRole('textbox', { name: 'Dato local' }), { target: { value: 'Texto local' } })
-  if (action === 'Escape') fireEvent(screen.getByRole('dialog'), new Event('cancel', { cancelable: true }))
-  else fireEvent.click(screen.getByRole('button', { name: action }))
+  fireEvent.click(screen.getByRole('button', { name: action }))
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+})
+it('keeps nested modal drafts on Escape and backdrop presses', () => {
+  function Editor() {
+    const [open, setOpen] = React.useState(false)
+    return <Modal open title="Ingreso" onClose={() => { throw new Error('parent closed') }}>
+      <input aria-label="Partida" defaultValue="Partida local" />
+      <button onClick={() => setOpen(true)}>Nuevo producto</button>
+      <Modal open={open} title="Producto" onClose={() => setOpen(false)}>
+        <input aria-label="Nombre" defaultValue="Nombre local" />
+      </Modal>
+    </Modal>
+  }
+  render(<Editor />)
+  fireEvent.click(screen.getByRole('button', { name: 'Nuevo producto' }))
+  const child = screen.getByRole('dialog', { name: 'Producto' })
+  const escape = new Event('cancel', { cancelable: true })
+  fireEvent(child, escape)
+  fireEvent.pointerDown(screen.getByRole('textbox', { name: 'Nombre' }))
+  fireEvent.pointerUp(child, { clientX: -1, clientY: -1 })
+  fireEvent.click(child, { clientX: -1, clientY: -1 })
+  expect(escape.defaultPrevented).toBe(true)
+  expect(child).toHaveAttribute('open')
+  expect(screen.getByRole('textbox', { name: 'Nombre' })).toHaveValue('Nombre local')
+  fireEvent.click(screen.getByRole('button', { name: 'Cerrar Producto' }))
+  expect(child).not.toHaveAttribute('open')
+  expect(screen.getByRole('dialog', { name: 'Ingreso' })).toHaveAttribute('open')
+  expect(screen.getByRole('textbox', { name: 'Partida' })).toHaveValue('Partida local')
 })
 it('leaves an ordinary edited form and allows unload without an operation', async () => {
   mount()

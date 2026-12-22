@@ -119,10 +119,12 @@ public sealed partial class CashPilotTests
         var suspended = page.GetByRole(AriaRole.Dialog, new() { Name = "Licencia suspendida" });
         await Expect(suspended).ToBeVisibleAsync();
         await page.Keyboard.PressAsync("Escape");
+        await Expect(suspended).ToBeVisibleAsync();
+        await suspended.GetByRole(AriaRole.Button, new() { Name = "Cerrar Licencia suspendida" }).ClickAsync();
         await Expect(suspended).ToHaveCountAsync(0);
         await Button(page, "Ver restricción de Botica Futura sintética").ClickAsync();
         await Expect(page.GetByRole(AriaRole.Dialog, new() { Name = "Licencia aún no iniciada" })).ToBeVisibleAsync();
-        await page.Keyboard.PressAsync("Escape");
+        await Button(page, "Cerrar Licencia aún no iniciada").ClickAsync();
         await page.GetByRole(AriaRole.Link, new() { NameRegex = new("^Entrar a Botica Vigente") }).ClickAsync();
         await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Mis sucursales" })).ToBeVisibleAsync();
         Assert.Contains(active.TenantId.ToString("D"), page.Url, StringComparison.Ordinal);

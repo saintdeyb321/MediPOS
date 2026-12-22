@@ -55,10 +55,17 @@ export function SupplyPage() {
   }
   const legacy = previousWrite || ['purchase', 'apertura', 'receiptPending', 'purchasePending', 'historial']
     .some(parameter => params.has(parameter))
+  if (w.access.role === 'owner' && !legacy && params.has('archivo')) return <section className="operations">
+    <PageHeader icon={ClipboardList} title="Archivo y obligaciones"
+      action={<Button variant="secondary" onClick={() => setParams({})}>Volver a ingresos</Button>} />
+    <Panel className="operation-body"><h2>Obligaciones pendientes</h2><OutstandingPurchases /></Panel>
+    <Panel className="operation-body"><h2>Comprobantes históricos</h2>
+      {w.branch ? <SupplierDocumentArchive open={id => setParams({ purchase: id })} />
+        : <ChooseOperationBranch path="abastecimiento?archivo=1" action="Consultar comprobantes por sucursal" />}
+    </Panel>
+  </section>
   if (w.access.role === 'owner' && !legacy)
-    return <StockIntakePage key={`${w.session.userId}/${w.access.membershipId}/${w.tenantId}`} initialProductId={productId} history={
-      <Panel className="operation-body"><Button variant="quiet" onClick={() => setParams({ historial: '1' })}>Consultar ingresos anteriores</Button></Panel>
-    } />
+    return <StockIntakePage key={`${w.session.userId}/${w.access.membershipId}/${w.tenantId}`} initialProductId={productId} />
   if (w.branch) return <BranchSupply key={w.branchId} />
   return <section className="operations">
     <PageHeader icon={ClipboardList} title="Ingresos anteriores"

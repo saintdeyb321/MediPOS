@@ -3,7 +3,7 @@ import { useContext, useEffect, useState } from 'react'
 import { useDebouncedCommit } from '../../shared/ui/useDebouncedCommit'
 import { PageControls } from '../../shared/ui/PageControls'
 import { useQuery } from '@tanstack/react-query'
-import { useNavigate, useSearchParams } from 'react-router'
+import { Link, useNavigate, useSearchParams } from 'react-router'
 import { LayoutGrid, List, Package, Pill, Pencil } from 'lucide-react'
 import { ApiErrorState, errorMessage, isUuid, useRuntime, useTenantWorkspace } from '../access'
 import { ApiError } from '../../shared/api/http'
@@ -179,17 +179,18 @@ function CatalogWorkspace() {
       <label><input type="checkbox" checked={reviewed} onChange={event => setReviewed(event.target.checked)} /> Verifiqué el código y los atributos; la operación quedó conciliada, sin otra solicitud en curso.</label>
       <Button variant="secondary" disabled={!reviewed || write.busy || !write.canAcknowledge || recoveryCode.trim() !== write.observed.product.internalCode} onClick={() => { write.acknowledge(recoveryCode); setReviewed(false); setRecoveryCode('') }}>Continuar tras conciliación verificada</Button></>}
   </div></Panel>
+  if (categoriesOpen) return <CategoriesPage onBack={toggleCategories} />
   return <div className="catalog-page">
     <PageHeader icon={Package} eyebrow="" title="Productos" action={
       <Button variant="secondary" disabled={write.locked} onClick={toggleCategories}>
-        {categoriesOpen ? 'Volver a productos' : 'Categorías'}
+        Categorías
       </Button>} />
     {!http && <Notice tone="warning">Esta pantalla requiere conexión HTTPS real con MediPOS.</Notice>}
     {recoverySurface === 'page' && recovery}
     {write.pending && recoverySurface === 'page' && task && <Button data-recovery-focus variant="secondary"
       disabled={write.busy} onClick={() => setTaskOpen(true)}>Revisar solicitud pendiente sin reenviar</Button>}
     {categories.isError && <ApiErrorState error={categories.error} title="No pudimos consultar las categorías" retry={() => void categories.refetch()} />}
-    {categoriesOpen ? <CategoriesPage embedded /> : <DataSection className="catalog-directory"
+    <DataSection className="catalog-directory"
       toolbar={
         <form className="catalog-filters" aria-label="Filtros de mis productos" onSubmit={event => {
           event.preventDefault()
@@ -213,7 +214,8 @@ function CatalogWorkspace() {
       {!searching && products.isError && <ApiErrorState error={products.error} title="No pudimos consultar los productos" retry={() => void products.refetch()} />}
       {visibleProducts && !products.isError && <>{!visibleProducts.length ? <EmptyState
         title={offset > 0 ? 'No hay productos en esta página' : filtered ? 'Sin coincidencias en mis productos' : 'Sin productos'}
-        description={offset > 0 ? 'Vuelve a la página anterior.' : filtered ? 'Ajusta los filtros para buscar de nuevo.' : 'Registra productos desde Compras e ingresos.'} />
+        description={offset > 0 ? 'Vuelve a la página anterior.' : filtered ? 'Ajusta los filtros para buscar de nuevo.' : 'Registra productos junto con su ingreso de mercadería.'}
+        action={!filtered && offset === 0 && <Link className="button secondary" to={w.base + '/abastecimiento'}>Ir a Compras e ingresos</Link>} />
         : view === 'table' ? <DataTable label="Catálogo de productos" tableClassName="business-product-table" density="compact">
           <thead><tr><th scope="col">Producto</th><th scope="col">Categoría</th><th scope="col" className="catalog-price">Precio</th>
             <th scope="col" className="catalog-price">Disponible</th><th scope="col">Acciones</th></tr></thead>
@@ -233,7 +235,7 @@ function CatalogWorkspace() {
           </div>
           {actions(item)}
         </li>)}</ul>}</>}
-    </DataSection>}
+    </DataSection>
     <Drawer open={detailOpen} title="Detalle del producto" recovery={params.has('inventoryPending')} onClose={() => setDetailOpen(false)}>
       {detail.isPending && <p role="status">Consultando detalle…</p>}
       {detail.isError && <ApiErrorState error={detail.error} title="No pudimos consultar este producto" retry={() => void detail.refetch()} />}
