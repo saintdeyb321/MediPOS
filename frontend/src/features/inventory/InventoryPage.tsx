@@ -30,13 +30,18 @@ import '../../shared/styles/operations.css'
 
 type InventoryView = 'stock' | 'lots' | 'expiring'
 
-export function InventoryPage({ embedded = false, initialView = 'stock' }: { embedded?: boolean; initialView?: InventoryView }) {
+export function InventoryPage({ embedded = false, initialView = 'stock', productsDirectory = false }: {
+  embedded?: boolean; initialView?: InventoryView; productsDirectory?: boolean
+}) {
   const w = useTenantWorkspace()
   if (!['owner', 'pharmacist'].includes(w.access.role)) return <Notice tone="warning">Inventario requiere Owner o Pharmacist con acceso operacional vigente.</Notice>
-  if (!w.branch) return <GlobalInventory embedded={embedded} />
-  return <InventoryWorkspace embedded={embedded} initialView={initialView} key={`${w.session.userId}/${w.access.membershipId}/${w.tenantId}/${w.branchId}`} />
+  if (!w.branch) return <GlobalInventory embedded={embedded} productsDirectory={productsDirectory} />
+  return <InventoryWorkspace embedded={embedded} initialView={initialView} productsDirectory={productsDirectory}
+    key={`${w.session.userId}/${w.access.membershipId}/${w.tenantId}/${w.branchId}`} />
 }
-function InventoryWorkspace({ embedded, initialView }: { embedded: boolean; initialView: InventoryView }) {
+function InventoryWorkspace({ embedded, initialView, productsDirectory }: {
+  embedded: boolean; initialView: InventoryView; productsDirectory: boolean
+}) {
   const w = useWorkspace(); const { http } = useRuntime(); const write = useInventoryWrite()
   const [mode, setMode] = useState<InventoryView>(initialView); const [offset, setOffset] = useState(0)
   const [product, setProduct] = useState<ProductChoice | null>(null); const [lot, setLot] = useState<LotStock | null>(null)
@@ -59,7 +64,8 @@ function InventoryWorkspace({ embedded, initialView }: { embedded: boolean; init
     setProduct(value); setOffset(0); setLot(null)
   }
   const reception = w.base + '/abastecimiento?nueva=1'
-  return <div className="operations">{embedded ? <div className="operation-actions"><Link className="button primary" to={reception}>Registrar recepción</Link></div>
+  return <div className="operations">{productsDirectory ? <PageHeader icon={Boxes} title="Productos" />
+    : embedded ? <div className="operation-actions"><Link className="button primary" to={reception}>Registrar recepción</Link></div>
     : <PageHeader icon={Boxes} eyebrow="" title="Inventario" action={<Link className="button primary" to={reception}>Registrar recepción</Link>} />}
     {!http && <Notice tone="warning">Inventario requiere conexión HTTPS real.</Notice>}
     {write.error != null && <ApiErrorState error={write.error} title="No pudimos completar la operación de inventario" />}
@@ -95,7 +101,7 @@ function InventoryWorkspace({ embedded, initialView }: { embedded: boolean; init
       {current.data?.length === 0 && !current.isError && <EmptyState
         title={offset > 0 ? 'No hay registros en esta página' : mode === 'stock' ? product ? 'No encontramos existencias para este producto' : 'Aún no hay existencias'
           : mode === 'lots' ? 'No hay lotes en esta página' : 'No hay lotes próximos a vencer'}
-        action={offset > 0 || product ? undefined : mode === 'stock' ? <Link className="button secondary" to={reception}>Ir a Compras</Link> : undefined}
+        action={productsDirectory || offset > 0 || product ? undefined : mode === 'stock' ? <Link className="button secondary" to={reception}>Ir a Compras</Link> : undefined}
         description={offset > 0 ? 'Vuelve a la página anterior.' : product ? 'Quita el filtro para buscar en toda la sucursal.'
           : mode === 'stock' ? 'Registra una recepción de compra para incorporar los primeros productos.'
           : mode === 'lots' ? 'Los lotes aparecerán al registrar una recepción con existencias.' : 'Aquí aparecen lotes con saldo positivo que vencen en los próximos 30 días, según la hora de Lima.'} />}

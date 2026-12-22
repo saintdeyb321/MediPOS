@@ -1,7 +1,7 @@
 import { postDocument, postedDocument, recoverOperation } from '../../shared/api/operations'
 import type { OperationIntention } from '../../shared/api/operations'
 import { ApiError, HttpClient } from '../../shared/api/http'
-import { array, branchPath, dateOnly, decimal, nullable, object, requireScope, text, utc, uuid } from '../../shared/api/contracts'
+import { array, boolean, branchPath, dateOnly, decimal, nullable, object, requireScope, text, utc, uuid } from '../../shared/api/contracts'
 import type { BranchScope, TenantScope } from '../../shared/api/contracts'
 import type { PurchaseDistributionAllocation } from '../purchasing'
 import type { JsonNumber } from '../../shared/api/exactJson'
@@ -11,7 +11,8 @@ const optionalName = (value: unknown) => value === undefined ? undefined : nulla
 export interface ProductStock { businessProductId: string; productName?: string | null; quantityAvailableBase: JsonNumber; physicalQuantityBase?: JsonNumber | null }
 const stock = array(object<ProductStock>({ businessProductId: uuid, productName: optionalName, quantityAvailableBase: decimal,
   physicalQuantityBase: value => value === undefined ? undefined : nullable(decimal)(value) }))
-export interface LotStock { inventoryLotId: string; businessProductId: string; productName?: string | null; batchNumber: string | null; expirationDate: string | null; quantityAvailableBase: JsonNumber; reservedQuantityBase?: JsonNumber; sellableQuantityBase?: JsonNumber }
+export interface LotStock { inventoryLotId: string; businessProductId: string; productName?: string | null; batchNumber: string | null; expirationDate: string | null;
+  quantityAvailableBase: JsonNumber; reservedQuantityBase?: JsonNumber; sellableQuantityBase?: JsonNumber; internalLotCode?: string | null; isExpired?: boolean }
 export interface ExpiringLot { inventoryLotId: string; branchId: string; businessProductId: string; productName: string; quantityAvailableBase: JsonNumber; expirationDate: string; costValue: JsonNumber | null; potentialSaleValue: JsonNumber }
 export interface OpeningRow { productCode: string; quantityBase: JsonNumber; unitCostBase: JsonNumber; batchNumber: string | null; expirationDate: string | null }
 export interface ReviewedOpeningRow { productCode: string; productUnitId: string; expectedProductVersion: number; quantity: JsonNumber; unitCost: JsonNumber; batchNumber: string | null; expirationDate: string | null }
@@ -19,7 +20,8 @@ const openingRow = object<OpeningRow>({ productCode: text, quantityBase: decimal
 export interface Adjustment { inventoryLotId: string; stockMovementId: string; before: JsonNumber; after: JsonNumber }
 export interface StockThreshold { id: string; tenantId: string; branchId: string; businessProductId: string; minimumStockBase: JsonNumber; updatedAt: string; updatedByActorId: string }
 const lots = array(object<LotStock>({ inventoryLotId: uuid, businessProductId: uuid, productName: optionalName, batchNumber: nullable(text), expirationDate: nullable(dateOnly), quantityAvailableBase: decimal,
-  reservedQuantityBase: value => value === undefined ? undefined : decimal(value), sellableQuantityBase: value => value === undefined ? undefined : decimal(value) }))
+  reservedQuantityBase: value => value === undefined ? undefined : decimal(value), sellableQuantityBase: value => value === undefined ? undefined : decimal(value),
+  internalLotCode: optionalName, isExpired: value => value === undefined ? undefined : boolean(value) }))
 const expiring = array(object<ExpiringLot>({ inventoryLotId: uuid, branchId: uuid, businessProductId: uuid, productName: text, quantityAvailableBase: decimal, expirationDate: dateOnly, costValue: nullable(decimal), potentialSaleValue: decimal }))
 const adjustment = object<Adjustment>({ inventoryLotId: uuid, stockMovementId: uuid, before: decimal, after: decimal })
 const threshold = object<StockThreshold>({ id: uuid, tenantId: uuid, branchId: uuid, businessProductId: uuid, minimumStockBase: decimal, updatedAt: utc, updatedByActorId: uuid })

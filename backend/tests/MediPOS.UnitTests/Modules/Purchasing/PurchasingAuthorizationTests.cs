@@ -77,7 +77,7 @@ public sealed class PurchasingAuthorizationTests
     }
 
     [Fact]
-    public async Task ForeignPurchaseLookupReadsOnlyItsBranchBeforeDenyingFullDocumentAccess()
+    public async Task PharmacistCannotConfirmPurchaseOrResolveItsBranch()
     {
         var access = new TenantOperationAuthorizationTests.Setup(TenantRole.Pharmacist);
         access.Reader.Snapshot = access.Reader.Snapshot with { BranchAssigned = false };
@@ -88,8 +88,8 @@ public sealed class PurchasingAuthorizationTests
         var handler = new ConfirmPurchaseHandler(store, null!, null!, null!, licensing, access.Clock, access.Policy);
         var error = await Assert.ThrowsAsync<ApplicationErrorException>(() => handler.HandleAsync(
             new(access.Tenant.Id, Guid.NewGuid(), access.User.UserId!.Value, string.Empty), TestContext.Current.CancellationToken));
-        Assert.Equal("access.branch_unassigned", error.Error.Code);
-        Assert.Equal(1, spy.BranchLookups);
+        Assert.Equal("access.role_denied", error.Error.Code);
+        Assert.Equal(0, spy.BranchLookups);
         Assert.Equal(0, spy.DocumentsLocked);
         Assert.Equal(0, licensing.Begins);
     }

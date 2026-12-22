@@ -74,7 +74,8 @@ public static partial class TenantEndpoints
             if (input.InternalCode is null && !c.Request.Headers.ContainsKey("Idempotency-Key"))
                 throw new MediPOS.Application.Errors.ApplicationErrorException(MediPOS.Application.Errors.ApplicationErrors.InvalidRequest);
             return TenantHttp.Response(ProductResponse.From(await handler.HandleAsync(new(TenantHttp.Tenant(c), input.InternalCode, input.ProductType, input.Name, input.CategoryId,
-                input.BrandOrLaboratory, input.Barcode, input.Medicine, input.RetailPrice, input.WholesalePrice, TenantHttp.Actor(c), input.IsActive, input.Traceability, input.InitialUnits), c.RequestAborted)), 201);
+                input.BrandOrLaboratory, input.Barcode, input.Medicine, input.RetailPrice, input.WholesalePrice, TenantHttp.Actor(c), input.IsActive,
+                input.Traceability, input.InitialUnits, input.StockIntake), c.RequestAborted)), 201);
         }).Accepts<LocalProductRequest>("application/json").Produces<ProductResponse>(201).WithName("tenant.products.create_local")
             .AddEndpointFilter(new RecoverableWriteFilter(CreateLocalBusinessProductHandler.ReceiptKind));
         tenants.MapPost("/products/from-global", async (HttpContext c, CreateBusinessProductFromGlobalHandler handler) =>
@@ -132,7 +133,8 @@ public static partial class TenantEndpoints
         [property: JsonRequired] Guid CategoryId, [property: JsonRequired] string BrandOrLaboratory, string? Barcode = null, MedicineInput? Medicine = null);
     public sealed record LocalProductRequest([property: JsonRequired] string? InternalCode, [property: JsonRequired] ProductType ProductType,
         [property: JsonRequired] string Name, [property: JsonRequired] Guid CategoryId, [property: JsonRequired] string BrandOrLaboratory,
-        [property: JsonRequired] decimal RetailPrice, string? Barcode = null, MedicineInput? Medicine = null, decimal? WholesalePrice = null, bool IsActive = true, string? Traceability = null, IReadOnlyList<ProductUnitDefinition>? InitialUnits = null);
+        [property: JsonRequired] decimal RetailPrice, string? Barcode = null, MedicineInput? Medicine = null, decimal? WholesalePrice = null,
+        bool IsActive = true, string? Traceability = null, IReadOnlyList<ProductUnitDefinition>? InitialUnits = null, bool StockIntake = false);
     public sealed record GlobalProductRequest([property: JsonRequired] Guid GlobalProductId, [property: JsonRequired] decimal RetailPrice,
         string? InternalCode = null, decimal? WholesalePrice = null, bool IsActive = true, string? Barcode = null, string? Traceability = null, IReadOnlyList<ProductUnitDefinition>? InitialUnits = null);
     public sealed record PricesRequest([property: JsonRequired] decimal RetailPrice, decimal? WholesalePrice = null);

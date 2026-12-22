@@ -5,6 +5,7 @@ using MediPOS.Application.Modules.AuditSupport;
 using MediPOS.Application.Modules.IdentityAccess.OperationalAccess;
 using MediPOS.Application.Modules.TenancyLicensing;
 using MediPOS.Domain.Modules.AuditSupport;
+using MediPOS.Domain.Modules.Catalog;
 
 namespace MediPOS.Application.Modules.Catalog;
 
@@ -26,6 +27,8 @@ public sealed class UpdateLocalProductHandler(IBusinessProductStore store, IGlob
         var category = await global.FindCommercialCategoryAsync(command.TenantId, command.CategoryId, token);
         if (category is null || !category.IsActive && command.CategoryId != product.CategoryId)
             throw new ApplicationErrorException(CatalogErrors.CategoryNotFound);
+        if (command.CategoryId != product.CategoryId && category.IsMedicineSystemCategory() != (product.ProductType == ProductType.Medicine))
+            throw new ApplicationErrorException(CatalogErrors.CategoryProductTypeMismatch);
         var before = JsonSerializer.Serialize(BusinessProductDetails.From(product));
         try { product.CorrectLocalData(command.Name, command.CategoryId, command.BrandOrLaboratory, command.Barcode, command.Medicine?.ToData()); }
         catch (ArgumentException) { throw new ApplicationErrorException(ApplicationErrors.InvalidRequest); }

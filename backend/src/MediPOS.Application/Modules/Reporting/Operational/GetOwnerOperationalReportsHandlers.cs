@@ -79,7 +79,12 @@ public sealed class GetOwnerInventoryCapitalReportHandler(ResolveAccessContextHa
         var at = clock.GetUtcNow().ToUniversalTime(); var scope = new OperationalReadScope(query.TenantId, query.BranchId, OperationalReportPolicy.Today(at));
         var value = await OperationalReportPolicy.ReadOwnerAsync(resolver, query.TenantId, query.BranchId, at, clock,
             () => reader.ReadCapitalAsync(scope, token), result => OperationalReportValidation.Capital(result, scope), token).ConfigureAwait(false);
-        return new(query.TenantId, query.BranchId, scope.TodayLocal, at, Array.AsReadOnly(value.Branches.ToArray()), value.Totals);
+        return new(query.TenantId, query.BranchId, scope.TodayLocal, at, Array.AsReadOnly(value.Branches.ToArray()), value.Totals)
+        {
+            PendingIntakeCapital = value.PendingIntakeCapital,
+            PendingLotsWithoutCost = value.PendingLotsWithoutCost,
+            AssignedLotsWithoutCost = value.AssignedLotsWithoutCost
+        };
     }
 }
 

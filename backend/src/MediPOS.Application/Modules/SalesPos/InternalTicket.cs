@@ -14,7 +14,9 @@ public sealed record InternalTicketLine(string ProductName, string UnitName, dec
     public string UnitPriceBasis => PresentationPriceVersion.HasValue ? "PRESENTATION" : "BASE_UNIT";
 }
 public sealed record InternalTicketPayment(string Method, decimal Amount);
-public sealed record InternalTicketSnapshot(Sale Sale, IReadOnlyList<SalePayment> Payments, InternalTicketCurrentDisplay CurrentDisplayData);
+public sealed record InternalTicketAllocation(string ProductName, string? InternalLotCode, string? ManufacturerBatch, decimal QuantityBase);
+public sealed record InternalTicketSnapshot(Sale Sale, IReadOnlyList<SalePayment> Payments, InternalTicketCurrentDisplay CurrentDisplayData,
+    IReadOnlyList<InternalTicketAllocation>? Allocations = null);
 
 public sealed record InternalTicket(Guid SaleId, Guid CashSessionId, string TicketNumber, InternalTicketCurrentDisplay CurrentDisplayData,
     DateTimeOffset SaleDateTime, string Status, string StatusLabel, bool IsVoided, DateTimeOffset? VoidedAt, string? VoidReason,
@@ -24,6 +26,8 @@ public sealed record InternalTicket(Guid SaleId, Guid CashSessionId, string Tick
     public string DocumentType { get; } = "INTERNAL_TICKET";
     public string Footer { get; } = "DOCUMENTO INTERNO - NO ES COMPROBANTE DE PAGO ELECTRÓNICO";
     public IReadOnlyList<int> SupportedPrintWidthsMm { get; } = PrintWidths;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<InternalTicketAllocation>? Allocations { get; init; }
 
     public static InternalTicket From(InternalTicketSnapshot snapshot)
     {
@@ -46,7 +50,8 @@ public sealed record InternalTicket(Guid SaleId, Guid CashSessionId, string Tick
         // Full UUID prevents ambiguous truncation without introducing a fiscal sequence or numbering table.
         return new(sale.Id, sale.CashSessionId, "MP-" + sale.Id.ToString("N", CultureInfo.InvariantCulture), display,
             sale.ConfirmedAt!.Value, SaleStatusCodes.ToCode(sale.Status), sale.Status == SaleStatus.Voided ? "ANULADA" : "CONFIRMADA",
-            sale.Status == SaleStatus.Voided, sale.VoidedAt, sale.VoidReason, Array.AsReadOnly(lines), Array.AsReadOnly(payments), sale.TotalAmount);
+            sale.Status == SaleStatus.Voided, sale.VoidedAt, sale.VoidReason, Array.AsReadOnly(lines), Array.AsReadOnly(payments), sale.TotalAmount)
+        { Allocations = snapshot.Allocations };
     }
 }
 

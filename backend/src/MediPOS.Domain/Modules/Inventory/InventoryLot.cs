@@ -1,3 +1,5 @@
+using MediPOS.Domain.Modules.Purchasing;
+
 namespace MediPOS.Domain.Modules.Inventory;
 
 public sealed class InventoryLot
@@ -9,6 +11,7 @@ public sealed class InventoryLot
     public Guid BusinessProductId { get; private set; }
     public Guid? SourcePurchaseLineId { get; private set; }
     public Guid? SourceOpeningLineId { get; private set; }
+    public Guid? SourceIntakeLineId { get; private set; }
     public Guid? SourceTransferLotAllocationId { get; private set; }
     public string? BatchNumber { get; private set; }
     public DateOnly? ExpirationDate { get; private set; }
@@ -53,6 +56,20 @@ public sealed class InventoryLot
         };
     }
 
+    public static InventoryLot ReceiveIntake(StockIntakeLine line, Guid branchId, decimal quantityBase, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(line);
+        if (branchId == Guid.Empty || quantityBase <= 0 || quantityBase > line.QuantityBase)
+            throw new ArgumentException("The assigned quantity must fit the intake lot and destination.");
+        return new()
+        {
+            Id = Guid.CreateVersion7(), TenantId = line.TenantId, BranchId = branchId,
+            BusinessProductId = line.BusinessProductId, SourceIntakeLineId = line.Id,
+            QuantityAvailableBase = quantityBase, BatchNumber = line.ManufacturerBatch,
+            ExpirationDate = line.EffectiveExpiration, CreatedAt = now.ToUniversalTime()
+        };
+    }
+
     public decimal PreviewAdjustment(decimal delta)
     {
         if (delta == 0) throw new ArgumentException("Adjustment delta cannot be zero.", nameof(delta));
@@ -89,6 +106,7 @@ public sealed class InventoryLot
             BusinessProductId = allocation.BusinessProductId,
             SourcePurchaseLineId = allocation.SourcePurchaseLineId,
             SourceOpeningLineId = allocation.SourceOpeningLineId,
+            SourceIntakeLineId = allocation.SourceIntakeLineId,
             SourceTransferLotAllocationId = allocation.Id,
             QuantityAvailableBase = allocation.ReceivedQuantityBase.Value,
             BatchNumber = allocation.BatchNumberSnapshot,

@@ -80,6 +80,12 @@ internal sealed class TransferReader(MediPosDbContext context) : ITransferReader
                 .OrderBy(row => row.Id).Take(Transfer.MaximumAllocations + 1)
                 .Select(row => new TransferDispatchSelection(row.TransferLineId, row.InventoryLotId, row.QuantityBase)).ToArrayAsync(token).ConfigureAwait(false)
             : [];
-        return new(transfer, events, allocations, names.GetValueOrDefault(transfer.SourceBranchId, ""), names.GetValueOrDefault(transfer.DestinationBranchId, ""), reservations);
+        var origins = allocations.Where(row => row.SourceIntakeLineId.HasValue).Select(row => row.SourceIntakeLineId!.Value).Distinct().ToArray();
+        var expirations = transfer.Status == TransferStatus.InTransit && origins.Length > 0
+            ? await context.StockIntakeLines.AsNoTracking().Where(row => row.TenantId == transfer.TenantId && origins.Contains(row.Id))
+                .ToDictionaryAsync(row => row.Id, row => row.ExpirationRevision == 0 ? row.Expiration : row.RevisedExpiration, token).ConfigureAwait(false)
+            : new Dictionary<Guid, DateOnly?>();
+        return new(transfer, events, allocations, names.GetValueOrDefault(transfer.SourceBranchId, ""), names.GetValueOrDefault(transfer.DestinationBranchId, ""), reservations)
+        { EffectiveExpirations = expirations };
     }
 }

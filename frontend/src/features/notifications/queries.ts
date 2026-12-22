@@ -1,3 +1,4 @@
+import { expirationBand } from '../../shared/api/expiration'
 import { useQuery } from '@tanstack/react-query'
 import { useRuntime, useWorkspace } from '../access'
 import { scopedKey } from '../../shared/api/contracts'
@@ -31,6 +32,5 @@ export function notificationPriority(notification: NotificationDetails) {
   if (notification.resolvedAt) return { label: 'Resuelta', tone: 'neutral' } as const
   if (!notification.isCurrentlyActionable) return { label: 'Histórica', tone: 'neutral' } as const
   if (notification.type === 'branch_stock_critical') return { label: 'Detectada en el escaneo', tone: 'warning' } as const
-  if (notification.daysUntilExpiration === 0) return { label: 'Urgente', tone: 'error' } as const
-  return { label: 'Advertencia', tone: 'warning' } as const
+  return expirationBand(notification.daysUntilExpiration) ?? { label: 'Advertencia', tone: 'warning' } as const
 }

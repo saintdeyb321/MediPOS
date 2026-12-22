@@ -54,3 +54,11 @@
 .catalog-reference-card :is(h3, p) { margin: 0; }
 .catalog-reference-card h3 { font-size: var(--text-md); }
 .catalog-reference-card p { color: var(--text-muted); font-size: var(--text-sm); }
+
+.catalog-view-toggle, .catalog-row-actions { display: flex; align-items: center; gap: var(--space-2); }
+.catalog-view-toggle { margin-inline-start: auto; }
+.catalog-row-actions { justify-content: flex-end; }
+.catalog-product-card .catalog-row-actions { justify-content: space-between; margin-block-start: var(--space-1); }
+.catalog-table-name { text-align: start; color: var(--primary); font-weight: 650; overflow-wrap: anywhere; }
+.catalog-table-name:hover { text-decoration: underline; }
+.catalog-components-compact { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: var(--space-2); }

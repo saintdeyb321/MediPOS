@@ -14,7 +14,7 @@ export function ReceiveGoods({ transfer, disabled, receive }: { transfer: Transf
   return <section className="task-form" aria-label="Recibir mercadería"><h3>Recepción en {transfer.destinationBranchName}</h3><p>Registra la cantidad física, incluso si es cero. El faltante quedará registrado.</p>
     <fieldset className="task-fieldset task-form" disabled={disabled}><legend className="sr-only">Cantidades recibidas por lote despachado</legend>
       {transfer.allocations.map((allocation, index) => <FormGrid key={allocation.id}><ReadOnlyFields columns={2} entries={[
-        [ 'Lote', allocation.batchNumber ?? 'Sin número' ], [ 'Vencimiento', allocation.expirationDate ?? 'No informado' ],
+        [ 'Lote', allocation.batchNumber ?? 'Sin número' ], [ 'Vencimiento', (allocation.hasEffectiveExpiration ? allocation.effectiveExpirationDate : allocation.expirationDate) ?? 'No informado' ],
         [ 'Despachado (base)', decimalLabel(allocation.dispatchedQuantityBase) ]]} />
         <QuantityField allowZero label={`Recibido base de asignación ${index + 1}`} maxLength={60} value={inputs[allocation.id] ?? ''} onChange={event => { setInputs(current => ({ ...current, [allocation.id]: event.target.value })) }} />
       </FormGrid>)}

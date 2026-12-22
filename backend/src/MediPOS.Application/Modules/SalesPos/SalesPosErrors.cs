@@ -29,6 +29,8 @@ public static class SalesPosErrors
     public static readonly ApplicationError ConcurrentEdit = new("sale.concurrent_edit", ErrorCategory.Conflict, "Concurrent activity prevented this operation; reload the sale and retry.");
     public static readonly ApplicationError ProductUnavailable = new("sale.product_unavailable", ErrorCategory.Validation, "An active product from the selected tenant is required.");
     public static readonly ApplicationError UnitUnavailable = new("sale.unit_unavailable", ErrorCategory.Validation, "An active presentation belonging to the selected product is required.");
+    public static readonly ApplicationError UnverifiedPackage = new("sale.package_unverified", ErrorCategory.Conflict,
+        "The physical medicine package cannot be verified from base-unit stock.");
     public static readonly ApplicationError WholesaleUnavailable = new("sale.wholesale_unavailable", ErrorCategory.Validation, "Wholesale price is unavailable for this product.");
     public static readonly ApplicationError InvalidLine = new("sale.invalid_line", ErrorCategory.Validation, "Line quantity, conversion or amount is invalid or cannot be represented exactly.");
     public static readonly ApplicationError DuplicateLines = new("sale.duplicate_lines", ErrorCategory.Validation, "Product, presentation and price kind cannot repeat.");

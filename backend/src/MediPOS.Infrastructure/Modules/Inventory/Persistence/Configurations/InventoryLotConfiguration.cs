@@ -16,7 +16,7 @@ internal sealed class InventoryLotConfiguration : IEntityTypeConfiguration<Inven
         {
             table.HasCheckConstraint("ck_inventory_lots_available", "quantity_available_base >= 0");
             table.HasCheckConstraint("ck_inventory_lots_reserved", "reserved_quantity_base >= 0 AND reserved_quantity_base <= quantity_available_base");
-            table.HasCheckConstraint("ck_inventory_lots_origin", "num_nonnulls(source_purchase_line_id, source_opening_line_id) = 1");
+            table.HasCheckConstraint("ck_inventory_lots_origin", "num_nonnulls(source_purchase_line_id, source_opening_line_id, source_intake_line_id) = 1");
             table.HasCheckConstraint("ck_inventory_lots_batch", "batch_number IS NULL OR batch_number ~ '[^[:space:]]'");
         });
         builder.HasKey(value => value.Id);
@@ -27,6 +27,13 @@ internal sealed class InventoryLotConfiguration : IEntityTypeConfiguration<Inven
         builder.Property(value => value.BusinessProductId).HasColumnName("business_product_id");
         builder.Property(value => value.SourcePurchaseLineId).HasColumnName("source_purchase_line_id");
         builder.Property(value => value.SourceOpeningLineId).HasColumnName("source_opening_line_id");
+        builder.Property(value => value.SourceIntakeLineId).HasColumnName("source_intake_line_id");
+        builder.HasOne<StockIntakeLine>().WithMany()
+            .HasForeignKey(value => new { value.TenantId, value.BusinessProductId, value.SourceIntakeLineId })
+            .HasPrincipalKey(value => new { value.TenantId, value.BusinessProductId, value.Id }).OnDelete(DeleteBehavior.Restrict);
+        builder.HasIndex(value => new { value.TenantId, value.SourceIntakeLineId, value.BranchId }).IsUnique()
+            .HasFilter("source_intake_line_id IS NOT NULL AND source_transfer_lot_allocation_id IS NULL")
+            .HasDatabaseName("ux_inventory_lots_intake_allocation");
         builder.HasOne<InventoryOpeningLine>().WithMany()
             .HasForeignKey(value => new { value.TenantId, value.BusinessProductId, value.SourceOpeningLineId })
             .HasPrincipalKey(value => new { value.TenantId, value.BusinessProductId, value.Id }).OnDelete(DeleteBehavior.Restrict);

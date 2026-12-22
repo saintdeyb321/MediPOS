@@ -31,7 +31,7 @@ internal sealed class ExpirationAlertsStore(MediPosDbContext context, TimeProvid
         private IQueryable<InventoryExpirationLot> Expiring(DateOnly today) =>
             InventoryExpirationQueries.InRange(context.InventoryLots.AsNoTracking(),
                 context.BusinessProducts.AsNoTracking().Where(value => value.IsActive),
-                tenantId, null, today, InventoryCalendar.ExpirationHorizon(today));
+                tenantId, null, DateOnly.MinValue, InventoryCalendar.ExpirationHorizon(today));
 
         private IQueryable<OwnerStockRiskRow> StockRisk(DateOnly today) =>
             OperationalInventoryQueries.Risk(context.Branches.AsNoTracking(), context.BusinessProducts.AsNoTracking(),

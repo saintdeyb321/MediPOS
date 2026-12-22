@@ -138,6 +138,13 @@ External integrations must sit behind explicit adapters/contracts. Electronic ta
 Persistent queues are required where restart must not lose work (e.g. CPE, sync-related server jobs).
 
 ## 12. Catalog ingestion, supplier documents and offline backend contracts
+
+### B06 commercial intake
+
+- `stock_intakes` and `stock_intake_lines` hold the tenant's pending inventory without a branch or sellable balance. They record the intake date, acquisition presentation, exact conversion, optional supplier and factory lot and expiration where applicable. The tenant license transaction serializes the daily lot sequence. A unique tenant/lot code protects the result in PostgreSQL.
+- With one active branch, intake and allocation commit together. With several branches, allocation commits the complete distribution, original lot lineage, stock movements, audit and receipt in one transaction. A deferred balance constraint checks that the assigned movements sum to the confirmed intake quantity. RLS uses the tenant session throughout. Historical purchase, opening and transfer origins keep their original references.
+- The Owner revises expiration once per intake-line ID. The original date stays in the document. The versioned revision, audit and receipt commit with the new effective expiration for every branch lot from that origin. A later lot insert takes a share lock on the origin and inherits its current expiration, including a receipt from an in-transit transfer. In-transit reads expose the effective date alongside the dispatch snapshot. Stock balances, costs and historical sale data are preserved.
+- POS and offline checkout consume only branch lots. A presentation's conversion factor gives an arithmetic quantity. Pharmaceutical packaging that cannot be verified from the current stock model is unavailable for sale. Receipt reconciliation stays bound to the original authenticated intention.
 ### Supplier purchase-document boundary (B7.1)
 In B05, Abastecimiento posts new purchases through the existing receipt transaction. The UBL runtime exposes authorized archive reads. The import, review and conversion implementations remain in test fixtures for historical compatibility evidence. Persisted documentary bytes, links, deduplication, tenant restrictions and prior draft recovery remain effective.
 

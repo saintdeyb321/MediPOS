@@ -1,4 +1,5 @@
 using MediPOS.Application.Modules.SalesPos;
+using MediPOS.Domain.Modules.Inventory;
 using MediPOS.Domain.Modules.SalesPos;
 using MediPOS.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -27,7 +28,17 @@ internal sealed class InternalTicketReader(MediPosDbContext context) : IInternal
                               EF.Property<Guid?>(sale, "TicketLegalEntityId") ?? legal.Id,
                               EF.Property<string>(sale, "TicketLegalName") ?? legal.LegalName,
                               EF.Property<string>(sale, "TicketRuc") ?? legal.Ruc,
-                              branch.Id, branch.Name, member.Id, user.Id, user.DisplayName)))
+                              branch.Id, branch.Name, member.Id, user.Id, user.DisplayName),
+                          (from line in context.SaleLines
+                           join movement in context.StockMovements on (Guid?)line.Id equals movement.SourceSaleLineId
+                           join lot in context.InventoryLots on movement.InventoryLotId equals lot.Id
+                           join intakeLine in context.StockIntakeLines on lot.SourceIntakeLineId equals (Guid?)intakeLine.Id into intakes
+                           from intake in intakes.DefaultIfEmpty()
+                           where line.TenantId == tenantId && line.SaleId == sale.Id && movement.BranchId == branchId &&
+                               movement.MovementType == StockMovementType.Sale
+                           orderby movement.Id
+                           select new InternalTicketAllocation(line.ProductNameSnapshot, intake == null ? null : intake.LotCode,
+                               lot.BatchNumber, -movement.QuantityDeltaBase)).ToArray()))
             .AsSingleQuery().SingleOrDefaultAsync(cancellationToken).ConfigureAwait(false);
     }
 }

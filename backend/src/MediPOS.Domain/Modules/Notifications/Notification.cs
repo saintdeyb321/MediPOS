@@ -51,8 +51,8 @@ public sealed class Notification
             InventoryLotId = lotId,
             BusinessProductId = productId,
             Type = LotExpiring30Days,
-            Title = "Medicamento próximo a vencer",
-            Message = $"Un lote de medicamento vence el {expirationDate.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture)}.",
+            Title = "Vencimiento de lote",
+            Message = $"Fecha de vencimiento: {expirationDate.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture)}.",
             ExpirationDate = expirationDate,
             CreatedAt = now.ToUniversalTime(),
         };

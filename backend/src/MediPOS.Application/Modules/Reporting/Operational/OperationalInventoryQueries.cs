@@ -105,7 +105,8 @@ public static class OperationalInventoryQueries
     }
 
     public static IQueryable<OperationalCapitalLot> CapitalLots(IQueryable<InventoryLot> lots, IQueryable<PurchaseLine> lines,
-        IQueryable<BusinessProduct> products, OperationalReadScope scope, IQueryable<InventoryOpeningLine>? openings = null)
+        IQueryable<BusinessProduct> products, OperationalReadScope scope, IQueryable<InventoryOpeningLine>? openings = null,
+        IQueryable<StockIntakeLine>? intakes = null)
     {
         var horizon = InventoryCalendar.ExpirationHorizon(scope.TodayLocal);
         var purchasing = from lot in lots
@@ -125,6 +126,27 @@ public static class OperationalInventoryQueries
                              IsExpired = lot.ExpirationDate < scope.TodayLocal,
                              IsExpiring = lot.ExpirationDate >= scope.TodayLocal && lot.ExpirationDate <= horizon,
                          };
+        if (intakes is not null)
+        {
+            var incoming = from lot in lots
+                           where lot.TenantId == scope.TenantId && (!scope.BranchId.HasValue || lot.BranchId == scope.BranchId) && lot.QuantityAvailableBase > 0
+                           join line in intakes on new { lot.TenantId, Id = lot.SourceIntakeLineId, lot.BusinessProductId }
+                               equals new { line.TenantId, Id = (Guid?)line.Id, line.BusinessProductId }
+                           join product in products on new { lot.TenantId, Id = lot.BusinessProductId } equals new { product.TenantId, Id = product.Id }
+                           where line.Cost.HasValue
+                           select new OperationalCapitalLot
+                           {
+                               BranchId = lot.BranchId,
+                               Value = OperationalReportMoney.LotCapital(lot.QuantityAvailableBase, line.Cost!.Value, line.ConversionToBase),
+                               ReservedValue = OperationalReportMoney.LotCapital(lot.ReservedQuantityBase, line.Cost!.Value, line.ConversionToBase),
+                               SellableValue = product.IsActive && (lot.ExpirationDate >= scope.TodayLocal ||
+                                   product.ProductType == ProductType.Retail && lot.ExpirationDate == null)
+                                   ? OperationalReportMoney.LotCapital(lot.QuantityAvailableBase - lot.ReservedQuantityBase, line.Cost!.Value, line.ConversionToBase) : 0m,
+                               IsExpired = lot.ExpirationDate < scope.TodayLocal,
+                               IsExpiring = lot.ExpirationDate >= scope.TodayLocal && lot.ExpirationDate <= horizon,
+                           };
+            purchasing = purchasing.Concat(incoming);
+        }
         if (openings is null) return purchasing;
         var initial = from lot in lots
                       where lot.TenantId == scope.TenantId && (!scope.BranchId.HasValue || lot.BranchId == scope.BranchId) && lot.QuantityAvailableBase > 0
@@ -158,7 +180,7 @@ public static class OperationalInventoryQueries
 
     public static IQueryable<OwnerBranchInventoryCapital> TransitCapital(IQueryable<Transfer> transfers,
         IQueryable<TransferLotAllocation> allocations, IQueryable<PurchaseLine> purchases,
-        IQueryable<InventoryOpeningLine> openings, OperationalReadScope scope)
+        IQueryable<InventoryOpeningLine> openings, OperationalReadScope scope, IQueryable<StockIntakeLine>? intakes = null)
     {
         var inTransit = from allocation in allocations
                         join transfer in transfers on new { allocation.TenantId, Id = allocation.TransferId }
@@ -183,7 +205,18 @@ public static class OperationalInventoryQueries
                                 BranchId = allocation.DestinationBranchId,
                                 Value = OperationalReportMoney.LotCapital(allocation.DispatchedQuantityBase, line.UnitCostBase, 1m),
                             };
-        return purchaseValues.Concat(openingValues).GroupBy(lot => lot.BranchId).Select(group => new OwnerBranchInventoryCapital
+        var values = purchaseValues.Concat(openingValues);
+        if (intakes is not null)
+            values = values.Concat(from allocation in inTransit
+                                   join line in intakes on new { allocation.TenantId, Id = allocation.SourceIntakeLineId, allocation.BusinessProductId }
+                                       equals new { line.TenantId, Id = (Guid?)line.Id, line.BusinessProductId }
+                                   where line.Cost.HasValue
+                                   select new CapitalInTransit
+                                   {
+                                       BranchId = allocation.DestinationBranchId,
+                                       Value = OperationalReportMoney.LotCapital(allocation.DispatchedQuantityBase, line.Cost!.Value, line.ConversionToBase)
+                                   });
+        return values.GroupBy(lot => lot.BranchId).Select(group => new OwnerBranchInventoryCapital
         {
             BranchId = group.Key,
             InTransitInventoryCapital = group.Sum(lot => lot.Value),

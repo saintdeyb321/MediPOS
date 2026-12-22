@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using MediPOS.Application.Modules.IdentityAccess.OperationalAccess;
 using MediPOS.Application.Modules.Purchasing;
 using MediPOS.Application.Modules.Purchasing.ConfirmPurchase;
 using MediPOS.Application.Modules.Purchasing.CreatePurchase;
@@ -25,6 +26,19 @@ public static partial class TenantEndpoints
                 new ProductWithUnitsResponse(ProductResponse.From(product.Product), product.Units, product.Revision)).ToArray(), preview.Lines));
         }).Accepts<byte[]>(ExcelMediaType).Produces<PurchaseWorkbookPreviewResponse>()
             .WithMetadata(new TenantRequestPolicy(5 * 1024 * 1024, true)).WithName("tenant.purchases.workbook_preview");
+        tenants.MapGet("/stock-intakes/workbook", async (HttpContext c, PurchaseWorkbookService service) =>
+            Results.File(await service.IntakeTemplateAsync(TenantHttp.Tenant(c), TenantHttp.Actor(c), c.RequestAborted),
+                ExcelMediaType, "medipos-ingreso.xlsx"))
+            .Produces<byte[]>(200, contentType: ExcelMediaType).WithName("tenant.stock_intakes.workbook_template");
+        tenants.MapPost("/stock-intakes/workbook/preview", async (HttpContext c, PurchaseWorkbookService service) =>
+        {
+            using var file = await ReadExcelAsync(c);
+            var preview = await service.IntakePreviewAsync(TenantHttp.Tenant(c), TenantHttp.Actor(c), file,
+                TenantHttp.Flag(c, "existing", false), c.RequestAborted);
+            return TenantHttp.Response(new PurchaseWorkbookPreviewResponse(preview.Products.Select(product =>
+                new ProductWithUnitsResponse(ProductResponse.From(product.Product), product.Units, product.Revision)).ToArray(), preview.Lines));
+        }).Accepts<byte[]>(ExcelMediaType).Produces<PurchaseWorkbookPreviewResponse>()
+            .WithMetadata(new TenantRequestPolicy(5 * 1024 * 1024, true)).WithName("tenant.stock_intakes.workbook_preview");
         tenants.MapGet("/purchases/costs", async (HttpContext c, PurchaseCosts costs) =>
         {
             var requested = TenantHttp.Query(c, "products") ?? "";
@@ -55,6 +69,34 @@ public static partial class TenantEndpoints
             TenantHttp.Response(await queries.HistoryAsync(TenantHttp.Tenant(c), TenantHttp.OptionalId(c, "branchId"),
                 TenantHttp.Offset(c), TenantHttp.Limit(c), c.RequestAborted, TenantHttp.Query(c, "q"), TenantHttp.OptionalId(c, "supplierId"))))
             .Produces<IReadOnlyList<PurchaseDetails>>().WithName("tenant.purchases.history").WithQuery<PurchaseHistoryQuery>();
+        tenants.MapGet("/stock-intakes", async (HttpContext c, StockIntakeHandler handler) =>
+            TenantHttp.Response(await handler.HistoryAsync(TenantHttp.Tenant(c), TenantHttp.Offset(c), TenantHttp.Limit(c),
+                TenantHttp.Query(c, "q") ?? "", c.RequestAborted)))
+            .Produces<IReadOnlyList<StockIntakeSummary>>().WithName("tenant.stock_intakes.history");
+        tenants.MapGet("/stock-intakes/{intakeId:guid}", async (HttpContext c, StockIntakeHandler handler) =>
+            TenantHttp.Response(await handler.ReadAsync(TenantHttp.Tenant(c), TenantHttp.Id(c, "intakeId"), c.RequestAborted)))
+            .Produces<StockIntakeDetail>().WithName("tenant.stock_intakes.detail");
+        tenants.MapGet("/stock-intakes/costs/{productId:guid}", async (HttpContext c, StockIntakeHandler handler) =>
+            TenantHttp.Response(new { cost = await handler.ReadCostAsync(TenantHttp.Tenant(c), TenantHttp.Id(c, "productId"), c.RequestAborted) }))
+            .WithName("tenant.stock_intakes.cost");
+        tenants.MapPost("/stock-intakes", async (HttpContext c, StockIntakeHandler handler) =>
+        {
+            var key = TenantHttp.ParseId(c.Request.Headers["Idempotency-Key"].ToString());
+            return TenantHttp.Response(await handler.ReceiveAsync(TenantHttp.Tenant(c), TenantHttp.Actor(c), key,
+                await TenantHttp.Read<StockIntakeInput>(c), c.RequestAborted), 201);
+        }).Accepts<StockIntakeInput>("application/json").Produces<PostedDocument>(201).WithName("tenant.stock_intakes.receive");
+        tenants.MapPost("/stock-intakes/{intakeId:guid}/distribution", async (HttpContext c, StockIntakeHandler handler) =>
+        {
+            var key = TenantHttp.ParseId(c.Request.Headers["Idempotency-Key"].ToString());
+            return TenantHttp.Response(await handler.DistributeAsync(TenantHttp.Tenant(c), TenantHttp.Id(c, "intakeId"),
+                TenantHttp.Actor(c), key, await TenantHttp.Read<DistributeIntakeInput>(c), c.RequestAborted));
+        }).Accepts<DistributeIntakeInput>("application/json").Produces<PostedDocument>().WithName("tenant.stock_intakes.distribute");
+        tenants.MapPost("/stock-intakes/{intakeId:guid}/lots/{lineId:guid}/expiration", async (HttpContext c, StockIntakeHandler handler) =>
+        {
+            var key = TenantHttp.ParseId(c.Request.Headers["Idempotency-Key"].ToString());
+            return TenantHttp.Response(await handler.ReviseExpirationAsync(TenantHttp.Tenant(c), TenantHttp.Id(c, "intakeId"),
+                TenantHttp.Id(c, "lineId"), TenantHttp.Actor(c), key, await TenantHttp.Read<ReviseIntakeExpirationInput>(c), c.RequestAborted));
+        }).Accepts<ReviseIntakeExpirationInput>("application/json").Produces<PostedDocument>().WithName("tenant.stock_intakes.revise_expiration");
         tenants.MapPost("/branches/{branchId}/purchase-receipts", async (HttpContext c, DirectPurchaseHandler handler) =>
         {
             var key = TenantHttp.ParseId(c.Request.Headers["Idempotency-Key"].ToString());

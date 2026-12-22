@@ -106,10 +106,13 @@ internal sealed class InventoryDirectoryReader(MediPosDbContext context, TimePro
         return await (from lot in page
                       join product in products on lot.BusinessProductId equals product.Id into matches
                       from product in matches.DefaultIfEmpty()
+                      join line in context.StockIntakeLines.AsNoTracking() on lot.SourceIntakeLineId equals (Guid?)line.Id into intakeLines
+                      from intake in intakeLines.DefaultIfEmpty()
                       orderby lot.ExpirationDate, lot.Id
                       select new LotStockDetails(lot.Id, lot.BusinessProductId, lot.BatchNumber, lot.ExpirationDate, lot.QuantityAvailableBase,
                           product == null ? null : product.Name, lot.ReservedQuantityBase,
-                          product != null && product.IsActive && (lot.ExpirationDate >= today || product.ProductType == ProductType.Retail && lot.ExpirationDate == null)))
+                          product != null && product.IsActive && (lot.ExpirationDate >= today || product.ProductType == ProductType.Retail && lot.ExpirationDate == null),
+                          intake == null ? null : intake.LotCode, lot.ExpirationDate < today))
             .ToListAsync(token).ConfigureAwait(false);
     }
 

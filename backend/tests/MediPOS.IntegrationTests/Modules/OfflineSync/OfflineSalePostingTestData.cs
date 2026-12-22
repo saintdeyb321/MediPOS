@@ -14,13 +14,15 @@ namespace MediPOS.IntegrationTests.Modules.OfflineSync;
 
 internal static class OfflineSalePostingTestData
 {
+    internal const decimal ReviewedUnitPrice = 2.13m;
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     internal static CancellationToken Token => TestContext.Current.CancellationToken;
     internal sealed record Rows(TenantIsolationTestData.TenantRows Tenant, SaleCheckoutTestData.Rows Checkout, Guid Device, Guid SecondDevice, Guid Owner);
     internal static async Task<Rows> CreateAsync(IServiceProvider source, TenantIsolationTestData.TenantRows tenant,
         bool medicine = true, IReadOnlyList<(decimal Quantity, DateOnly? Expiration)>? lots = null, bool commission = false)
     {
-        var checkout = await SaleCheckoutTestData.CreateAsync(source, tenant, 1m, medicine, lots ?? [(1m, SaleCheckoutTestData.Today)]);
+        var checkout = await SaleCheckoutTestData.CreateAsync(source, tenant, 1m, medicine,
+            lots ?? [(1m, SaleCheckoutTestData.Today)], newSalePrice: ReviewedUnitPrice);
         var device = await OfflineSyncBatchTestData.Register(source, tenant);
         var second = await OfflineSyncBatchTestData.Register(source, tenant);
         var owner = (await OwnerOverviewTestData.AddOwnerAsync(source, tenant)).UserId;

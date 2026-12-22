@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Boxes } from 'lucide-react'
-import { ApiErrorState } from '../access'
+import { ApiErrorState, useTenantWorkspace } from '../access'
 import { ChooseOperationBranch } from '../branches'
 import { useAvailability } from '../catalog'
 import { decimalLabel } from '../../shared/api/decimal'
@@ -12,15 +12,17 @@ import { PageControls } from '../../shared/ui/PageControls'
 import { SmartSearch } from '../../shared/ui/TextField'
 import { useDebouncedCommit } from '../../shared/ui/useDebouncedCommit'
 
-export function GlobalInventory({ embedded = false }: { embedded?: boolean }) {
+export function GlobalInventory({ embedded = false, productsDirectory = false }: { embedded?: boolean; productsDirectory?: boolean }) {
+  const workspace = useTenantWorkspace()
   const [draft, setDraft] = useState('')
   const [search, setSearch] = useState('')
   const [offset, setOffset] = useState(0)
   useDebouncedCommit(draft.trim(), search, () => { setSearch(draft.trim()); setOffset(0) })
-  const balances = useAvailability({ q: search, offset, limit: 20 })
+  const canReadGlobal = workspace.access.role === 'owner'
+  const balances = useAvailability({ q: search, offset, limit: 20 }, false, canReadGlobal)
   return <section className="operations">
-    {!embedded && <PageHeader icon={Boxes} title="Inventario" description="Vista global de existencias por producto" />}
-    <DataSection toolbar={<SmartSearch label="Buscar existencias" placeholder="Nombre o código del producto"
+    {!embedded && <PageHeader icon={Boxes} title={productsDirectory ? 'Productos' : 'Inventario'} />}
+    {canReadGlobal && <DataSection toolbar={<SmartSearch label="Buscar existencias" placeholder="Nombre o código del producto"
       value={draft} onChange={event => setDraft(event.target.value)} maxLength={128} onClear={() => setDraft('')} />}
       footer={<PageControls offset={offset} count={balances.isError ? undefined : balances.data?.length}
         busy={balances.isFetching} change={setOffset} />}>
@@ -35,7 +37,7 @@ export function GlobalInventory({ embedded = false }: { embedded?: boolean }) {
           <td className="table-number">{decimalLabel(row.sellableStockBase)}</td>
         </tr>)}</tbody>
       </DataTable>}
-    </DataSection>
-    <Panel className="operation-body"><ChooseOperationBranch path="inventario" action="Consultar lotes por sucursal" /></Panel>
+    </DataSection>}
+    <Panel className="operation-body"><ChooseOperationBranch path={productsDirectory ? 'productos' : 'inventario'} action="Consultar productos por sucursal" /></Panel>
   </section>
 }

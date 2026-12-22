@@ -112,12 +112,20 @@ public sealed record InventoryCapitalTotals(decimal TotalInventoryCapital, decim
             rows.Sum(row => row.SellableInventoryCapital), rows.Sum(row => row.InTransitInventoryCapital));
     }
 }
-public sealed record InventoryCapitalSnapshot(IReadOnlyList<OwnerBranchInventoryCapital> Branches, InventoryCapitalTotals Totals);
+public sealed record InventoryCapitalSnapshot(IReadOnlyList<OwnerBranchInventoryCapital> Branches, InventoryCapitalTotals Totals)
+{
+    public decimal PendingIntakeCapital { get; init; }
+    public int PendingLotsWithoutCost { get; init; }
+    public int AssignedLotsWithoutCost { get; init; }
+}
 public sealed record OwnerInventoryCapitalReport(Guid TenantId, Guid? BranchId, DateOnly TodayLocal, DateTimeOffset GeneratedAtUtc,
     IReadOnlyList<OwnerBranchInventoryCapital> Branches, InventoryCapitalTotals Totals)
 {
     public string ValuationBasis { get; init; } = "remaining_lot_balance_at_original_purchase_presentation_cost_including_expired_inventory";
     public string RoundingBasis { get; init; } = "each_final_lot_value_to_even_4_decimals;then_sum";
+    public decimal PendingIntakeCapital { get; init; }
+    public int PendingLotsWithoutCost { get; init; }
+    public int AssignedLotsWithoutCost { get; init; }
 }
 public interface IOwnerInventoryRiskReader
 {

@@ -28,15 +28,15 @@ public sealed class ReplacePurchaseLinesHandler(IPurchasingStore store, IBusines
     {
         ArgumentNullException.ThrowIfNull(command);
         AuditTrail.RequireActor(command.ActorId);
-        await authorization.IdentifyForBranchLookupAsync(command.TenantId, command.ActorId, TenantOperation.Purchasing, cancellationToken).ConfigureAwait(false);
+        await authorization.IdentifyForBranchLookupAsync(command.TenantId, command.ActorId, TenantOperation.Administration, cancellationToken).ConfigureAwait(false);
         if (command.PurchaseId == Guid.Empty || command.Lines is null) throw new ApplicationErrorException(ApplicationErrors.InvalidRequest);
         var branchId = await store.FindPurchaseBranchAsync(command.TenantId, command.PurchaseId, cancellationToken).ConfigureAwait(false)
             ?? throw new ApplicationErrorException(PurchasingErrors.PurchaseNotFound);
-        await authorization.RequireAsync(command.TenantId, branchId, command.ActorId, TenantOperation.Purchasing, cancellationToken).ConfigureAwait(false);
+        await authorization.RequireAsync(command.TenantId, branchId, command.ActorId, TenantOperation.Administration, cancellationToken).ConfigureAwait(false);
         await using var scope = await PurchasingValidation.BeginAsync(command.TenantId, provisioning, clock, cancellationToken).ConfigureAwait(false);
-        await authorization.RequireAsync(command.TenantId, branchId, command.ActorId, TenantOperation.Purchasing, cancellationToken).ConfigureAwait(false);
+        await authorization.RequireAsync(command.TenantId, branchId, command.ActorId, TenantOperation.Administration, cancellationToken).ConfigureAwait(false);
         var purchase = await PurchasingValidation.LockAsync(command.TenantId, command.PurchaseId, branchId, store, cancellationToken).ConfigureAwait(false);
-        await authorization.RequireAsync(command.TenantId, purchase.BranchId, command.ActorId, TenantOperation.Purchasing, cancellationToken).ConfigureAwait(false);
+        await authorization.RequireAsync(command.TenantId, purchase.BranchId, command.ActorId, TenantOperation.Administration, cancellationToken).ConfigureAwait(false);
         PurchasingValidation.RequireDraft(purchase);
         if (await store.HasSupplierInvoiceAsync(command.TenantId, purchase.Id, cancellationToken).ConfigureAwait(false))
             throw new ApplicationErrorException(new("purchase.invoice_lines_locked", ErrorCategory.Conflict, "Lines are bound to the reviewed supplier invoice."));
@@ -56,7 +56,7 @@ public sealed class ReplacePurchaseLinesHandler(IPurchasingStore store, IBusines
         }
         // Nothing is changed until every input has resolved and validated.
         await store.ReplaceLinesAsync(purchase, lines, cancellationToken).ConfigureAwait(false);
-        await authorization.RequireAsync(command.TenantId, purchase.BranchId, command.ActorId, TenantOperation.Purchasing, cancellationToken).ConfigureAwait(false);
+        await authorization.RequireAsync(command.TenantId, purchase.BranchId, command.ActorId, TenantOperation.Administration, cancellationToken).ConfigureAwait(false);
         await scope.CompleteAsync(cancellationToken).ConfigureAwait(false);
         return lines.Select(PurchaseLineDetails.From).ToArray();
     }

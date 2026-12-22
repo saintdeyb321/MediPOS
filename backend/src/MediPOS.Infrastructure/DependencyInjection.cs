@@ -266,6 +266,8 @@ public static class DependencyInjection
         services.AddScoped<GenerateTenantProductImportTemplateHandler>();
 
         services.AddScoped<IPurchasingStore, PurchasingStore>();
+        services.AddScoped<IStockIntakeStore, StockIntakeStore>();
+        services.AddScoped<StockIntakeHandler>();
         services.AddScoped<IPurchasePaymentStore, PurchasingStore>();
         services.AddScoped<PurchasePayments>();
         services.AddScoped<IPurchaseCostReader, PurchaseDirectoryReader>();

@@ -19,7 +19,7 @@ public static class NotificationQueries
     {
         var today = scope.TodayLocal;
         var actionable = InventoryExpirationQueries.InRange(lots, products.Where(product => product.IsActive),
-            scope.TenantId, scope.BranchId, today, InventoryCalendar.ExpirationHorizon(today));
+            scope.TenantId, scope.BranchId, DateOnly.MinValue, InventoryCalendar.ExpirationHorizon(today));
         var visible = onlyUnread ? Unread(notifications, reads, scope) : Visible(notifications, scope);
         return (from notification in visible
                 join product in products on new { notification.TenantId, Id = notification.BusinessProductId } equals new { product.TenantId, product.Id }

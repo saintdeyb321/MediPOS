@@ -1,29 +1,31 @@
 import { useRef, useState } from 'react'
-import { ApiErrorState, useRuntime, useWorkspace } from '../access'
+import { ApiErrorState, useRuntime, useTenantWorkspace } from '../access'
 import { Button } from '../../shared/ui/Button'
 import { purchasingApi } from './api'
+import type { IntakeKind } from './api'
 
 type Preview = Awaited<ReturnType<ReturnType<typeof purchasingApi>['previewPurchaseWorkbook']>>
 
-export function PurchaseWorkbookActions({ disabled, imported, busyChange }: {
-  disabled: boolean; imported: (preview: Preview) => string; busyChange: (busy: boolean) => void
+export function PurchaseWorkbookActions({ disabled, imported, busyChange, intakeKind }: {
+  disabled: boolean; imported: (preview: Preview) => string; busyChange: (busy: boolean) => void; intakeKind?: IntakeKind
 }) {
-  const w = useWorkspace()
+  const w = useTenantWorkspace()
   const { http } = useRuntime()
   const input = useRef<HTMLInputElement>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<unknown>(null)
   const [notice, setNotice] = useState('')
   async function simulate(file?: File) {
-    if (!http || busy || disabled) return
+    const branch = w.branchId ? { tenantId: w.tenantId, branchId: w.branchId } : null
+    if (!http || busy || disabled || !branch && !intakeKind) return
     setBusy(true); busyChange(true); setError(null); setNotice('')
     try {
       const api = purchasingApi(http)
-      if (file) setNotice(imported(await api.previewPurchaseWorkbook(w, file)))
+      if (file) setNotice(imported(await (intakeKind ? api.previewIntakeWorkbook(w, intakeKind, file) : api.previewPurchaseWorkbook(branch!, file))))
       else {
-        const url = URL.createObjectURL(await api.purchaseWorkbook(w))
+        const url = URL.createObjectURL(await (intakeKind ? api.intakeWorkbook(w) : api.purchaseWorkbook(branch!)))
         const link = document.createElement('a')
-        link.href = url; link.download = 'medipos-compra.xlsx'; link.click()
+        link.href = url; link.download = intakeKind ? 'medipos-ingreso.xlsx' : 'medipos-compra.xlsx'; link.click()
         window.setTimeout(() => URL.revokeObjectURL(url), 1000)
       }
     } catch (failure) { setError(failure) }

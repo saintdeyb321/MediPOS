@@ -39,7 +39,7 @@ export function PurchaseLineGrid({ initialProductId, initialDetail, supplierId, 
   const { http } = useRuntime()
   const [rows, setRows] = useState<Row[]>(() => initialDetail ? [newRow(initialDetail)] : [])
   const [lookup, setLookup] = useState<boolean>(Boolean(initialProductId && !initialDetail))
-  const [contextual, setContextual] = useState(false)
+  const [contextual, setContextual] = useState<'digemid' | 'manual' | null>(null)
   const [excelBusy, setExcelBusy] = useState(false)
   const [unresolved, setUnresolved] = useState<WorkbookLine[]>([])
   const [resolving, setResolving] = useState<WorkbookLine | null>(null)
@@ -89,7 +89,12 @@ export function PurchaseLineGrid({ initialProductId, initialDetail, supplierId, 
   }
   return <section className="operation-body" aria-label="Líneas de compra">
     <div className="operation-actions"><Button variant="secondary" disabled={disabled || excelBusy || rows.length + unresolved.length >= maximumLines} onClick={() => setLookup(true)}>Buscar producto</Button>
-      {owner && <Button variant="quiet" disabled={disabled || excelBusy || rows.length + unresolved.length >= maximumLines} onClick={() => setContextual(true)}>Incorporar a catálogo</Button>}
+      {owner && !historicalDraft && <>
+        <Button variant="quiet" disabled={disabled || excelBusy || rows.length + unresolved.length >= maximumLines}
+          onClick={() => setContextual('digemid')}>Desde DIGEMID</Button>
+        <Button variant="quiet" disabled={disabled || excelBusy || rows.length + unresolved.length >= maximumLines}
+          onClick={() => setContextual('manual')}>Manual</Button>
+      </>}
       {!historicalDraft && <PurchaseWorkbookActions disabled={disabled} busyChange={setExcelBusy} imported={result => {
         if (result.lines.length + rows.length + unresolved.length > maximumLines) return 'La compra supera 200 líneas. Retira filas antes de importar.'
         const catalog = new Map(result.products.map(item => [item.product.id, item]))
@@ -108,10 +113,10 @@ export function PurchaseLineGrid({ initialProductId, initialDetail, supplierId, 
       <Button variant="quiet" disabled={disabled || excelBusy} onClick={() => setUnresolved(current => current.filter(item => item !== row))}>Retirar fila {row.row}</Button>
     </li>)}</ul>}
     <Modal title="Buscar producto de la botica" open={lookup} onClose={() => { setLookup(false); setResolving(null) }}>
-      {lookup && <div className="operation-body"><ProductLookup initialProductId={rows.length === 0 ? initialProductId : undefined} disabled={disabled} onSelect={addProduct} />
-        {owner && <Button variant="quiet" onClick={() => { setLookup(false); setContextual(true) }}>Buscar referencia DIGEMID o añadir producto</Button>}</div>}
+      {lookup && <div className="operation-body"><ProductLookup initialProductId={rows.length === 0 ? initialProductId : undefined} disabled={disabled} onSelect={addProduct} /></div>}
     </Modal>
-    {owner && <ContextualProductDialog open={contextual} close={() => setContextual(false)} onSelectProduct={addProduct} />}
+    {owner && !historicalDraft && <ContextualProductDialog open={contextual !== null} source={contextual ?? 'manual'}
+      close={() => setContextual(null)} onSelectProduct={addProduct} />}
     {costs.isError && <ApiErrorState error={costs.error} retry={() => void costs.refetch()} title="No pudimos consultar costos anteriores" />}
     {rows.map((row, index) => {
       const requirements = receiptRequirements(row.detail.product)

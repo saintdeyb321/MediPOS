@@ -36,7 +36,7 @@ public sealed class OfflineSalePostingTests(PostgreSqlFixture fixture)
         await using (var seed = services.CreateAsyncScope())
         {
             rows = await CreateAsync(seed.ServiceProvider, pair.A, lots: [(1m, SaleCheckoutTestData.Today.AddDays(3)), (1m, SaleCheckoutTestData.Today)], commission: true);
-            envelope = Envelope(rows, payload: Payload(rows) with { Payments = [new("cash", 1m), new("yape", 1.125m)] });
+            envelope = Envelope(rows, payload: Payload(rows) with { Payments = [new("cash", 1m), new("yape", ReviewedUnitPrice - 1m)] });
             clock.Now = clock.Now.AddHours(1);
             _ = await Run(seed.ServiceProvider, rows, envelope); // Discard committed response.
         }
@@ -44,13 +44,13 @@ public sealed class OfflineSalePostingTests(PostgreSqlFixture fixture)
         Assert.True(replay.IsReplay); Assert.Equal("accepted", replay.Status);
         await using var context = fixture.CreateContext(rows.Tenant.TenantId);
         var receipt = await context.SyncEvents.SingleAsync(Token); var sale = await context.Sales.Include(value => value.Lines).SingleAsync(value => value.OfflineSyncEventId == receipt.Id, Token);
-        Assert.Equal(sale.Id, receipt.ResultReferenceId); Assert.Equal(SaleStatus.Confirmed, sale.Status); Assert.Equal(2.125m, sale.TotalAmount);
+        Assert.Equal(sale.Id, receipt.ResultReferenceId); Assert.Equal(SaleStatus.Confirmed, sale.Status); Assert.Equal(ReviewedUnitPrice, sale.TotalAmount);
         Assert.Equal(clock.Now, sale.ConfirmedAt); Assert.Equal(envelope.ClientOccurredAtUtc, receipt.ClientOccurredAtUtc); Assert.Equal(clock.Now, receipt.ProcessedAtUtc);
-        Assert.Single(sale.Lines); Assert.Equal(2.125m, await context.SalePayments.Where(value => value.SaleId == sale.Id).SumAsync(value => value.Amount, Token));
+        Assert.Single(sale.Lines); Assert.Equal(ReviewedUnitPrice, await context.SalePayments.Where(value => value.SaleId == sale.Id).SumAsync(value => value.Amount, Token));
         Assert.Equal(2, await context.SalePayments.CountAsync(value => value.SaleId == sale.Id, Token));
         var movement = await context.StockMovements.SingleAsync(value => value.MovementType == StockMovementType.Sale, Token);
         Assert.Equal(rows.Checkout.LotIds[0], movement.InventoryLotId); Assert.Equal(-1m, movement.QuantityDeltaBase);
-        Assert.Equal(.2125m, (await context.CommissionEntries.SingleAsync(value => value.SaleId == sale.Id, Token)).Amount);
+        Assert.Equal(.213m, (await context.CommissionEntries.SingleAsync(value => value.SaleId == sale.Id, Token)).Amount);
         var audit = await context.AuditLogs.SingleAsync(value => value.EntityId == sale.Id && value.Action == AuditAction.SaleConfirmed, Token);
         using var json = JsonDocument.Parse(audit.AfterJson!); Assert.Equal(receipt.Id, json.RootElement.GetProperty("offlineOrigin").GetProperty("SyncEventId").GetGuid());
         Assert.Empty(await context.OfflineSaleConflicts.ToArrayAsync(Token)); Assert.False(context.Database.HasPendingModelChanges());

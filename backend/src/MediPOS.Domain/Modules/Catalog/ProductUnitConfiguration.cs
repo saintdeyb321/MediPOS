@@ -1,6 +1,10 @@
+using System.Text.Json.Serialization;
+using MediPOS.SharedKernel;
+
 namespace MediPOS.Domain.Modules.Catalog;
 
-public sealed record ProductUnitDefinition(string Name, decimal ConversionToBase, bool IsBaseUnit, bool IsActive = true);
+public sealed record ProductUnitDefinition(string Name, decimal ConversionToBase, bool IsBaseUnit, bool IsActive = true,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] decimal? RetailPricePerPresentation = null);
 public sealed record ProductUnitChange(Guid? Id, string Name, decimal ConversionToBase, bool IsBaseUnit, bool IsActive);
 
 public static class ProductUnitConfiguration
@@ -45,8 +49,15 @@ public static class ProductUnitConfiguration
         var values = definitions.ToArray();
         if (values.Any(value => value is null))
             throw new ArgumentException("Unit definitions cannot be null.", nameof(definitions));
-        var units = values.Select(value => ProductUnit.Create(tenantId, product.Id, product.TenantId, value.Name,
-            value.ConversionToBase, value.IsBaseUnit, value.IsActive)).ToArray();
+        var units = values.Select(value =>
+        {
+            var unit = ProductUnit.Create(tenantId, product.Id, product.TenantId, value.Name,
+                value.ConversionToBase, value.IsBaseUnit, value.IsActive);
+            if (value.RetailPricePerPresentation is not { } price) return unit;
+            if (unit.IsBaseUnit || !ExactMoney.IsCentAmount(price))
+                throw new ArgumentException("Only an additional presentation may override the product's base price.", nameof(definitions));
+            return unit.WithSalePrices(new PresentationSalePrices(price, WholesalePresentationPrice.Legacy, null));
+        }).ToArray();
         if (units.Count(value => value.IsBaseUnit) != 1)
             throw new ArgumentException("A complete unit configuration requires exactly one base unit.", nameof(definitions));
         if (units.Select(value => value.Name).Distinct(StringComparer.Ordinal).Count() != units.Length)

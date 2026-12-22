@@ -1,6 +1,7 @@
 using MediPOS.Domain.Modules.Branches;
 using MediPOS.Domain.Modules.Catalog;
 using MediPOS.Domain.Modules.Inventory;
+using MediPOS.Domain.Modules.Purchasing;
 using MediPOS.Domain.Modules.TenancyLicensing;
 using MediPOS.Domain.Modules.Transfers;
 using Microsoft.EntityFrameworkCore;
@@ -108,8 +109,11 @@ internal sealed class TransferLotAllocationConfiguration : IEntityTypeConfigurat
         b.Property(t => t.SourceInventoryLotId).HasColumnName("source_inventory_lot_id");
         b.Property(t => t.SourcePurchaseLineId).HasColumnName("source_purchase_line_id");
         b.Property(t => t.SourceOpeningLineId).HasColumnName("source_opening_line_id");
+        b.Property(t => t.SourceIntakeLineId).HasColumnName("source_intake_line_id");
         b.ToTable("transfer_lot_allocations", table =>
-            table.HasCheckConstraint("ck_transfer_lot_allocations_origin", "num_nonnulls(source_purchase_line_id, source_opening_line_id) = 1"));
+            table.HasCheckConstraint("ck_transfer_lot_allocations_origin", "num_nonnulls(source_purchase_line_id, source_opening_line_id, source_intake_line_id) = 1"));
+        b.HasOne<StockIntakeLine>().WithMany().HasForeignKey(t => new { t.TenantId, t.BusinessProductId, t.SourceIntakeLineId })
+            .HasPrincipalKey(t => new { t.TenantId, t.BusinessProductId, t.Id }).OnDelete(DeleteBehavior.Restrict);
         b.Property(t => t.BatchNumberSnapshot).HasColumnName("batch_number_snapshot").HasMaxLength(128);
         b.Property(t => t.ExpirationDateSnapshot).HasColumnName("expiration_date_snapshot").HasColumnType("date");
         b.Property(t => t.DispatchedQuantityBase).HasColumnName("dispatched_quantity_base").HasPrecision(28, 12);

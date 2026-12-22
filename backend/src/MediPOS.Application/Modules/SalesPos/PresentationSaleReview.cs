@@ -11,6 +11,8 @@ public static class PresentationSaleReview
     public static SaleLine Create(Sale sale, BusinessProduct product, ProductUnit unit, decimal quantity, PriceKind kind,
         bool enabled, uint currentVersion, PresentationPriceReview? review, bool commercialCents = true)
     {
+        if (product.ProductType == ProductType.Medicine && !unit.IsBaseUnit)
+            throw new ApplicationErrorException(SalesPosErrors.UnverifiedPackage);
         if (!enabled && review is not null) throw Changed();
         var price = SalePrice.Resolve(product, kind, enabled ? unit.SalePrices() : null)
             ?? throw new ApplicationErrorException(SalesPosErrors.WholesaleUnavailable);
@@ -28,6 +30,8 @@ public static class PresentationSaleReview
 
     public static void Revalidate(SaleLine line, BusinessProduct product, ProductUnit unit, bool enabled, uint version)
     {
+        if (product.ProductType == ProductType.Medicine && !unit.IsBaseUnit)
+            throw new ApplicationErrorException(SalesPosErrors.UnverifiedPackage);
         var price = SalePrice.Resolve(product, line.PriceKind, enabled ? unit.SalePrices() : null);
         if (!product.IsActive || !unit.IsActive || line.ConversionToBaseSnapshot != unit.ConversionToBase ||
             price is null || price.Value.PerPresentation != line.PresentationPriceVersion.HasValue ||

@@ -4,17 +4,13 @@ import { useSearchParams } from 'react-router'
 import { ClipboardList } from 'lucide-react'
 import { ApiErrorState, isUuid, useRuntime, useTenantWorkspace, useWorkspace } from '../access'
 import { ChooseOperationBranch } from '../branches'
-import { catalogApi } from '../catalog'
 import { inventoryApi } from '../inventory'
 import { purchasingApi } from '../purchasing'
-import type { PurchaseDistributionAllocation, PurchasePriceChange, Supplier } from '../purchasing'
+import type { Supplier } from '../purchasing'
 import { PurchaseHistory } from '../purchasing'
 import { PurchaseLineGrid } from '../purchasing'
 import { PurchasePaymentPanel } from '../purchasing'
 import { PurchaseReview } from '../purchasing'
-import { PurchaseTermsFields } from '../purchasing'
-import { emptyTerms, readTerms } from '../purchasing'
-import type { ReceiptLine } from '../purchasing'
 import { OutstandingPurchases, PurchaseCostsDirectory } from '../purchasing'
 import { OwnerSupplierEditor, SuppliersPanel } from '../purchasing'
 import { usePurchaseReceipt } from '../purchasing'
@@ -32,29 +28,44 @@ import { PageControls } from '../../shared/ui/PageControls'
 import { PageHeader } from '../../shared/ui/PageHeader'
 import { Panel } from '../../shared/ui/Panel'
 import { SectionTabs } from '../../shared/ui/SectionTabs'
-import { SelectField, SmartSearch, TextField } from '../../shared/ui/TextField'
+import { SmartSearch } from '../../shared/ui/TextField'
 import { useDebouncedCommit } from '../../shared/ui/useDebouncedCommit'
 import { SupplierDocumentArchive } from './SupplierDocumentArchive'
+import { StockIntakePage } from './StockIntakePage'
 import '../../shared/styles/operations.css'
 
 const sections = [{ id: 'entries', label: 'Ingresos' }, { id: 'suppliers', label: 'Proveedores' },
   { id: 'costs', label: 'Costos' }, { id: 'payables', label: 'Pendientes' }] as const
 type Section = typeof sections[number]['id']
-type Origin = 'purchase' | 'opening'
 
 export function SupplyPage() {
   const w = useTenantWorkspace()
-  const [params] = useSearchParams()
+  const [params, setParams] = useSearchParams()
   const raw = params.get('producto')
   const productId = isUuid(raw) ? raw : undefined
   if (w.access.role !== 'owner' && w.access.role !== 'pharmacist') return <Notice tone="warning">Abastecimiento requiere acceso de operación.</Notice>
-  if (w.branch) return <BranchSupply key={w.branchId} productId={productId} />
-  const target = new URLSearchParams({ nueva: '1' })
-  if (productId) target.set('producto', productId)
-  if (params.get('origen') === 'opening') target.set('origen', 'opening')
+  let previousWrite = false
+  if (w.branchId) {
+    const scope = `${w.session.userId}/${w.access.membershipId}/${w.tenantId}/${w.branchId}`
+    try {
+      previousWrite = ['medipos-receipt-v1', 'medipos-inventory-opening']
+        .some(prefix => localStorage.getItem(`${prefix}/${scope}`) !== null) ||
+        sessionStorage.getItem(`medipos-purchase-creation/${scope}`) !== null
+    } catch { previousWrite = true }
+  }
+  const legacy = previousWrite || ['purchase', 'apertura', 'receiptPending', 'purchasePending', 'historial']
+    .some(parameter => params.has(parameter))
+  if (w.access.role === 'owner' && !legacy)
+    return <StockIntakePage key={`${w.session.userId}/${w.access.membershipId}/${w.tenantId}`} initialProductId={productId} history={
+      <Panel className="operation-body"><Button variant="quiet" onClick={() => setParams({ historial: '1' })}>Consultar ingresos anteriores</Button></Panel>
+    } />
+  if (w.branch) return <BranchSupply key={w.branchId} />
   return <section className="operations">
-    <PageHeader icon={ClipboardList} title="Abastecimiento" />
-    <Panel className="operation-body"><ChooseOperationBranch path={`abastecimiento?${target}`} action="Registrar ingreso en la sucursal" /></Panel>
+    <PageHeader icon={ClipboardList} title="Ingresos anteriores"
+      action={w.access.role === 'owner' && <Button variant="secondary" onClick={() => setParams({})}>Volver a ingresos</Button>} />
+    {w.access.role === 'pharmacist' && <Panel className="operation-body">
+      <ChooseOperationBranch path="abastecimiento" action="Consultar ingresos por sucursal" />
+    </Panel>}
     <SupplyDirectory />
   </section>
 }
@@ -160,7 +171,7 @@ function OpeningHistory({ id, open }: { id?: string; open: (id: string) => void 
   </>
 }
 
-function BranchSupply({ productId }: { productId?: string }) {
+function BranchSupply() {
   const w = useWorkspace()
   const { http } = useRuntime()
   const api = http ? purchasingApi(http) : null
@@ -168,10 +179,7 @@ function BranchSupply({ productId }: { productId?: string }) {
   const client = useQueryClient()
   const [params, setParams] = useSearchParams()
   const purchase = usePurchaseReceipt()
-  const [origin, setOrigin] = useState<Origin>(() => w.access.role === 'owner' && params.get('origen') === 'opening' ? 'opening' : 'purchase')
-  const [reference, setReference] = useState('')
   const [supplier, setSupplier] = useState<Supplier | null>(null)
-  const [termsDraft, setTermsDraft] = useState(emptyTerms)
   const [supplierBusy, setSupplierBusy] = useState(false)
   const [replaceDraft, setReplaceDraft] = useState(false)
   const [acknowledged, setAcknowledged] = useState(false)
@@ -182,46 +190,19 @@ function BranchSupply({ productId }: { productId?: string }) {
   const busy = receiving.busy || opening.busy || supplierBusy || purchase.busy
   const pending = Boolean(receiving.pending || opening.pending || supplierPending || purchase.pending)
   useNavigationProtection({ busy, pending })
-  const editing = params.get('nueva') === '1' || Boolean(productId) || supplierPending
-  const detail = useQuery({ queryKey: scopedKey(w, 'catalog-detail', w.session.userId, w.access.membershipId, productId),
-    queryFn: ({ signal }) => catalogApi(http!).detail(w, productId!, signal), enabled: Boolean(http && editing && productId) })
-  const terms = termsDraft.enabled ? readTerms(termsDraft, Boolean(supplier), supplier?.ruc) : undefined
-  const isOpening = origin === 'opening'
+  const editing = supplierPending
   function returnToIncome() { setReplaceDraft(false); setParams(new URLSearchParams()) }
-  function start() {
-    purchase.startNew()
-    setOrigin('purchase')
-    setReference('')
-    setSupplier(null)
-    setTermsDraft(emptyTerms)
-    setParams(new URLSearchParams({ nueva: '1' }))
-  }
   const verified = receiving.verified || opening.verified
   const { tenantId, branchId } = w
   useEffect(() => {
     if (verified) invalidateSupplyReads(client, tenantId, branchId)
   }, [verified, client, tenantId, branchId])
-  function post(lines: ReceiptLine[], prices?: PurchasePriceChange[], distribution?: PurchaseDistributionAllocation[], dispatchNow?: boolean) {
-    if (!api || !inventory || busy || pending || !lines.length ||
-      lines.some(line => !/^[1-9]\d{0,9}$/.test(line.revision) || Number(line.revision) > 4294967295)) return
-    if (isOpening) {
-      if (!reference.trim() || w.access.role !== 'owner' || lines.some(line => !line.productCode)) return
-      void opening.submit((id, signal) => inventory.receiveReviewedOpening(w, reference.trim(), lines.map(line => ({
-        productCode: line.productCode!, productUnitId: line.input.productUnitId, expectedProductVersion: Number(line.revision),
-        quantity: line.input.quantity, unitCost: line.input.unitCost, batchNumber: line.input.batchNumber, expirationDate: line.input.expirationDate,
-      })), id, signal, distribution, dispatchNow))
-    } else if (terms !== null) {
-      const rows = lines.map(line => ({ line: line.input, expectedProductVersion: Number(line.revision) }))
-      void receiving.submit((id, signal) => api.receive(w, supplier?.id ?? null, reference.trim() || null,
-        rows, id, signal, terms, prices, distribution, dispatchNow))
-    }
-  }
   const view = purchase.server?.purchase.id.toLowerCase() === purchase.id.toLowerCase() ? purchase.server : null
   const rawOpening = params.get('apertura')
   return <section className="operations">
-    <PageHeader icon={ClipboardList} title={editing && !purchase.id ? 'Nuevo ingreso' : 'Abastecimiento'}
+    <PageHeader icon={ClipboardList} title="Ingresos anteriores"
       action={editing || purchase.id ? <Button variant="quiet" disabled={busy || pending || purchase.locked} onClick={returnToIncome}>Volver a ingresos</Button>
-        : <Button disabled={busy || pending || !api} onClick={start}>Nuevo ingreso</Button>} />
+        : w.access.role === 'owner' && <Button variant="quiet" disabled={busy || pending || purchase.locked} onClick={returnToIncome}>Volver a ingresos</Button>} />
     {[{ label: 'Recepción', operation: receiving, visit: (id: string) => {
       setParams(new URLSearchParams({ purchase: id }))
     } }, { label: 'Apertura', operation: opening, visit: (id: string) => {
@@ -252,31 +233,14 @@ function BranchSupply({ productId }: { productId?: string }) {
         <PurchaseLineGrid historicalDraft disabled={purchase.locked} postingDisabled={false}
           post={lines => void purchase.save(lines.map(line => line.input))?.then(saved => { if (saved) setReplaceDraft(false) })} />
       </> : <>
-      <PurchaseReview view={view} disabled={purchase.locked} confirm={() => void purchase.confirm()} />
-      {view.purchase.status === 'draft' && !view.fromSupplierInvoice &&
+      <PurchaseReview view={view} disabled={purchase.locked || w.access.role !== 'owner'} confirm={() => void purchase.confirm()} />
+      {view.purchase.status === 'draft' && !view.fromSupplierInvoice && w.access.role === 'owner' &&
         <Button variant="secondary" disabled={purchase.locked} onClick={() => setReplaceDraft(true)}>Reemplazar líneas del borrador</Button>}
       {view.purchase.status === 'confirmed' && view.purchase.paymentCondition === 'credit' && w.access.role === 'owner' &&
         <PurchasePaymentPanel purchaseId={purchase.id} />}
       </>}
-    </Panel> : purchase.error == null && <p role="status">Consultando ingreso…</p> : editing ? <>
-      <Panel className="operation-body">
-        {w.access.role === 'owner' && <SelectField label="Origen de la mercadería" value={origin} disabled={busy || pending}
-          onChange={event => setOrigin(event.target.value === 'opening' ? 'opening' : 'purchase')}>
-          <option value="purchase">Compra</option><option value="opening">Apertura de existencias</option>
-        </SelectField>}
-        <TextField label={isOpening ? 'Referencia de apertura' : 'Referencia del comprobante (opcional)'}
-          required={isOpening} maxLength={256} value={reference} disabled={busy || pending} onChange={event => setReference(event.target.value)} />
-        {!isOpening && <PurchaseTermsFields value={termsDraft} change={setTermsDraft} disabled={busy || pending} />}
-        {terms === null && !isOpening && <p className="form-support">Completa los datos del comprobante. El crédito requiere proveedor y fecha de vencimiento.</p>}
-      </Panel>
-      {(!isOpening || supplierPending) && <SuppliersPanel selected={supplier} select={setSupplier} disabled={busy || Boolean(receiving.pending || opening.pending)} onBusyChange={setSupplierBusy} />}
-      <Panel className="operation-body">
-        {detail.isError && <ApiErrorState error={detail.error} />}
-        {!productId || detail.data ? <PurchaseLineGrid key={productId ?? 'search'} initialDetail={detail.data} opening={isOpening} supplierId={supplier?.id}
-          disabled={busy || pending || !api} postingDisabled={isOpening ? !reference.trim() : terms === null} post={post} />
-          : !detail.isError && <p role="status">Consultando producto y presentaciones…</p>}
-      </Panel>
-    </> : <SupplyDirectory open={id => setParams(new URLSearchParams({ purchase: id }))}
+    </Panel> : purchase.error == null && <p role="status">Consultando ingreso…</p> : editing ? <SuppliersPanel selected={supplier} select={setSupplier}
+      disabled={busy || Boolean(receiving.pending || opening.pending)} onBusyChange={setSupplierBusy} /> : <SupplyDirectory open={id => setParams(new URLSearchParams({ purchase: id }))}
       openingId={isUuid(rawOpening) ? rawOpening : undefined}
       openOpening={id => setParams(id ? new URLSearchParams({ apertura: id }) : new URLSearchParams())} />}
   </section>

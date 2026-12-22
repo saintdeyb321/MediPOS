@@ -10,42 +10,43 @@ import { SmartSearch, TextField } from '../../shared/ui/TextField'
 import { useDebouncedCommit } from '../../shared/ui/useDebouncedCommit'
 import { catalogApi } from './api'
 import type { GlobalProduct, ProductDetail } from './api'
-import { AdoptProductForm, CreateProductForm } from './CreateProductForm'
+import { CreateProductForm } from './CreateProductForm'
 import { GlobalReferenceCards } from './GlobalReferenceTable'
 import { UnitEditor } from './ProductDetailPanel'
 import { useCatalogWrite } from './useCatalogWrite'
 import { useCategories } from './useCategories'
 import './catalog.css'
 
-export function ContextualProductDialog({ open, close, onSelectProduct, initialSearch = '' }: {
-  open: boolean; close: () => void; onSelectProduct: (detail: ProductDetail) => void; initialSearch?: string
+export function ContextualProductDialog({ open, close, onSelectProduct, source, initialSearch = '' }: {
+  open: boolean; source: 'digemid' | 'manual'; close: () => void; onSelectProduct: (detail: ProductDetail) => void; initialSearch?: string
 }) {
   const w = useTenantWorkspace()
   const { http } = useRuntime()
-  const [mode, setMode] = useState<'digemid' | 'medicine' | 'retail'>('digemid')
+  const [type, setType] = useState<'medicine' | 'retail'>('retail')
   const [reference, setReference] = useState<GlobalProduct | null>(null)
   const [draft, setDraft] = useState(initialSearch)
   const [search, setSearch] = useState(initialSearch.trim())
   const [offset, setOffset] = useState(0)
   const [recoveryCode, setRecoveryCode] = useState('')
-  const [epoch, setEpoch] = useState(0)
-  const write = useCatalogWrite(() => undefined, () => setEpoch(value => value + 1))
+  const write = useCatalogWrite(() => undefined)
   const categories = useCategories()
   useDebouncedCommit(draft.trim(), search, () => { setSearch(draft.trim()); setOffset(0) }, open)
   const results = useQuery({ queryKey: tenantKey(w, 'digemid-unadopted', w.session.userId, w.access.membershipId, search, offset),
     queryFn: ({ signal }) => catalogApi(http!).global(w, offset, 20, signal, search, true),
-    enabled: Boolean(http && open && mode === 'digemid' && !reference && search.length >= 2), staleTime: 0 })
+    enabled: Boolean(http && open && source === 'digemid' && !reference && search.length >= 2), staleTime: 0 })
   const saved = write.notice && !write.pending ? write.observed : null
 
   function reset() {
-    write.clearFeedback(); setReference(null); setMode('digemid'); setEpoch(value => value + 1); setRecoveryCode(''); close()
+    write.clearFeedback(); setReference(null); setType('retail'); setRecoveryCode('')
+    setDraft(initialSearch); setSearch(initialSearch.trim()); setOffset(0); close()
   }
-  return <Modal open={open || write.pending} title="Incorporar producto al catálogo" icon={PackagePlus} size="lg"
+  return <Modal open={open || write.pending} title={source === 'digemid' ? 'Producto desde DIGEMID' : 'Producto manual'} icon={PackagePlus}
+    size={source === 'manual' && type === 'retail' ? 'sm' : 'md'}
     dockedActions onClose={reset} busy={write.busy} recovery={write.pending}>
     <div className="catalog-body">
-      <p className="form-support">El alta guarda el producto en el catálogo. Las existencias se registran al confirmar la compra.</p>
       {write.error != null && <ApiErrorState error={write.error} />}
       {write.pending && !write.busy && <div className="operation-body">
+        <h3>Operación pendiente de conciliación</h3>
         <Button variant="secondary" onClick={() => void write.consult()}>Consultar operación original</Button>
         {write.canAcknowledge && write.observed && <>
           <p>{write.observed.product.name} · {write.observed.product.internalCode}</p>
@@ -54,16 +55,15 @@ export function ContextualProductDialog({ open, close, onSelectProduct, initialS
         </>}
       </div>}
       {saved ? <>
-        <h3>{saved.product.name}</h3>
-        {!saved.units.some(unit => unit.isActive && unit.isBaseUnit) && <UnitEditor key={epoch} detail={saved} write={write} />}
-        <Button disabled={!saved.product.isActive || !saved.units.some(unit => unit.isActive && unit.isBaseUnit)} onClick={() => { onSelectProduct(saved); reset() }}>Usar en la compra</Button>
+        <h3>{saved.product.name}</h3><p role="status">Producto guardado sin stock.</p>
+        {!saved.units.some(unit => unit.isActive && unit.isBaseUnit) && <UnitEditor detail={saved} write={write} />}
+        <Button disabled={!saved.product.isActive || !saved.units.some(unit => unit.isActive && unit.isBaseUnit)} onClick={() => { onSelectProduct(saved); reset() }}>Agregar al ingreso</Button>
       </> : !write.pending && <>
-        <div className="operation-actions">
-          <Button variant="quiet" aria-pressed={mode === 'digemid'} onClick={() => { setMode('digemid'); setReference(null) }}>DIGEMID</Button>
-          <Button variant="quiet" aria-pressed={mode === 'medicine'} onClick={() => setMode('medicine')}>Medicamento manual</Button>
-          <Button variant="quiet" aria-pressed={mode === 'retail'} onClick={() => setMode('retail')}>Venta general</Button>
-        </div>
-        {mode === 'digemid' && !reference ? <>
+        {source === 'manual' && <div className="operation-actions" role="group" aria-label="Tipo de producto">
+          <Button size="sm" variant={type === 'retail' ? 'secondary' : 'quiet'} aria-pressed={type === 'retail'} onClick={() => setType('retail')}>Venta general</Button>
+          <Button size="sm" variant={type === 'medicine' ? 'secondary' : 'quiet'} aria-pressed={type === 'medicine'} onClick={() => setType('medicine')}>Medicamento</Button>
+        </div>}
+        {source === 'digemid' && !reference ? <>
           <SmartSearch label="Buscar referencias DIGEMID no incorporadas" value={draft} maxLength={128} onChange={event => setDraft(event.target.value)} onClear={() => setDraft('')} />
           {results.isError && <ApiErrorState error={results.error} retry={() => void results.refetch()} />}
           {search.length >= 2 && results.isFetching && <p role="status">Consultando DIGEMID…</p>}
@@ -71,9 +71,12 @@ export function ContextualProductDialog({ open, close, onSelectProduct, initialS
             ? <GlobalReferenceCards rows={results.data} select={row => <Button variant="secondary" onClick={() => setReference(row)}>Elegir {row.name}</Button>} />
             : <p>Sin referencias nuevas que coincidan.</p>)}
           {search.length >= 2 && <PageControls size={20} offset={offset} count={results.data?.length} busy={results.isFetching} change={setOffset} />}
-        </> : categories.isError ? <ApiErrorState error={categories.error} retry={() => void categories.refetch()} /> : categories.data && (
-          mode === 'digemid' && reference ? <AdoptProductForm product={reference} category={categories.data.find(row => row.id === reference.categoryId)?.name} write={write} />
-            : <CreateProductForm key={`${mode}/${epoch}`} categories={categories.data} type={mode === 'medicine' ? 'medicine' : 'retail'} write={write} />)}
+        </> : categories.isError ? <ApiErrorState error={categories.error} retry={() => void categories.refetch()} /> : categories.isPending ? (
+          <p role="status">Consultando categorías…</p>
+        ) : categories.data && (
+          <CreateProductForm key={reference?.id ?? type} categories={categories.data}
+            type={reference?.productType ?? type} reference={reference ?? undefined} write={write} />)}
+
       </>}
     </div>
   </Modal>

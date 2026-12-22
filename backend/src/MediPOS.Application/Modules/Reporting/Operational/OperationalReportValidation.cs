@@ -66,6 +66,10 @@ internal static class OperationalReportValidation
         if (snapshot.Totals != InventoryCapitalTotals.From(snapshot.Branches)) throw new ArgumentException("Capital totals must equal complete branch sums.");
         OperationalReportMoney.Validate(snapshot.Totals.TotalInventoryCapital);
         OperationalReportMoney.Validate(snapshot.Totals.InTransitInventoryCapital);
+        OperationalReportMoney.Validate(snapshot.PendingIntakeCapital);
+        if (snapshot.PendingLotsWithoutCost < 0 || snapshot.AssignedLotsWithoutCost < 0 ||
+            scope.BranchId.HasValue && (snapshot.PendingIntakeCapital != 0 || snapshot.PendingLotsWithoutCost != 0))
+            throw new ArgumentException("Pending custody belongs to the tenant scope.");
     }
     internal static void Rotation(ProductRotationPage page, ProductRotationReadRequest request)
     {

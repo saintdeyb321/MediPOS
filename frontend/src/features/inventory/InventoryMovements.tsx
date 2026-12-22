@@ -10,7 +10,7 @@ import { PageControls } from '../../shared/ui/PageControls'
 import { inventoryApi } from './api'
 
 const kindLabels: Record<string, string> = {
-  opening: 'Apertura', purchase_receipt: 'Compra', adjustment: 'Ajuste', sale: 'Venta',
+  opening: 'Apertura', purchase_receipt: 'Compra', intake: 'Ingreso asignado', adjustment: 'Ajuste', sale: 'Venta',
   sale_reversal: 'Anulación', transfer_dispatch: 'Despacho', transfer_receipt: 'Recepción de traslado',
 }
 

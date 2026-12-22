@@ -51,7 +51,7 @@ public sealed class GenerateTenantExpirationAlerts(IExpirationAlertsStore store,
             var lots = await batch.ReadAsync(after, today, batchSize, token).ConfigureAwait(false);
             foreach (var lot in lots)
             {
-                if (lot.TenantId != tenantId || !InventoryCalendar.IsExpiring(lot.ExpirationDate, lot.QuantityAvailableBase, today))
+                if (lot.TenantId != tenantId || lot.QuantityAvailableBase <= 0 || lot.ExpirationDate > InventoryCalendar.ExpirationHorizon(today))
                     throw new InvalidOperationException("Expiration scan returned an ineligible or foreign lot.");
                 inserted += await batch.InsertAsync(Notification.ExpiringLot(tenantId, lot.BranchId, lot.InventoryLotId,
                     lot.BusinessProductId, lot.ExpirationDate, clock.GetUtcNow()), token).ConfigureAwait(false);

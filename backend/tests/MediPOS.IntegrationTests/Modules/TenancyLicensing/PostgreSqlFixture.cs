@@ -70,13 +70,16 @@ public sealed class PostgreSqlFixture : IAsyncLifetime
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         timeout.CancelAfter(TimeSpan.FromMinutes(2));
-        var nativeBin = isolatedBrowser ? Environment.GetEnvironmentVariable("MEDIPOS_E2E_POSTGRES_BIN") : null;
+        var nativeBin = customize is null ? Environment.GetEnvironmentVariable(isolatedBrowser
+            ? "MEDIPOS_E2E_POSTGRES_BIN" : "MEDIPOS_INTEGRATION_POSTGRES_BIN") : null;
         if (nativeBin is not null)
         {
             _nativeBrowser = new NativeBrowserPostgreSql();
             _adminConnectionString = await _nativeBrowser.StartAsync(nativeBin, timeout.Token);
+            if (!isolatedBrowser)
+                _adminConnectionString = new NpgsqlConnectionStringBuilder(_adminConnectionString) { Pooling = true }.ConnectionString;
             await VerifyBrowserTargetAsync(_adminConnectionString, _nativeBrowser.Database, runtime: false, timeout.Token);
-            await ProvisionAsync(isolatedBrowser, _nativeBrowser.Database, timeout.Token);
+            await ProvisionAsync(isolatedBrowser: true, _nativeBrowser.Database, timeout.Token);
             return;
         }
         var builder = new PostgreSqlBuilder("postgres:18-alpine").WithPassword(Guid.NewGuid().ToString("N"));
@@ -137,6 +140,9 @@ public sealed class PostgreSqlFixture : IAsyncLifetime
             GRANT UPDATE (branch_id, actor_id, request_id, expires_at, protected_content)
                 ON tenant_export_parts TO medipos_test_runtime;
             GRANT SELECT, INSERT ON audit_logs, tenant_operation_receipts, inventory_openings, inventory_opening_lines TO medipos_test_runtime;
+            GRANT SELECT, INSERT ON stock_intakes, stock_intake_lines TO medipos_test_runtime;
+            GRANT UPDATE (revised_expiration, expiration_revision) ON stock_intake_lines TO medipos_test_runtime;
+            GRANT UPDATE (version, distributed_at, distributed_by) ON stock_intakes TO medipos_test_runtime;
             GRANT SELECT, INSERT, UPDATE (status, claimed_user_id, membership_id, claimed_at, revoked_by, revoked_at)
                 ON initial_owner_invitations TO medipos_test_runtime;
             GRANT SELECT ON platform_tenant_creation_requests TO medipos_test_runtime;

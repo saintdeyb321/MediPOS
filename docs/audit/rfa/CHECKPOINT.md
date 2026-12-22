@@ -1,4 +1,12 @@
-## Ejecución activa · B05
+## Ejecución activa · B06
+
+- Base `bbfa67dee243444897c2aec932674c5b2e1f89b1` en `ci/postgres-diagnostics-8bc6b4c`. B06_ACTIVO.md era el único archivo sin seguimiento inicial. Candidato local sin commit.
+- C0 diferencial completado. C1 catálogo unificado y alta contextual. C2/C3 ingreso tenant, Excel, lotes, custodia y reparto. Entradas `ProductsPage`, `SupplyPage`, `StockIntakePage`, `StockIntakeHandler`, `StockIntakeStore` y `AddStockIntakeCustody`. Historial B05 disponible por sus rutas y constancias.
+- C3 PASS en el piloto B06 congelado con Chrome y PostgreSQL 18.4 aislado. Recuperación de acuse, ausencia de stock antes del reparto, balances 4+2, aislamiento y asignación automática. `backend/obj/b06-frozen-pilot.xml`. Clon histórico 60→61 con corrección incluida preserva contenido de 25 tablas. `backend/obj/b06-final-historical-rehearsal.log`.
+- C4 integra ajuste con motivo, venta por presentación, FEFO/FIFO, lotes en ticket interno, capital, costos y etapas de vencimiento. El Owner confirmó una corrección para toda la partida de origen, incluso reservada, pendiente y en tránsito. Candidato con motivo y constancia recuperable, revisión de `StockIntakeLine`, proposición histórica original y proyección transaccional vía PostgreSQL. El traslado en curso muestra fecha efectiva separada del snapshot y la recepción hereda la revisión. Pruebas 63/63 focales de frontend. Piloto ampliado en `backend/obj/b06-origin-pilot.log` para validar dos sedes, tránsito y rechazo de revisión obsoleta.
+- C5 capturas reales revisadas a 390, 768 y 1366 px. Seguir con los casos comerciales pendientes de VALIDATION, comprobar resultados del corte y presentar al Owner. Docker NOT_RUN. C6 sin ejecutar. DEV conserva B05, SUNAT/CPE off, producción NO-GO.
+
+## Histórico · B05
 
 - B05-FINAL sobre `f867d29323984f439f6cf1fca27196076f85dc0c`, árbol inicialmente limpio. F1 PASS focal en `suppliers.xml`: alta Owner, versión obsoleta, contacto, desactivación, reactivación, historial y permisos QF en Playwright con PostgreSQL efímero.
 - F2 PASS focal. Pasaron 11 .NET y 217/220 frontend en el primer contraste. Las tres aserciones restantes pasaron en los seguimientos. El detalle de Productos abre sin una sucursal seleccionada y la revocación conserva el observador de sesión.

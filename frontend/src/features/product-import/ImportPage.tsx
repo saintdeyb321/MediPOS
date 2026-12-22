@@ -21,12 +21,12 @@ import { PageHeader } from '../../shared/ui/PageHeader'
 import { importApi, maximumFileBytes, validFile } from './api'
 import '../../shared/styles/operations.css'
 
-export function ImportPage() {
+export function ImportPage({ historicalOnly = false }: { historicalOnly?: boolean }) {
   const w = useWorkspace()
   if (w.access.role !== 'owner') return <Panel role="alert"><h1>Esta sección requiere otro acceso</h1><p>Importar productos requiere Owner.</p></Panel>
-  return <ImportWorkspace key={`${w.session.userId}/${w.access.membershipId}/${w.tenantId}/${w.branchId}`} />
+  return <ImportWorkspace key={`${w.session.userId}/${w.access.membershipId}/${w.tenantId}/${w.branchId}`} historicalOnly={historicalOnly} />
 }
-function ImportWorkspace() {
+function ImportWorkspace({ historicalOnly }: { historicalOnly: boolean }) {
   const w = useWorkspace(); const { http } = useRuntime(); const client = useQueryClient(); const [params, setParams] = useSearchParams(); const latest = useRef(params); useEffect(() => { latest.current = params }, [params])
   const jobId = params.get('importJob') ?? ''; const pending = params.has('importPending')
   const requestId = params.get('importPending') ?? ''
@@ -117,16 +117,21 @@ function ImportWorkspace() {
   }
   return <div className="operations">
     {!busy && !pending && <BackLink to={w.base + '/productos' + (directorySearch.size ? '?' + directorySearch.toString() : '')}>Volver a productos</BackLink>}
-    <PageHeader icon={FileSpreadsheet} eyebrow="" title="Importar productos desde Excel" />
+    <PageHeader icon={FileSpreadsheet} eyebrow="" title={historicalOnly ? 'Importaciones anteriores' : 'Importar productos desde Excel'} />
+    {historicalOnly && <BackLink to={w.base + '/abastecimiento?nueva=1'}>Ir a Compras e ingresos</BackLink>}
     <DataSection className="import-workbench" tabs={<div className="section-heading">
-      <div className="operation-actions"><h2>Archivo de productos</h2><HelpPopover label="Formato y límites de la plantilla"><p>Hoja Products, desde la fila 4. Hasta 5000 filas y {maximumFileBytes / (1024 * 1024)} MiB. Usa categorías activas y datos farmacéuticos documentados.</p></HelpPopover></div>
-      <Button variant="secondary" disabled={busy || !http} onClick={() => void download()}>Descargar plantilla oficial XLSX</Button>
+      {!historicalOnly && <>
+        <div className="operation-actions"><h2>Archivo de productos</h2><HelpPopover label="Formato y límites de la plantilla"><p>Hoja Products, desde la fila 4. Hasta 5000 filas y {maximumFileBytes / (1024 * 1024)} MiB. Usa categorías activas y datos farmacéuticos documentados.</p></HelpPopover></div>
+        <Button variant="secondary" disabled={busy || !http} onClick={() => void download()}>Descargar plantilla oficial XLSX</Button>
+      </>}
     </div>}>
     <div className="import-body">
+      {!historicalOnly && <>
       <TextField key={fileEpoch} label="Archivo Excel .xlsx" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" disabled={locked} onChange={e => { setFile(e.target.files?.[0] ?? null) }} />
       {file && <p>{file.name} · {file.size} bytes{!validFile(file) ? ' · Archivo inválido: requiere XLSX, nombre sin rutas y entre 1 byte y 5 MiB.' : ''}</p>}
       <p className="data-caption">Las filas válidas crean productos y su unidad base, incluso si otras fallan. Las existencias se registran por separado.</p>
       <FormFooter><Button disabled={locked || !file || !validFile(file)} onClick={() => void upload()}>Importar productos</Button></FormFooter>
+      </>}
       {busy && <p role="status">Procesando solicitud…</p>}{error != null && <ApiErrorState error={error} />}{notice && <p role="status">{notice}</p>}
       {pending && <Notice tone="warning">Importación pendiente de revisión; no se reenviará. {legacyPending ? 'Esta solicitud anterior carece de una clave recuperable. Puedes consultar trabajos existentes. Conserva el bloqueo y solicita a soporte que verifique la solicitud original.' : awaitingReceipt ? 'La respuesta no identificó el trabajo. Localízalo por su constancia antes de revisar las filas.' : 'Consulta el trabajo original y verifica su finalización.'}</Notice>}
     </div></DataSection>

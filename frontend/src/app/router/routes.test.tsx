@@ -37,14 +37,14 @@ describe('F1 navigation and access boundaries', () => {
       expect(logout).toHaveBeenCalledTimes(1); expect(blocked).toHaveBeenCalledTimes(1)
     } finally { blocked.mockRestore() }
   })
-  it.each([['notificaciones', 'Notificaciones'], ['configuracion', 'Configuración'], ['auditoria', 'Reportes'], ['importacion', 'Importar productos desde Excel']])('connects block 08 route %s to its functional page', async (path, heading) => {
+  it.each([['notificaciones', 'Notificaciones'], ['configuracion', 'Configuración'], ['auditoria', 'Reportes'], ['importacion', 'Importaciones anteriores']])('connects block 08 route %s to its functional page', async (path, heading) => {
     mount('owner', workspace + '/' + path)
     const main = await screen.findByRole('main')
-    expect(await within(main).findByRole('heading', { name: heading, level: 1 })).toBeInTheDocument()
+    expect(await within(main).findByRole('heading', { name: heading, level: 1 }, { timeout: 5_000 })).toBeInTheDocument()
   })
   it.each(['configuracion', 'auditoria', 'importacion'])('guards block 08 Owner route %s for an ordinary cashier', async path => {
     mount('cashier', workspace + '/' + path)
-    expect(await screen.findByRole('heading', { name: 'Esta sección requiere otro acceso' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Esta sección requiere otro acceso' }, { timeout: 5_000 })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Registrar datos del negocio|Crear sucursal|Importar productos/ })).not.toBeInTheDocument()
   })
   // Several async screens plus native user interactions; retain a bounded budget under build load.
@@ -119,12 +119,13 @@ describe('F1 navigation and access boundaries', () => {
     await waitFor(() => expect(loginSignal).toBeDefined())
     view.unmount(); expect(loginSignal?.aborted).toBe(true)
   })
-  it('shows inventory and purchasing for Pharmacist without owner reports', async () => {
+  it('shows products and intake history for Pharmacist without owner reports', async () => {
     mount('pharmacist', workspace)
     await screen.findByRole('heading', { name: 'Inicio' })
     const menu = within(screen.getByRole('navigation', { name: 'Navegación principal' }))
-    expect(menu.getByRole('link', { name: 'Inventario' })).toBeInTheDocument()
-    expect(menu.getByRole('link', { name: 'Abastecimiento' })).toHaveAttribute('href', expect.stringContaining('/abastecimiento'))
+    expect(menu.getByRole('link', { name: 'Productos' })).toBeInTheDocument()
+    expect(menu.queryByRole('link', { name: 'Inventario' })).not.toBeInTheDocument()
+    expect(menu.getByRole('link', { name: 'Compras e ingresos' })).toHaveAttribute('href', expect.stringContaining('/abastecimiento'))
     expect(screen.queryByRole('link', { name: 'Reportes' })).not.toBeInTheDocument()
   })
   it('blocks operational content outside the assigned schedule', async () => {

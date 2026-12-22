@@ -64,6 +64,8 @@ public sealed class SaleConfirmationPosting(ResolveAccessContextHandler resolver
         {
             var product = RequireProduct(catalog, sale.TenantId, group.Key);
             var lockedProductType = product.ProductType;
+            if (lockedProductType == ProductType.Medicine && group.Any(line => line.ConversionToBaseSnapshot != 1m))
+                throw new ApplicationErrorException(SalesPosErrors.UnverifiedPackage);
             decimal required;
             try { required = SaleStockAllocation.RequiredQuantity(group); }
             catch (ArithmeticException) { throw new ApplicationErrorException(SalesPosErrors.InconsistentDraft); }

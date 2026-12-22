@@ -9,7 +9,10 @@ public sealed record TransferLineInput(Guid BusinessProductId, Guid ProductUnitI
 public sealed record TransferRequestData(bool BranchesValid, IReadOnlyList<BusinessProduct> Products, IReadOnlyList<ProductUnit> Units,
     string SourceBranchName, string DestinationBranchName);
 public sealed record TransferSnapshot(Transfer Transfer, IReadOnlyList<TransferEvent> Events, IReadOnlyList<TransferLotAllocation> Allocations,
-    string SourceBranchName, string DestinationBranchName, IReadOnlyList<TransferDispatchSelection>? ReservedAllocations = null);
+    string SourceBranchName, string DestinationBranchName, IReadOnlyList<TransferDispatchSelection>? ReservedAllocations = null)
+{
+    public IReadOnlyDictionary<Guid, DateOnly?> EffectiveExpirations { get; init; } = new Dictionary<Guid, DateOnly?>();
+}
 public sealed record TransferLineDetails(Guid Id, Guid BusinessProductId, Guid ProductUnitIdSnapshot, decimal RequestedQuantity,
     decimal RequestedBaseQuantity, string UnitNameSnapshot, decimal ConversionToBaseSnapshot);
 public sealed record TransferEventDetails(Guid Id, string EventType, Guid ActorId, DateTimeOffset OccurredAt, string? Reason);
@@ -17,6 +20,8 @@ public sealed record TransferAllocationDetails(Guid Id, Guid TransferLineId, Gui
     Guid BusinessProductId, string? BatchNumber, DateOnly? ExpirationDate, decimal DispatchedQuantityBase, decimal? ReceivedQuantityBase, decimal? DifferenceBase)
 {
     public Guid? SourceOpeningLineId { get; init; }
+    public DateOnly? EffectiveExpirationDate { get; init; }
+    public bool HasEffectiveExpiration { get; init; }
 }
 public sealed record TransferDetails(Guid Id, Guid TenantId, Guid SourceBranchId, string SourceBranchName, Guid DestinationBranchId,
     string DestinationBranchName, string Status, DateTimeOffset RequestedAt, DateTimeOffset UpdatedAt,
@@ -36,7 +41,13 @@ public sealed record TransferDetails(Guid Id, Guid TenantId, Guid SourceBranchId
             Array.AsReadOnly(snapshot.Allocations.OrderBy(a => a.Id).Select(a => new TransferAllocationDetails(a.Id, a.TransferLineId, a.SourceInventoryLotId,
                 a.SourcePurchaseLineId, a.BusinessProductId, a.BatchNumberSnapshot, a.ExpirationDateSnapshot,
                 a.DispatchedQuantityBase, a.ReceivedQuantityBase, a.DifferenceBase)
-            { SourceOpeningLineId = a.SourceOpeningLineId }).ToArray()))
+            {
+                SourceOpeningLineId = a.SourceOpeningLineId,
+                HasEffectiveExpiration = t.Status == TransferStatus.InTransit && a.SourceIntakeLineId.HasValue &&
+                    snapshot.EffectiveExpirations.ContainsKey(a.SourceIntakeLineId.Value),
+                EffectiveExpirationDate = t.Status == TransferStatus.InTransit && a.SourceIntakeLineId.HasValue
+                    ? snapshot.EffectiveExpirations.GetValueOrDefault(a.SourceIntakeLineId.Value) : null,
+            }).ToArray()))
         { ReservedAllocations = t.Status is TransferStatus.Requested or TransferStatus.Approved ? snapshot.ReservedAllocations ?? [] : [] };
     }
 }

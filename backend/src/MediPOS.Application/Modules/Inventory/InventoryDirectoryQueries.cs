@@ -7,7 +7,7 @@ namespace MediPOS.Application.Modules.Inventory;
 public sealed record ProductStockDetails(Guid BusinessProductId, decimal QuantityAvailableBase, string? ProductName = null,
     decimal? PhysicalQuantityBase = null);
 public sealed record LotStockDetails(Guid InventoryLotId, Guid BusinessProductId, string? BatchNumber, DateOnly? ExpirationDate, decimal QuantityAvailableBase,
-    string? ProductName = null, decimal ReservedQuantityBase = 0, bool IsSellable = true)
+    string? ProductName = null, decimal ReservedQuantityBase = 0, bool IsSellable = true, string? InternalLotCode = null, bool IsExpired = false)
 {
     public decimal SellableQuantityBase => IsSellable ? QuantityAvailableBase - ReservedQuantityBase : 0m;
 }

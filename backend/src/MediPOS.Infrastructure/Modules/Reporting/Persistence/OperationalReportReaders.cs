@@ -87,10 +87,11 @@ internal sealed class OwnerInventoryRiskReader(MediPosDbContext context) : IOwne
             (!scope.BranchId.HasValue || branch.Id == scope.BranchId)).OrderBy(branch => branch.Id)
             .Select(branch => new { branch.Id, branch.IsActive }).ToArrayAsync(token).ConfigureAwait(false);
         var values = await OperationalInventoryQueries.CapitalBranches(OperationalInventoryQueries.CapitalLots(context.InventoryLots.AsNoTracking(),
-            context.PurchaseLines.AsNoTracking(), context.BusinessProducts.AsNoTracking(), scope, context.InventoryOpeningLines.AsNoTracking()))
+            context.PurchaseLines.AsNoTracking(), context.BusinessProducts.AsNoTracking(), scope, context.InventoryOpeningLines.AsNoTracking(),
+            context.StockIntakeLines.AsNoTracking()))
             .ToDictionaryAsync(row => row.BranchId, token).ConfigureAwait(false);
         var transit = await OperationalInventoryQueries.TransitCapital(context.Transfers.AsNoTracking(), context.TransferLotAllocations.AsNoTracking(),
-            context.PurchaseLines.AsNoTracking(), context.InventoryOpeningLines.AsNoTracking(), scope)
+            context.PurchaseLines.AsNoTracking(), context.InventoryOpeningLines.AsNoTracking(), scope, context.StockIntakeLines.AsNoTracking())
             .ToDictionaryAsync(row => row.BranchId, row => row.InTransitInventoryCapital, token).ConfigureAwait(false);
         var rows = branches.Select(branch =>
         {
@@ -101,7 +102,23 @@ internal sealed class OwnerInventoryRiskReader(MediPosDbContext context) : IOwne
                 InTransitInventoryCapital = transit.GetValueOrDefault(branch.Id),
             };
         }).ToArray();
-        return new InventoryCapitalSnapshot(Array.AsReadOnly(rows), InventoryCapitalTotals.From(rows));
+        var assignedWithoutCost = await (from lot in context.InventoryLots.AsNoTracking()
+            join line in context.StockIntakeLines.AsNoTracking() on lot.SourceIntakeLineId equals (Guid?)line.Id
+            where lot.TenantId == scope.TenantId && (!scope.BranchId.HasValue || lot.BranchId == scope.BranchId) &&
+                lot.QuantityAvailableBase > 0 && line.Cost == null
+            select lot.Id).CountAsync(token).ConfigureAwait(false);
+        var pending = scope.BranchId.HasValue ? null : await (from line in context.StockIntakeLines.AsNoTracking()
+            join intake in context.StockIntakes.AsNoTracking() on line.IntakeId equals intake.Id
+            where intake.TenantId == scope.TenantId && intake.DistributedAt == null
+            group line by line.TenantId into tenant
+            select new { Known = tenant.Sum(line => line.Cost * line.Quantity), Unknown = tenant.Count(line => line.Cost == null) })
+            .SingleOrDefaultAsync(token).ConfigureAwait(false);
+        return new InventoryCapitalSnapshot(Array.AsReadOnly(rows), InventoryCapitalTotals.From(rows))
+        {
+            PendingIntakeCapital = pending?.Known ?? 0m,
+            PendingLotsWithoutCost = pending?.Unknown ?? 0,
+            AssignedLotsWithoutCost = assignedWithoutCost
+        };
     }
 }
 
@@ -135,7 +152,7 @@ internal sealed class OwnerOperationalDashboardReader(MediPosDbContext context) 
                 { Expired = group.LongCount(row => row.State == OwnerExpirationState.Expired), Expiring = group.LongCount(row => row.State == OwnerExpirationState.Expiring) })
                 .SingleOrDefaultAsync(token).ConfigureAwait(false);
             var capital = await OperationalInventoryQueries.CapitalLots(context.InventoryLots.AsNoTracking(), context.PurchaseLines.AsNoTracking(),
-                context.BusinessProducts.AsNoTracking(), scope, context.InventoryOpeningLines.AsNoTracking()).GroupBy(_ => 1).Select(group => new
+                context.BusinessProducts.AsNoTracking(), scope, context.InventoryOpeningLines.AsNoTracking(), context.StockIntakeLines.AsNoTracking()).GroupBy(_ => 1).Select(group => new
                 { Total = group.Sum(lot => lot.Value), Expired = group.Sum(lot => lot.IsExpired ? lot.Value : 0m), Expiring = group.Sum(lot => lot.IsExpiring ? lot.Value : 0m) })
                 .SingleOrDefaultAsync(token).ConfigureAwait(false);
             return new DashboardMetrics(sales?.NetSalesAmount ?? 0m, sales?.ConfirmedSaleCount ?? 0, sales?.VoidedSaleCount ?? 0, openCash,

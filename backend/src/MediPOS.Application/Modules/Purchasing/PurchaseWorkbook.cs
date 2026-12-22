@@ -16,8 +16,8 @@ public sealed record PurchaseWorkbookPreview(IReadOnlyList<CatalogProductView> P
 
 public interface IPurchaseWorkbook
 {
-    byte[] Create(Guid tenantId, IReadOnlyList<CatalogProductView> products, IReadOnlyList<PurchaseWorkbookBranch> destinations);
-    IReadOnlyList<PurchaseWorkbookRow> Read(Stream stream, Guid tenantId, CancellationToken token);
+    byte[] Create(Guid tenantId, IReadOnlyList<CatalogProductView> products, IReadOnlyList<PurchaseWorkbookBranch> destinations, bool stockIntake = false);
+    IReadOnlyList<PurchaseWorkbookRow> Read(Stream stream, Guid tenantId, CancellationToken token, bool stockIntake = false);
 }
 
 public interface IPurchaseWorkbookDirectory
@@ -53,7 +53,28 @@ public sealed class PurchaseWorkbookService(IPurchaseWorkbook workbook, IPurchas
         return new(products, lines);
     }
 
-    private static PurchaseWorkbookLine Resolve(PurchaseWorkbookRow row, CatalogProductView? product, HashSet<Guid> branches)
+    public async Task<byte[]> IntakeTemplateAsync(Guid tenant, Guid actor, CancellationToken token)
+    {
+        await authorization.RequireAsync(tenant, null, actor, TenantOperation.Administration, token).ConfigureAwait(false);
+        var products = await directory.ProductsAsync(tenant, null, token).ConfigureAwait(false);
+        await authorization.RequireAsync(tenant, null, actor, TenantOperation.Administration, token).ConfigureAwait(false);
+        return workbook.Create(tenant, products, [], stockIntake: true);
+    }
+
+    public async Task<PurchaseWorkbookPreview> IntakePreviewAsync(Guid tenant, Guid actor, Stream stream, bool existing, CancellationToken token)
+    {
+        await authorization.RequireAsync(tenant, null, actor, TenantOperation.Administration, token).ConfigureAwait(false);
+        var rows = workbook.Read(stream, tenant, token, stockIntake: true);
+        var products = await directory.ProductsAsync(tenant, rows.Select(row => row.Sku).Where(sku => sku.Length is > 0 and <= 128)
+            .Distinct(StringComparer.Ordinal).ToArray(), token).ConfigureAwait(false);
+        var bySku = products.ToDictionary(product => product.Product.InternalCode, StringComparer.Ordinal);
+        var lines = rows.Select(row => Resolve(row, bySku.GetValueOrDefault(row.Sku), [], stockIntake: true, existing)).ToArray();
+        await authorization.RequireAsync(tenant, null, actor, TenantOperation.Administration, token).ConfigureAwait(false);
+        return new(products, lines);
+    }
+
+    private static PurchaseWorkbookLine Resolve(PurchaseWorkbookRow row, CatalogProductView? product, HashSet<Guid> branches,
+        bool stockIntake = false, bool existing = false)
     {
         var errors = new List<string>();
         if (row.ReadError is not null) errors.Add(row.ReadError);
@@ -65,14 +86,16 @@ public sealed class PurchaseWorkbookService(IPurchaseWorkbook workbook, IPurchas
         var validQuantity = Number(row.Quantity, out var quantity) && quantity > 0;
         var validCost = Number(row.Cost, out var cost);
         if (!validQuantity) errors.Add("Cantidad: ingresa un decimal positivo.");
-        if (!validCost) errors.Add("Costo: ingresa un decimal mayor o igual a cero.");
+        if (!validCost && !(existing && row.Cost.Length == 0)) errors.Add("Costo: ingresa un decimal mayor o igual a cero.");
         var expirationValid = DateOnly.TryParseExact(row.Expiration, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _);
         if (row.Expiration.Length > 0 && !expirationValid || (product?.Product.ProductType == ProductType.Medicine ||
-            product?.Product.Traceability is "expiration" or "lot_and_expiration") && !expirationValid)
+            !stockIntake && product?.Product.Traceability is "expiration" or "lot_and_expiration") && !expirationValid)
             errors.Add("Vencimiento: usa AAAA-MM-DD.");
         if (row.Batch.Length > 128 || (product?.Product.ProductType == ProductType.Medicine ||
-            product?.Product.Traceability is "lot" or "lot_and_expiration") && row.Batch.Length == 0)
+            !stockIntake && product?.Product.Traceability is "lot" or "lot_and_expiration") && row.Batch.Length == 0)
             errors.Add("Lote: falta el valor requerido o supera 128 caracteres.");
+        if (stockIntake && product?.Product.ProductType == ProductType.Retail && row.Batch.Length > 0)
+            errors.Add("Lote fabricante: solo se registra para medicamentos.");
         var allocations = new Dictionary<Guid, decimal>();
         foreach (var item in row.Destinations.Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
         {

@@ -15,7 +15,7 @@ import { PlatformLayout } from '../layouts/PlatformLayout'
 import { EntryRouter } from './EntryRouter'
 import { ModulePage } from './ModulePage'
 import { RouteChunk } from './RouteChunk'
-import { lazyEmbeddedRoute, lazyRoute } from './lazyRoute'
+import { lazyEmbeddedRoute, lazyRoute, lazyWithBoundary } from './lazyRoute'
 import { Banknote, MapPin } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { ChooseOperationBranch } from '../../features/branches/ChooseOperationBranch'
@@ -26,7 +26,7 @@ import { Panel } from '../../shared/ui/Panel'
 const CategoriesPage = lazyRoute(() => import('../../features/catalog/CategoriesPage').then(module => ({ default: module.CategoriesPage })))
 const ProductsPage = lazyEmbeddedRoute(() => import('../../features/catalog/ProductsPage').then(module => ({ default: module.ProductsPage })))
 const SupplyPage = lazyRoute(() => import('../../features/supply/SupplyPage').then(module => ({ default: module.SupplyPage })))
-const InventoryPage = lazyEmbeddedRoute(() => import('../../features/inventory').then(module => ({ default: module.InventoryPage })))
+const InventoryPage = lazyWithBoundary<{ productsDirectory?: boolean }>(() => import('../../features/inventory').then(module => ({ default: module.InventoryPage })))
 const InventoryMovements = lazyRoute(() => import('../../features/inventory/InventoryMovements').then(module => ({ default: module.InventoryMovements })))
 const EmployeesPage = lazyRoute(() => import('../../features/employees/EmployeesPage').then(module => ({ default: module.EmployeesPage })))
 const CashTransfersPage = lazyRoute(() => import('../../features/transfers').then(module => ({ default: module.CashTransfersPage })))
@@ -35,7 +35,7 @@ const ReportsPage = lazyRoute(() => import('../../features/reporting/ReportsPage
 const CommissionsPage = lazyRoute(() => import('../../features/commissions').then(module => ({ default: module.CommissionsPage })))
 const NotificationsPage = lazyRoute(() => import('../../features/notifications/NotificationsPage').then(module => ({ default: module.NotificationsPage })))
 const PlatformPage = lazyRoute(() => import('../../features/platform/PlatformPage').then(module => ({ default: module.PlatformPage })))
-const ImportPage = lazyRoute(() => import('../../features/product-import').then(module => ({ default: module.ImportPage })))
+const ImportPage = lazyWithBoundary<{ historicalOnly?: boolean }>(() => import('../../features/product-import').then(module => ({ default: module.ImportPage })))
 
 function DashboardRoute() {
   return <DashboardPage metrics={<OwnerDashboard />} />
@@ -64,7 +64,8 @@ function PosRoute() {
 function ProductsRoute({ inventoryAlias = false }: { inventoryAlias?: boolean }) {
   const w = useTenantWorkspace()
   const [params] = useSearchParams()
-  if (w.access.role !== 'owner') return <RouteChunk>{inventoryAlias ? <InventoryPage /> : <ProductsPage />}</RouteChunk>
+  if (w.access.role !== 'owner') return <RouteChunk>{w.access.role === 'pharmacist'
+    ? <InventoryPage productsDirectory /> : <ProductsPage />}</RouteChunk>
   const mode = params.get('catalogo')
   const intake = params.get('productoIngreso')
   const intakeBranch = params.get('sucursalIngreso')
@@ -116,7 +117,7 @@ export function AppRoutes() {
           <Route path="notificaciones" element={<BranchRoute title="Notificaciones" path="notificaciones" action="Ver avisos de la sucursal"><RouteChunk><NotificationsPage /></RouteChunk></BranchRoute>} />
           <Route path="configuracion" element={<SettingsPage />} />
           <Route path="auditoria" element={<AuditRedirect />} />
-          <Route path="importacion" element={<BranchRoute title="Importar productos desde Excel" path="importacion" action="Continuar a Importar Excel"><RouteChunk><ImportPage /></RouteChunk></BranchRoute>} />
+          <Route path="importacion" element={<BranchRoute title="Importaciones anteriores" path="importacion" action="Consultar importaciones anteriores"><RouteChunk><ImportPage historicalOnly /></RouteChunk></BranchRoute>} />
           <Route path="sincronizacion" element={<BranchRoute title="Contingencia" path="sincronizacion" action="Ir a contingencia de la sucursal"><OfflinePage /></BranchRoute>} />
           <Route path=":module" element={<ModulePage />} />
         </Route>

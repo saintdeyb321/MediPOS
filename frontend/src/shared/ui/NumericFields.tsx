@@ -7,10 +7,10 @@ type NumericProps = Omit<ComponentProps<typeof TextField>, 'type' | 'inputMode' 
 type DecimalProps = NumericProps & { allowZero?: boolean; signed?: boolean }
 const maximumPercent = new JsonNumber('100')
 
-function NumberText({ validate, message, signed, value, error, ...props }: NumericProps & {
-  validate: (value: string) => unknown; message: string; signed?: boolean
+function NumberText({ validate, message, signed, integer, value, error, ...props }: NumericProps & {
+  validate: (value: string) => unknown; message: string; signed?: boolean; integer?: boolean
 }) {
-  return <TextField fieldWidth="compact" {...props} type="text" inputMode={signed ? 'text' : 'decimal'} value={value}
+  return <TextField fieldWidth="compact" {...props} type="text" inputMode={signed ? 'text' : integer ? 'numeric' : 'decimal'} value={value}
     error={error ?? (value.trim() && !validate(value) ? message : undefined)}
     autoCapitalize="none" spellCheck={false} />
 }
@@ -28,7 +28,9 @@ export function MoneyField({ allowZero = false, exact = false, internal = false,
     message={`Usa un importe ${allowZero ? 'no negativo' : 'positivo'} con hasta ${internal ? 'cuatro' : 'dos'} decimales.`} />
 }
 
-export function QuantityField({ allowZero = false, exact = false, ...props }: NumericProps & { allowZero?: boolean; exact?: boolean }) {
+export function QuantityField({ allowZero = false, exact = false, integer = false, ...props }: NumericProps & { allowZero?: boolean; exact?: boolean; integer?: boolean }) {
+  if (integer) return <NumberText {...props} integer validate={value => decimalInput(value, maximumQuantity, 0, allowZero)}
+    message={allowZero ? 'Usa una cantidad entera no negativa.' : 'Usa una cantidad entera positiva.'} />
   if (exact) return <DecimalField {...props} allowZero={allowZero} />
   return <NumberText {...props} validate={value => decimalInput(value, maximumQuantity, 12, allowZero)}
     message={allowZero ? 'Usa una cantidad no negativa con hasta doce decimales.' : 'Usa una cantidad positiva con hasta doce decimales.'} />

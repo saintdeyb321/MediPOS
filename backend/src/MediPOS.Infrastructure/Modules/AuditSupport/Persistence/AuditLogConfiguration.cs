@@ -30,6 +30,7 @@ internal sealed class AuditLogConfiguration : IEntityTypeConfiguration<AuditLog>
                 (entity_type = 'purchase' AND action IN ('purchase.confirmed', 'purchase.payment_recorded', 'purchase.payment_reversed')) OR
                 (entity_type = 'inventory_lot' AND action = 'inventory.adjusted') OR
                 (entity_type = 'inventory_opening' AND action = 'inventory.opened') OR
+                (entity_type = 'stock_intake' AND action IN ('stock_intake.received', 'stock_intake.distributed', 'stock_intake.expiration_revised')) OR
                 (entity_type = 'import_job' AND action IN ('catalog.products_imported', 'catalog.product_import_interrupted')) OR
                 (entity_type = 'cash_session' AND action IN ('cash_session.opened', 'cash_session.closed')) OR
                 (entity_type = 'sale' AND action IN ('sale.confirmed', 'sale.voided')) OR

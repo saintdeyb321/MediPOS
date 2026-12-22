@@ -17,7 +17,7 @@ internal sealed class StockMovementConfiguration : IEntityTypeConfiguration<Stoc
         builder.ToTable("stock_movements", table =>
         {
             table.HasCheckConstraint("ck_stock_movements_delta",
-                "(movement_type = 'opening' AND quantity_delta_base > 0 AND source_purchase_line_id IS NULL AND source_sale_line_id IS NULL AND source_transfer_lot_allocation_id IS NULL AND reverses_stock_movement_id IS NULL AND reason IS NULL) OR " +
+                "(movement_type IN ('opening','intake') AND quantity_delta_base > 0 AND source_purchase_line_id IS NULL AND source_sale_line_id IS NULL AND source_transfer_lot_allocation_id IS NULL AND reverses_stock_movement_id IS NULL AND reason IS NULL) OR " +
                 "(movement_type = 'purchase_receipt' AND quantity_delta_base > 0 AND source_purchase_line_id IS NOT NULL AND source_sale_line_id IS NULL AND source_transfer_lot_allocation_id IS NULL AND reverses_stock_movement_id IS NULL AND reason IS NULL) OR " +
                 "(movement_type = 'adjustment' AND quantity_delta_base <> 0 AND source_purchase_line_id IS NULL AND source_sale_line_id IS NULL AND source_transfer_lot_allocation_id IS NULL AND reverses_stock_movement_id IS NULL AND reason ~ '[^[:space:]]' AND reason = btrim(reason) AND reason IS NOT NULL) OR " +
                 "(movement_type = 'sale' AND quantity_delta_base < 0 AND source_sale_line_id IS NOT NULL AND source_purchase_line_id IS NULL AND source_transfer_lot_allocation_id IS NULL AND reverses_stock_movement_id IS NULL AND reason IS NULL) OR " +
@@ -35,7 +35,7 @@ internal sealed class StockMovementConfiguration : IEntityTypeConfiguration<Stoc
         builder.Property(value => value.InventoryLotId).HasColumnName("inventory_lot_id");
         builder.Property(value => value.SourcePurchaseLineId).HasColumnName("source_purchase_line_id");
         builder.HasIndex(value => new { value.TenantId, value.InventoryLotId }).IsUnique()
-            .HasFilter("movement_type = 'opening'").HasDatabaseName("ux_stock_movements_opening_lot");
+            .HasFilter("movement_type IN ('opening','intake')").HasDatabaseName("ux_stock_movements_opening_lot");
         builder.Property(value => value.SourceSaleLineId).HasColumnName("source_sale_line_id");
         builder.Property(value => value.SourceTransferLotAllocationId).HasColumnName("source_transfer_lot_allocation_id");
         builder.Property(value => value.ReversesStockMovementId).HasColumnName("reverses_stock_movement_id");

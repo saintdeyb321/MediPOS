@@ -128,7 +128,7 @@ function WorkspaceForSession({ state, identity }: { state: ReturnType<typeof use
   const options = branches.data
   if (lastFrame?.workspace.branchId !== branchId || lastFrame.branches !== options || lastFrame.workspace.access.role !== context.role)
     setLastFrame({ workspace, branches: options })
-  const main = ({ auditoria: 'reportes', importacion: 'productos' } as Record<string, string>)[module] ?? module
+  const main = ({ auditoria: 'reportes', importacion: 'productos', categorias: 'productos', inventario: 'productos' } as Record<string, string>)[module] ?? module
   const redirect = location.state?.branchSwitch === true && !availableNavigation(context.role).some(item => item.id === main)
   return frame(workspace, options, true, redirect ? <Navigate to={workspace.base} replace /> : independent || global
     ? <Outlet />

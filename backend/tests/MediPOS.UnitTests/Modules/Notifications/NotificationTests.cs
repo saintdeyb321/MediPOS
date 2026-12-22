@@ -154,7 +154,7 @@ public sealed class NotificationTests
         clock.Utc = clock.Utc.AddMinutes(1);
         var next = NotificationQueries.Page(notices.AsQueryable(), reads, new[] { lot }.AsQueryable(), new[] { product }.AsQueryable(),
             scope with { TodayLocal = InventoryCalendar.Today(clock) }, false, 0, 100).ToArray();
-        Assert.All(next, n => { Assert.Equal(-1, n.DaysUntilExpiration); Assert.False(n.IsCurrentlyActionable); });
+        Assert.All(next, n => { Assert.Equal(-1, n.DaysUntilExpiration); Assert.True(n.IsCurrentlyActionable); });
         Assert.Equal(4, notices.Length);
     }
 

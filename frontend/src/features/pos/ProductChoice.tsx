@@ -12,7 +12,7 @@ import { SelectField } from '../../shared/ui/TextField'
 import { add, commercialLine, decimalInput, decimalLabel, isCommercialMoney, maximumQuantity, multiply, roundEven2 } from '../../shared/api/decimal'
 import { JsonNumber } from '../../shared/api/exactJson'
 import { priceFor } from '../../shared/api/presentationPricing'
-import { canSelectQuantity, canSelectUnit, stockState } from './productSelection'
+import { canSelectQuantity, canSelectUnit, packageIsVerifiable, stockState } from './productSelection'
 import type { ProductSelection } from './productSelection'
 import { PosProductIdentity } from './PosProductCard'
 
@@ -53,6 +53,7 @@ export function ProductChoice({ product, onSelect, disabled, verifying }: {
   const blocked = disabled || verifying
   const message = verifying ? 'Verificando disponibilidad en esta sucursal…'
     : unitId && !unit ? 'Elige una presentación activa.' : !unit ? 'El producto no tiene una presentación activa.'
+    : !packageIsVerifiable(product, unit) ? 'Empaque sin verificar. Selecciona la unidad base.'
     : !price ? 'Elige un tipo de precio disponible.'
     : !compatible ? 'Pide al propietario que revise este precio en Productos y lo guarde con hasta dos decimales.'
     : !quantity ? 'Ingresa una cantidad positiva.'
@@ -73,7 +74,9 @@ export function ProductChoice({ product, onSelect, disabled, verifying }: {
       <SelectField label="Presentación" aria-label={`Presentación de ${product.name}`} value={unit?.id ?? ''} disabled={blocked || !units.length}
         onChange={event => setUnitId(event.target.value)}>
         {!unit && <option value="">{units.length ? 'Elige una presentación' : 'Sin presentaciones activas'}</option>}
-        {units.map(item => <option key={item.id} value={item.id}>{item.name} · {decimalLabel(item.conversionToBase)} base</option>)}
+        {units.map(item => <option key={item.id} value={item.id} disabled={!packageIsVerifiable(product, item)}>
+          {item.name} · {packageIsVerifiable(product, item) ? `${decimalLabel(item.conversionToBase)} base` : 'Empaque sin verificar'}
+        </option>)}
       </SelectField>
       <div className="pos-quantity-stepper">
         <QuantityField label="Cantidad a agregar" aria-label={`Cantidad a agregar de ${product.name}`} value={quantityText} maxLength={32} disabled={blocked}

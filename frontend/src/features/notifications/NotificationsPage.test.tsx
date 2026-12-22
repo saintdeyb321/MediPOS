@@ -83,7 +83,7 @@ it('opens a scoped header tray with explicit attention and never marks a notice 
   const bell = screen.getByRole('button', { name: /Notificaciones recientes/ })
   fireEvent.click(bell)
   const tray = await screen.findByRole('region', { name: 'Avisos de esta sucursal' })
-  expect(await within(tray).findByText('Urgente')).toBeVisible()
+  expect(await within(tray).findByText('Vence hoy')).toBeVisible()
   expect(within(tray).getByRole('link', { name: 'Ver notificaciones' })).toHaveFocus()
   expect(within(tray).getByRole('link', { name: 'Ver notificaciones' })).toHaveAttribute('href', workspace.base + '/notificaciones')
   expect(listCalls()).toHaveLength(1)

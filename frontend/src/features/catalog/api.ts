@@ -38,9 +38,10 @@ export type Traceability = ReturnType<typeof traceability>
 export interface BusinessProduct extends GlobalProduct { tenantId: string; globalProductId: string | null; internalCode: string; retailPrice: JsonNumber; wholesalePrice: JsonNumber | null; isActive: boolean; createdAt: string; traceability?: Traceability | null }
 export interface ProductDetail { product: BusinessProduct; units: ProductUnit[]; revision: string }
 export interface PricesInput { retailPrice: JsonNumber; wholesalePrice: JsonNumber | null }
-export interface LocalProductInput extends PricesInput { internalCode: string | null; productType: 'medicine' | 'retail'; name: string; categoryId: string; brandOrLaboratory: string; barcode: string | null; medicine: MedicineInput | null; isActive: boolean; traceability?: Traceability; initialUnits?: UnitInput[] }
-export interface FromGlobalInput extends PricesInput { globalProductId: string; internalCode: string | null; isActive: boolean; barcode?: string | null; traceability?: Traceability; initialUnits?: UnitInput[] }
+export interface LocalProductInput extends PricesInput { internalCode: string | null; productType: 'medicine' | 'retail'; name: string; categoryId: string; brandOrLaboratory: string; barcode: string | null; medicine: MedicineInput | null; isActive: boolean; traceability?: Traceability; initialUnits?: InitialUnitInput[]; stockIntake?: boolean }
+export interface FromGlobalInput extends PricesInput { globalProductId: string; internalCode: string | null; isActive: boolean; barcode?: string | null; traceability?: Traceability; initialUnits?: InitialUnitInput[] }
 export type UnitInput = Omit<ProductUnit, 'id' | 'presentationPrice'>
+export type InitialUnitInput = UnitInput & { retailPricePerPresentation?: JsonNumber }
 export interface UnitConfiguration { version: number; units: ProductUnit[]; presentationPricingEnabled?: boolean }
 export interface UnitPriceChange { unitId: string; prices: PresentationPrices }
 export type UnitChange = UnitInput & { id: string | null }

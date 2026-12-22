@@ -22,7 +22,7 @@ export function PosProductCard({ product, actionId, disabled, select }: {
 }) {
   const state = stockState(product)
   return <li>
-    <button className="pos-product-card" id={actionId} type="button" disabled={disabled} aria-label={`Agregar ${product.name}`}
+    <button className="pos-product-card" id={actionId} type="button" disabled={disabled || state !== 'Disponible'} aria-label={`Agregar ${product.name}`}
       onClick={() => select(product)}>
       <PosProductIdentity product={product} />
       <span className="pos-product-stock">

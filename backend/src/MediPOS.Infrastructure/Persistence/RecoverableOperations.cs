@@ -13,6 +13,7 @@ using MediPOS.Application.Modules.Purchasing;
 using MediPOS.Application.Modules.SalesPos.ConfirmSale;
 using MediPOS.Application.Modules.TenancyLicensing;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace MediPOS.Infrastructure.Persistence;
 
@@ -26,7 +27,8 @@ internal sealed class RecoverableOperations(MediPosDbContext db, ITenantOperatio
     {
         "supplier" or "supplier-maintenance" or "minimum" or "product-import" or CreateBusinessProductFromGlobalHandler.ReceiptKind or
             CreateLocalBusinessProductHandler.ReceiptKind or InventoryOpeningHandler.ReceiptKind or
-            TenantStructureExport.ReceiptKind or TenantCommercialExport.ReceiptKind => TenantOperation.Administration,
+            TenantStructureExport.ReceiptKind or TenantCommercialExport.ReceiptKind or
+            StockIntakeHandler.ReceiptKind or StockIntakeHandler.DistributionReceiptKind or StockIntakeHandler.ExpirationReceiptKind => TenantOperation.Administration,
         TenantExportParts.ReceiptKind => TenantOperation.ExportParts,
         "adjustment" => TenantOperation.Inventory,
         "sale-draft" or "transfer-request" or DirectCheckoutHandler.ReceiptKind => TenantOperation.ProductSearch,
@@ -71,6 +73,7 @@ internal sealed class RecoverableOperations(MediPosDbContext db, ITenantOperatio
     public Task<OperationReceipt> ExecuteCatalogAsync(Guid tenantId, Guid requestId, string kind, string payloadHash,
         Func<CancellationToken, Task<string>> execute, CancellationToken token) =>
         kind is "supplier" or "supplier-maintenance" or CreateLocalBusinessProductHandler.ReceiptKind or CreateBusinessProductFromGlobalHandler.ReceiptKind
+            or StockIntakeHandler.ReceiptKind or StockIntakeHandler.DistributionReceiptKind or StockIntakeHandler.ExpirationReceiptKind
             ? ExecuteCoreAsync(tenantId, null, requestId, kind, payloadHash, execute, token)
             : throw new ApplicationErrorException(ApplicationErrors.InvalidRequest);
 
@@ -140,6 +143,14 @@ internal sealed class RecoverableOperations(MediPosDbContext db, ITenantOperatio
                 await db.SaveChangesAsync(token);
                 await transaction.CommitAsync(token);
                 return new(requestId, kind, row.ResultJson);
+            }
+            catch (Exception error) when (kind == StockIntakeHandler.ExpirationReceiptKind &&
+                (error is DbUpdateConcurrencyException ||
+                 (error as PostgresException ?? error.InnerException as PostgresException)?.SqlState is
+                    PostgresErrorCodes.LockNotAvailable or PostgresErrorCodes.DeadlockDetected or PostgresErrorCodes.SerializationFailure))
+            {
+                throw new ApplicationErrorException(new("purchasing.intake_changed", ErrorCategory.Conflict,
+                    "The intake changed during the expiration review. Refresh the intake."));
             }
             finally { db.RecoverableWriteKind = null; db.ChangeTracker.Clear(); }
         }

@@ -3,13 +3,14 @@ using MediPOS.Domain.Modules.Transfers;
 
 namespace MediPOS.Domain.Modules.Inventory;
 
-public enum StockMovementType { PurchaseReceipt, Adjustment, Sale, SaleReversal, TransferDispatch, TransferReceipt, Opening }
+public enum StockMovementType { PurchaseReceipt, Adjustment, Sale, SaleReversal, TransferDispatch, TransferReceipt, Opening, Intake }
 
 public static class StockMovementCodes
 {
     public static string ToCode(StockMovementType type) => type switch
     {
         StockMovementType.Opening => "opening",
+        StockMovementType.Intake => "intake",
         StockMovementType.PurchaseReceipt => "purchase_receipt",
         StockMovementType.Adjustment => "adjustment",
         StockMovementType.Sale => "sale",
@@ -21,6 +22,7 @@ public static class StockMovementCodes
     public static StockMovementType FromCode(string code) => code switch
     {
         "opening" => StockMovementType.Opening,
+        "intake" => StockMovementType.Intake,
         "purchase_receipt" => StockMovementType.PurchaseReceipt,
         "adjustment" => StockMovementType.Adjustment,
         "sale" => StockMovementType.Sale,
@@ -86,6 +88,20 @@ public sealed class StockMovement
             QuantityDeltaBase = lot.QuantityAvailableBase,
             ActorId = actor,
             OccurredAt = now.ToUniversalTime()
+        };
+    }
+
+    public static StockMovement AssignIntake(InventoryLot lot, Guid actor, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(lot);
+        if (!lot.SourceIntakeLineId.HasValue || lot.SourceTransferLotAllocationId.HasValue || actor == Guid.Empty ||
+            lot.QuantityAvailableBase <= 0 || now.ToUniversalTime() != lot.CreatedAt)
+            throw new ArgumentException("The ledger entry requires an original intake allocation.");
+        return new()
+        {
+            Id = Guid.CreateVersion7(), TenantId = lot.TenantId, BranchId = lot.BranchId,
+            BusinessProductId = lot.BusinessProductId, InventoryLotId = lot.Id, MovementType = StockMovementType.Intake,
+            QuantityDeltaBase = lot.QuantityAvailableBase, ActorId = actor, OccurredAt = now.ToUniversalTime()
         };
     }
 

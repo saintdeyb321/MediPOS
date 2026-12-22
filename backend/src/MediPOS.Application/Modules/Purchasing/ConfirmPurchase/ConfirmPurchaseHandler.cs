@@ -22,15 +22,15 @@ public sealed class ConfirmPurchaseHandler(IPurchasingStore store, IBranchesStor
     {
         ArgumentNullException.ThrowIfNull(command);
         AuditTrail.RequireActor(command.ActorId);
-        await authorization.IdentifyForBranchLookupAsync(command.TenantId, command.ActorId, TenantOperation.Purchasing, cancellationToken).ConfigureAwait(false);
+        await authorization.IdentifyForBranchLookupAsync(command.TenantId, command.ActorId, TenantOperation.Administration, cancellationToken).ConfigureAwait(false);
         if (command.PurchaseId == Guid.Empty) throw new ApplicationErrorException(ApplicationErrors.InvalidRequest);
         var branchId = await store.FindPurchaseBranchAsync(command.TenantId, command.PurchaseId, cancellationToken).ConfigureAwait(false)
             ?? throw new ApplicationErrorException(PurchasingErrors.PurchaseNotFound);
-        await authorization.RequireAsync(command.TenantId, branchId, command.ActorId, TenantOperation.Purchasing, cancellationToken).ConfigureAwait(false);
+        await authorization.RequireAsync(command.TenantId, branchId, command.ActorId, TenantOperation.Administration, cancellationToken).ConfigureAwait(false);
         await using var scope = await PurchasingValidation.BeginAsync(command.TenantId, provisioning, clock, cancellationToken).ConfigureAwait(false);
-        await authorization.RequireAsync(command.TenantId, branchId, command.ActorId, TenantOperation.Purchasing, cancellationToken).ConfigureAwait(false);
+        await authorization.RequireAsync(command.TenantId, branchId, command.ActorId, TenantOperation.Administration, cancellationToken).ConfigureAwait(false);
         var purchase = await PurchasingValidation.LockAsync(command.TenantId, command.PurchaseId, branchId, store, cancellationToken).ConfigureAwait(false);
-        await authorization.RequireAsync(command.TenantId, purchase.BranchId, command.ActorId, TenantOperation.Purchasing, cancellationToken).ConfigureAwait(false);
+        await authorization.RequireAsync(command.TenantId, purchase.BranchId, command.ActorId, TenantOperation.Administration, cancellationToken).ConfigureAwait(false);
         PurchasingValidation.RequireDraft(purchase);
         await PurchasingValidation.ReferencesAsync(command.TenantId, purchase.BranchId, purchase.SupplierId, branches, store, cancellationToken).ConfigureAwait(false);
         var lines = await store.FindLinesAsync(command.TenantId, purchase.Id, cancellationToken).ConfigureAwait(false);
@@ -52,7 +52,7 @@ public sealed class ConfirmPurchaseHandler(IPurchasingStore store, IBranchesStor
         await receipts.StageAsync(lots, movements, cancellationToken).ConfigureAwait(false);
         purchase.Confirm(lines, catalog, command.ActorId, now);
         await store.SaveConfirmationAsync(purchase, audit, cancellationToken).ConfigureAwait(false);
-        await authorization.RequireAsync(command.TenantId, purchase.BranchId, command.ActorId, TenantOperation.Purchasing, cancellationToken).ConfigureAwait(false);
+        await authorization.RequireAsync(command.TenantId, purchase.BranchId, command.ActorId, TenantOperation.Administration, cancellationToken).ConfigureAwait(false);
         await scope.CompleteAsync(cancellationToken).ConfigureAwait(false);
         return PurchaseDetails.From(purchase);
     }

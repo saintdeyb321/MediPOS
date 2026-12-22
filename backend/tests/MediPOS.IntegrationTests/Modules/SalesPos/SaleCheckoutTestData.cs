@@ -2,6 +2,7 @@ using MediPOS.Application.Modules.Cash;
 using MediPOS.Application.Modules.Catalog;
 using MediPOS.Application.Modules.Catalog.CreateLocalBusinessProduct;
 using MediPOS.Application.Modules.Catalog.ReplaceProductUnits;
+using MediPOS.Application.Modules.Catalog.UpdateBusinessProductPrices;
 using MediPOS.Application.Modules.Purchasing.ConfirmPurchase;
 using MediPOS.Application.Modules.Purchasing.CreatePurchase;
 using MediPOS.Application.Modules.Purchasing.CreateSupplier;
@@ -29,7 +30,8 @@ internal static class SaleCheckoutTestData
     internal static readonly DateOnly Today = new(2026, 10, 6);
 
     internal static async Task<Rows> CreateAsync(IServiceProvider source, TenantIsolationTestData.TenantRows tenant,
-        decimal quantity = 1m, bool medicine = false, IReadOnlyList<(decimal Quantity, DateOnly? Expiration)>? receipts = null)
+        decimal quantity = 1m, bool medicine = false, IReadOnlyList<(decimal Quantity, DateOnly? Expiration)>? receipts = null,
+        decimal? newSalePrice = null)
     {
         var draft = await SaleDraftTestData.CreateAsync(source, tenant);
         var productId = tenant.BusinessProductId;
@@ -37,10 +39,17 @@ internal static class SaleCheckoutTestData
         {
             var product = await source.GetRequiredService<CreateLocalBusinessProductHandler>().HandleAsync(
                 new(tenant.TenantId, "CHECKOUT-MED", ProductType.Medicine, "Medicamento", tenant.CategoryId, "Lab", null,
-                    new MedicineInput([new("Paracetamol", "500 mg")], "Tableta", "Oral"), 2.125m, 1.75m, tenant.Identity.ActorId), TestContext.Current.CancellationToken);
+                    new MedicineInput([new("Paracetamol", "500 mg")], "Tableta", "Oral"), newSalePrice ?? 2.12m, 1.75m, tenant.Identity.ActorId), TestContext.Current.CancellationToken);
             productId = product.Id;
+            if (!newSalePrice.HasValue)
+                await SaleDraftTestData.SeedHistoricalPriceAsync(source, tenant, productId);
             await source.GetRequiredService<VersionedProductUnitsFixture>().HandleAsync(
                 new(tenant.TenantId, productId, [new("Base", 1m, true), new("Caja", 10m, false)], tenant.Identity.ActorId), TestContext.Current.CancellationToken);
+        }
+        else if (newSalePrice.HasValue)
+        {
+            await source.GetRequiredService<UpdateBusinessProductPricesHandler>().HandleAsync(
+                new(tenant.TenantId, productId, newSalePrice.Value, 1.75m, tenant.Identity.ActorId), TestContext.Current.CancellationToken);
         }
         var context = source.GetRequiredService<MediPosDbContext>();
         var unitId = await context.ProductUnits.Where(unit => unit.BusinessProductId == productId && unit.IsBaseUnit)

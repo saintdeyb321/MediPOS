@@ -3,8 +3,6 @@ import { useId, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Button } from '../../shared/ui/Button'
 import { Notice } from '../../shared/ui/Notice'
-import { DataTable } from '../../shared/ui/DataTable'
-import { ChooseOperationBranch } from '../branches'
 import { TextField } from '../../shared/ui/TextField'
 import { FormFooter, FormGrid, FormSection, ReadOnlyFields } from '../../shared/ui/FormLayout'
 import { ApiErrorState, useRuntime, useTenantWorkspace } from '../access'
@@ -20,18 +18,17 @@ import type { WholesalePriceMode } from '../../shared/api/presentationPricing'
 import type { UnitFields } from './forms'
 import { MedicineView, PriceInputs } from './ProductFields'
 import type { CatalogWrite } from './useCatalogWrite'
-import { useAvailability } from './useAvailability'
 
 export type ProductTask = 'prices' | 'status' | 'units' | 'metadata'
 export function ProductDetailPanel({ detail, category, write, onEdit }: { detail: ProductDetail; category: string; write: CatalogWrite; onEdit: (task: ProductTask) => void }) {
-  const [tab, setTab] = useState<'data' | 'prices' | 'units' | 'stock'>('data')
+  const [tab, setTab] = useState<'data' | 'prices' | 'units'>('data')
   const p = detail.product
   return <section className="task-form" aria-label="Detalle del producto">
     {!p.globalProductId && <Button disabled={write.locked} onClick={() => onEdit('metadata')}>Corregir datos del producto local</Button>}
     <div className="task-identity"><h2>{p.name}</h2><p>{p.productType === 'medicine' ? 'Medicamento' : 'Venta general'} · {p.isActive ? 'Activo' : 'Inactivo'}</p></div>
-    <nav className="task-tabs" aria-label="Detalle del producto">{([['data', 'Datos'], ['prices', 'Precios'], ['units', 'Presentaciones'], ['stock', 'Lotes y stock']] as const).map(([id, label]) => <Button key={id} variant="quiet" aria-pressed={tab === id} onClick={() => setTab(id)}>{label}</Button>)}</nav>
+    <nav className="task-tabs" aria-label="Detalle del producto">{([['data', 'Datos'], ['prices', 'Precios'], ['units', 'Presentaciones']] as const).map(([id, label]) => <Button key={id} variant="quiet" aria-pressed={tab === id} onClick={() => setTab(id)}>{label}</Button>)}</nav>
     {tab === 'data' && <><ReadOnlyFields columns={2} entries={[[ 'Código interno', p.internalCode ], [ 'Categoría', category ],
-      [ 'Marca o laboratorio', p.brandOrLaboratory ], [ 'Código de barras', p.barcode ?? 'No indicado' ],
+      ...(p.brandOrLaboratory ? [['Marca o laboratorio', p.brandOrLaboratory] as const] : []), [ 'Código de barras', p.barcode ?? 'No indicado' ],
       [ 'Origen', p.globalProductId ? 'Catálogo global' : 'Local del negocio' ]]} />
     <MedicineView value={p.medicine} /><Button variant="secondary" disabled={write.locked} onClick={() => onEdit('status')}>{p.isActive ? 'Desactivar producto' : 'Activar producto'}</Button></>}
     {tab === 'prices' && <><dl className="summary-grid"><div><dt>Minorista · unidad base</dt><dd>S/ {decimalLabel(p.retailPrice, 2)}</dd></div><div><dt>Mayorista · unidad base</dt><dd>{p.wholesalePrice ? `S/ ${decimalLabel(p.wholesalePrice, 2)}` : 'Sin configurar'}</dd></div></dl><Button disabled={write.locked} onClick={() => onEdit('prices')}>Editar precios</Button></>}
@@ -41,29 +38,9 @@ export function ProductDetailPanel({ detail, category, write, onEdit }: { detail
       <p>Precio minorista por presentación: {displayUnitPrice('retail', unit, p.retailPrice)} · Mayorista: {displayUnitPrice('wholesale', unit, p.wholesalePrice)}</p>
     </li>)}</ul>}
     <Button disabled={write.locked} onClick={() => onEdit('units')}>Configurar presentaciones</Button></>}
-    {tab === 'stock' && <><ProductStockDetail id={p.id} />
-      {p.isActive && detail.units.some(unit => unit.isActive) &&
-        <ChooseOperationBranch path={`compras?nueva=1&producto=${p.id}`} action="Registrar recepción" />}
-    </>}
   </section>
 }
 
-function ProductStockDetail({ id }: { id: string }) {
-  const query = useAvailability({ ids: [id] }, true)
-  if (query.isError) return <ApiErrorState error={query.error} retry={() => void query.refetch()} />
-  if (query.isPending) return <p role="status">Consultando existencias por sucursal…</p>
-  const product = query.data?.[0]
-  if (!product) return <p>Existencias sin verificar.</p>
-  return <DataTable label="Existencias por sucursal">
-    <thead><tr><th scope="col">Sucursal</th><th scope="col" className="table-number">Físico (base)</th>
-      <th scope="col" className="table-number">Vendible (base)</th></tr></thead>
-    <tbody>{product.branches.map(branch => <tr key={branch.branchId}><th scope="row">{branch.branchName}</th>
-      <td className="table-number">{decimalLabel(branch.physicalStockBase)}</td><td className="table-number">{decimalLabel(branch.sellableStockBase)}</td>
-    </tr>)}</tbody>
-    <tfoot><tr><th scope="row">Todas las sucursales</th><td className="table-number">{decimalLabel(product.physicalStockBase)}</td>
-      <td className="table-number">{decimalLabel(product.sellableStockBase)}</td></tr></tfoot>
-  </DataTable>
-}
 function displayUnitPrice(kind: 'retail' | 'wholesale', unit: ProductUnit, legacy: JsonNumber | null) {
   const price = priceFor(kind, unit.presentationPrice, unit.conversionToBase, legacy)
   if (!price) return 'No disponible'

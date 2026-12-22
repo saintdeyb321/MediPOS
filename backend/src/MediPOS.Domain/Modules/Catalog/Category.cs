@@ -2,12 +2,17 @@ namespace MediPOS.Domain.Modules.Catalog;
 
 public sealed class Category
 {
+    public const string MedicineSystemName = "Medicamentos";
     private Category() { }
     public Guid Id { get; private set; }
     public Guid? TenantId { get; private set; }
     public string Name { get; private set; } = string.Empty;
     public bool IsActive { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
+
+    public bool IsMedicineSystemCategory() => TenantId is null && IsMedicineSystemName(Name);
+    public static bool IsMedicineSystemName(string name) =>
+        string.Equals(name.Trim(), MedicineSystemName, StringComparison.OrdinalIgnoreCase);
 
     public static Category Create(string name, DateTimeOffset createdAt, bool isActive = true) => new()
     {

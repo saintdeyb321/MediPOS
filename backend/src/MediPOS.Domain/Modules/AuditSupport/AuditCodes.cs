@@ -17,9 +17,10 @@ public enum AuditAction
     BusinessProductDataCorrected,
     InitialOwnerInvited, InitialOwnerClaimed, InitialOwnerRevoked,
     CatalogProductImportInterrupted, InventoryOpened, MembershipWorkerUpdated, CategoryMaintained, LegalEntityCorrected, BranchMaintained, SupplierMaintained,
+    StockIntakeReceived, StockIntakeDistributed, StockIntakeExpirationRevised,
 }
 
-public enum AuditEntityType { ElectronicSeries, ElectronicDocument, Tenant, License, LegalEntity, Branch, Membership, BusinessProduct, Purchase, InventoryLot, ImportJob, CashSession, Sale, Transfer, CashTransfer, TenantCommissionSettings, CommissionRule, BranchStockThreshold, SyncDevice, OfflineSaleConflict, SupplierUblImport, EmployeeInvitation, InitialOwnerInvitation, InventoryOpening, Category, Supplier }
+public enum AuditEntityType { ElectronicSeries, ElectronicDocument, Tenant, License, LegalEntity, Branch, Membership, BusinessProduct, Purchase, InventoryLot, ImportJob, CashSession, Sale, Transfer, CashTransfer, TenantCommissionSettings, CommissionRule, BranchStockThreshold, SyncDevice, OfflineSaleConflict, SupplierUblImport, EmployeeInvitation, InitialOwnerInvitation, InventoryOpening, Category, Supplier, StockIntake }
 
 public static class AuditCodes
 {
@@ -69,6 +70,9 @@ public static class AuditCodes
         AuditAction.PurchasePaymentReversed => "purchase.payment_reversed",
         AuditAction.InventoryAdjusted => "inventory.adjusted",
         AuditAction.InventoryOpened => "inventory.opened",
+        AuditAction.StockIntakeReceived => "stock_intake.received",
+        AuditAction.StockIntakeDistributed => "stock_intake.distributed",
+        AuditAction.StockIntakeExpirationRevised => "stock_intake.expiration_revised",
         AuditAction.CatalogProductsImported => "catalog.products_imported",
         AuditAction.CatalogProductImportInterrupted => "catalog.product_import_interrupted",
         AuditAction.CashSessionOpened => "cash_session.opened",
@@ -138,6 +142,9 @@ public static class AuditCodes
         "purchase.payment_reversed" => AuditAction.PurchasePaymentReversed,
         "inventory.adjusted" => AuditAction.InventoryAdjusted,
         "inventory.opened" => AuditAction.InventoryOpened,
+        "stock_intake.received" => AuditAction.StockIntakeReceived,
+        "stock_intake.distributed" => AuditAction.StockIntakeDistributed,
+        "stock_intake.expiration_revised" => AuditAction.StockIntakeExpirationRevised,
         "catalog.products_imported" => AuditAction.CatalogProductsImported,
         "catalog.product_import_interrupted" => AuditAction.CatalogProductImportInterrupted,
         "cash_session.opened" => AuditAction.CashSessionOpened,
@@ -182,6 +189,7 @@ public static class AuditCodes
         AuditAction.PurchaseConfirmed or AuditAction.PurchasePaymentRecorded or AuditAction.PurchasePaymentReversed => AuditEntityType.Purchase,
         AuditAction.InventoryAdjusted => AuditEntityType.InventoryLot,
         AuditAction.InventoryOpened => AuditEntityType.InventoryOpening,
+        AuditAction.StockIntakeReceived or AuditAction.StockIntakeDistributed or AuditAction.StockIntakeExpirationRevised => AuditEntityType.StockIntake,
         AuditAction.CatalogProductsImported or AuditAction.CatalogProductImportInterrupted => AuditEntityType.ImportJob,
         AuditAction.CashSessionOpened or AuditAction.CashSessionClosed => AuditEntityType.CashSession,
         AuditAction.SaleConfirmed or AuditAction.SaleVoided => AuditEntityType.Sale,
@@ -213,6 +221,7 @@ public static class AuditCodes
         AuditEntityType.Purchase => "purchase",
         AuditEntityType.InventoryLot => "inventory_lot",
         AuditEntityType.InventoryOpening => "inventory_opening",
+        AuditEntityType.StockIntake => "stock_intake",
         AuditEntityType.ImportJob => "import_job",
         AuditEntityType.CashSession => "cash_session",
         AuditEntityType.Sale => "sale",
@@ -245,6 +254,7 @@ public static class AuditCodes
         "purchase" => AuditEntityType.Purchase,
         "inventory_lot" => AuditEntityType.InventoryLot,
         "inventory_opening" => AuditEntityType.InventoryOpening,
+        "stock_intake" => AuditEntityType.StockIntake,
         "import_job" => AuditEntityType.ImportJob,
         "cash_session" => AuditEntityType.CashSession,
         "sale" => AuditEntityType.Sale,

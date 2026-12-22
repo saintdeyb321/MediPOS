@@ -34,6 +34,24 @@ const distributionStatus = array(object<PurchaseDistributionStatus>({ transferId
 const workbookLine = object({ row: uint, sku: text, presentation: text, productId: nullable(uuid), unitId: nullable(uuid),
   quantity: text, cost: text, batch: text, expiration: text, destinations: array(object({ branchId: uuid, quantity: decimal })), errors: array(text) })
 export type WorkbookLine = ReturnType<typeof workbookLine>
+export type IntakeKind = 'purchase' | 'existing'
+export interface IntakeLineInput {
+  productId: string; unitId: string; expectedProductVersion: number; quantity: JsonNumber
+  cost: JsonNumber | null; manufacturerBatch: string | null; expiration: string | null
+}
+export interface IntakeInput {
+  kind: IntakeKind; date: string; supplierId: string | null; documentReference: string | null; lines: IntakeLineInput[]
+}
+export interface IntakeAllocation { lineId: string; branchId: string; quantity: JsonNumber; inBaseUnits?: boolean }
+const intakeSummary = object({ id: uuid, kind: oneOf('purchase', 'existing'), date: dateOnly, supplierName: nullable(text),
+  documentReference: nullable(text), total: nullable(decimal), isDistributed: boolean, version: uint })
+const intakeLine = object({ id: uuid, productId: uuid, productName: text, unitName: text, conversionToBase: decimal,
+  quantity: decimal, quantityBase: decimal, cost: nullable(decimal), lotCode: text, manufacturerBatch: nullable(text),
+  expiration: nullable(dateOnly), originalExpiration: nullable(dateOnly), expirationRevision: uint })
+const intakeDetail = object({ intake: intakeSummary, lines: array(intakeLine), destinations: array(object({
+  lineId: uuid, branchId: uuid, quantityBase: decimal,
+})) })
+export type IntakeDetail = ReturnType<typeof intakeDetail>
 export function purchasePage(offset: number, limit: number) {
   if (!Number.isInteger(offset) || offset < 0 || offset > 10000 || !Number.isInteger(limit) || limit < 1 || limit > 100) throw new RangeError('Invalid page')
   return new URLSearchParams({ offset: String(offset), limit: String(limit) })
@@ -49,18 +67,48 @@ async function write<T>(http: HttpClient, path: string, method: 'POST' | 'PUT', 
 }
 export function purchasingApi(http: HttpClient) {
   const root = (scope: TenantScope) => `/api/tenants/${uuid(scope.tenantId)}`
+  async function workbook(path: string, signal?: AbortSignal) {
+    const downloaded = await http.request(path, { responseType: 'blob', signal })
+    if (!(downloaded instanceof Blob) || !downloaded.size) throw new ApiError(0, 'client.unexpected_response')
+    return downloaded
+  }
+  async function previewWorkbook(scope: TenantScope, path: string, file: Blob, signal?: AbortSignal) {
+    const response = await http.request(path, { method: 'POST', xlsxBody: file, exactNumbers: true, signal })
+    const preview = object({ products: array(decodeProductDetail), lines: array(workbookLine) })(response)
+    if (preview.lines.length > 200 || preview.products.some(row => row.product.tenantId !== scope.tenantId)) throw new ApiError(0, 'client.unexpected_response')
+    return preview
+  }
   return {
-    async purchaseWorkbook(scope: BranchScope, signal?: AbortSignal) {
-      const downloaded = await http.request(`${branchPath(scope)}/purchase-workbook`, { responseType: 'blob', signal })
-      if (!(downloaded instanceof Blob) || !downloaded.size) throw new ApiError(0, 'client.unexpected_response')
-      return downloaded
+    purchaseWorkbook: (scope: BranchScope, signal?: AbortSignal) => workbook(`${branchPath(scope)}/purchase-workbook`, signal),
+    previewPurchaseWorkbook: (scope: BranchScope, file: Blob, signal?: AbortSignal) =>
+      previewWorkbook(scope, `${branchPath(scope)}/purchase-workbook/preview`, file, signal),
+    intakeWorkbook: (scope: TenantScope) => workbook(`${root(scope)}/stock-intakes/workbook`),
+    previewIntakeWorkbook: (scope: TenantScope, kind: IntakeKind, file: Blob) =>
+      previewWorkbook(scope, `${root(scope)}/stock-intakes/workbook/preview?existing=${kind === 'existing'}`, file),
+    intakeHistory: async (scope: TenantScope, offset: number, search: string, signal?: AbortSignal) => {
+      const query = purchasePage(offset, 20)
+      if (search) query.set('q', search)
+      return array(intakeSummary)(await http.request(`${root(scope)}/stock-intakes?${query}`, { signal, exactNumbers: true }))
     },
-    async previewPurchaseWorkbook(scope: BranchScope, file: Blob, signal?: AbortSignal) {
-      const response = await http.request(`${branchPath(scope)}/purchase-workbook/preview`, { method: 'POST', xlsxBody: file, exactNumbers: true, signal })
-      const preview = object({ products: array(decodeProductDetail), lines: array(workbookLine) })(response)
-      if (preview.lines.length > 200 || preview.products.some(row => row.product.tenantId !== scope.tenantId)) throw new ApiError(0, 'client.unexpected_response')
-      return preview
+    intakeCost: async (scope: TenantScope, productId: string, signal?: AbortSignal) =>
+      object({ cost: nullable(object({ lastCostBase: decimal, averageCostBase: decimal, lastDate: dateOnly, previousCostBase: nullable(decimal) })) })(
+        await http.request(`${root(scope)}/stock-intakes/costs/${uuid(productId)}`, { signal, exactNumbers: true })),
+    intake: async (scope: TenantScope, id: string, signal?: AbortSignal) => {
+      const result = intakeDetail(await http.request(`${root(scope)}/stock-intakes/${uuid(id)}`, { signal, exactNumbers: true }))
+      if (result.intake.id !== id) throw new ApiError(0, 'client.unexpected_response')
+      return result
     },
+    receiveIntake: (scope: TenantScope, input: IntakeInput, id: string, signal: AbortSignal) =>
+      write(http, `${root(scope)}/stock-intakes`, 'POST', input, postedDocument, signal, { id }),
+    distributeIntake: (scope: TenantScope, intakeId: string, expectedVersion: number, allocations: IntakeAllocation[], id: string, signal: AbortSignal) =>
+      write(http, `${root(scope)}/stock-intakes/${uuid(intakeId)}/distribution`, 'POST', { expectedVersion, allocations }, postedDocument, signal, { id }),
+    reviseIntakeExpiration: (scope: TenantScope, intakeId: string, lineId: string,
+      input: { expectedRevision: number; expiration: string | null; reason: string }, id: string, signal: AbortSignal) =>
+      write(http, `${root(scope)}/stock-intakes/${uuid(intakeId)}/lots/${uuid(lineId)}/expiration`, 'POST', input, postedDocument, signal, { id }),
+    recoverIntakeExpiration: async (scope: TenantScope, id: string, signal: AbortSignal) =>
+      postedDocument(await recoverCatalogOperation(http, scope, id, 'stock-intake-expiration-v1', signal)),
+    recoverIntake: async (scope: TenantScope, id: string, distribution: boolean, signal: AbortSignal) =>
+      postedDocument(await recoverCatalogOperation(http, scope, id, distribution ? 'stock-intake-distribution-v1' : 'stock-intake-v1', signal)),
     async history(scope: TenantScope, branchId: string | null, offset: number, signal?: AbortSignal, search = '', supplierId?: string) {
       const query = purchasePage(offset, 20)
       if (search) query.set('q', search)

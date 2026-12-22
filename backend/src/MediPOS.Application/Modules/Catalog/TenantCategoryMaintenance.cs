@@ -23,6 +23,8 @@ public sealed class TenantCategoryMaintenance(ITenantCategoryStore store, ITenan
         Guid actor, CancellationToken token)
     {
         await authorization.RequireAsync(tenantId, null, actor, TenantOperation.Administration, token);
+        if (!string.IsNullOrWhiteSpace(name) && Category.IsMedicineSystemName(name))
+            throw new ApplicationErrorException(CatalogErrors.CategoryProductTypeMismatch);
         await using var scope = await provisioning.BeginAsync(tenantId, token) ?? throw new ApplicationErrorException(ApplicationErrors.LicenseNotFound);
         await authorization.RequireAsync(tenantId, null, actor, TenantOperation.Administration, token);
         var at = clock.GetUtcNow();

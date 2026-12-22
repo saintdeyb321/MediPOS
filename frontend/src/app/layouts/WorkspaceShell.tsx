@@ -31,7 +31,9 @@ export function WorkspaceShell({ workspace, branches, ready, children }: {
     'transferencias/sencillo': { label: 'Transferencia de sencillo', parent: 'transferencias' },
     comisiones: { label: 'Reglas de comisiones', parent: 'reportes' },
     auditoria: { label: 'Historial de actividad', parent: 'reportes' },
-    importacion: { label: 'Importar productos', parent: 'productos' },
+    importacion: { label: 'Importaciones anteriores', parent: 'productos' },
+    categorias: { label: 'Categorías', parent: 'productos' },
+    inventario: { label: 'Existencias y lotes', parent: 'productos' },
   }
   const submodule = submodules[relative]
   const activeSection = relative === 'comisiones' ? relative : submodule?.parent ?? relative
