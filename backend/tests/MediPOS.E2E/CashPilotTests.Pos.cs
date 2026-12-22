@@ -43,6 +43,7 @@ public sealed partial class CashPilotTests
             new(owner.TenantId, product.Id, [new("Unidad", 1m, true), new("Caja de 10", 10m, false)], owner.ActorId), Token);
         var lot = Assert.Single(await SaleCheckoutTestData.ReceiveAsync(services, owner, product.Id,
             units.Single(unit => unit.IsBaseUnit).Id, [(25m, null)]));
+        await SeedVerifiedPilotProfilesAsync(database, cashier.UserId);
         return (cashier, product.Id, units.Single(unit => !unit.IsBaseUnit).Id, lot);
     }
 

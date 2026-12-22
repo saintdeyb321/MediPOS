@@ -149,6 +149,7 @@ public sealed partial class CashPilotTests
         var outsider = await IdentityAccessTestSetup.CreateAsync(otherServices, TenantRole.Owner, now);
         var other = await otherServices.GetRequiredService<CreateLocalBusinessProductHandler>().HandleAsync(new(outsider.TenantId,
             "P5-OTHER", ProductType.Retail, "Otro catálogo privado P5", category.Id, CatalogBrand, null, null, 1m, null, outsider.ActorId), Token);
+        await SeedVerifiedPilotProfilesAsync(database, owner.UserId, cashier.UserId, outsider.UserId);
         return (owner, cashier, outsider, category.Id, target.Id, products[0].Name, reference.Id, other.Id);
     }
 

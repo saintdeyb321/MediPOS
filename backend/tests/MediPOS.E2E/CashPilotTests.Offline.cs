@@ -360,9 +360,8 @@ public sealed partial class CashPilotTests
         trace.Enter("PWA_POS_SESSION_ACTIVATION");
         await WaitForActivatedWorkerAsync(client);
         trace.Enter("PWA_POS_SESSION_RELOAD");
-        await client.ReloadAsync();
-        trace.Enter("PWA_POS_SESSION_CONTROL");
-        Assert.True(await client.EvaluateAsync<bool>("() => navigator.serviceWorker.controller !== null"));
+        await ReloadUnderWorkerAsync(client, trace.Http, () => trace.Enter("PWA_POS_SESSION_CONTROL"));
+        trace.Enter("PWA_POS_AUTH_ORIGIN");
         await SignInPersonalOwnerAsync(host, database, client, userId);
         trace.Enter("PWA_POS_AUTH_SESSION");
         var authenticated = await client.EvaluateAsync<int>("async () => (await fetch('/auth/me', { cache: 'no-store' })).status");

@@ -206,7 +206,19 @@ public sealed partial class CashPilotTests(ITestOutputHelper output)
         var membership = await db.Memberships.Where(row => row.UserId == receiver).Select(row => row.Id).SingleAsync(Token);
         await using var separate = services.CreateAsyncScope();
         var other = await IdentityAccessTestSetup.CreateAsync(separate.ServiceProvider, TenantRole.Owner, now);
+        await SeedVerifiedPilotProfilesAsync(database, first.UserId, receiver, other.UserId);
         return (first, first with { BranchId = destination.Id, UserId = receiver, MembershipId = membership }, other);
+    }
+
+    private static async Task SeedVerifiedPilotProfilesAsync(PostgreSqlFixture database, params Guid[] ids)
+    {
+        // Only synthetic actors created by this pilot. Session admission still checks verified email.
+        await using var seed = database.CreateConstraintContext();
+        var users = await seed.Users.Where(row => ids.Contains(row.Id)).ToListAsync(Token);
+        Assert.Equal(ids.Length, users.Count);
+        foreach (var user in users)
+            user.UpdateGoogleProfile(user.Email, user.DisplayName, googleEmailVerified: true);
+        await seed.SaveChangesAsync(Token);
     }
 
     private static async Task P0Async(BrowserHost host, IBrowserContext browser, IPage page, IdentityAccessTestSetup.Setup origin,
@@ -217,19 +229,22 @@ public sealed partial class CashPilotTests(ITestOutputHelper output)
         trace.Enter("SETUP_READINESS");
         await GetAsync(host, browser, "/health/ready", 200, trace.Http);
         await GetAsync(host, browser, "/api/me/tenants", 401, trace.Http);
-        trace.Enter("SETUP_AUTH");
+        trace.Enter("SETUP_AUTH_SIGN_IN");
         await host.SignInAsync(browser, origin.UserId);
         await host.SignInAsync(foreign, other.UserId);
+        trace.Enter("SETUP_AUTH_CSRF");
         var csrfReads = 0;
         var csrfReuses = 0;
         await host.CsrfAsync(browser, _ => csrfReads++, () => csrfReuses++);
         await host.CsrfAsync(browser, _ => csrfReads++, () => csrfReuses++);
         await host.CsrfAsync(foreign, _ => csrfReads++, () => csrfReuses++);
         Assert.Equal((2, 1), (csrfReads, csrfReuses));
+        trace.Enter("SETUP_AUTH_IDENTITY");
         var session = await GetAsync(host, browser, "/auth/me");
         Assert.Equal(origin.UserId, session.GetProperty("userId").GetGuid());
         var mine = await GetAsync(host, browser, "/api/me/tenants");
         Assert.Equal(origin.TenantId, Assert.Single(mine.GetProperty("items").EnumerateArray()).GetProperty("tenantId").GetGuid());
+        trace.Enter("SETUP_AUTH_ISOLATION");
         await GetAsync(host, foreign, $"/api/tenants/{origin.TenantId:D}/cash-sessions/active", 403);
         Assert.Equal(400, (await PostAsync(host, browser, BranchApi(origin) + "/cash-sessions", new { openingAmount = 10m }, withCsrf: false)).Status);
         trace.Enter("SETUP_REACT");

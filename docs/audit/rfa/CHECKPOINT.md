@@ -1,12 +1,12 @@
 ## Ejecución activa · B06-UX
 
-- Base `46595a751b4e535ef11c9eccf3e2425c363a6db4` más diff local. Paquete activo `B06_UX_ACTIVO.md`. Base visual capturada en `backend/obj/b06-ux-before`. El piloto base terminó en timeout durante la recuperación final.
+- HEAD auditado `f01c6d2c318f683bf12de33ffdbeae1317987203` sobre cierre B06 `46595a7`. Paquete activo `B06_UX_ACTIVO.md`. Base visual en `backend/obj/b06-ux-before`.
 - U1 · Campana fija sin margen global, cierre explícito y foco anidado. Capturas base y candidato en `backend/obj/b06-ux-before` y `backend/obj/b06-ux-after`. Chrome llegó a la comprobación de clic, arrastre y Escape en seis anchos.
 - U2 · Categorías con encabezado, Tarjetas/Tabla y preferencia propia. Chrome capturó ambos directorios en seis anchos. Lint y 66/66 pruebas de Compras, Productos, Avisos y navegación.
 - U3 · Historia Owner con filtro Lima, total exacto y acceso a archivo. Chrome verificó 12 compras históricas en dos páginas sin duplicados, rango inclusivo y exclusión del día calendario UTC.
 - U4 · Piloto comercial PASS en `b06-ux-candidate-gates.trx`. Alta general y DIGEMID, escritura mixta, constancia, correlativo concurrente, conflicto de identificador personalizado, costo nulo, reparto y vencimiento en tránsito.
 - U5 · Excel V2 y recuperación offline 13/13 sobre PostgreSQL aislado en `b06-ux-workbook-offline.trx`. El servidor acepta las validaciones literales del libro y rechaza fórmulas de datos. Chrome importó filas correctas y bloqueó una fila sin código vigente.
-- U6 · Ensayo 61→62 PASS, 1.830 archivos cotejados, 27 tablas idénticas, 2 boticas, 6.437 referencias y RLS forzado. Arquitectura 8/8. Consolidación en marcha. Siguiente comando `dotnet test backend/tests/MediPOS.E2E --no-build --no-restore --filter 'FullyQualifiedName~CashPilotsOnRealStack|FullyQualifiedName~B06IntakeKeepsControlsReachableWithLargeWorkbookAndTouch'` con Chrome nativo y bundle `backend/obj/b06-ux-final-candidate`. DEV sin instalar, Docker/CI NOT_RUN, Owner pendiente, SUNAT/CPE off, producción NO-GO.
+- U6 · Piloto comercial y reflow táctil con 50/200 partidas PASS, 2.832 unitarias y 8 de arquitectura. Ensayo 61→62 PASS con 27 tablas, 2 boticas y 6.437 referencias. Instalación única en DEV 5434 TLS VerifyFull y HTTPS 7243, esquema 62, readiness 200, 35 hashes y recarga controlada por `/sw.js`. B-02 remoto FAIL 0/6 en `f01c6d2`. PWA local PASS, Direct supera autenticación y se detiene en el selector histórico de Compras. Owner pendiente, SUNAT/CPE off, producción NO-GO.
 
 ## Histórico · B06
 

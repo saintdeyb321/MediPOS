@@ -18,8 +18,7 @@ public sealed partial class CashPilotTests
         trace.Enter("PWA_ACTIVATION");
         await WaitForActivatedWorkerAsync(page);
         trace.Enter("PWA_CONTROL");
-        await page.ReloadAsync();
-        Assert.True(await page.EvaluateAsync<bool>("() => navigator.serviceWorker.controller !== null"));
+        await ReloadUnderWorkerAsync(page, trace.Http);
         var sessionStatus = await page.EvaluateAsync<int>("async () => (await fetch('/auth/me', {cache:'no-store'})).status");
         trace.Http(sessionStatus);
         Assert.Equal(401, sessionStatus);
@@ -101,5 +100,21 @@ public sealed partial class CashPilotTests
           return globalThis.b02WorkerActivated === true;
         }
         """);
+
+    private static async Task ReloadUnderWorkerAsync(IPage page, Action<int> observeStatus, Action? observeControl = null)
+    {
+        var response = await page.ReloadAsync();
+        Assert.NotNull(response);
+        observeStatus(response.Status);
+        Assert.Equal(200, response.Status);
+        observeControl?.Invoke();
+        await using var controlled = await page.WaitForFunctionAsync("""
+            () => {
+              const worker = navigator.serviceWorker?.controller;
+              return worker?.state === 'activated' && worker.scriptURL === new URL('/sw.js', location.origin).href;
+            }
+            """);
+        Assert.True(response.FromServiceWorker, "The reload must have been served through the site's Service Worker.");
+    }
 
 }
