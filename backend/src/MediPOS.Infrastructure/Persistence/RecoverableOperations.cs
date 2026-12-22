@@ -146,7 +146,7 @@ internal sealed class RecoverableOperations(MediPosDbContext db, ITenantOperatio
             }
             catch (Exception error) when (kind == StockIntakeHandler.ExpirationReceiptKind &&
                 (error is DbUpdateConcurrencyException ||
-                 (error as PostgresException ?? error.InnerException as PostgresException)?.SqlState is
+                 (error.GetBaseException() as PostgresException)?.SqlState is
                     PostgresErrorCodes.LockNotAvailable or PostgresErrorCodes.DeadlockDetected or PostgresErrorCodes.SerializationFailure))
             {
                 throw new ApplicationErrorException(new("purchasing.intake_changed", ErrorCategory.Conflict,

@@ -8,6 +8,15 @@ import { NotificationCounter } from './NotificationCounter'
 import { OwnerDashboard } from '../reporting'
 import { reportingServer } from '../reporting/reporting.test.support'
 import { alert, id, json, managementServer, mountTransfers, n, workspace } from './management.test.support'
+import { expirationBand } from '../../shared/api/expiration'
+
+it.each([
+  [-1, 'Vencido'], [0, 'Vence hoy'], [1, '1–7 días'], [7, '1–7 días'],
+  [8, '8–15 días'], [15, '8–15 días'], [16, '16–30 días'], [30, '16–30 días'],
+] as const)('classifies the boundary at %i days from expiration', (days, label) => {
+  expect(expirationBand(days)?.label).toBe(label)
+  expect(expirationBand(31)).toBeNull()
+})
 
 it('shows exact server count, historical/actionable states and rereads list/counter after explicit read', async () => {
   const fake = managementServer(); fake.management.notifications = [alert, { ...alert, notificationId: id(501), title: 'Alerta histórica unitaria', isRead: true, readAt: alert.createdAt, isCurrentlyActionable: false }]; fake.management.totalCount = n('2'); fake.management.unread = n('9007199254740993')

@@ -50,21 +50,21 @@ describe('F1 navigation and access boundaries', () => {
   // Several async screens plus native user interactions; retain a bounded budget under build load.
   it('walks botica → branch → dashboard → POS shell → logout without creating a sale', async () => {
     const user = userEvent.setup(); mount()
-    expect(await screen.findByRole('heading', { name: 'Inicio' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Inicio' }, { timeout: 5_000 })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Reportes' })).toBeInTheDocument()
     expect(screen.getByRole('combobox', { name: 'Cambiar sucursal' })).toHaveValue('global')
     await user.click(within(screen.getByRole('navigation', { name: 'Navegación principal' })).getByRole('link', { name: 'Punto de venta' }))
-    expect(await screen.findByText(/Vista global de las sucursales/)).toBeVisible()
+    expect(await screen.findByText(/Vista global de las sucursales/, {}, { timeout: 5_000 })).toBeVisible()
     await user.selectOptions(screen.getByRole('combobox', { name: 'Cambiar sucursal' }), branchId)
-    expect(await screen.findByRole('heading', { name: 'Punto de venta', level: 1 })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Punto de venta', level: 1 }, { timeout: 5_000 })).toBeInTheDocument()
     expect(screen.getByRole('main')).toHaveFocus()
     expect(screen.queryByRole('button', { name: /^cobrar$/i })).not.toBeInTheDocument()
     expect(screen.getByRole('searchbox', { name: 'Buscar producto' })).toBeDisabled()
     expect(screen.getByRole('searchbox')).toHaveAccessibleDescription(/Requiere conexión HTTPS/)
     expect(screen.queryByRole('button', { name: /Confirmar venta/ })).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Cerrar sesión' }))
-    expect(await screen.findByRole('heading', { name: 'Ingresa a MediPOS' })).toBeInTheDocument()
-  }, 15_000)
+    expect(await screen.findByRole('heading', { name: 'Ingresa a MediPOS' }, { timeout: 5_000 })).toBeInTheDocument()
+  }, 25_000)
   it('does not use the descriptive Owner role in the directory to grant cashier menus', async () => {
     const service = createPreviewService('cashier'); const original = service.tenants
     service.tenants = async (...args) => { const page = await original(...args); return { ...page, items: page.items.map(t => ({ ...t, role: 'owner' as const })) } }

@@ -665,6 +665,26 @@ describe('POS local cart, cash and persisted draft', () => {
     expect(screen.getByRole('button', { name: 'Cobrar' })).toBeEnabled()
     expect(screen.queryByRole('heading', { name: 'Borrador en el servidor' })).not.toBeInTheDocument()
   })
+  it('offers base units and blocks an unverified medicine package even with enough loose stock', async () => {
+    const medicine = { ...product, productType: 'medicine' as const }
+    const fake = server()
+    const fallback = fake.fetcher.getMockImplementation()!
+    fake.fetcher.mockImplementation((path, init) => {
+      const route = String(path)
+      if (route.includes('/products/search?')) return Promise.resolve(json({ directMatches: [medicine], equivalentInBranch: [], otherBranchAvailability: [] }))
+      if (route.includes('/pos-products?')) return Promise.resolve(json([medicine]))
+      return fallback(path, init)
+    })
+    mount(fake)
+    const search = await screen.findByRole('searchbox')
+    fireEvent.change(search, { target: { value: medicine.name } })
+    fireEvent.keyDown(search, { key: 'Enter' })
+    fireEvent.click(await screen.findByRole('button', { name: `Agregar ${medicine.name}` }))
+    const dialog = within(await screen.findByRole('dialog', { name: 'Agregar al ticket' }))
+    expect(await dialog.findByRole('option', { name: /Caja de 10.*Empaque sin verificar/ })).toBeDisabled()
+    expect(dialog.getByRole('option', { name: /Tableta/ })).toBeEnabled()
+    expect(fake.writes()).toHaveLength(0)
+  }, 15_000)
   it('blocks evident aggregate shortage and invalid quantities before any write', async () => {
     const fake = server(); mount(fake); await select('1')
     await select('2', product.units[1]!.id)

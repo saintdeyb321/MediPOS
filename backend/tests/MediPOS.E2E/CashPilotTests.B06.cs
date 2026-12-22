@@ -287,12 +287,13 @@ public sealed partial class CashPilotTests
         }
         using var workbookBytes = new MemoryStream();
         workbook.SaveAs(workbookBytes);
-        await page.GetByLabel("Archivo Excel de compra").SetInputFilesAsync(new FilePayload
+        var preview = await page.RunAndWaitForResponseAsync(() => page.GetByLabel("Archivo Excel de compra").SetInputFilesAsync(new FilePayload
         {
             Name = "ingreso-b06.xlsx",
             MimeType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             Buffer = workbookBytes.ToArray(),
-        });
+        }), response => response.Request.Method == "POST" && new Uri(response.Url).AbsolutePath == tenant + "/stock-intakes/workbook/preview");
+        Assert.Equal(200, preview.Status);
         await Expect(page.GetByText("2 partidas importadas · 1 por revisar", new() { Exact = true })).ToBeVisibleAsync(new() { Timeout = 15_000 });
         await Expect(Button(page, "Guardar ingreso")).ToBeDisabledAsync();
         await Button(page, "Retirar fila 5").ClickAsync();
@@ -307,6 +308,8 @@ public sealed partial class CashPilotTests
             Assert.All(lines, row => Assert.Equal("FAB-B06", row.ManufacturerBatch));
             Assert.False(await db.InventoryLots.AnyAsync(row => row.BusinessProductId == medicineId, Token));
         }
+        await Button(page, "Volver a ingresos").ClickAsync();
+        await Expect(page.GetByText("Distribución pendiente", new() { Exact = true })).ToBeVisibleAsync(new() { Timeout = 15_000 });
         await using var outside = await host.NewBrowserContextAsync();
         var outsider = await outside.NewPageAsync();
         await SignInPersonalOwnerAsync(host, database, outsider, other.UserId);

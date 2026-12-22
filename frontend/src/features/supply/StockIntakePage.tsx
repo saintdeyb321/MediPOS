@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import type { ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ClipboardList, Pencil } from 'lucide-react'
@@ -16,8 +16,8 @@ import { Button, IconButton } from '../../shared/ui/Button'
 import { DataSection } from '../../shared/ui/DataSection'
 import { DataTable } from '../../shared/ui/DataTable'
 import { DateText } from '../../shared/ui/DateText'
-import { Dialog } from '../../shared/ui/Dialog'
 import { FormGrid } from '../../shared/ui/FormLayout'
+import { Modal } from '../../shared/ui/Modal'
 import { useNavigationProtection } from '../../shared/ui/NavigationProtection'
 import { PageControls } from '../../shared/ui/PageControls'
 import { PageHeader } from '../../shared/ui/PageHeader'
@@ -253,22 +253,18 @@ function IntakeDetailPane({ detail, distributing, disabled, submit, openDistribu
 function IntakeExpirationDialog({ line, close, submit }: {
   line: IntakeDetail['lines'][number]; close: () => void; submit: (date: string, reason: string) => void
 }) {
-  const ref = useRef<HTMLDialogElement>(null)
+  const formId = useId()
   const original = line.expiration ?? ''
   const [date, changeDate] = useState(original)
   const [reason, changeReason] = useState('')
   const valid = date !== original && (date || !line.manufacturerBatch) && reason.trim().length > 0
-  useEffect(() => { ref.current?.showModal() }, [])
-  return <Dialog dialogRef={ref} label="Corregir vencimiento" className="task-dialog task-dialog-sm" onRequestClose={close}>
-    <form className="task-dialog-body" onSubmit={event => { event.preventDefault(); if (valid) submit(date, reason.trim()) }}>
-      <h2>Corregir vencimiento</h2>
-      <p>{line.productName} · {line.lotCode}</p>
-      <DatePicker label="Fecha de vencimiento" value={date} onChange={event => changeDate(event.target.value)} required={Boolean(line.manufacturerBatch)} />
-      <TextField label="Motivo" value={reason} maxLength={512} required onChange={event => changeReason(event.target.value)} />
-      <div className="form-actions">
-        <Button variant="secondary" onClick={close}>Cancelar</Button>
-        <Button type="submit" disabled={!valid}>Guardar corrección</Button>
-      </div>
+  return <Modal open size="sm" title="Corregir vencimiento" description={`${line.productName} · ${line.lotCode}`}
+    cancelLabel="Cancelar" onClose={close} footer={<Button type="submit" form={formId} disabled={!valid}>Guardar corrección</Button>}>
+    <form id={formId} onSubmit={event => { event.preventDefault(); if (valid) submit(date, reason.trim()) }}>
+      <FormGrid columns={1}>
+        <DatePicker label="Fecha de vencimiento" value={date} onChange={event => changeDate(event.target.value)} required={Boolean(line.manufacturerBatch)} />
+        <TextField label="Motivo" value={reason} maxLength={512} required onChange={event => changeReason(event.target.value)} />
+      </FormGrid>
     </form>
-  </Dialog>
+  </Modal>
 }

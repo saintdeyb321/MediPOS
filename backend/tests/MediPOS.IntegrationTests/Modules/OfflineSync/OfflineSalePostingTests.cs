@@ -3,6 +3,7 @@ using System.Text.Json;
 using MediPOS.Application.Errors;
 using MediPOS.Application.Modules.Cash.CloseCashSession;
 using MediPOS.Application.Modules.OfflineSync;
+using MediPOS.Application.Modules.Purchasing;
 using MediPOS.Domain.Modules.AuditSupport;
 using MediPOS.Domain.Modules.Inventory;
 using MediPOS.Domain.Modules.SalesPos;
@@ -167,6 +168,61 @@ public sealed class OfflineSalePostingTests(PostgreSqlFixture fixture)
         var result = await OfflineSyncBatchTestData.Run(seed.ServiceProvider, ownerRows, device, [ownerEnvelope]);
         Assert.Equal("sync.sale_expired_stock", Assert.Single(result.Results).ResultCode);
         await using var verify = fixture.CreateContext(pair.A.TenantId); Assert.Equal(1m, await verify.InventoryLots.SumAsync(value => value.QuantityAvailableBase, Token)); Assert.Empty(await verify.SalePayments.ToArrayAsync(Token));
+    }
+
+    [Fact]
+    public async Task QueuedSaleConflictsAfterOriginExpirationCorrectionAndPreservesOtherOrigin()
+    {
+        var (tenant, _) = await TenantIsolationTestData.CreatePairAsync(fixture);
+        await using var services = OfflineSyncBatchTestData.CreateServices(fixture, processSales: true);
+        await using var seed = services.CreateAsyncScope();
+        var rows = await CreateAsync(seed.ServiceProvider, tenant, lots: []);
+        var product = rows.Checkout.ProductId;
+        var unit = rows.Checkout.UnitId;
+        var today = SaleCheckoutTestData.Today;
+        await using var read = fixture.CreateContext(tenant.TenantId);
+        var version = await read.BusinessProducts.Where(row => row.Id == product)
+            .Select(row => EF.Property<uint>(row, "Version")).SingleAsync(Token);
+        await using var intakeServices = IdentityAccessTestSetup.CreateServices(fixture, fixtureAuthorization: false);
+        await using var ownerScope = intakeServices.CreateAsyncScope();
+        CashSessionTestData.Authenticate(ownerScope.ServiceProvider, rows.Owner);
+        var handler = ownerScope.ServiceProvider.GetRequiredService<StockIntakeHandler>();
+        var intake = await handler.ReceiveAsync(tenant.TenantId, rows.Owner, Guid.NewGuid(), new("existing", today, null, null,
+            [new(product, unit, version, 1m, null, "MISMO-FABRICANTE", today.AddDays(2)),
+             new(product, unit, version, 1m, null, "MISMO-FABRICANTE", today.AddDays(3))]), Token);
+        var detail = await handler.ReadAsync(tenant.TenantId, intake.Id, Token);
+        var origin = detail.Lines[0].Id;
+        var unrelatedOrigin = detail.Lines[1].Id;
+        await handler.DistributeAsync(tenant.TenantId, intake.Id, rows.Owner, Guid.NewGuid(), new(detail.Intake.Version,
+            [new(origin, tenant.Identity.BranchId, 1m, true), new(unrelatedOrigin, tenant.SpareBranchId, 1m, true)]), Token);
+        var envelope = Envelope(rows);
+
+        var request = Guid.NewGuid();
+        var correction = new ReviseIntakeExpirationInput(0, today.AddDays(-1), "Fecha verificada físicamente");
+        await using (var blocker = fixture.CreateContext(tenant.TenantId))
+        await using (var transaction = await blocker.Database.BeginTransactionAsync(Token))
+        {
+            var locked = await blocker.InventoryLots.FromSqlInterpolated(
+                $"SELECT * FROM inventory_lots WHERE tenant_id = {tenant.TenantId} AND source_intake_line_id = {origin} FOR UPDATE")
+                .ToArrayAsync(Token);
+            Assert.Single(locked);
+            var conflict = await Assert.ThrowsAsync<ApplicationErrorException>(() =>
+                handler.ReviseExpirationAsync(tenant.TenantId, intake.Id, origin, rows.Owner, request, correction, Token));
+            Assert.Equal("purchasing.intake_changed", conflict.Error.Code);
+            await transaction.RollbackAsync(Token);
+        }
+        await handler.ReviseExpirationAsync(tenant.TenantId, intake.Id, origin, rows.Owner, request, correction, Token);
+        CashSessionTestData.Authenticate(seed.ServiceProvider, tenant.Identity.UserId);
+        var result = Assert.Single((await Run(seed.ServiceProvider, rows, envelope)).Results);
+        Assert.Equal("sync.sale_expired_stock", result.ResultCode);
+        Assert.Empty(await read.SalePayments.ToArrayAsync(Token));
+        Assert.False(await read.StockMovements.AnyAsync(row => row.MovementType == StockMovementType.Sale, Token));
+        var lots = await read.InventoryLots.AsNoTracking().ToArrayAsync(Token);
+        Assert.Equal(2m, lots.Sum(lot => lot.QuantityAvailableBase));
+        Assert.Equal(today.AddDays(-1), lots.Single(lot => lot.SourceIntakeLineId == origin).ExpirationDate);
+        Assert.Equal(today.AddDays(3), lots.Single(lot => lot.SourceIntakeLineId == unrelatedOrigin).ExpirationDate);
+        Assert.Equal(1, await read.AuditLogs.CountAsync(row => row.EntityId == intake.Id &&
+            row.Action == AuditAction.StockIntakeExpirationRevised, Token));
     }
 
     [Fact]

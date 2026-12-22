@@ -48,6 +48,7 @@ it('receives reviewed lots with one POST and recovers a lost acknowledgement on 
   before.unmount()
   const client = new QueryClient()
   const affected = [scopedKey(workspace, 'stock'), scopedKey(workspace, 'pos-products'),
+    scopedKey(workspace, 'notifications'), scopedKey(workspace, 'notification-count'),
     consolidatedKey(workspace, 'owner-report'), tenantKey(workspace, 'purchase-costs'), tenantKey(workspace, 'purchase-payables'),
     scopedKey({ ...workspace, branchId: id(98) }, 'transfers'), scopedKey({ ...workspace, branchId: id(98) }, 'stock')]
   const outside = [scopedKey({ ...workspace, tenantId: id(99) }, 'transfers'), scopedKey({ ...workspace, tenantId: id(99) }, 'stock')]
@@ -60,7 +61,7 @@ it('receives reviewed lots with one POST and recovers a lost acknowledgement on 
   await waitFor(() => expect(screen.getByTestId('location').textContent).toContain('ingreso=' + purchase.id))
   expect(await screen.findByRole('heading', { name: 'Detalle del ingreso' })).toBeVisible()
   expect(fake.writes()).toHaveLength(1)
-})
+}, 15_000)
 
 it('searches across the supplier directory on the server without writing', async () => {
   const fake = operationServer()

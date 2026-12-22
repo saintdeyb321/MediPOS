@@ -38,7 +38,8 @@ public static partial class TenantEndpoints
             return TenantHttp.Response(new PurchaseWorkbookPreviewResponse(preview.Products.Select(product =>
                 new ProductWithUnitsResponse(ProductResponse.From(product.Product), product.Units, product.Revision)).ToArray(), preview.Lines));
         }).Accepts<byte[]>(ExcelMediaType).Produces<PurchaseWorkbookPreviewResponse>()
-            .WithMetadata(new TenantRequestPolicy(5 * 1024 * 1024, true)).WithName("tenant.stock_intakes.workbook_preview");
+            .WithMetadata(new TenantRequestPolicy(5 * 1024 * 1024, true)).WithName("tenant.stock_intakes.workbook_preview")
+            .WithQuery<StockIntakeWorkbookQuery>();
         tenants.MapGet("/purchases/costs", async (HttpContext c, PurchaseCosts costs) =>
         {
             var requested = TenantHttp.Query(c, "products") ?? "";
@@ -72,7 +73,7 @@ public static partial class TenantEndpoints
         tenants.MapGet("/stock-intakes", async (HttpContext c, StockIntakeHandler handler) =>
             TenantHttp.Response(await handler.HistoryAsync(TenantHttp.Tenant(c), TenantHttp.Offset(c), TenantHttp.Limit(c),
                 TenantHttp.Query(c, "q") ?? "", c.RequestAborted)))
-            .Produces<IReadOnlyList<StockIntakeSummary>>().WithName("tenant.stock_intakes.history");
+            .Produces<IReadOnlyList<StockIntakeSummary>>().WithName("tenant.stock_intakes.history").WithQuery<StockIntakeHistoryQuery>();
         tenants.MapGet("/stock-intakes/{intakeId:guid}", async (HttpContext c, StockIntakeHandler handler) =>
             TenantHttp.Response(await handler.ReadAsync(TenantHttp.Tenant(c), TenantHttp.Id(c, "intakeId"), c.RequestAborted)))
             .Produces<StockIntakeDetail>().WithName("tenant.stock_intakes.detail");
@@ -155,6 +156,8 @@ public static partial class TenantEndpoints
     }
     public sealed record EmptyRequest;
     public sealed record PurchaseHistoryQuery(Guid? BranchId, int Offset = 0, int Limit = 50, string? Q = null, Guid? SupplierId = null);
+    public sealed record StockIntakeHistoryQuery(int Offset = 0, int Limit = 50, string? Q = null);
+    public sealed record StockIntakeWorkbookQuery(bool Existing = false);
     public sealed record PurchaseCostHistoryQuery(int Offset = 0, Guid? SupplierId = null);
     public sealed record PurchaseCostsQuery(string Products, Guid? SupplierId = null);
     public sealed record PurchaseWorkbookPreviewResponse(IReadOnlyList<ProductWithUnitsResponse> Products, IReadOnlyList<PurchaseWorkbookLine> Lines);
