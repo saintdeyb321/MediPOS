@@ -80,12 +80,13 @@ public sealed class PurchaseWorkbookService(IPurchaseWorkbook workbook, IPurchas
         if (row.ReadError is not null) errors.Add(row.ReadError);
         var nature = stockIntake ? row.Nature switch
         {
-            null => existing ? "existing" : "purchase",
-            "" or "Adquisición" => "purchase",
+            null or "" => existing ? "existing" : "purchase",
+            "Adquisición" => "purchase",
             "Mercadería existente" => "existing",
             _ => null
         } : null;
         if (stockIntake && nature is null) errors.Add("Naturaleza: elige Adquisición o Mercadería existente.");
+        if (existing && nature == "purchase") errors.Add("Naturaleza: una apertura solo admite mercadería existente.");
         if (product?.Product.IsActive != true) errors.Add("SKU: producto inexistente o inactivo.");
         var unit = product?.Units.SingleOrDefault(unit => unit.IsActive && string.Equals(unit.Name, row.Presentation, StringComparison.Ordinal));
         if (unit is null) errors.Add("Presentación: no existe o está inactiva para el SKU.");

@@ -32,12 +32,13 @@ internal static class IdentityAccessTestSetup
         return services.BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
     }
 
-    internal static async Task<Setup> CreateAsync(IServiceProvider services, TenantRole role = TenantRole.Cashier, DateTimeOffset? at = null)
+    internal static async Task<Setup> CreateAsync(IServiceProvider services, TenantRole role = TenantRole.Cashier, DateTimeOffset? at = null,
+        int maxBranches = 3)
     {
         var actor = await CreateUserAsync(services);
         var timestamp = at ?? Now;
         var tenant = await services.WithPlatformActor(actor.Id).GetRequiredService<CreateTenantHandler>().HandleAsync(
-            new("Botica", timestamp.AddDays(-1), timestamp.AddMonths(1), 3, LicenseStatus.Active, actor.Id), TestContext.Current.CancellationToken);
+            new("Botica", timestamp.AddDays(-1), timestamp.AddMonths(1), maxBranches, LicenseStatus.Active, actor.Id), TestContext.Current.CancellationToken);
         var legal = await services.GetRequiredService<CreateLegalEntityHandler>().HandleAsync(
             new(tenant.TenantId, "Botica SAC", "123", actor.Id), TestContext.Current.CancellationToken);
         var branch = await services.GetRequiredService<CreateBranchHandler>().HandleAsync(

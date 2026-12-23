@@ -1,4 +1,5 @@
 import { Link } from 'react-router'
+import type { ReactNode } from 'react'
 import { ArrowRightLeft, MapPin, Store, UserRound } from 'lucide-react'
 import { availableNavigation } from '../navigation'
 import type { Branch, TenantWorkspace } from '../../features/access'
@@ -6,15 +7,15 @@ import { LogoutButton } from '../../features/auth'
 import { Brand } from '../../shared/ui/Brand'
 import { availabilityLabels } from '../../shared/ui/availability'
 
-export function WorkspaceNavigation({ workspace: w, branches, onBranchChange, activeSection = '', collapsed = false, ready = true, onNavigate }: {
+export function WorkspaceNavigation({ workspace: w, branches, onBranchChange, activeSection = '', headingAction, ready = true, onNavigate }: {
   workspace: TenantWorkspace; branches: readonly Branch[]; onBranchChange: (id: string) => void;
-  activeSection?: string; collapsed?: boolean; ready?: boolean; onNavigate?: () => void
+  activeSection?: string; headingAction?: ReactNode; ready?: boolean; onNavigate?: () => void
 }) {
   const links = availableNavigation(w.access.role)
   const active = activeSection === 'compras' ? 'abastecimiento' : activeSection
   return (
     <>
-      <div className="sidebar-brand"><Link to={w.base} aria-label="MediPOS, inicio" onClick={onNavigate}><Brand /></Link></div>
+      <div className="sidebar-brand"><Link to={w.base} aria-label="MediPOS, inicio" onClick={onNavigate}><Brand /></Link>{headingAction}</div>
       <div className="sidebar-tenant"><Store size={20} aria-hidden="true" /><div><strong>{w.tenantName}</strong></div></div>
       <div className="sidebar-branch" title={w.branch?.name ?? 'Todas las sucursales'}>
         <MapPin size={18} aria-hidden="true" />
@@ -35,7 +36,7 @@ export function WorkspaceNavigation({ workspace: w, branches, onBranchChange, ac
                 <Link key={item.id} to={item.id ? `${w.base}/${item.id}` : w.base} className="nav-item" onClick={onNavigate}
                   aria-current={active === item.id ? 'page' : undefined}
                   aria-label={item.availability !== 'implemented' ? `${item.label} · ${availabilityLabels[item.availability]}` : item.id === 'caja' ? 'Arqueos y cajas' : item.label}
-                  title={collapsed ? item.label : item.availability !== 'implemented' ? item.description : undefined}>
+                  title={item.availability !== 'implemented' ? item.description : undefined}>
                   <item.icon size={20} aria-hidden="true" />
                   <span>{item.id === 'caja' ? 'Arqueos y cajas' : item.label}</span>
                   {item.availability !== 'implemented' && <small aria-hidden="true">{availabilityLabels[item.availability]}</small>}

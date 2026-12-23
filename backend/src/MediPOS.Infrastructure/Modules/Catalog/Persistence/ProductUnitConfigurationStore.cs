@@ -16,7 +16,8 @@ internal sealed class ProductUnitConfigurationStore(MediPosDbContext context) : 
         // One statement/snapshot, including an empty set. Do not read xmin and units separately.
         return context.BusinessProducts.AsNoTracking().Where(value => value.TenantId == tenantId && value.Id == productId)
             .AsSingleQuery().Select(product => new ProductUnitState(EF.Property<uint>(product, "Version"),
-                context.ProductUnits.Where(unit => unit.TenantId == tenantId && unit.BusinessProductId == productId).OrderBy(unit => unit.Name).ToList()))
+                context.ProductUnits.Where(unit => unit.TenantId == tenantId && unit.BusinessProductId == productId).OrderBy(unit => unit.Name).ToList(),
+                product.ProductType))
             .SingleOrDefaultAsync(token);
     }
 
@@ -24,13 +25,18 @@ internal sealed class ProductUnitConfigurationStore(MediPosDbContext context) : 
     {
         context.SelectTenant(tenantId);
         RequireTransaction();
-        var version = await context.Database.SqlQuery<long>($"SELECT xmin::text::bigint AS \"Value\" FROM business_products WHERE tenant_id = {tenantId} AND id = {productId} FOR UPDATE")
+        var product = await context.Database.SqlQuery<LockedProduct>($"""
+            SELECT xmin::text::bigint AS "Version", product_type AS "Type"
+            FROM business_products WHERE tenant_id = {tenantId} AND id = {productId} FOR UPDATE
+            """)
             .SingleOrDefaultAsync(token).ConfigureAwait(false);
-        if (version == 0) return null;
+        if (product is null) return null;
         var units = await context.ProductUnits.AsNoTracking().Where(value => value.TenantId == tenantId && value.BusinessProductId == productId)
             .OrderBy(value => value.Name).ToListAsync(token).ConfigureAwait(false);
-        return new(checked((uint)version), units);
+        return new(checked((uint)product.Version), units, ProductTypeCodes.FromCode(product.Type));
     }
+
+    private sealed record LockedProduct(long Version, string Type);
 
     public async Task<ProductUnitState> SaveAsync(Guid tenantId, Guid productId, uint expectedVersion, IReadOnlyList<ProductUnit> units, AuditLog audit, CancellationToken token)
     {

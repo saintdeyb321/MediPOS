@@ -10,7 +10,7 @@ using MediPOS.SharedKernel;
 
 namespace MediPOS.Application.Modules.Catalog.ReplaceProductUnits;
 
-public sealed record ProductUnitState(uint Version, IReadOnlyList<ProductUnit> Units);
+public sealed record ProductUnitState(uint Version, IReadOnlyList<ProductUnit> Units, ProductType? ProductType = null);
 public sealed record ProductUnitConfigurationDetails(uint Version, IReadOnlyList<ProductUnitDetails> Units)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
@@ -64,7 +64,7 @@ public sealed class ProductUnitConfigurationHandler(IProductUnitConfigurationSto
         IReadOnlyList<ProductUnit> desired;
         try
         {
-            desired = ProductUnitConfiguration.Edit(command.TenantId, command.ProductId, before.Units, command.Units);
+            desired = ProductUnitConfiguration.Edit(command.TenantId, command.ProductId, before.Units, command.Units, before.ProductType);
             if (command.PresentationPrices is { Count: > 0 } prices)
             {
                 if (prices.Count > desired.Count || prices.Any(price => price is null || price.Prices is null ||

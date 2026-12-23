@@ -1,13 +1,13 @@
 import { useEffect, useEffectEvent, useId, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { CalendarPlus, ClipboardList, Maximize, Minimize, Pencil } from 'lucide-react'
+import { ArrowLeftRight, CalendarPlus, ClipboardList, Eye, Maximize, Minimize, PackageOpen, Pencil } from 'lucide-react'
 import { Link, useSearchParams } from 'react-router'
 import { ApiErrorState, isUuid, useBranchDirectory, useRuntime, useTenantWorkspace } from '../access'
 import { catalogApi } from '../catalog'
 import { purchasingApi, PurchaseWorkbookActions, StockIntakeGrid, SuppliersPanel, invalidateSupplyReads } from '../purchasing'
-import type { IntakeAllocation, IntakeDetail, IntakeReviewLine, IntakeWorkbookPreview, Supplier } from '../purchasing'
+import type { IntakeAllocation, IntakeDetail, IntakeGridStatus, IntakeReviewLine, IntakeWorkbookPreview, Supplier } from '../purchasing'
 import { dateOnly, tenantKey } from '../../shared/api/contracts'
-import { add, compare, decimalInput, decimalLabel, maximumQuantity, multiply, zero } from '../../shared/api/decimal'
+import { add, compare, decimalInput, decimalLabel, divide, maximumQuantity, multiply, zero } from '../../shared/api/decimal'
 import { JsonNumber } from '../../shared/api/exactJson'
 import { usePostedDocument } from '../../shared/api/usePostedDocument'
 import { Badge } from '../../shared/ui/Badge'
@@ -32,7 +32,8 @@ import { useToast } from '../../shared/ui/toastContext'
 const businessDates = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Lima', year: 'numeric', month: '2-digit', day: '2-digit' })
 const one = new JsonNumber('1')
 const negativeOne = new JsonNumber('-1')
-const steps = ['Proveedor', 'Datos', 'Productos', 'Revisión'] as const
+const steps = ['Proveedor', 'Datos', 'Productos'] as const
+const emptySummary: IntakeGridStatus = { count: 0, invalid: 0, unknownCost: 0, total: '0.00', ready: false }
 
 export function StockIntakePage({ initialProductId }: { initialProductId?: string }) {
   const w = useTenantWorkspace()
@@ -57,9 +58,11 @@ export function StockIntakePage({ initialProductId }: { initialProductId?: strin
   const [supplierBusy, setSupplierBusy] = useState(false)
   const [excelBusy, setExcelBusy] = useState(false)
   const [initialPreview, setInitialPreview] = useState<IntakeWorkbookPreview>()
-  const [step, setStep] = useState(() => catalogPending ? 2 : 0)
+  const opening = defaultNature === 'existing'
+  const wizardTitle = opening ? 'Registrar existencias' : 'Nuevo ingreso'
+  const [step, setStep] = useState(() => catalogPending ? 2 : opening ? 1 : 0)
   const [expanded, setExpanded] = useState(false)
-  const [review, setReview] = useState<IntakeReviewLine[]>([])
+  const [summary, setSummary] = useState(emptySummary)
   const [createdProducts, setCreatedProducts] = useState(0)
   const [confirmedId, setConfirmedId] = useState<string>()
   const stepHeading = useRef<HTMLHeadingElement>(null)
@@ -104,13 +107,13 @@ export function StockIntakePage({ initialProductId }: { initialProductId?: strin
   function open(id: string, distribute = false) {
     setParams(new URLSearchParams({ ingreso: id, ...(distribute ? { distribuir: '1' } : {}) }))
   }
-  function create() {
-    if (!api || busy || pending || !review.length || !directory.data?.length) return
-    void receipt.submit((id, signal) => api.receiveIntake(w, { date: dateOnly(date), supplierId: supplier?.id ?? null,
-      identifier: identifier?.trim() || null, lines: review.map(row => row.input) }, id, signal))
+  function create(lines: IntakeReviewLine[]) {
+    if (!api || busy || pending || !lines.length || !directory.data?.length) return
+    void receipt.submit((id, signal) => api.receiveIntake(w, { date: dateOnly(date), supplierId: opening ? null : supplier?.id ?? null,
+      identifier: identifier?.trim() || null, lines: lines.map(row => row.input) }, id, signal))
   }
   function start(preview?: IntakeWorkbookPreview) {
-    setInitialPreview(preview); setIdentifier(undefined); selectSupplier(null); setStep(0); setExpanded(false); setReview([]); setCreatedProducts(0)
+    setInitialPreview(preview); setIdentifier(undefined); selectSupplier(null); setStep(0); setExpanded(false); setSummary(emptySummary); setCreatedProducts(0)
     setDate(businessDates.format(new Date(w.access.evaluatedAtUtc)))
     setParams({ nueva: '1' })
   }
@@ -127,10 +130,10 @@ export function StockIntakePage({ initialProductId }: { initialProductId?: strin
   useEffect(() => {
     if (creating && receipt.verified && !receipt.busy) conclude()
   }, [creating, receipt.verified, receipt.busy])
-  const summary = review.reduce((sum, { input: row }) => row.cost ? add(sum, multiply(row.quantity, row.cost)) : sum, zero)
   const pendingIntake = creating && Boolean(receipt.pending)
   const identifierInput = identifier ?? suggested.data ?? ''
-  const previous = () => setStep(value => Math.max(0, value - 1))
+  const firstStep = opening ? 1 : 0
+  const previous = () => setStep(value => Math.max(firstStep, value - 1))
   const next = () => setStep(value => value + 1)
   return <section className="operations">
     <PageHeader icon={ClipboardList} eyebrow="" title="Compras e ingresos"
@@ -140,7 +143,6 @@ export function StockIntakePage({ initialProductId }: { initialProductId?: strin
             <PurchaseWorkbookActions disabled={busy || pending || creating || !api} intakeKind="purchase" busyChange={setExcelBusy}
               imported={preview => { start(preview); return '' }} />
           </ActionMenu>
-          <Link className="button quiet" to="?archivo=1">Archivo y obligaciones</Link>
         </div>} />
     {[{ operation: receipt, name: 'Ingreso' }, { operation: allocation, name: 'Distribución' }, { operation: expiration, name: 'Vencimiento' }].map(({ operation, name }) =>
       !(creating && operation === receipt) && !(entryId && (operation === allocation || operation === expiration)) &&
@@ -151,7 +153,7 @@ export function StockIntakePage({ initialProductId }: { initialProductId?: strin
             ? <Button onClick={() => void operation.open(operation === receipt ? visitConfirmed : id => open(id))}>Ver ingreso confirmado</Button>
             : <Button disabled={!api || busy} onClick={() => void operation.recover()}>Consultar constancia original</Button>}</>}
       </Panel>)}
-    <IntakeHistory key={confirmedId ?? ''} confirmedId={confirmedId} clearConfirmed={() => setConfirmedId(undefined)}
+    <IntakeHistory confirmedId={confirmedId}
       open={open} start={!busy && !pending && api ? () => start() : undefined} />
     {entryId && <Modal open size={distributing ? 'lg' : 'md'} title={distributing ? 'Distribuir ingreso' : 'Detalle del ingreso'} icon={ClipboardList}
       busy={allocation.busy || expiration.busy} recovery={Boolean(allocation.pending || expiration.pending)}
@@ -167,7 +169,7 @@ export function StockIntakePage({ initialProductId }: { initialProductId?: strin
       {detail.isPending && <p role="status">Consultando ingreso…</p>}
       {detail.isError && <ApiErrorState error={detail.error} retry={() => void detail.refetch()} />}
       {detail.data && !detail.isError && <IntakeDetailPane key={detail.data.intake.id} detail={detail.data}
-        distributing={distributing} disabled={busy || pending} openDetail={() => open(entryId)} reviseExpiration={(line, date, reason) => {
+        distributing={distributing} disabled={busy || pending} reviseExpiration={(line, date, reason) => {
           if (!api || busy || pending) return
           void expiration.submit((request, signal) => api.reviseIntakeExpiration(w, entryId, line.id,
             { expectedRevision: line.expirationRevision, expiration: date ? dateOnly(date) : null, reason }, request, signal))
@@ -175,29 +177,34 @@ export function StockIntakePage({ initialProductId }: { initialProductId?: strin
         submit={rows => { if (api && !busy && !pending) void allocation.submit((request, signal) =>
           api.distributeIntake(w, entryId, detail.data.intake.version, rows, request, signal)) }} />}
     </Modal>}
-    {creating && <Modal open title="Nuevo ingreso" size={expanded ? 'editor' : 'lg'} icon={ClipboardList} onClose={closeWizard}
-      busy={busy} recovery={pendingIntake || supplierPending || catalogPending} cancelLabel="Cancelar"
+    {creating && <Modal open title={wizardTitle} size={expanded ? 'editor' : 'lg'} icon={ClipboardList} onClose={closeWizard}
+      busy={busy} recovery={pendingIntake || supplierPending || catalogPending}
       headingActions={<IconButton className="intake-expand" label={expanded ? 'Reducir asistente' : 'Ampliar asistente'}
         onClick={() => setExpanded(!expanded)}>{expanded ? <Minimize size={20} /> : <Maximize size={20} />}</IconButton>}
-      progress={<ol className="intake-progress" aria-label="Pasos del ingreso">{steps.map((label, index) =>
-        <li key={label} aria-current={step === index ? 'step' : undefined}><span>{index + 1}</span><strong>{label}</strong></li>)}</ol>}
+      progress={<ol className="intake-progress" aria-label="Pasos del ingreso" data-opening={opening || undefined}>{steps.slice(firstStep).map((label, index) =>
+        <li key={label} aria-current={step === index + firstStep ? 'step' : undefined}><span>{index + 1}</span><strong>{label}</strong></li>)}</ol>}
       footer={pendingIntake ? receipt.verified
         ? <Button onClick={() => void receipt.open(visitConfirmed)}>Ver ingreso confirmado</Button>
         : <Button disabled={busy || !api} onClick={() => void receipt.recover()}>Consultar constancia original</Button>
         : <>
-          {step > 0 && <Button variant="secondary" disabled={busy || pending} onClick={previous}>Anterior</Button>}
+          {step === 2 && <div className="intake-total" role="status">
+            <span>{summary.count} {summary.count === 1 ? 'partida' : 'partidas'}{summary.invalid > 0 && <strong className="field-error"> · {summary.invalid} por corregir</strong>}</span>
+            <strong>{summary.unknownCost || summary.invalid ? 'Total conocido' : 'Total'} S/ {summary.total}</strong>
+            {summary.unknownCost > 0 && <small>{summary.unknownCost} con costo desconocido</small>}
+          </div>}
+          {step > firstStep && <Button variant="secondary" disabled={busy || pending} onClick={previous}>Anterior</Button>}
           {step === 0 ? <Button key="supplier-next" disabled={busy || pending}
             onClick={event => { event.preventDefault(); next() }}>Siguiente</Button>
-            : step < 3 ? <Button key={step === 1 ? 'details-next' : 'products-next'} disabled={busy || pending || step === 2 && Boolean(initialProductId && !initial.data)} type="submit"
-              form={step === 1 ? formId + '-datos' : formId}>Siguiente</Button>
-              : <Button disabled={busy || pending || !directory.isSuccess || !directory.data.length || !api} onClick={create}>Guardar ingreso</Button>}
+            : step === 1 ? <Button key="details-next" disabled={busy || pending} type="submit" form={formId + '-datos'}>Siguiente</Button>
+              : <Button disabled={busy || pending || !summary.ready || !directory.isSuccess || !directory.data.length || !api}
+                type="submit" form={formId}>Guardar ingreso</Button>}
         </>}>
-      <h3 className="intake-step-heading" ref={stepHeading} tabIndex={-1}>{steps[step]}</h3>
+      <h3 className="sr-only" ref={stepHeading} tabIndex={-1}>{steps[step]}</h3>
       {receipt.error != null && <ApiErrorState error={receipt.error} />}
       {pendingIntake && <p role="status">{receipt.verified ? 'Ingreso registrado.' : 'Ingreso por conciliar'}</p>}
-      <div hidden={step !== 0}>
+      {!opening && <div hidden={step !== 0}>
         <SuppliersPanel compact wizard selected={supplier} select={selectSupplier} disabled={receipt.busy || Boolean(receipt.pending)} onBusyChange={setSupplierBusy} />
-      </div>
+      </div>}
       <form id={formId + '-datos'} hidden={step !== 1} onSubmit={event => { event.preventDefault(); if (!busy && !pending) next() }}>
         <FormGrid columns={2}>
           <DatePicker label="Fecha de ingreso" required min="0001-01-02" max="9999-12-30" value={date}
@@ -209,40 +216,29 @@ export function StockIntakePage({ initialProductId }: { initialProductId?: strin
         </FormGrid>
         {suggested.isError && <ApiErrorState error={suggested.error} title="No pudimos consultar la sugerencia" retry={() => void suggested.refetch()} />}
       </form>
-      <div hidden={step !== 2}>
+      <div hidden={step !== 2} className="intake-product-step">
+        <dl className="intake-document-caption">
+          <div><dt>Identificador</dt><dd>{identifier?.trim() || (identifier === undefined && suggested.data) || 'Automático al guardar'}</dd></div>
+          <div><dt>Fecha</dt><dd><DateText value={date} dateOnly /></dd></div>
+          {!opening && <div><dt>Proveedor</dt><dd>{supplier?.name ?? 'Sin proveedor'}</dd></div>}
+        </dl>
         {initialProductId && initial.isPending && <p role="status">Consultando producto…</p>}
         {initial.isError && <ApiErrorState error={initial.error} retry={() => void initial.refetch()} />}
         {(!initialProductId || initial.data) && <StockIntakeGrid key={initialProductId ?? 'new'} initial={initial.data} defaultNature={defaultNature}
           formId={formId} initialPreview={initialPreview} onCreated={() => setCreatedProducts(count => count + 1)} onBusyChange={setExcelBusy}
-          disabled={!api || receipt.busy || pending || !date} review={lines => { setReview(lines); next() }} />}
-      </div>
-      {step === 3 && <>
-        <dl className="data-summary">
-          <div><dt>Identificador</dt><dd>{identifier?.trim() || (identifier === undefined && suggested.data) || 'Automático al guardar'}</dd></div>
-          <div><dt>Fecha</dt><dd><DateText value={date} dateOnly /></dd></div>
-          <div><dt>Proveedor</dt><dd>{supplier?.name ?? 'Sin proveedor'}</dd></div>
-          <div><dt>Importe conocido</dt><dd>S/ {decimalLabel(summary, 2)}</dd></div>
-        </dl>
-        {review.some(row => row.input.cost === null) && <p role="status">Hay partidas con costo desconocido.</p>}
+          onSummary={setSummary} needsDistribution={(directory.data?.length ?? 0) > 1}
+          disabled={!api || receipt.busy || pending || !date} save={create} />}
         {directory.isError ? <ApiErrorState error={directory.error} retry={() => void directory.refetch()} />
           : directory.isPending ? <p role="status">Consultando sucursales…</p>
           : <p>{directory.data.length === 1 ? `El stock se asignará a ${directory.data[0]?.name}.`
             : directory.data.length > 1 ? 'La mercadería quedará pendiente de distribución por sucursal.' : 'Se requiere una sucursal activa.'}</p>}
-        <DataTable label="Revisión de partidas" density="compact">
-          <thead><tr><th>Producto</th><th>Presentación</th><th>Cantidad</th><th>Subtotal</th></tr></thead>
-          <tbody>{review.map(({ key, productName, unitName, input }) => <tr key={key}>
-            <th scope="row">{productName}</th><td>{unitName}</td><td>{decimalLabel(input.quantity)}</td>
-            <td>{input.cost ? `S/ ${decimalLabel(multiply(input.quantity, input.cost), 2)}` : 'Desconocido'}</td>
-          </tr>)}</tbody>
-        </DataTable>
-      </>}
-      {createdProducts > 0 && <p role="status">Los productos creados quedan en el catálogo. El stock se registra al guardar el ingreso.</p>}
+      </div>
     </Modal>}
   </section>
 }
 
-function IntakeHistory({ open, start, confirmedId, clearConfirmed }: {
-  open: (id: string, distribute?: boolean) => void; start?: () => void; confirmedId?: string; clearConfirmed: () => void
+function IntakeHistory({ open, start, confirmedId }: {
+  open: (id: string, distribute?: boolean) => void; start?: () => void; confirmedId?: string
 }) {
   const w = useTenantWorkspace()
   const { http } = useRuntime()
@@ -254,7 +250,7 @@ function IntakeHistory({ open, start, confirmedId, clearConfirmed }: {
   const [until, setUntil] = useState('')
   const invalidRange = Boolean(until && (!date || until < date))
   const searching = draft.trim() !== search
-  const term = search || confirmedId || ''
+  const term = search
   useDebouncedCommit(draft.trim(), search, () => { setSearch(draft.trim()); setOffset(0) })
   const history = useQuery({
     queryKey: tenantKey(w, 'stock-intakes', w.session.userId, w.access.membershipId, offset, term, date, until),
@@ -264,9 +260,7 @@ function IntakeHistory({ open, start, confirmedId, clearConfirmed }: {
   const lastOffset = history.data && Math.max(0, Math.ceil(history.data.total / 10) - 1) * 10
   if (lastOffset !== undefined && offset > lastOffset) setOffset(lastOffset)
   const rows = invalidRange || searching || history.isError ? undefined : history.data
-  return <DataSection density="compact" toolbar={confirmedId ? <div className="operation-actions">
-    <strong>Ingreso confirmado</strong><Button variant="quiet" onClick={clearConfirmed}>Ver todo el historial</Button>
-  </div> : <div className="intake-history-filters">
+  return <DataSection density="compact" toolbar={<div className="intake-history-filters">
     <SmartSearch label="Buscar ingreso" placeholder="Proveedor o identificador" maxLength={128}
       value={draft} onChange={event => setDraft(event.target.value)} onClear={() => setDraft('')} />
     <DatePicker label={range ? 'Desde' : 'Fecha'} value={date} onChange={event => {
@@ -279,6 +273,7 @@ function IntakeHistory({ open, start, confirmedId, clearConfirmed }: {
     {(draft || date) && <Button size="sm" variant="quiet" onClick={() => {
       setDraft(''); setSearch(''); setDate(''); setUntil(''); setRange(false); setOffset(0)
     }}>Limpiar filtros</Button>}
+    {history.data?.hasArchive && <Link className="button quiet button-sm" to="?archivo=1">Archivo y obligaciones</Link>}
   </div>}
     footer={rows && <PageControls size={10} offset={offset} total={rows.total} busy={history.isFetching} change={setOffset} />}>
     {!http ? <p>Se requiere una conexión HTTPS con MediPOS.</p>
@@ -288,19 +283,26 @@ function IntakeHistory({ open, start, confirmedId, clearConfirmed }: {
     {rows?.total === 0 && <EmptyState title={search || date ? 'Sin ingresos que coincidan' : 'Aún no hay ingresos registrados'}
       description={search || date ? 'Ajusta el término o la fecha de búsqueda.' : 'Registra los productos y partidas de tu primer ingreso.'}
       action={!search && !date && start && <Button onClick={start}>Registrar primer ingreso</Button>} />}
-    {Boolean(rows?.rows.length) && <DataTable label="Historial de ingresos" density="compact" layout="directory" contained>
+    {Boolean(rows?.rows.length) && <DataTable label="Historial de ingresos" density="compact" layout="directory" tableClassName="intake-history" contained>
       <thead><tr><th scope="col">Identificador</th><th scope="col">Fecha</th><th scope="col">Proveedor</th>
         <th scope="col" className="table-number">Total conocido</th><th scope="col">Distribución</th><th scope="col" className="table-action">Acciones</th></tr></thead>
-      <tbody>{rows?.rows.map(row => <tr key={`${row.source}/${row.id}`}>
-        <th scope="row">{row.identifier ?? row.id}</th>
+      <tbody>{rows?.rows.map(row => <tr key={`${row.source}/${row.id}`} data-intake-confirmed={confirmedId === row.id || undefined}>
+        <th scope="row">{row.identifier ?? row.id}
+          {row.nature === 'existing' && <div className="data-caption">Existencias iniciales</div>}
+          {row.nature === 'mixed' && <div className="data-caption">Ingreso mixto</div>}
+        </th>
         <td><DateText value={row.date} dateOnly /></td><td>{row.supplierName ?? 'Sin proveedor'}</td>
         <td className="table-number">{row.total ? `${row.currency === 'PEN' ? 'S/' : row.currency ?? ''} ${decimalLabel(row.total, 2)}` : row.hasUnknownCost ? 'Costo desconocido' : 'Sin total registrado'}
           {row.total && row.hasUnknownCost && <div className="data-caption">Importe parcial</div>}</td>
         <td>{row.distribution ? <Badge tone={row.distribution === 'distributed' ? 'success' : 'info'}>
           {row.distribution === 'distributed' ? 'Distribuido' : 'Pendiente'}</Badge> : 'Sin estado registrado'}</td>
-        <td className="table-action">{row.source === 'intake' ? <div className="operation-actions">
-          <Button variant="quiet" size="sm" onClick={() => open(row.id)}>Ver</Button>
-          {row.distribution === 'pending' && <Button variant="secondary" size="sm" onClick={() => open(row.id, true)}>Distribuir</Button>}
+        <td className="table-action">{row.source === 'intake' ? <div className="operation-actions intake-history-actions">
+          <Button variant="quiet" size="sm" aria-label="Ver" title="Ver" onClick={() => open(row.id)}>
+            <Eye size={17} aria-hidden="true" /><span>Ver</span>
+          </Button>
+          {row.distribution === 'pending' && <Button variant="secondary" size="sm" aria-label="Distribuir" title="Distribuir" onClick={() => open(row.id, true)}>
+            <PackageOpen size={17} aria-hidden="true" /><span>Distribuir</span>
+          </Button>}
         </div> : <Link className="button quiet button-sm"
           to={`/boticas/${w.tenantId}/sucursales/${row.branchId}/abastecimiento?${row.source === 'opening' ? 'apertura' : 'purchase'}=${row.id}`}>Ver</Link>}</td>
       </tr>)}</tbody>
@@ -308,24 +310,25 @@ function IntakeHistory({ open, start, confirmedId, clearConfirmed }: {
   </DataSection>
 }
 
-function IntakeDetailPane({ detail, distributing, disabled, submit, openDistribution, openDetail, reviseExpiration }: {
+function IntakeDetailPane({ detail, distributing, disabled, submit, openDistribution, reviseExpiration }: {
   detail: IntakeDetail; distributing: boolean; disabled: boolean
-  submit: (rows: IntakeAllocation[]) => void; openDistribution: () => void; openDetail: () => void
+  submit: (rows: IntakeAllocation[]) => void; openDistribution: () => void
   reviseExpiration: (line: IntakeDetail['lines'][number], date: string, reason: string) => void
 }) {
   const w = useTenantWorkspace()
   const directory = useBranchDirectory(w.tenantId, w.session)
-  const [selected, setSelected] = useState<string[]>([])
   const [amounts, setAmounts] = useState<Record<string, string>>({})
   const [baseUnits, setBaseUnits] = useState<Record<string, boolean>>({})
   const [arrived, setArrived] = useState(false)
   const [editingLot, setEditingLot] = useState<IntakeDetail['lines'][number] | null>(null)
-  const branches = directory.data?.filter(branch => selected.includes(branch.id)) ?? []
+  const [conversionError, setConversionError] = useState('')
+  const columns = useRef<HTMLDivElement>(null)
+  const branches = directory.data ?? []
   const rows = detail.lines.map(line => {
     const inBaseUnits = Boolean(baseUnits[line.id])
     const received = inBaseUnits ? line.quantityBase : line.quantity
     const inputs = branches.map(branch => {
-      const raw = amounts[`${line.id}/${inBaseUnits}/${branch.id}`] ?? ''
+      const raw = amounts[`${line.id}/${branch.id}`] ?? ''
       const amount = raw ? decimalInput(raw, maximumQuantity, 0, true) : zero
       return { branchId: branch.id, raw, amount }
     })
@@ -334,47 +337,85 @@ function IntakeDetailPane({ detail, distributing, disabled, submit, openDistribu
     const allocations = inputs.flatMap(row => row.amount && compare(row.amount, zero) > 0 ? [
       { lineId: line.id, branchId: row.branchId, quantity: row.amount, inBaseUnits },
     ] : [])
-    return { line, total, remaining, allocations, inBaseUnits, valid: inputs.every(row => row.amount !== null) && compare(total, received) === 0 }
+    return { line, remaining, allocations, inBaseUnits, valid: branches.length > 0 && inputs.every(row => row.amount !== null) && compare(total, received) === 0 }
   })
+  const valid = directory.isSuccess && rows.length > 0 && rows.every(row => row.valid)
+  function changeUnit(line: IntakeDetail['lines'][number], inBase: boolean) {
+    const converted = { ...amounts }
+    for (const branch of branches) {
+      const key = `${line.id}/${branch.id}`
+      if (!converted[key]) continue
+      const amount = decimalInput(converted[key]!, maximumQuantity, 0, true)
+      const next = amount && (inBase ? divide(amount, line.conversionToBase, 0, 'nearest') : multiply(amount, line.conversionToBase))
+      if (!amount || !next || !decimalInput(decimalLabel(next), maximumQuantity, 0, true) ||
+        inBase && compare(multiply(next, line.conversionToBase), amount) !== 0) {
+        setConversionError(`Las cantidades de ${line.productName} no se pueden convertir en cantidades enteras equivalentes.`)
+        return
+      }
+      converted[key] = decimalLabel(next)
+    }
+    setAmounts(converted); setConversionError(''); setArrived(false)
+    setBaseUnits(current => ({ ...current, [line.id]: !inBase }))
+  }
   return <Panel className="operation-body">
-    <dl className="data-summary">
+    <dl className="intake-document-caption">
       <div><dt>Ingreso</dt><dd>{detail.intake.identifier ?? detail.intake.documentReference ?? detail.intake.id}</dd></div>
       <div><dt>Fecha</dt><dd><DateText value={detail.intake.date} dateOnly /></dd></div>
       <div><dt>Proveedor</dt><dd>{detail.intake.supplierName ?? 'Sin proveedor'}</dd></div>
       <div><dt>Estado</dt><dd>{detail.intake.isDistributed ? 'Ingresado' : 'Distribución pendiente'}</dd></div>
     </dl>
     {distributing && !detail.intake.isDistributed ? <>
-      <Button variant="quiet" disabled={disabled} onClick={openDetail}>Ver partidas</Button>
       {directory.isError && <ApiErrorState error={directory.error} retry={() => void directory.refetch()} />}
       {directory.isPending && <p role="status">Consultando sucursales…</p>}
-      <fieldset className="operation-actions" disabled={disabled}><legend>Sucursales de destino</legend>
-        {directory.data?.map(branch => <label className="form-choice" key={branch.id}>
-          <input type="checkbox" checked={selected.includes(branch.id)} onChange={event => {
-            setSelected(current => event.target.checked ? [...current, branch.id] : current.filter(id => id !== branch.id)); setArrived(false)
-          }} /> {branch.name}
-        </label>)}
-      </fieldset>
-      <DataTable label="Distribución por partida" tableClassName="intake-distribution">
-        <thead><tr><th scope="col">Partida</th>{branches.map(branch => <th key={branch.id} scope="col">{branch.name}</th>)}
-          <th scope="col">Asignado</th><th scope="col">Restante</th></tr></thead>
-        <tbody>{rows.map(({ line, total, remaining, inBaseUnits }) => <tr key={line.id}>
-          <th scope="row">{line.productName}<div className="data-caption">{line.lotCode} · {decimalLabel(line.quantity)} {line.unitName}
-            {compare(line.conversionToBase, one) !== 0 && ` · ${decimalLabel(line.conversionToBase)} base por presentación`}</div>
-            {compare(line.conversionToBase, one) !== 0 && <SelectField label={`Unidad de reparto de ${line.lotCode}`}
-              disabled={disabled} value={inBaseUnits ? 'base' : 'presentation'}
-              onChange={event => { setBaseUnits(current => ({ ...current, [line.id]: event.target.value === 'base' })); setArrived(false) }}>
-              <option value="presentation">{line.unitName}</option><option value="base">Unidad base</option>
-            </SelectField>}</th>
+      {conversionError && <p className="field-error" role="alert">{conversionError}</p>}
+      {branches.length > 1 && <div className="operation-actions intake-branch-tools" data-many={branches.length > 4 || undefined}>
+        <SelectField label="Ir a sucursal" value="" disabled={disabled} onChange={event => {
+          const region = columns.current?.querySelector<HTMLElement>('.data-table')
+          const heading = region?.querySelector<HTMLElement>(`[data-branch="${CSS.escape(event.target.value)}"]`)
+          if (!region || !heading) return
+          const cell = heading.getBoundingClientRect()
+          region.scrollLeft += cell.left - region.getBoundingClientRect().left - (region.clientWidth - cell.width) / 2
+        }}><option value="">Elige una sucursal</option>
+          {branches.map(branch => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
+        </SelectField>
+        {branches.length > 4 && <details><summary>Resumen de asignaciones</summary>
+          <ul>{branches.map(branch => {
+            const assigned = rows.filter(row => row.allocations.some(item => item.branchId === branch.id)).length
+            return <li key={branch.id}>{branch.name} · {assigned} {assigned === 1 ? 'partida' : 'partidas'}</li>
+          })}</ul>
+        </details>}
+      </div>}
+      <div ref={columns} className="intake-distribution-frame">
+      <DataTable label="Distribución por partida" density="compact" tableClassName="intake-distribution" contained>
+        <thead><tr><th scope="col">Producto</th><th scope="col">Recibido</th>
+          {branches.map(branch => <th key={branch.id} scope="col" data-branch={branch.id}>{branch.name}</th>)}
+          <th scope="col" className="table-number">Por repartir</th></tr></thead>
+        <tbody>{rows.map(({ line, remaining, inBaseUnits }) => <tr key={line.id}>
+          <th scope="row">{line.productName}<div className="data-caption">{line.manufacturerBatch ? `Lote ${line.manufacturerBatch}` : line.lotCode}
+            {line.expiration && <> · Vence <DateText value={line.expiration} dateOnly /></>}</div></th>
+          <td><div className="intake-row-actions">
+            <span>{decimalLabel(inBaseUnits ? line.quantityBase : line.quantity)} {inBaseUnits ? 'unidades de venta' : line.unitName}</span>
+            {compare(line.conversionToBase, one) !== 0 && <IconButton size="sm" disabled={disabled}
+              label={`Repartir ${line.lotCode} en ${inBaseUnits ? line.unitName : 'unidades de venta'}`}
+              title={inBaseUnits ? 'Repartir en presentaciones de ingreso' : 'Repartir en unidades de venta'}
+              onClick={() => changeUnit(line, inBaseUnits)}><ArrowLeftRight size={16} /></IconButton>}
+          </div>
+            {compare(line.conversionToBase, one) !== 0 && <div className="data-caption">{line.unitName} × {decimalLabel(line.conversionToBase)} unidades de venta</div>}
+          </td>
           {branches.map(branch => <td key={branch.id}><QuantityField integer allowZero disabled={disabled}
-            label={`${line.lotCode} en ${branch.name}`} value={amounts[`${line.id}/${inBaseUnits}/${branch.id}`] ?? ''}
-            onChange={event => { setAmounts(current => ({ ...current, [`${line.id}/${inBaseUnits}/${branch.id}`]: event.target.value })); setArrived(false) }} /></td>)}
-          <td>{decimalLabel(total)}</td><td>{compare(remaining, zero) < 0 ? 'Supera la cantidad' : decimalLabel(remaining)}</td>
+            label={`${line.lotCode} en ${branch.name}`} value={amounts[`${line.id}/${branch.id}`] ?? ''}
+            onChange={event => {
+              setAmounts(current => ({ ...current, [`${line.id}/${branch.id}`]: event.target.value })); setArrived(false); setConversionError('')
+            }} /></td>)}
+          <td className="table-number">{compare(remaining, zero) < 0 ? <span className="field-error">Excede {decimalLabel(multiply(remaining, negativeOne))}</span> : decimalLabel(remaining)}</td>
         </tr>)}</tbody>
       </DataTable>
-      <label className="form-choice"><input type="checkbox" checked={arrived} disabled={disabled || !rows.every(row => row.valid)}
-        onChange={event => setArrived(event.target.checked)} /> Confirmo que la mercadería está disponible en las sucursales indicadas</label>
-      <FormFooter docked><Button disabled={disabled || !arrived || !rows.every(row => row.valid)}
-        onClick={() => submit(rows.flatMap(row => row.allocations))}>Confirmar distribución</Button></FormFooter>
+      </div>
+      <FormFooter docked>
+        <label className="form-choice intake-confirmation"><input type="checkbox" checked={arrived} disabled={disabled || !valid}
+          onChange={event => setArrived(event.target.checked)} /> Mercadería disponible en las sucursales indicadas</label>
+        <Button disabled={disabled || !arrived || !valid} onClick={() => submit(rows.flatMap(row => row.allocations))}>Confirmar distribución</Button>
+      </FormFooter>
     </> : <>
       <DataTable label="Partidas del ingreso" density="compact">
         <thead><tr><th scope="col">Producto</th><th scope="col">Partida</th><th scope="col">Lote fabricante</th><th scope="col">Vencimiento</th>

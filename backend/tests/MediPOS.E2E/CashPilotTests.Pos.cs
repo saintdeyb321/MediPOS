@@ -58,9 +58,9 @@ public sealed partial class CashPilotTests
         var workspace = host.Origin + Workspace(actor);
         var api = BranchApi(actor);
         await GoToAsync(page, workspace + "/caja");
-        var cash = await OpenFromUiAsync(page, actor, "10.0001");
+        var cash = await OpenFromUiAsync(page, actor, "10.01", verifyCentPrecision: true);
         var current = await GetAsync(host, browser, api + "/cash-sessions/current");
-        Assert.Equal(10.0001m, current.GetProperty("session").GetProperty("openingAmount").GetDecimal());
+        Assert.Equal(10.01m, current.GetProperty("session").GetProperty("openingAmount").GetDecimal());
         var duplicate = await PostAsync(host, browser, api + "/cash-sessions", new { openingAmount = 0m });
         Assert.Equal(409, duplicate.Status);
         Assert.Equal("cash_session.already_open", duplicate.Json.GetProperty("code").GetString());
@@ -124,7 +124,7 @@ public sealed partial class CashPilotTests
             Assert.Equal(16.20m, Assert.Single(payments, payment => payment.Method == PaymentMethod.Yape).Amount);
         }
         var returned = await CloseViaApiAsyncAfterVoid(host, browser, page, actor, cash, saleApi);
-        Assert.Equal(10.0001m, returned.GetProperty("expectedCashAmount").GetDecimal());
+        Assert.Equal(10.01m, returned.GetProperty("expectedCashAmount").GetDecimal());
         Assert.Equal(0m, returned.GetProperty("paymentTotals").GetProperty("cash").GetDecimal());
         await Expect(ticket).ToContainTextAsync("ANULADA");
         await Button(page, "Seguir vendiendo sin imprimir").ClickAsync();
@@ -157,7 +157,7 @@ public sealed partial class CashPilotTests
         await page.GetByLabel("Motivo de anulación").FillAsync("Anulación sintética B02");
         var voided = await ResponseAsync(page, saleApi + "/void", Button(page, "Confirmar anulación").ClickAsync);
         Assert.Equal(200, voided.Status);
-        return await CloseViaApiAsync(host, browser, actor, cash, 10.0001m);
+        return await CloseViaApiAsync(host, browser, actor, cash, 10.01m);
     }
 
     private static async Task VerifyStaleDraftAsync(BrowserHost host, IBrowserContext browser, string saleApi, uint version)

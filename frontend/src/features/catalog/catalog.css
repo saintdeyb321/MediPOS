@@ -64,3 +64,23 @@
 .catalog-table-name { text-align: start; color: var(--primary); font-weight: 650; overflow-wrap: anywhere; }
 .catalog-table-name:hover { text-decoration: underline; }
 .catalog-components-compact { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: var(--space-2); }
+.task-form .catalog-medicine-compact { border: 0; padding: 0; background: transparent; }
+.catalog-presentation-table { min-inline-size: 28rem; }
+.catalog-presentation-table td { vertical-align: top; }
+.catalog-presentation-table .form-field + .form-field { margin-block-start: var(--space-2); }
+.catalog-presentation-table td:nth-child(3) { min-inline-size: 8rem; }
+.catalog-presentation-table :is(th, td) { overflow-wrap: anywhere; }
+.catalog-presentation-table .form-field > label { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
+.catalog-body .catalog-view-toggle { margin-inline-start: 0; }
+@media (min-width: 900px) {
+  .catalog-page > .page-heading > .page-heading-action { max-inline-size: 32rem; }
+}
+@media (max-width: 40rem) {
+  .catalog-presentation-table { min-inline-size: 0; table-layout: fixed; }
+  .catalog-presentation-table :is(th, td) { padding-inline: var(--space-1); font-size: .75rem; }
+  .catalog-presentation-table th:first-child { inline-size: 33%; }
+  .catalog-presentation-table th:last-child { inline-size: 2.75rem; }
+  .catalog-presentation-table td:nth-child(3) { min-inline-size: 0; }
+  .catalog-presentation-table :is(input, select) { min-inline-size: 0; font-size: var(--text-sm); }
+  .catalog-presentation-table .button { white-space: normal; }
+}

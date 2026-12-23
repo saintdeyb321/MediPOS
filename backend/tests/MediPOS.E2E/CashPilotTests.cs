@@ -75,7 +75,7 @@ public sealed partial class CashPilotTests(ITestOutputHelper output)
                 return;
             }
             trace.Enter("SETUP_SEED");
-            var (origin, destination, other) = await SeedAsync(database);
+            var (origin, destination, other) = await SeedAsync(database, maxBranches: mode == "b06" ? 5 : 3);
             if (mode is "b06" or "b06-expiration")
             {
                 await RunB06IntakeAsync(host, database, origin, other, includeBaselineVisuals: mode == "b06");
@@ -155,7 +155,7 @@ public sealed partial class CashPilotTests(ITestOutputHelper output)
             }
             if (mode == "opening")
             {
-                await RunOpeningAsync(host, page, database, origin, foreign, trace);
+                await RunOpeningAsync(host, stranger, database, other, browser, trace);
                 return;
             }
             if (mode == "pricing")
@@ -191,13 +191,14 @@ public sealed partial class CashPilotTests(ITestOutputHelper output)
         }
     }
 
-    private static async Task<(IdentityAccessTestSetup.Setup Origin, IdentityAccessTestSetup.Setup Destination, IdentityAccessTestSetup.Setup Other)> SeedAsync(PostgreSqlFixture database)
+    private static async Task<(IdentityAccessTestSetup.Setup Origin, IdentityAccessTestSetup.Setup Destination, IdentityAccessTestSetup.Setup Other)> SeedAsync(
+        PostgreSqlFixture database, int maxBranches = 3)
     {
         // Seed structure only through the existing fixture handlers. All pilot operations use the actual host.
         await using var services = IdentityAccessTestSetup.CreateServices(database, TimeProvider.System);
         await using var source = services.CreateAsyncScope();
         var now = DateTimeOffset.UtcNow;
-        var first = await IdentityAccessTestSetup.CreateAsync(source.ServiceProvider, TenantRole.Owner, now);
+        var first = await IdentityAccessTestSetup.CreateAsync(source.ServiceProvider, TenantRole.Owner, now, maxBranches);
         var db = source.ServiceProvider.GetRequiredService<MediPosDbContext>();
         var legal = await db.Branches.Where(row => row.Id == first.BranchId).Select(row => row.LegalEntityId).SingleAsync(Token);
         var destination = await source.ServiceProvider.GetRequiredService<CreateBranchHandler>().HandleAsync(
@@ -440,11 +441,20 @@ public sealed partial class CashPilotTests(ITestOutputHelper output)
     private static Task<IReadOnlyList<string>> SelectCashAsync(IPage page, Guid cash) =>
         page.GetByLabel("Caja para sencillo").SelectOptionAsync(cash.ToString("D"));
 
-    private static async Task<Guid> OpenFromUiAsync(IPage page, IdentityAccessTestSetup.Setup scope, string amount, Action<int>? observeStatus = null)
+    private static async Task<Guid> OpenFromUiAsync(IPage page, IdentityAccessTestSetup.Setup scope, string amount,
+        Action<int>? observeStatus = null, bool verifyCentPrecision = false)
     {
         await Button(page, "Abrir caja").ClickAsync();
-        await page.GetByLabel("Monto inicial de caja (S/)").FillAsync(amount);
-        var response = await ResponseAsync(page, BranchApi(scope) + "/cash-sessions", Button(page, "Confirmar apertura").ClickAsync);
+        var input = page.GetByLabel("Monto inicial de caja (S/)");
+        var confirm = Button(page, "Confirmar apertura");
+        if (verifyCentPrecision)
+        {
+            await input.FillAsync("10.0001");
+            await Expect(input).ToHaveAttributeAsync("aria-invalid", "true");
+            await Expect(confirm).ToBeDisabledAsync();
+        }
+        await input.FillAsync(amount);
+        var response = await ResponseAsync(page, BranchApi(scope) + "/cash-sessions", confirm.ClickAsync);
         observeStatus?.Invoke(response.Status);
         Assert.Equal(201, response.Status);
         return (await response.JsonAsync())!.Value.GetProperty("cashSessionId").GetGuid();

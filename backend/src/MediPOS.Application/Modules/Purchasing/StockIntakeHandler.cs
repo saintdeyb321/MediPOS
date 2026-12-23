@@ -34,8 +34,8 @@ public sealed record StockIntakeCost(decimal LastCostBase, decimal AverageCostBa
 public sealed record StockIntakeDetail(StockIntakeSummary Intake, IReadOnlyList<StockIntakeLineView> Lines,
     IReadOnlyList<StockIntakeDestination> Destinations);
 public sealed record IntakeHistoryRow(Guid Id, string Source, Guid? BranchId, DateOnly Date, string? Identifier,
-    string? SupplierName, decimal? Total, string? Currency, string? Distribution, bool HasUnknownCost);
-public sealed record IntakeHistoryPage(IReadOnlyList<IntakeHistoryRow> Rows, int Total);
+    string? SupplierName, decimal? Total, string? Currency, string? Distribution, bool HasUnknownCost, string? Nature = null);
+public sealed record IntakeHistoryPage(IReadOnlyList<IntakeHistoryRow> Rows, int Total, bool HasArchive = false);
 
 public interface IStockIntakeStore
 {

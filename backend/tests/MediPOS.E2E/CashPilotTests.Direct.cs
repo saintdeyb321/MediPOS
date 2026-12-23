@@ -16,43 +16,74 @@ public sealed partial class CashPilotTests
         PostgreSqlFixture database, IdentityAccessTestSetup.Setup owner, IBrowserContext outsideTenant)
     {
         var (actor, product, pack, originalLot) = await SeedPosAsync(database, owner);
-        var ownerApi = BranchApi(owner);
+        var tenantApi = $"/api/tenants/{owner.TenantId:D}";
+        var workspace = host.Origin + Workspace(owner) + "/abastecimiento";
         output.WriteLine("B02 DIRECT RECEIPT START");
-        await GoToAsync(purchasePage, host.Origin + Workspace(owner) + "/compras");
-        await Button(purchasePage, "Nueva recepción").ClickAsync();
-        await purchasePage.GetByLabel("Referencia del comprobante (opcional)").FillAsync("B02-RECEIPT");
-        await purchasePage.GetByLabel("Buscar producto por nombre, ingrediente o código").FillAsync("POS-B02");
-        await Button(purchasePage, "Buscar productos").ClickAsync();
-        await Button(purchasePage, "Consultar " + PosProduct).ClickAsync();
-        await Button(purchasePage, "Usar producto consultado").ClickAsync();
-        await purchasePage.GetByLabel("Presentación de compra").SelectOptionAsync(pack.ToString("D"));
-        await purchasePage.GetByLabel("Cantidad de presentaciones").FillAsync("0.2");
-        await purchasePage.GetByLabel("Costo por presentación (S/)").FillAsync("6.25");
-        await purchasePage.GetByLabel("Número de lote").FillAsync("B02-DIRECT");
-        await Button(purchasePage, "Agregar línea a la recepción").ClickAsync();
-        Guid purchase = default;
-        var receipts = await LosePostAfterCommitAsync(purchasePage, host.Origin + ownerApi + "/purchase-receipts",
-            Button(purchasePage, "Confirmar recepción e ingresar stock"), result => purchase = result.GetProperty("id").GetGuid(), 201);
-        Assert.NotEqual(Guid.Empty, purchase);
-        await Expect(Button(purchasePage, "Consultar constancia de la recepción")).ToBeEnabledAsync();
-        await purchasePage.ReloadAsync();
-        await Button(purchasePage, "Ver recepción confirmada").ClickAsync();
-        await Expect(purchasePage).ToHaveURLAsync(new System.Text.RegularExpressions.Regex($"[?&]purchase={purchase:D}"));
-        await GetAsync(host, outsideTenant, ownerApi + $"/purchases/{purchase:D}", 403);
+        await GoToAsync(purchasePage, workspace);
+        await Button(purchasePage, "Nuevo ingreso").ClickAsync();
+        await Button(purchasePage, "Siguiente").ClickAsync();
+        await purchasePage.GetByLabel("Identificador de ingreso").FillAsync("B02-RECEIPT");
+        await Button(purchasePage, "Siguiente").ClickAsync();
+        await ChooseIntakeProductAsync(purchasePage, "POS-B02", PosProduct);
+        var editor = purchasePage.GetByRole(AriaRole.Dialog, new() { Name = "Editar partida", Exact = true });
+        await editor.GetByLabel("Presentación de ingreso").SelectOptionAsync(pack.ToString("D"));
+        await editor.GetByLabel("Cantidad", new() { Exact = true }).FillAsync("0.2");
+        await editor.GetByLabel("Costo por presentación (S/)").FillAsync("6.25");
+        await editor.GetByRole(AriaRole.Button, new() { Name = "Guardar", Exact = true }).ClickAsync();
+        Guid intakeId = default;
+        var receipts = await LosePostAfterCommitAsync(purchasePage, host.Origin + tenantApi + "/stock-intakes/v2",
+            Button(purchasePage, "Guardar ingreso"), result => intakeId = result.GetProperty("id").GetGuid(), 201);
+        Assert.NotEqual(Guid.Empty, intakeId);
+        await Expect(Button(purchasePage, "Consultar constancia original")).ToBeEnabledAsync();
+        await GoToAsync(purchasePage, workspace);
+        await Button(purchasePage, "Ver ingreso confirmado").ClickAsync();
+        var entry = purchasePage.GetByRole(AriaRole.Row).Filter(new() { HasText = "B02-RECEIPT" });
+        await Expect(entry).ToBeVisibleAsync();
+        await GetAsync(host, outsideTenant, tenantApi + $"/stock-intakes/{intakeId:D}", 403);
+        string lotCode;
+        await using (var pending = database.CreateContext(owner.TenantId))
+        {
+            var intake = await pending.StockIntakes.SingleAsync(row => row.Id == intakeId, Token);
+            Assert.Null(intake.DistributedAt);
+            var line = await pending.StockIntakeLines.SingleAsync(row => row.IntakeId == intakeId, Token);
+            Assert.Equal((product, pack, 2m, 6.25m),
+                (line.BusinessProductId, line.ProductUnitId, line.QuantityBase, line.Cost!.Value));
+            lotCode = line.LotCode;
+            Assert.False(await pending.InventoryLots.AnyAsync(row => row.SourceIntakeLineId == line.Id, Token));
+        }
+        await entry.GetByRole(AriaRole.Button, new() { Name = "Distribuir", Exact = true }).ClickAsync();
+        await purchasePage.GetByRole(AriaRole.Button, new() { NameRegex = new("^Repartir .* en unidades de venta$") }).ClickAsync();
+        string ownerBranch;
+        await using (var directory = database.CreateContext(owner.TenantId))
+            ownerBranch = await directory.Branches.Where(row => row.Id == owner.BranchId).Select(row => row.Name).SingleAsync(Token);
+        await purchasePage.GetByLabel($"{lotCode} en {ownerBranch}", new() { Exact = true }).FillAsync("2");
+        await purchasePage.GetByLabel("Mercadería disponible en las sucursales indicadas").CheckAsync();
+        await Button(purchasePage, "Confirmar distribución").ClickAsync();
+        await Button(purchasePage, "Ver ingreso confirmado").ClickAsync();
+        await Expect(purchasePage.GetByText("Ingresado", new() { Exact = true })).ToBeVisibleAsync();
         await using (var observed = database.CreateContext(owner.TenantId))
         {
-            Assert.Equal(PurchaseStatus.Confirmed, await observed.Purchases.Where(row => row.Id == purchase).Select(row => row.Status).SingleAsync(Token));
-            var line = await observed.PurchaseLines.SingleAsync(row => row.PurchaseId == purchase, Token);
-            Assert.Equal((2m, 6.25m), (line.BaseQuantity, line.UnitCost));
-            var lot = await observed.InventoryLots.SingleAsync(row => row.SourcePurchaseLineId == line.Id, Token);
-            Assert.Equal(("B02-DIRECT", 2m), (lot.BatchNumber, lot.QuantityAvailableBase));
+            var line = await observed.StockIntakeLines.SingleAsync(row => row.IntakeId == intakeId, Token);
+            var lot = await observed.InventoryLots.SingleAsync(row => row.SourceIntakeLineId == line.Id, Token);
+            Assert.Equal(lotCode, line.LotCode);
+            Assert.Matches(@"^\d{8}-LOT-001$", line.LotCode);
+            Assert.Equal((product, owner.BranchId, 2m), (lot.BusinessProductId, lot.BranchId, lot.QuantityAvailableBase));
+            Assert.Null(lot.BatchNumber);
             Assert.Equal(2m, await observed.StockMovements.Where(row => row.InventoryLotId == lot.Id).Select(row => row.QuantityDeltaBase).SingleAsync(Token));
-            Assert.Equal(owner.UserId, await observed.AuditLogs.Where(row => row.EntityId == purchase && row.Action == AuditAction.PurchaseConfirmed).Select(row => row.ActorId).SingleAsync(Token));
+            Assert.Equal(owner.UserId, await observed.AuditLogs.Where(row => row.EntityId == intakeId && row.Action == AuditAction.StockIntakeReceived).Select(row => row.ActorId).SingleAsync(Token));
+            Assert.Equal(owner.UserId, await observed.AuditLogs.Where(row => row.EntityId == intakeId && row.Action == AuditAction.StockIntakeDistributed).Select(row => row.ActorId).SingleAsync(Token));
         }
         Assert.Equal(1, receipts());
         output.WriteLine("B02 DIRECT RECEIPT PASS");
 
         await RunDirectCheckoutAsync(host, database, actor, product, pack, originalLot, outsideTenant);
+    }
+
+    private static async Task ChooseIntakeProductAsync(IPage page, string lookup, string name)
+    {
+        await page.GetByRole(AriaRole.Combobox, new() { Name = "Buscar producto", Exact = true }).FillAsync(lookup);
+        await page.GetByRole(AriaRole.Option, new() { NameRegex = new(System.Text.RegularExpressions.Regex.Escape(name)) }).ClickAsync();
+        await Expect(page.GetByRole(AriaRole.Dialog, new() { Name = "Editar partida", Exact = true })).ToBeVisibleAsync();
     }
 
     private async Task RunDirectCheckoutAsync(BrowserHost host, PostgreSqlFixture database, IdentityAccessTestSetup.Setup actor,
@@ -88,7 +119,7 @@ public sealed partial class CashPilotTests
             var workspace = host.Origin + Workspace(actor);
             var api = BranchApi(actor);
             await GoToAsync(page, workspace + "/caja");
-            var cash = await OpenFromUiAsync(page, actor, "10.0001");
+            var cash = await OpenFromUiAsync(page, actor, "10.01", verifyCentPrecision: true);
             await GoToAsync(page, workspace + "/ventas");
             Enter(DirectCheckoutStep.Choice);
             await AddPackAsync();
@@ -119,7 +150,10 @@ public sealed partial class CashPilotTests
             await Expect(Button(page, "Consultar constancia del cobro original")).ToBeEnabledAsync();
             Enter(DirectCheckoutStep.Recovery);
             await page.ReloadAsync();
-            await Button(page, "Ver venta confirmada y ticket").ClickAsync();
+            var ticketResponse = await page.RunAndWaitForResponseAsync(
+                () => Button(page, "Ver venta confirmada y ticket").ClickAsync(),
+                response => response.Request.Method == "GET" && new Uri(response.Url).AbsolutePath == api + $"/sales/{sale:D}/ticket");
+            Assert.Equal(200, ticketResponse.Status);
             Enter(DirectCheckoutStep.Ticket);
             var ticket = page.GetByRole(AriaRole.Article, new() { Name = "Ticket interno" });
             await Expect(ticket).ToContainTextAsync("CONFIRMADA");
@@ -137,7 +171,7 @@ public sealed partial class CashPilotTests
             Enter(DirectCheckoutStep.VoidClose);
             var closing = await CloseViaApiAsyncAfterVoid(host, buyer, page, actor, cash, api + $"/sales/{sale:D}");
             await Expect(ticket).ToContainTextAsync("ANULADA");
-            Assert.Equal(10.0001m, closing.GetProperty("expectedCashAmount").GetDecimal());
+            Assert.Equal(10.01m, closing.GetProperty("expectedCashAmount").GetDecimal());
             Enter(DirectCheckoutStep.Reversed);
             await using var after = database.CreateContext(actor.TenantId);
             Assert.Equal(27m, await after.InventoryLots.Where(row => row.BusinessProductId == product).SumAsync(row => row.QuantityAvailableBase, Token));

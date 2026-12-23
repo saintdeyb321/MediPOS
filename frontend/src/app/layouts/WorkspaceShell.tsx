@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { useLocation, useNavigate } from 'react-router'
-import { PanelLeftClose, PanelLeftOpen, X } from 'lucide-react'
+import { X } from 'lucide-react'
 import type { Branch, TenantWorkspace } from '../../features/access'
 import { LicenseExpiryNotice } from '../../features/tenants'
+import { NotificationBell } from '../../features/notifications'
 import { IconButton } from '../../shared/ui/Button'
 import { Dialog } from '../../shared/ui/Dialog'
 import { Breadcrumbs } from '../../shared/ui/Breadcrumbs'
@@ -23,7 +24,7 @@ export function WorkspaceShell({ workspace, branches, ready, children }: {
   workspace: TenantWorkspace; branches: readonly Branch[]; ready: boolean; children: ReactNode
 }) {
   const mobile = useRef<HTMLDialogElement>(null)
-  const [collapsed, setCollapsed] = useState(false)
+  const [desktop, setDesktop] = useState(() => window.matchMedia?.('(min-width: 1100px)').matches ?? false)
   const navigate = useNavigate()
   const { pathname, search } = useLocation(); const content = useRef<HTMLElement>(null)
   const relative = pathname.slice(workspace.base.length).replace(/^\//, '')
@@ -47,14 +48,15 @@ export function WorkspaceShell({ workspace, branches, ready, children }: {
 
   useEffect(() => {
     if (typeof window.matchMedia !== 'function') return
-    const desktop = window.matchMedia('(min-width: 1100px)')
-    function closeOnDesktop(event: MediaQueryListEvent) {
+    const media = window.matchMedia('(min-width: 1100px)')
+    function changeLayout(event: MediaQueryListEvent) {
+      setDesktop(event.matches)
       if (!event.matches || !mobile.current?.open) return
       mobile.current.close()
       content.current?.focus({ preventScroll: true })
     }
-    desktop.addEventListener('change', closeOnDesktop)
-    return () => desktop.removeEventListener('change', closeOnDesktop)
+    media.addEventListener('change', changeLayout)
+    return () => media.removeEventListener('change', changeLayout)
   }, [])
   function changeBranch(id: string) {
     if (!ready || id === (workspace.branchId ?? 'global')) return
@@ -71,17 +73,16 @@ export function WorkspaceShell({ workspace, branches, ready, children }: {
   return (
     <div className={`app-shell${relative === 'ventas' && workspace.branch ? ' app-shell-pos' : ''}${workspace.branch ? '' : ' app-shell-global'}`}>
       <a href="#contenido" className="skip-link">Saltar al contenido</a>
-      <aside className={`desktop-sidebar navigation-rail${collapsed ? ' rail-collapsed' : ''}`}>
-        <IconButton className="rail-toggle" label={collapsed ? 'Expandir navegación' : 'Contraer navegación'} title={collapsed ? 'Expandir navegación' : 'Contraer navegación'}
-          aria-expanded={!collapsed} onClick={() => setCollapsed(value => !value)}>{collapsed ? <PanelLeftOpen size={19} /> : <PanelLeftClose size={19} />}</IconButton>
-        <WorkspaceNavigation workspace={workspace} branches={branches} onBranchChange={changeBranch} activeSection={activeSection} collapsed={collapsed} ready={ready} />
+      <aside className="desktop-sidebar navigation-rail">
+        <WorkspaceNavigation workspace={workspace} branches={branches} onBranchChange={changeBranch} activeSection={activeSection} ready={ready}
+          headingAction={desktop && ready && workspace.branch ? <NotificationBell /> : undefined} />
       </aside>
       <Dialog dialogRef={mobile} label="Menú de MediPOS" className="mobile-navigation navigation-rail">
         <IconButton className="close-nav" label="Cerrar navegación" onClick={closeMenu}><X /></IconButton>
         <WorkspaceNavigation workspace={workspace} branches={branches} onBranchChange={changeBranch} activeSection={activeSection} ready={ready} onNavigate={closeMenu} />
       </Dialog>
       <div className="workspace">
-        <WorkspaceHeader workspace={workspace} ready={ready} openMenu={() => mobile.current?.showModal()} />
+        {!desktop && <WorkspaceHeader workspace={workspace} ready={ready} openMenu={() => mobile.current?.showModal()} />}
         <main ref={content} id="contenido" tabIndex={-1} className="workspace-main" aria-busy={!ready}>
           {ready && <LicenseExpiryNotice license={workspace.access.license} />}
           {ready && submodule && <Breadcrumbs items={crumbs.slice(1)} />}{children}

@@ -53,10 +53,11 @@ const intakeLine = object({ id: uuid, productId: uuid, productName: text, unitNa
 const intakeDetail = object({ intake: intakeSummary, lines: array(intakeLine), destinations: array(object({
   lineId: uuid, branchId: uuid, quantityBase: decimal,
 })) })
-const intakeHistoryPage = object({ total: uint, rows: array(object({
+const intakeHistoryPage = object({ total: uint, hasArchive: value => boolean(value ?? false), rows: array(object({
   id: uuid, source: oneOf('intake', 'purchase', 'opening'), branchId: nullable(uuid), date: dateOnly,
   identifier: nullable(text), supplierName: nullable(text), total: nullable(decimal), currency: nullable(text),
   distribution: nullable(oneOf('pending', 'distributed')), hasUnknownCost: boolean,
+  nature: value => nullable(oneOf('purchase', 'existing', 'mixed'))(value ?? null),
 })) })
 export type IntakeDetail = ReturnType<typeof intakeDetail>
 export function purchasePage(offset: number, limit: number) {

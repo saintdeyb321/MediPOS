@@ -253,7 +253,7 @@ internal sealed class BrowserHost : IAsyncDisposable
             {
                 if (login.Status != 302) observeStatus?.Invoke(login.Status);
                 Assert.Equal(302, login.Status);
-                Assert.Equal("/", login.Headers["location"]);
+                Assert.Equal(verified ? "/" : "/?acceso=denegado", login.Headers["location"]);
                 Assert.True(provider.PkceVerified);
             }
             finally { await login.DisposeAsync(); }
@@ -261,13 +261,14 @@ internal sealed class BrowserHost : IAsyncDisposable
         finally { await start.DisposeAsync(); }
     }
 
-    internal async Task SignInThroughPageCallbackAsync(IPage page, string subject, string email, bool verified)
+    internal async Task SignInThroughPageCallbackAsync(IPage page, string subject, string email, bool verified, Action<string>? enter = null)
     {
         Assert.True(IsTestOrigin(page.Url));
         var provider = _identityProvider ?? throw new InvalidOperationException("The synthetic provider is disabled.");
         provider.Subject = subject; provider.Email = email; provider.EmailVerified = verified; provider.PkceVerified = false;
         string? state = null;
         const string pattern = "https://accounts.google.com/**";
+        enter?.Invoke("PWA_POS_AUTH_ROUTE");
         await page.RouteAsync(pattern, async route =>
         {
             var flow = QueryHelpers.ParseQuery(new Uri(route.Request.Url).Query);
@@ -280,9 +281,12 @@ internal sealed class BrowserHost : IAsyncDisposable
         });
         try
         {
+            enter?.Invoke("PWA_POS_AUTH_LOGIN");
             await page.GetByRole(AriaRole.Button, new() { Name = "Continuar con Google", Exact = true }).ClickAsync();
+            enter?.Invoke("PWA_POS_AUTH_PROVIDER");
             await Microsoft.Playwright.Assertions.Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Proveedor OIDC de pruebas" })).ToBeVisibleAsync();
             Assert.False(string.IsNullOrWhiteSpace(state));
+            enter?.Invoke("PWA_POS_AUTH_CALLBACK");
             await page.GotoAsync(Origin + "/auth/google/callback?code=" + Guid.NewGuid().ToString("N") + "&state=" + Uri.EscapeDataString(state));
             Assert.True(provider.PkceVerified);
             Assert.True(IsTestOrigin(page.Url));

@@ -45,12 +45,14 @@ public sealed partial class CashPilotTests
             await host.SignInThroughCallbackAsync(unverified, subject, email, verified: false,
                 observeStatus: trace.Http, beforeCallback: () => trace.Enter("SETUP_AUTH"));
             trace.Enter("ACCESS_SESSION");
-            internalId = (await GetAsync(host, unverified, "/auth/me", observeStatus: trace.Http)).GetProperty("userId").GetGuid();
+            await GetAsync(host, unverified, "/auth/me", 401, trace.Http);
             trace.Enter("ACCESS_SCOPE");
-            Assert.Empty((await GetAsync(host, unverified, "/api/me/tenants", observeStatus: trace.Http)).GetProperty("items").EnumerateArray());
+            await GetAsync(host, unverified, "/api/me/tenants", 401, trace.Http);
             trace.Enter("ACCESS_PERSISTENCE");
             await using var preclaim = database.CreateContext(owner.TenantId);
-            Assert.False(await preclaim.Memberships.AnyAsync(row => row.UserId == internalId, Token));
+            Assert.False(await preclaim.Memberships.AnyAsync(row => row.Role == TenantRole.Cashier, Token));
+            await using var identity = database.CreateConstraintContext();
+            Assert.False(await identity.Users.AnyAsync(row => row.GoogleSubject == subject, Token));
         }
 
         trace.Enter("ACCESS_VERIFIED");
@@ -60,7 +62,7 @@ public sealed partial class CashPilotTests
                 observeStatus: trace.Http, beforeCallback: () => trace.Enter("SETUP_AUTH"));
             trace.Enter("ACCESS_SESSION");
             var session = await GetAsync(host, verified, "/auth/me", observeStatus: trace.Http);
-            Assert.Equal(internalId, session.GetProperty("userId").GetGuid());
+            internalId = session.GetProperty("userId").GetGuid();
             Assert.False(session.TryGetProperty("activityExpiresAtUtc", out _));
             trace.Enter("ACCESS_SCOPE");
             var membership = Assert.Single((await GetAsync(host, verified, "/api/me/tenants", observeStatus: trace.Http)).GetProperty("items").EnumerateArray());

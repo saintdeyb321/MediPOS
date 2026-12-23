@@ -16,6 +16,7 @@ public sealed class CatalogDirectorySqlTests
         var where = sql[sql.IndexOf("WHERE", StringComparison.Ordinal)..sql.IndexOf("ORDER BY", StringComparison.Ordinal)];
         Assert.Contains("active_ingredients", where, StringComparison.Ordinal);
         Assert.Contains("normalized_strength", where, StringComparison.Ordinal);
+        Assert.Contains("dosage_form", where, StringComparison.Ordinal);
         Assert.Contains("sanitary_registration", where, StringComparison.Ordinal);
         Assert.Contains("ILIKE", where, StringComparison.Ordinal);
         Assert.Contains("ESCAPE", where, StringComparison.Ordinal);

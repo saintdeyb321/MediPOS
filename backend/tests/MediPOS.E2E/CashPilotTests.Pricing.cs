@@ -53,9 +53,15 @@ public sealed partial class CashPilotTests
             presentationPrices = new[]
             {
                 new { unitId = pack, prices = new { retail = 1m, wholesaleMode = "unavailable", wholesale = (decimal?)null } },
-                new { unitId = fractional, prices = new { retail = 1.0001m, wholesaleMode = "override", wholesale = (decimal?)0.75m } },
+                new { unitId = fractional, prices = new { retail = 1.00m, wholesaleMode = "override", wholesale = (decimal?)0.75m } },
             },
         };
+        await PutCatalogAsync(host, administrator, catalog, configuration with
+        {
+            presentationPrices = configuration.presentationPrices.Select(item => item.unitId == fractional
+                ? item with { prices = item.prices with { retail = 1.0001m } } : item).ToArray(),
+        }, 400, "catalog.price_precision");
+        Assert.Equal(configuration.expectedVersion, Version(await GetAsync(host, administrator, catalog)));
         await PutCatalogAsync(host, administrator, catalog, configuration);
         await PutCatalogAsync(host, administrator, catalog, configuration, 409, "catalog.concurrent_change");
         var current = await GetAsync(host, administrator, catalog);
@@ -81,7 +87,7 @@ public sealed partial class CashPilotTests
 
         var workspace = host.Origin + Workspace(actor);
         await GoToAsync(page, workspace + "/caja");
-        var cash = await OpenFromUiAsync(page, actor, "10.0001");
+        var cash = await OpenFromUiAsync(page, actor, "10.01", verifyCentPrecision: true);
         var stale = await buyer.APIRequest.PostAsync(host.Origin + branchApi + "/checkout", new()
         {
             Headers = new Dictionary<string, string>
@@ -193,8 +199,8 @@ public sealed partial class CashPilotTests
             Assert.True(voided.GetProperty("isVoided").GetBoolean());
             Assert.Equal(1m, voided.GetProperty("totalAmount").GetDecimal());
         }
-        var closing = await CloseViaApiAsync(host, buyer, actor, cash, 10.0001m);
-        Assert.Equal(10.0001m, closing.GetProperty("expectedCashAmount").GetDecimal());
+        var closing = await CloseViaApiAsync(host, buyer, actor, cash, 10.01m);
+        Assert.Equal(10.01m, closing.GetProperty("expectedCashAmount").GetDecimal());
         await using var after = database.CreateContext(actor.TenantId);
         Assert.Equal(25m, await after.InventoryLots.Where(lot => lot.BusinessProductId == product).SumAsync(lot => lot.QuantityAvailableBase, Token));
         Assert.Equal(4, await after.SalePaymentReversals.CountAsync(Token));

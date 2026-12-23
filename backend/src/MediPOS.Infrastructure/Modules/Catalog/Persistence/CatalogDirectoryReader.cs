@@ -65,6 +65,7 @@ public sealed class CatalogDirectoryReader(MediPosDbContext context, Presentatio
                 (product.MedicineProfile != null &&
                     (EF.Functions.ILike(product.MedicineProfile.Data.SanitaryRegistration ?? "", pattern, "\\") ||
                      EF.Functions.ILike(product.MedicineProfile.Data.NormalizedStrength, pattern, "\\") ||
+                     EF.Functions.ILike(product.MedicineProfile.Data.DosageForm, pattern, "\\") ||
                      EF.Property<string[]>(product.MedicineProfile.Data, "_activeIngredients")
                         .Any(ingredient => EF.Functions.ILike(ingredient, pattern, "\\"))));
             if (officialCodeMatches is null)

@@ -10,7 +10,7 @@ public sealed record ProductUnitChange(Guid? Id, string Name, decimal Conversion
 public static class ProductUnitConfiguration
 {
     public static IReadOnlyList<ProductUnit> Edit(Guid tenantId, Guid productId, IReadOnlyList<ProductUnit> existing,
-        IReadOnlyList<ProductUnitChange> changes)
+        IReadOnlyList<ProductUnitChange> changes, ProductType? productType = null)
     {
         ArgumentNullException.ThrowIfNull(existing);
         ArgumentNullException.ThrowIfNull(changes);
@@ -23,16 +23,23 @@ public static class ProductUnitConfiguration
         var result = new List<ProductUnit>();
         foreach (var change in changes)
         {
+            var suppliedName = change.Name ?? throw new ArgumentException("A presentation name is required.");
             ProductUnit unit;
             if (change.Id is { } id)
             {
                 var original = existing.Single(value => value.Id == id);
                 if (original.ConversionToBase != change.ConversionToBase || original.IsBaseUnit != change.IsBaseUnit)
                     throw new ArgumentException("An existing factor and base identity are immutable.");
-                unit = original.WithPresentation(change.Name, change.IsActive);
+                var name = string.Equals(original.Name, suppliedName.Trim(), StringComparison.Ordinal)
+                    ? original.Name : ProductUnit.RequireDescriptiveName(suppliedName);
+                unit = original.WithPresentation(name, change.IsActive);
             }
             else
-                unit = ProductUnit.Create(tenantId, productId, tenantId, change.Name, change.ConversionToBase, change.IsBaseUnit, change.IsActive);
+            {
+                if (productType == ProductType.Medicine && decimal.Truncate(change.ConversionToBase) != change.ConversionToBase)
+                    throw new ArgumentException("Medicine presentations require a whole number of sale units.", nameof(changes));
+                unit = ProductUnit.Create(tenantId, productId, tenantId, suppliedName, change.ConversionToBase, change.IsBaseUnit, change.IsActive);
+            }
             if (existing.Any(value => value.Id != unit.Id && string.Equals(value.Name, unit.Name, StringComparison.Ordinal)))
                 throw new ArgumentException("A name already occupied by another presentation cannot be reassigned.");
             result.Add(unit);
@@ -49,6 +56,9 @@ public static class ProductUnitConfiguration
         var values = definitions.ToArray();
         if (values.Any(value => value is null))
             throw new ArgumentException("Unit definitions cannot be null.", nameof(definitions));
+        if (product.ProductType == ProductType.Medicine &&
+            values.Any(value => decimal.Truncate(value.ConversionToBase) != value.ConversionToBase))
+            throw new ArgumentException("Medicine presentations require a whole number of sale units.", nameof(definitions));
         var units = values.Select(value =>
         {
             var unit = ProductUnit.Create(tenantId, product.Id, product.TenantId, value.Name,

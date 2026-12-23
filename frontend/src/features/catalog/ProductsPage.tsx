@@ -35,6 +35,7 @@ import type { ProductTask } from './ProductDetailPanel'
 import { AdjustmentForm, InventoryMovements, inventoryApi, useInventoryWrite } from '../inventory'
 import type { LotStock } from '../inventory'
 import { CategoriesPage } from './CategoriesPage'
+import { ContextualProductDialog } from './ContextualProductDialog'
 import { purchasingApi } from '../purchasing'
 import { PurchaseCostHistory } from '../purchasing'
 import './catalog.css'
@@ -56,6 +57,7 @@ function CatalogWorkspace() {
   const [params, setParams] = useSearchParams()
   const inventoryProduct = params.get('inventoryProduct')
   const [detailOpen, setDetailOpen] = useState(() => isUuid(inventoryProduct))
+  const [creating, setCreating] = useState(false)
   const [task, setTask] = useState<ProductTask | null>(null)
   const [taskOpen, setTaskOpen] = useState(false)
   const [history, setHistory] = useState(false)
@@ -117,8 +119,8 @@ function CatalogWorkspace() {
   const products = useQuery({ queryKey: key('catalog-products', offset, filters), queryFn: ({ signal }) => api().list(w, offset, pageSize, signal, filters), enabled: Boolean(http && !categoriesOpen), retry: false, staleTime: 30_000, gcTime: 180_000 })
   const categories = useCategories()
   const detail = useQuery({ queryKey: key('catalog-detail', selected), queryFn: ({ signal }) => api().ownerDetail(w, selected, signal), enabled: Boolean(http && selected && (detailOpen || taskOpen)), retry: false, staleTime: 30_000, gcTime: 180_000 })
-  function startIntake(id: string) {
-    void navigate(w.base + '/abastecimiento?nueva=1&producto=' + encodeURIComponent(id))
+  function startIntake(id?: string) {
+    void navigate(w.base + '/abastecimiento?nueva=1&origen=opening' + (id ? '&producto=' + encodeURIComponent(id) : ''))
   }
   const categoryName = (id: string) => categories.data?.find(row => row.id === id)?.name ?? (categories.isPending ? '…' : '—')
   const filtered = Boolean(filters.text || filters.categoryId || filters.status !== 'active')
@@ -156,7 +158,7 @@ function CatalogWorkspace() {
       <IconButton className="selectable-surface-control" label={`Editar ${item.name}`} disabled={write.locked}
         onClick={() => editProduct(item)}><Pencil size={17} aria-hidden="true" /></IconButton>
       {item.isActive && <Button className="selectable-surface-control" size="sm" variant="secondary" disabled={write.locked}
-        aria-label={`Agregar stock de ${item.name}`} onClick={() => startIntake(item.id)}>Agregar stock</Button>}
+        aria-label={`Registrar existencias de ${item.name}`} onClick={() => startIntake(item.id)}>Registrar existencias</Button>}
     </div>
   }
   function nameButton(item: BusinessProduct) {
@@ -182,11 +184,15 @@ function CatalogWorkspace() {
   if (categoriesOpen) return <CategoriesPage onBack={toggleCategories} />
   return <div className="catalog-page">
     <PageHeader icon={Package} eyebrow="" title="Productos" action={
-      <Button variant="secondary" disabled={write.locked} onClick={toggleCategories}>
-        Categorías
-      </Button>} />
+      <div className="operation-actions">
+        <Button disabled={!http || write.locked} onClick={() => setCreating(true)}>Nuevo producto</Button>
+        <Button variant="secondary" disabled={!http || write.locked} onClick={() => startIntake()}>Registrar existencias</Button>
+        <Button variant="secondary" disabled={write.locked} onClick={toggleCategories}>Categorías</Button>
+      </div>} />
+    {creating && <ContextualProductDialog open source="guided" close={() => setCreating(false)}
+      onSelectProduct={value => setSelected(value.product.id)} onRegisterStock={value => startIntake(value.product.id)} />}
     {!http && <Notice tone="warning">Esta pantalla requiere conexión HTTPS real con MediPOS.</Notice>}
-    {recoverySurface === 'page' && recovery}
+    {!creating && recoverySurface === 'page' && recovery}
     {write.pending && recoverySurface === 'page' && task && <Button data-recovery-focus variant="secondary"
       disabled={write.busy} onClick={() => setTaskOpen(true)}>Revisar solicitud pendiente sin reenviar</Button>}
     {categories.isError && <ApiErrorState error={categories.error} title="No pudimos consultar las categorías" retry={() => void categories.refetch()} />}
@@ -283,7 +289,7 @@ function CatalogWorkspace() {
           {task === 'status' && <EditStatus key={editEpoch} detail={taskDetail} write={write} />}
           {task === 'units' && <UnitEditor key={editEpoch} detail={taskDetail} write={write} />}
           {taskOpen && task === 'units' && write.notice && taskDetail.product.isActive && taskDetail.units.some(unit => unit.isActive) && !write.pending &&
-            <Button variant="secondary" onClick={() => startIntake(taskDetail.product.id)}>Agregar stock</Button>}
+            <Button variant="secondary" onClick={() => startIntake(taskDetail.product.id)}>Registrar existencias</Button>}
         </>}
       </div>
     </Modal>

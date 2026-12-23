@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { id, json, mountOperation, operationServer, purchase, storedLine, time, workspace } from '../../test/operations'
 import { SupplyPage } from './SupplyPage'
 import { consolidatedKey, scopedKey, tenantKey } from '../../shared/api/contracts'
+import { branchDirectoryKey } from '../access'
 
 beforeEach(() => sessionStorage.clear())
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); localStorage.clear() })
@@ -26,7 +27,7 @@ it('receives reviewed lots with one POST and recovers a lost acknowledgement on 
     if (path.includes('/products?')) return json([fake.state.detail.product])
     if (path.includes('/branches?')) return json([workspace.branch])
     if (path.includes('/stock-intakes/identifier?')) return json({ identifier: '16-10-2026-CP0001' })
-    if (path.includes('/stock-intakes/history?')) return historyResponse(path, purchase.id, '16-10-2026-CP0001')
+    if (path.includes('/stock-intakes/history?')) return historyResponse(intention, purchase.id, '16-10-2026-CP0001')
     if (path.endsWith('/stock-intakes/' + purchase.id)) return json({
       intake: { id: purchase.id, kind: 'purchase', date: '2026-12-18', supplierName: null, documentReference: null, total: 0.25, isDistributed: false, version: 1 },
       lines: [], destinations: [],
@@ -43,7 +44,7 @@ it('receives reviewed lots with one POST and recovers a lost acknowledgement on 
   fireEvent.change(screen.getByRole('textbox', { name: 'Lote fabricante' }), { target: { value: 'BATCH-UNIT' } })
   fireEvent.change(screen.getByLabelText('Vencimiento'), { target: { value: '2027-12-31' } })
   expect(fake.writes()).toHaveLength(0)
-  fireEvent.click(screen.getByRole('button', { name: 'Siguiente' }))
+  saveLine()
   const save = screen.getByRole('button', { name: 'Guardar ingreso' })
   await waitFor(() => expect(save).toBeEnabled())
   fireEvent.click(save)
@@ -82,10 +83,13 @@ it('searches across the supplier directory on the server without writing', async
 })
 
 async function pickProduct() {
-  fireEvent.click(screen.getByRole('button', { name: 'Buscar producto' }))
-  fireEvent.change(screen.getByRole('searchbox', { name: 'Buscar producto por nombre, ingrediente o código' }), { target: { value: 'ingrediente' } })
-  fireEvent.click(await screen.findByRole('button', { name: 'Consultar Producto sintético unitario' }, { timeout: 4000 }))
-  fireEvent.click(await screen.findByRole('button', { name: 'Usar producto consultado' }))
+  fireEvent.change(screen.getByRole('combobox', { name: 'Buscar producto' }), { target: { value: 'ingrediente' } })
+  fireEvent.click(await screen.findByRole('option', { name: /Producto sintético unitario/ }, { timeout: 4000 }))
+  await screen.findByRole('dialog', { name: 'Editar partida' })
+}
+
+function saveLine() {
+  fireEvent.click(within(screen.getByRole('dialog', { name: 'Editar partida' })).getByRole('button', { name: /^Guardar$/ }))
 }
 
 function advanceToProducts() {
@@ -93,9 +97,8 @@ function advanceToProducts() {
   fireEvent.click(screen.getByRole('button', { name: 'Siguiente' }))
 }
 
-function historyResponse(path: string, receipt: string, identifier: string) {
-  const query = new URL(path, 'https://unit.test').searchParams
-  return json(query.get('q') === receipt ? { rows: [{ id: receipt, source: 'intake', branchId: null, date: '2026-10-16',
+function historyResponse(intention: string | null, receipt: string, identifier: string) {
+  return json(intention ? { rows: [{ id: receipt, source: 'intake', branchId: null, date: '2026-10-16',
     identifier, supplierName: null, total: null, currency: 'PEN', distribution: 'pending', hasUnknownCost: true }], total: 1 } : { rows: [], total: 0 })
 }
 
@@ -132,15 +135,17 @@ it.each(['manual', 'workbook'])('keeps exact existing-merchandise quantities thr
     if (path.includes('/products?')) return json([fake.state.detail.product])
     if (path.includes('/branches?')) return json([workspace.branch])
     if (path.includes('/stock-intakes/identifier?')) return json({ identifier: '16-10-2026-CP0001' })
-    if (path.includes('/stock-intakes/history?')) return historyResponse(path, receipt, 'Conteo verificado')
+    if (path.includes('/stock-intakes/history?')) return historyResponse(intention, receipt, 'Conteo verificado')
     if (path.endsWith('/stock-intakes/' + receipt)) return json({
       intake: { id: receipt, kind: 'existing', date: '2026-12-18', supplierName: null, documentReference: 'Conteo verificado', total: null, isDistributed: false, version: 1 },
       lines: [], destinations: [],
     })
     return fallback(input, init)
   })
-  const before = mountOperation(fake, <SupplyPage />, '?nueva=1&origen=opening')
-  advanceToProducts()
+  const singleBranch = new QueryClient()
+  singleBranch.setQueryData(branchDirectoryKey(workspace.tenantId, workspace.session), [workspace.branch])
+  const before = mountOperation(fake, <QueryClientProvider client={singleBranch}><SupplyPage /></QueryClientProvider>, '?nueva=1&origen=opening')
+  fireEvent.click(screen.getByRole('button', { name: 'Siguiente' }))
   if (source === 'manual') {
     await pickProduct()
     fireEvent.change(screen.getByRole('combobox', { name: 'Presentación de ingreso' }), { target: { value: id(12) } })
@@ -148,13 +153,13 @@ it.each(['manual', 'workbook'])('keeps exact existing-merchandise quantities thr
     fireEvent.change(screen.getByRole('textbox', { name: 'Costo por presentación (S/)' }), { target: { value: '0.5' } })
     fireEvent.change(screen.getByRole('textbox', { name: 'Lote fabricante' }), { target: { value: '0007' } })
     fireEvent.change(screen.getByLabelText('Vencimiento'), { target: { value: '2027-12-31' } })
+    saveLine()
   } else {
-    fireEvent.change(within(screen.getByRole('dialog', { name: 'Nuevo ingreso' })).getByLabelText('Archivo Excel de compra'), { target: {
+    fireEvent.change(within(screen.getByRole('dialog', { name: 'Registrar existencias' })).getByLabelText('Archivo Excel de compra'), { target: {
       files: [new File(['Synthetic workbook transport'], 'opening.xlsx')],
     } })
-    await screen.findByText('1 partidas importadas · 0 por revisar')
+    await screen.findByText('1 partidas importadas · 0 por corregir')
   }
-  fireEvent.click(screen.getByRole('button', { name: 'Siguiente' }))
   const confirm = screen.getByRole('button', { name: 'Guardar ingreso' })
   await waitFor(() => expect(confirm).toBeEnabled())
   const openings = () => fake.writes().filter(([path]) => String(path).endsWith('/stock-intakes/v2'))

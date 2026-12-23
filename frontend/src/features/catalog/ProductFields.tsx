@@ -12,7 +12,7 @@ export function PriceInputs({ value, change, disabled }: { value: PriceFields; c
   </>
 }
 export function MedicineFieldsForm({ value, change, disabled, compact = false }: { value: MedicineFields; change: (value: MedicineFields) => void; disabled: boolean; compact?: boolean }) {
-  return <fieldset disabled={disabled}><legend>{compact ? 'Datos del medicamento' : 'Información farmacéutica documentada'}</legend>
+  return <fieldset className={compact ? 'catalog-medicine-compact' : undefined} disabled={disabled}>{!compact && <legend>Información farmacéutica documentada</legend>}
     {value.components.map((component, index) => <div key={index} className={compact ? 'catalog-components-compact' : 'catalog-component'}>
       <TextField label={`Principio activo ${index + 1}`} value={component.ingredient} maxLength={200} required onChange={event => change({ ...value, components: value.components.map((row, position) => position === index ? { ...row, ingredient: event.target.value } : row) })} />
       <TextField label={`Concentración documentada ${index + 1}`} value={component.strengthNormalized} maxLength={128} required onChange={event => change({ ...value, components: value.components.map((row, position) => position === index ? { ...row, strengthNormalized: event.target.value } : row) })} />
@@ -20,7 +20,7 @@ export function MedicineFieldsForm({ value, change, disabled, compact = false }:
     </div>)}
     <Button variant={compact ? 'quiet' : 'secondary'} size={compact ? 'sm' : 'md'} onClick={() => change({ ...value, components: [...value.components, { ingredient: '', strengthNormalized: '' }] })}>Agregar componente</Button>
     <FormGrid columns={compact ? 1 : 3}>
-    <TextField label={compact ? 'Presentación' : 'Forma farmacéutica'} value={value.dosageForm} maxLength={128} required onChange={event => change({ ...value, dosageForm: event.target.value })} />
+    <TextField label="Forma farmacéutica" value={value.dosageForm} maxLength={128} required onChange={event => change({ ...value, dosageForm: event.target.value })} />
     {!compact && <TextField label="Vía (opcional)" value={value.route} maxLength={128} onChange={event => change({ ...value, route: event.target.value })} />}
     {!compact && <TextField label="Registro sanitario documentado (opcional)" value={value.sanitaryRegistration} maxLength={128} onChange={event => change({ ...value, sanitaryRegistration: event.target.value })} />}
     </FormGrid>

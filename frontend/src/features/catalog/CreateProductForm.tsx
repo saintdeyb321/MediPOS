@@ -1,10 +1,12 @@
 import { useId, useState } from 'react'
-import { Button } from '../../shared/ui/Button'
-import { FormFooter, FormGrid, ReadOnlyFields } from '../../shared/ui/FormLayout'
+import { Trash2 } from 'lucide-react'
+import { Button, IconButton } from '../../shared/ui/Button'
+import { DataTable } from '../../shared/ui/DataTable'
+import { FormFooter, FormGrid, FormSection } from '../../shared/ui/FormLayout'
 import { BarcodeField } from '../../shared/ui/IdentityFields'
 import { MoneyField, QuantityField } from '../../shared/ui/NumericFields'
 import { SelectField, TextField } from '../../shared/ui/TextField'
-import { commercialMoneyInput, decimalLabel, multiply, roundEven2 } from '../../shared/api/decimal'
+import { commercialMoneyInput, decimalLabel, isCommercialMoney, multiply, roundEven2 } from '../../shared/api/decimal'
 import { useRuntime, useTenantWorkspace } from '../access'
 import { catalogApi } from './api'
 import type { Category, GlobalProduct, InitialUnitInput } from './api'
@@ -12,7 +14,22 @@ import { emptyMedicine, medicineInput, required, unitInputs } from './forms'
 import { MedicineFieldsForm } from './ProductFields'
 import type { CatalogWrite } from './useCatalogWrite'
 
-type AdditionalPresentation = { key: string; name: string; factor: string; price: string }
+type AdditionalPresentation = { key: string; name: string; factor: string; price: string | null }
+const saleUnits = ['Tableta', 'Cápsula', 'Frasco', 'Tubo', 'Sobre', 'Ampolla', 'Vial', 'Unidad']
+const packs = ['Blíster', 'Caja']
+const namedUnit = (value: string) => /\p{L}/u.test(value)
+
+function suggestedUnit(form: string) {
+  const words = form.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+  const recognized: [RegExp, string][] = [
+    [/\b(tableta|comprimido)\w*/, 'Tableta'], [/\bcapsula\w*/, 'Cápsula'],
+    [/\b(jarabe|suspension oral|solucion oral|gotas)\b/, 'Frasco'],
+    [/\b(crema|gel|pomada|unguento)\b/, 'Tubo'], [/\b(sobre|sachet)\w*/, 'Sobre'],
+    [/\bampolla\w*/, 'Ampolla'], [/\bvial\b/, 'Vial'],
+  ]
+  const matches = recognized.filter(([pattern]) => pattern.test(words))
+  return matches.length === 1 ? matches[0]![1] : ''
+}
 
 export function CreateProductForm({ categories, type, write, reference }: {
   categories: Category[]; type: 'medicine' | 'retail'; write: CatalogWrite; reference?: GlobalProduct
@@ -27,7 +44,8 @@ export function CreateProductForm({ categories, type, write, reference }: {
   const [category, setCategory] = useState('')
   const [price, setPrice] = useState('')
   const [medicine, setMedicine] = useState(emptyMedicine)
-  const [baseName, setBaseName] = useState('')
+  const [baseChoice, setBaseChoice] = useState<string>()
+  const [customBase, setCustomBase] = useState('')
   const [presentations, setPresentations] = useState<AdditionalPresentation[]>([])
   const [submitted, setSubmitted] = useState(false)
   const isMedicine = type === 'medicine'
@@ -37,12 +55,19 @@ export function CreateProductForm({ categories, type, write, reference }: {
   const categoryId = reference?.categoryId ?? (isMedicine ? medicines?.id : category)
   const retailPrice = commercialMoneyInput(price, true)
   const clinical = medicineInput(medicine)
+  const base = baseChoice ?? suggestedUnit(reference?.medicine?.dosageForm ?? medicine.dosageForm)
+  const baseName = base === 'Otra' ? customBase.trim() : base
   const initialUnits = unitInputs([
     { name: isMedicine ? baseName : 'Unidad', conversion: '1', base: true, active: true },
     ...presentations.map(row => ({ name: row.name, conversion: row.factor, base: false, active: true })),
   ])
-  const pricesByPresentation = presentations.map(row => row.price.trim() ? commercialMoneyInput(row.price, true) : undefined)
-  const hasInvalidPrice = pricesByPresentation.includes(null)
+  const pricesByPresentation = presentations.map(row => row.price === null ? undefined : commercialMoneyInput(row.price, true))
+  const suggestions = presentations.map((_, index) => retailPrice && initialUnits?.[index + 1]
+    ? roundEven2(multiply(retailPrice, initialUnits[index + 1]!.conversionToBase)) : null)
+  const hasInvalidPrice = pricesByPresentation.includes(null) ||
+    suggestions.some((amount, index) => !pricesByPresentation[index] && amount && !isCommercialMoney(amount))
+  const validUnits = !isMedicine || namedUnit(baseName) &&
+    presentations.every(row => namedUnit(row.name) && /^\d+$/.test(row.factor.trim()))
   const identified = reference
     ? !isMedicine || required(reference.brandOrLaboratory, 200) && reference.medicine
     : required(name, 256) && (!isMedicine || required(laboratory, 200) && clinical)
@@ -74,7 +99,7 @@ export function CreateProductForm({ categories, type, write, reference }: {
     event.preventDefault()
     if (disabled) return
     setSubmitted(true)
-    if (identified && categoryId && retailPrice && initialUnits && !hasInvalidPrice) {
+    if (identified && categoryId && retailPrice && initialUnits && validUnits && !hasInvalidPrice) {
       void save(initialUnits.map((unit, index) => {
         const override = pricesByPresentation[index - 1]
         return override ? { ...unit, retailPricePerPresentation: override } : unit
@@ -82,14 +107,17 @@ export function CreateProductForm({ categories, type, write, reference }: {
     }
   }}>
     <fieldset className="task-fieldset task-form" disabled={disabled}>
+      <FormSection title={isMedicine ? 'Datos del medicamento' : 'Datos'}>
       {reference ? <>
-        <h3>{reference.name}</h3>
-        <ReadOnlyFields entries={[
-          ['Principio activo', reference.medicine?.activeIngredients.join(' · ') || 'Sin dato'],
-          ['Concentración', reference.medicine?.normalizedStrength || 'Sin dato'],
-          ['Presentación', reference.medicine?.dosageForm || 'Sin dato'],
-          ['Laboratorio', reference.brandOrLaboratory || 'Sin dato'],
-        ]} />
+        <FormGrid columns={2}>
+          <TextField label="Nombre del producto" value={reference.name} readOnly />
+          <TextField label="Laboratorio" value={reference.brandOrLaboratory || ''} placeholder="Sin dato" readOnly />
+          {isMedicine && <>
+            <TextField label="Principio activo" value={reference.medicine?.activeIngredients.join(' · ') ?? ''} placeholder="Sin dato" readOnly />
+            <TextField label="Concentración" value={reference.medicine?.normalizedStrength ?? ''} placeholder="Sin dato" readOnly />
+            <TextField label="Forma farmacéutica" value={reference.medicine?.dosageForm ?? ''} placeholder="Sin dato" readOnly />
+          </>}
+        </FormGrid>
         {!identified && <p className="field-error">La referencia no contiene los datos obligatorios del medicamento.</p>}
       </> : <>
         <FormGrid columns={isMedicine ? 2 : 1}>
@@ -108,39 +136,57 @@ export function CreateProductForm({ categories, type, write, reference }: {
           {retailCategories.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
         </SelectField>}
       </>}
-      <FormGrid>
-        <MoneyField allowZero label="Precio de venta (S/)" value={price} maxLength={32} required
-          onChange={event => setPrice(event.target.value)} />
+      <FormGrid columns={isMedicine ? 1 : 2}>
+        {!isMedicine && <MoneyField allowZero label="Precio de venta (S/)" value={price} maxLength={32} required
+          onChange={event => setPrice(event.target.value)} />}
         <BarcodeField label="Código de barras (opcional)" value={barcode} maxLength={128}
           onChange={event => setBarcode(event.target.value)} />
       </FormGrid>
-      {isMedicine && <div className="task-form">
-        <TextField label="Unidad base de venta" value={baseName} maxLength={128} required
-          error={submitted && !required(baseName, 128) ? 'Ingresa la unidad base.' : undefined}
-          onChange={event => setBaseName(event.target.value)} />
-        {presentations.map((row, index) => {
-          const factor = initialUnits?.[index + 1]?.conversionToBase
-          return <div className="catalog-component" key={row.key}>
-            <FormGrid>
-              <TextField label={`Presentación ${index + 1}`} value={row.name} maxLength={128} required
-                onChange={event => changePresentation(row.key, { name: event.target.value })} />
-              <QuantityField exact label="Unidades base por presentación" value={row.factor} required
-                onChange={event => changePresentation(row.key, { factor: event.target.value })} />
-            </FormGrid>
-            {retailPrice && factor && <MoneyField allowZero label={`Precio de presentación ${index + 1} (opcional)`}
-              hint={`Precio calculado S/ ${decimalLabel(roundEven2(multiply(retailPrice, factor)), 2)}`}
-              value={row.price} onChange={event => changePresentation(row.key, { price: event.target.value })} />}
-            <Button variant="quiet" size="sm" onClick={() => setPresentations(rows => rows.filter(item => item.key !== row.key))}>
-              Quitar presentación {index + 1}
-            </Button>
-          </div>
-        })}
-        {submitted && !initialUnits && <p className="field-error">Usa nombres distintos y equivalencias positivas.</p>}
+      </FormSection>
+      {isMedicine && <FormSection title="Presentaciones y precios">
+        <DataTable label="Presentaciones y precios" density="compact" tableClassName="catalog-presentation-table">
+          <thead><tr><th>Presentación</th><th>Contenido</th><th>Precio de venta S/</th><th>Acción</th></tr></thead>
+          <tbody><tr>
+            <td><SelectField label="Unidad base de venta" value={base} required onChange={event => setBaseChoice(event.target.value)}>
+              <option value="">Elige la unidad</option>{[...saleUnits, 'Otra'].map(unit => <option key={unit}>{unit}</option>)}
+            </SelectField>
+              {base === 'Otra' && <TextField label="Nombre de la unidad" value={customBase} maxLength={128} required
+                error={submitted && !namedUnit(baseName) ? 'Escribe un nombre descriptivo.' : undefined}
+                onChange={event => setCustomBase(event.target.value)} />}</td>
+            <td>1 {baseName.toLowerCase()}</td>
+            <td><MoneyField allowZero required label="Precio de venta base (S/)" value={price} maxLength={32}
+              onChange={event => setPrice(event.target.value)}
+              onBlur={() => { if (retailPrice) setPrice(decimalLabel(retailPrice, 2)) }} /></td>
+            <td><span className="data-caption">Base</span></td>
+          </tr>{presentations.map((row, index) => {
+            const computed = suggestions[index]
+            const override = pricesByPresentation[index]
+            const preset = packs.includes(row.name) ? row.name : 'Otra'
+            return <tr key={row.key}>
+              <td><SelectField label={`Presentación ${index + 1}`} value={preset} onChange={event => changePresentation(row.key, { name: event.target.value === 'Otra' ? '' : event.target.value })}>
+                {packs.map(pack => <option key={pack}>{pack}</option>)}<option>Otra</option>
+              </SelectField>
+                {preset === 'Otra' && <TextField label={`Nombre de presentación ${index + 1}`} value={row.name} maxLength={128}
+                  required onChange={event => changePresentation(row.key, { name: event.target.value })} />}</td>
+              <td><QuantityField integer label={`Contenido en ${baseName.toLowerCase() || 'unidades'} · ${index + 1}`} value={row.factor} required
+                onChange={event => changePresentation(row.key, { factor: event.target.value })} /></td>
+              <td><MoneyField allowZero label={`Precio de presentación ${index + 1}`}
+                value={row.price ?? (computed ? decimalLabel(computed, 2) : '')}
+                onChange={event => changePresentation(row.key, { price: event.target.value })}
+                onBlur={() => { if (override) changePresentation(row.key, { price: decimalLabel(override, 2) }) }} />
+                <span className="data-caption">{row.price === null ? 'Automático' : 'Personalizado'}</span>
+                {row.price !== null && <Button size="sm" variant="quiet" onClick={() => changePresentation(row.key, { price: null })}>Usar automático</Button>}</td>
+              <td><IconButton label={`Quitar presentación ${index + 1}`} onClick={() => setPresentations(rows => rows.filter(item => item.key !== row.key))}><Trash2 size={16} /></IconButton></td>
+            </tr>
+          })}</tbody>
+        </DataTable>
+        {submitted && (!initialUnits || !validUnits) && <p className="field-error" role="alert">Usa nombres descriptivos y distintos, y contenidos enteros positivos.</p>}
+        {submitted && hasInvalidPrice && <p className="field-error" role="alert">Revisa los precios de las presentaciones.</p>}
         <Button variant="secondary" size="sm" disabled={presentations.length >= 99}
-          onClick={() => setPresentations(rows => [...rows, { key: crypto.randomUUID(), name: '', factor: '', price: '' }])}>
+          onClick={() => setPresentations(rows => [...rows, { key: crypto.randomUUID(), name: packs.find(pack => !rows.some(row => row.name === pack)) ?? '', factor: '', price: null }])}>
           Agregar presentación
         </Button>
-      </div>}
+      </FormSection>}
     </fieldset>
     <FormFooter docked>
       <Button form={form} type="submit" pending={write.busy} disabled={disabled || !identified && Boolean(reference) || !categoryId && isMedicine}>Guardar</Button>

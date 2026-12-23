@@ -67,6 +67,28 @@ public sealed class ProductUnitConfigurationTests
     }
 
     [Fact]
+    public void NumericHistoricalLabelsCanRemainOrBeCorrectedWithoutChangingTheirIdentity()
+    {
+        var historical = Existing()[0].WithPresentation("123", true);
+        var input = Changes([historical])[0];
+        Assert.Equal("123", Assert.Single(ProductUnitConfiguration.Edit(_tenant, _product, [historical], [input])).Name);
+        Assert.Throws<ArgumentException>(() => ProductUnitConfiguration.Edit(_tenant, _product, [historical], [input with { Name = "456" }]));
+        var corrected = Assert.Single(ProductUnitConfiguration.Edit(_tenant, _product, [historical], [input with { Name = "Tableta" }]));
+        Assert.Equal((historical.Id, 1m, "Tableta"), (corrected.Id, corrected.ConversionToBase, corrected.Name));
+    }
+
+    [Fact]
+    public void ANewMedicinePackageRequiresAWholeNumberOfSellableUnits()
+    {
+        var existing = Existing();
+        var changes = Changes(existing);
+        Assert.Throws<ArgumentException>(() => ProductUnitConfiguration.Edit(_tenant, _product, existing,
+            [.. changes, new(null, "Blíster", 2.5m, false, true)], ProductType.Medicine));
+        Assert.Equal(10m, ProductUnitConfiguration.Edit(_tenant, _product, existing,
+            [.. changes, new(null, "Blíster", 10m, false, true)], ProductType.Medicine)[2].ConversionToBase);
+    }
+
+    [Fact]
     public async Task StaleVersionRejectsEvenIdenticalPayloadBeforeWriteOrAudit()
     {
         var store = new Store(new(21, Existing()));

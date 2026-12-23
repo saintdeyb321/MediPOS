@@ -1,4 +1,13 @@
-## Ejecución activa · B06-UX
+## Ejecución activa · B06-UX revisión 2
+
+- Base a58d43386bbf1c4812a3e420b57984188310def4. Se conserva B06_UX_ACTIVO.md editado por el operador. Owner rechazó la revisión anterior.
+- R1–R4 implementados. Inspeccionadas capturas de sidebar, alta, grilla y reparto. Primer piloto comercial/reflow 2/2. Unitarias focales 37/37, arquitectura 8/8. Pendiente pase del candidato definitivo con fixture de cinco sucursales, que respeta el máximo de licencia.
+- R5 B-02 remoto `a58d433` FAIL 0/6, RUN 51168745946. Access, Pricing, PWA, Opening y Direct PASS local. Direct espera el GET del ticket tras recuperar la venta. Legacy superó P4 con validación de céntimos y se volvió a ejecutar con la adaptación de catálogo.
+- DEV solo lectura en 5434 VerifyFull, esquema 62, FORCE RLS 2, triggers 10, permisos aprobados. `22-12-2026-CP0001` sigue pendiente con dos partidas, huella en `backend/obj/b06-owner-r2-dev-before.txt`. Instalación pendiente de gates.
+- Siguiente comando: `Get-Content backend/obj/b06-owner-r2-candidate-definitive.log -Tail 12`. Si pasan ambos pilotos y se inspeccionan las capturas de `backend/obj/b06-owner-r2-definitive-visual`, ejecutar `& backend/obj/b06-owner-r2-install-dev.ps1` una sola vez en DEV.
+- SUNAT/CPE off. Producción NO-GO. B07 pendiente.
+
+## Histórico · B06-UX revisión 1
 
 - HEAD auditado `f01c6d2c318f683bf12de33ffdbeae1317987203` sobre cierre B06 `46595a7`. Paquete activo `B06_UX_ACTIVO.md`. Base visual en `backend/obj/b06-ux-before`.
 - U1 · Campana fija sin margen global, cierre explícito y foco anidado. Capturas base y candidato en `backend/obj/b06-ux-before` y `backend/obj/b06-ux-after`. Chrome llegó a la comprobación de clic, arrastre y Escape en seis anchos.

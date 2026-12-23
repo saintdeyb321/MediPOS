@@ -1,7 +1,7 @@
 import { useEffect, useId, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { ApiErrorState, useRuntime, useWorkspace } from '../access'
-import { scopedKey } from '../../shared/api/contracts'
+import { ApiErrorState, useRuntime, useTenantWorkspace } from '../access'
+import { scopedKey, tenantKey } from '../../shared/api/contracts'
 import { ApiError } from '../../shared/api/http'
 import { SmartSearch } from '../../shared/ui/TextField'
 import { useDebouncedCommit } from '../../shared/ui/useDebouncedCommit'
@@ -9,10 +9,10 @@ import { catalogApi } from './api'
 
 export type ProductChoice = { id: string; name: string }
 
-export function InlineProductLookup({ onSelect, disabled }: {
-  onSelect: (product: ProductChoice) => void; disabled?: boolean
+export function InlineProductLookup({ onSelect, disabled, administrative = false, id: inputId }: {
+  onSelect: (product: ProductChoice) => void; disabled?: boolean; administrative?: boolean; id?: string
 }) {
-  const w = useWorkspace()
+  const w = useTenantWorkspace()
   const { http } = useRuntime()
   const id = useId()
   const [text, setText] = useState('')
@@ -24,14 +24,19 @@ export function InlineProductLookup({ onSelect, disabled }: {
   const showing = !disabled && open && term.length >= 2
   const current = showing && term === query
   const results = useQuery({
-    queryKey: scopedKey(w, 'product-search', w.session.userId, w.access.membershipId, 'inventory-picker', current ? query : ''),
-    queryFn: ({ signal }) => {
+    queryKey: administrative ? tenantKey(w, 'catalog-lookup', w.session.userId, w.access.membershipId, query, 'inline')
+      : scopedKey({ tenantId: w.tenantId, branchId: w.branchId ?? '' }, 'product-search', w.session.userId, w.access.membershipId, 'inventory-picker', current ? query : ''),
+    queryFn: async ({ signal }) => {
       if (!http) throw new ApiError(0, 'client.https_required')
-      return catalogApi(http).search(w, query, 20, signal)
+      const api = catalogApi(http)
+      if (administrative) return (await api.list(w, 0, 20, signal, { text: query, categoryId: '', status: 'active' }))
+        .map(product => ({ businessProductId: product.id, name: product.name, internalCode: product.internalCode }))
+      if (!w.branchId) throw new ApiError(403, 'access.branch_required')
+      return (await api.search({ tenantId: w.tenantId, branchId: w.branchId }, query, 20, signal)).directMatches
     },
     enabled: Boolean(http && current), retry: false, staleTime: 30_000, refetchOnWindowFocus: false,
   })
-  const matches = current && !results.isError ? results.data?.directMatches ?? [] : []
+  const matches = current && !results.isError ? results.data ?? [] : []
   useEffect(() => {
     if (current && active >= 0) document.getElementById(`${id}-${active}`)?.scrollIntoView?.({ block: 'nearest' })
   }, [active, current, id])
@@ -53,7 +58,7 @@ export function InlineProductLookup({ onSelect, disabled }: {
   return <form className="inline-product-lookup" role="search" onBlur={event => {
     if (!event.currentTarget.contains(event.relatedTarget)) { setOpen(false); setActive(-1) }
   }} onSubmit={event => { event.preventDefault(); searchOrChoose() }}>
-    <SmartSearch label="Buscar producto" placeholder="Nombre, ingrediente o código" role="combobox"
+    <SmartSearch id={inputId} label="Buscar producto" placeholder="Nombre, ingrediente o código" role="combobox"
       value={text} maxLength={256} autoComplete="off" disabled={disabled || !http}
       aria-autocomplete="list" aria-expanded={showing} aria-controls={showing ? id : undefined}
       aria-activedescendant={showing && matches[active] ? `${id}-${active}` : undefined}

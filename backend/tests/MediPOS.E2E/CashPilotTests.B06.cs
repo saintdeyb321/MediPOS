@@ -1,10 +1,12 @@
 using ClosedXML.Excel;
+using MediPOS.Application.Modules.Branches.CreateBranch;
 using MediPOS.Domain.Modules.Catalog;
 using MediPOS.Domain.Modules.Inventory;
 using MediPOS.Domain.Modules.Purchasing;
 using MediPOS.IntegrationTests.Modules.IdentityAccess;
 using MediPOS.IntegrationTests.Modules.TenancyLicensing;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Playwright;
 using static Microsoft.Playwright.Assertions;
 
@@ -63,23 +65,24 @@ public sealed partial class CashPilotTests
             workbook.SaveAs(prepared);
             await GoToAsync(page, address);
             await page.GetByText("Excel", new() { Exact = true }).TapAsync();
-            await page.GetByLabel("Archivo Excel de compra").SetInputFilesAsync(new FilePayload
+            var workbookResponse = await page.RunAndWaitForResponseAsync(() => page.GetByLabel("Archivo Excel de compra").SetInputFilesAsync(new FilePayload
             {
                 Name = "ingreso-reflow.xlsx",
                 MimeType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                 Buffer = prepared.ToArray(),
-            });
+            }), response => response.Request.Method == "POST" && new Uri(response.Url).AbsolutePath == tenant + "/stock-intakes/workbook/preview");
+            Assert.Equal(200, workbookResponse.Status);
             var wizard = page.GetByRole(AriaRole.Dialog, new() { Name = "Nuevo ingreso", Exact = true });
             await Expect(wizard).ToBeVisibleAsync();
             await Button(page, "Siguiente").TapAsync();
             await Expect(wizard.GetByRole(AriaRole.Heading, new() { Name = "Datos", Exact = true })).ToBeVisibleAsync();
             await Button(page, "Siguiente").ClickAsync();
             await Expect(wizard.GetByRole(AriaRole.Heading, new() { Name = "Productos", Exact = true })).ToBeVisibleAsync();
-            var rows = wizard.Locator(".intake-line");
+            var rows = wizard.Locator(".intake-worksheet tbody tr");
             await Expect(rows).ToHaveCountAsync(count);
             await page.SetViewportSizeAsync(390, 440);
-            await rows.Last.GetByLabel("Cantidad", new() { Exact = true }).FocusAsync();
-            await Expect(Button(page, "Siguiente")).ToBeInViewportAsync();
+            await rows.Last.GetByRole(AriaRole.Button, new() { NameRegex = new("^Editar partida") }).FocusAsync();
+            await Expect(Button(page, "Guardar ingreso")).ToBeInViewportAsync();
             await Expect(wizard.GetByRole(AriaRole.Button, new() { Name = "Cerrar Nuevo ingreso" })).ToBeInViewportAsync();
             if (!string.IsNullOrWhiteSpace(evidence))
                 await page.ScreenshotAsync(new() { Path = Path.Combine(evidence, $"b06-tactil-{count}.png") });
@@ -93,7 +96,7 @@ public sealed partial class CashPilotTests
                     ["deviceScaleFactor"] = zoom / 100d,
                     ["mobile"] = false
                 });
-                await Expect(Button(page, "Siguiente")).ToBeInViewportAsync();
+                await Expect(Button(page, "Guardar ingreso")).ToBeInViewportAsync();
                 Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= document.documentElement.clientWidth"));
                 if (!string.IsNullOrWhiteSpace(evidence))
                     await page.ScreenshotAsync(new() { Path = Path.Combine(evidence, $"b06-zoom-{count}-{zoom}.png") });
@@ -101,7 +104,7 @@ public sealed partial class CashPilotTests
             await metrics.SendAsync("Emulation.clearDeviceMetricsOverride");
             await metrics.DetachAsync();
             await page.SetViewportSizeAsync(390, 440);
-            await Button(page, "Cancelar").TapAsync();
+            await Button(page, "Cerrar Nuevo ingreso").TapAsync();
             await Expect(wizard).ToBeHiddenAsync();
             await page.SetViewportSizeAsync(390, 844);
         }
@@ -125,6 +128,8 @@ public sealed partial class CashPilotTests
         var medicines = Category.Create("Medicamentos", now);
         var reference = GlobalProduct.Create(ProductType.Medicine, "Referencia B06", medicines.Id, "Laboratorio de prueba", null,
             MedicineData.Create([MedicineComponent.Create("Ingrediente de prueba", "10 mg")], "Tableta", null, null), now);
+        var syrup = GlobalProduct.Create(ProductType.Medicine, "Jarabe B06", medicines.Id, "Laboratorio de prueba", null,
+            MedicineData.Create([MedicineComponent.Create("Ingrediente de prueba", "5 mg/5 mL")], "Jarabe", null, null), now);
         await using (var db = database.CreateContext(owner.TenantId))
         {
             db.Categories.Add(category);
@@ -133,7 +138,7 @@ public sealed partial class CashPilotTests
         await using (var db = database.CreateContext())
         {
             db.Categories.Add(medicines);
-            db.GlobalProducts.Add(reference);
+            db.GlobalProducts.AddRange(reference, syrup);
             await db.SaveChangesAsync(Token);
         }
 
@@ -157,6 +162,26 @@ public sealed partial class CashPilotTests
         if (includeBaselineVisuals)
         {
             await page.SetViewportSizeAsync(390, 844);
+            await GoToAsync(page, workspace + "/productos");
+            await Expect(page.GetByRole(AriaRole.Button, new() { Name = "Nuevo producto", Exact = true })).ToBeEnabledAsync();
+            await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Sin productos", Exact = true })).ToBeVisibleAsync();
+            await CaptureAsync("catalogo-vacio", 390);
+            await Button(page, "Nuevo producto").ClickAsync();
+            var catalogProduct = page.GetByRole(AriaRole.Dialog, new() { Name = "Nuevo producto", Exact = true });
+            await catalogProduct.GetByLabel("Nombre del producto").FillAsync("Producto de catálogo B06");
+            await catalogProduct.GetByLabel("Categoría").SelectOptionAsync(category.Id.ToString("D"));
+            await catalogProduct.GetByLabel("Precio de venta (S/)").FillAsync("2.00");
+            await catalogProduct.GetByRole(AriaRole.Button, new() { Name = "Guardar", Exact = true }).ClickAsync();
+            await Expect(catalogProduct.GetByText("Producto guardado sin stock.", new() { Exact = true })).ToBeVisibleAsync();
+            await catalogProduct.GetByRole(AriaRole.Button, new() { Name = "Listo", Exact = true }).ClickAsync();
+            await Expect(Button(page, "Ver Producto de catálogo B06")).ToBeVisibleAsync();
+            await using (var seeded = database.CreateContext(owner.TenantId))
+            {
+                var created = await seeded.BusinessProducts.SingleAsync(row => row.Name == "Producto de catálogo B06", Token);
+                Assert.False(await seeded.InventoryLots.AnyAsync(row => row.BusinessProductId == created.Id, Token));
+                Assert.False(await seeded.Purchases.AnyAsync(Token));
+                Assert.False(await seeded.StockIntakes.AnyAsync(Token));
+            }
             await GoToAsync(page, workspace + "/abastecimiento");
             await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Aún no hay ingresos registrados", Exact = true })).ToBeVisibleAsync();
             await CaptureAsync("historial-vacio", 390);
@@ -165,6 +190,7 @@ public sealed partial class CashPilotTests
         await Expect(page.GetByRole(AriaRole.Dialog, new() { Name = "Nuevo ingreso", Exact = true })).ToBeVisibleAsync();
         if (includeBaselineVisuals) await CaptureAsync("ingreso-proveedor", 390);
         await GoToProductsStepAsync();
+        if (includeBaselineVisuals) await CaptureAsync("ingreso-vacio", 390);
         await Button(page, "Nuevo producto").ClickAsync();
         var manual = page.GetByRole(AriaRole.Dialog, new() { Name = "Nuevo producto", Exact = true });
         await manual.GetByLabel("Nombre del producto").FillAsync("Producto B06");
@@ -172,19 +198,22 @@ public sealed partial class CashPilotTests
         await manual.GetByLabel("Precio de venta (S/)").FillAsync("4.25");
         await manual.GetByRole(AriaRole.Button, new() { Name = "Guardar", Exact = true }).ClickAsync();
         await Expect(manual).Not.ToBeVisibleAsync();
+        var lineEditor = page.GetByRole(AriaRole.Dialog, new() { Name = "Editar partida", Exact = true });
         await page.GetByLabel("Cantidad", new() { Exact = true }).FillAsync("6");
         await page.GetByLabel("Costo por presentación (S/)", new() { Exact = true }).FillAsync("2.50");
+        if (includeBaselineVisuals) await CaptureAsync("editar-partida", 390);
+        await lineEditor.GetByRole(AriaRole.Button, new() { Name = "Guardar", Exact = true }).ClickAsync();
+        if (includeBaselineVisuals) await CaptureAsync("ingreso-una-partida", 390);
         await page.RouteAsync("**/stock-intakes/v2", async route =>
         {
             await using var committed = await route.FetchAsync();
             Assert.Equal(201, committed.Status);
             await route.AbortAsync();
         }, new() { Times = 1 });
-        await Button(page, "Siguiente").ClickAsync();
         await Button(page, "Guardar ingreso").ClickAsync();
         await Expect(page.GetByText("Ingreso por conciliar", new() { Exact = true })).ToBeVisibleAsync();
         await Button(page, "Consultar constancia original").ClickAsync();
-        await Expect(page.GetByText("Ingreso confirmado", new() { Exact = true })).ToBeVisibleAsync();
+        await Expect(page.GetByText("Ingreso registrado.", new() { Exact = true })).ToBeVisibleAsync();
         await Expect(Button(page, "Distribuir")).ToBeVisibleAsync();
         Guid intakeId;
         Guid productId;
@@ -216,6 +245,16 @@ public sealed partial class CashPilotTests
             await Expect(Button(page, "Ver Producto B06")).ToBeVisibleAsync(new() { Timeout = 15_000 });
             await Button(page, "Tarjetas").ClickAsync();
             await Expect(page.GetByText("Venta general de prueba", new() { Exact = true }).Last).ToBeVisibleAsync();
+            var bell = page.Locator(".notification-bell");
+            await Expect(bell).ToHaveCountAsync(1);
+            if (width is 390 or 1366)
+            {
+                await bell.GetByRole(AriaRole.Button).ClickAsync();
+                await Expect(bell.GetByRole(AriaRole.Link, new() { Name = "Ver notificaciones", Exact = true })).ToBeVisibleAsync();
+                await Expect(bell.GetByText("No hay avisos en esta sucursal.", new() { Exact = true })).ToBeVisibleAsync();
+                await CaptureAsync("avisos", width);
+                await page.Keyboard.PressAsync("Escape");
+            }
             await CaptureAsync("productos-tarjetas", width);
             await Button(page, "Tabla").ClickAsync();
             await Expect(page.GetByRole(AriaRole.Table)).ToBeVisibleAsync();
@@ -230,11 +269,11 @@ public sealed partial class CashPilotTests
             await CaptureAsync("categorias-tabla", width);
             await Button(page, "Volver a productos").ClickAsync();
             var version = await page.EvaluateAsync<double>("performance.timeOrigin");
-            await Button(page, "Agregar stock de Producto B06").ClickAsync();
-            await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Nuevo ingreso" })).ToBeVisibleAsync();
+            await Button(page, "Registrar existencias de Producto B06").ClickAsync();
+            await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Registrar existencias", Exact = true })).ToBeVisibleAsync();
             Assert.Equal(version, await page.EvaluateAsync<double>("performance.timeOrigin"));
-            await GoToProductsStepAsync();
-            await Expect(page.GetByLabel("Costo por presentación (S/)", new() { Exact = true })).ToBeVisibleAsync();
+            await Button(page, "Siguiente").ClickAsync();
+            await Expect(page.GetByRole(AriaRole.Region, new() { Name = "Partidas del ingreso" }).Last).ToBeVisibleAsync();
             await CaptureAsync("ingreso", width);
             await Button(page, "Nuevo producto").ClickAsync();
             await Expect(manual.GetByLabel("Nombre del producto")).ToBeVisibleAsync();
@@ -272,15 +311,12 @@ public sealed partial class CashPilotTests
             await Expect(page.GetByRole(AriaRole.Region, new() { Name = "Distribución por partida", Exact = true }))
                 .ToBeVisibleAsync(new() { Timeout = 15_000 });
         }
-        var checks = page.GetByRole(AriaRole.Group, new() { Name = "Sucursales de destino" }).GetByRole(AriaRole.Checkbox);
-        await checks.Nth(0).CheckAsync();
-        await checks.Nth(1).CheckAsync();
         var table = page.GetByRole(AriaRole.Region, new() { Name = "Distribución por partida" }).GetByRole(AriaRole.Table);
         await table.GetByRole(AriaRole.Textbox).Nth(0).FillAsync("4");
         await table.GetByRole(AriaRole.Textbox).Nth(1).FillAsync("3");
         await Expect(Button(page, "Confirmar distribución")).ToBeDisabledAsync();
         await table.GetByRole(AriaRole.Textbox).Nth(1).FillAsync("2");
-        await page.GetByLabel("Confirmo que la mercadería está disponible en las sucursales indicadas").CheckAsync();
+        await page.GetByLabel("Mercadería disponible en las sucursales indicadas").CheckAsync();
         await Button(page, "Confirmar distribución").ClickAsync();
         await Button(page, "Ver ingreso confirmado").ClickAsync();
         await Expect(page.GetByText("Ingresado", new() { Exact = true })).ToBeVisibleAsync();
@@ -392,6 +428,7 @@ public sealed partial class CashPilotTests
             new { expectedRevision = 0, expiration = "2030-01-01", reason = "Revisión desactualizada" },
             Guid.NewGuid().ToString("D"), csrfToken: csrf);
         Assert.Equal(409, staleRevision.GetProperty("status").GetInt32());
+        if (includeBaselineVisuals) await page.SetViewportSizeAsync(390, 844);
         await GoToAsync(page, intake);
         await GoToProductsStepAsync();
         await Button(page, "Nuevo producto").ClickAsync();
@@ -400,12 +437,35 @@ public sealed partial class CashPilotTests
         await page.GetByRole(AriaRole.Searchbox, new() { Name = "Buscar referencias DIGEMID no incorporadas" }).FillAsync("Referencia B06");
         await Button(page, "Elegir Referencia B06").ClickAsync();
         var adoption = manual;
-        await adoption.GetByLabel("Unidad base de venta").FillAsync("Unidad");
-        await adoption.GetByLabel("Precio de venta (S/)").FillAsync("3.25");
+        await Expect(adoption.GetByLabel("Unidad base de venta")).ToHaveValueAsync("Tableta");
+        await Expect(adoption.GetByLabel("Forma farmacéutica")).ToHaveAttributeAsync("readonly", "");
+        await adoption.GetByLabel("Precio de venta base (S/)").FillAsync("3.25");
+        await Button(page, "Agregar presentación").ClickAsync();
+        await adoption.GetByLabel("Contenido en tableta · 1").FillAsync("10");
+        await Expect(adoption.GetByLabel("Precio de presentación 1")).ToHaveValueAsync("32.50");
+        await adoption.GetByLabel("Precio de presentación 1").FillAsync("30");
+        await adoption.GetByLabel("Precio de venta base (S/)").FillAsync("4.00");
+        await Expect(adoption.GetByLabel("Precio de presentación 1")).ToHaveValueAsync("30.00");
+        if (includeBaselineVisuals) await CaptureAsync("digemid-tableta", 390);
         await adoption.GetByRole(AriaRole.Button, new() { Name = "Guardar", Exact = true }).ClickAsync();
         await Expect(adoption).Not.ToBeVisibleAsync();
         await Expect(page.GetByLabel("Lote fabricante")).ToBeVisibleAsync();
-        await Button(page, "Quitar").ClickAsync();
+        await Button(page, "Cerrar Editar partida").ClickAsync();
+        await page.GetByRole(AriaRole.Button, new() { NameRegex = new("^Quitar partida") }).ClickAsync();
+        if (includeBaselineVisuals)
+        {
+            await Button(page, "Nuevo producto").ClickAsync();
+            await Button(page, "Medicamento").ClickAsync();
+            await Button(page, "Desde DIGEMID").ClickAsync();
+            await page.GetByRole(AriaRole.Searchbox, new() { Name = "Buscar referencias DIGEMID no incorporadas" }).FillAsync("Jarabe B06");
+            await Button(page, "Elegir Jarabe B06").ClickAsync();
+            await Expect(adoption.GetByLabel("Forma farmacéutica")).ToHaveValueAsync("Jarabe");
+            await Expect(adoption.GetByLabel("Concentración", new() { Exact = true })).ToHaveValueAsync(
+                new System.Text.RegularExpressions.Regex(@"5\s*mg\s*/\s*5\s*ml", System.Text.RegularExpressions.RegexOptions.IgnoreCase));
+            await Expect(adoption.GetByLabel("Unidad base de venta")).ToHaveValueAsync("Frasco");
+            await CaptureAsync("digemid-jarabe", 390);
+            await Button(page, "Cerrar Nuevo producto").ClickAsync();
+        }
 
         Guid medicineId;
         string medicineSku;
@@ -426,7 +486,7 @@ public sealed partial class CashPilotTests
         foreach (var row in new[] { 2, 3, 4 })
         {
             sheet.Cell(row, 1).Value = row == 4 ? "SKU-NO-EXISTE-B06" : medicineSku;
-            sheet.Cell(row, 3).Value = "Unidad";
+            sheet.Cell(row, 3).Value = "Tableta";
             sheet.Cell(row, 4).Value = 2;
             if (row != 3) sheet.Cell(row, 5).Value = 1.25;
             sheet.Cell(row, 6).Value = "FAB-B06";
@@ -442,17 +502,20 @@ public sealed partial class CashPilotTests
             Buffer = workbookBytes.ToArray(),
         }), response => response.Request.Method == "POST" && new Uri(response.Url).AbsolutePath == tenant + "/stock-intakes/workbook/preview");
         Assert.Equal(200, preview.Status);
-        await Expect(page.GetByText("2 partidas importadas · 1 por revisar", new() { Exact = true })).ToBeVisibleAsync(new() { Timeout = 15_000 });
-        await Button(page, "Siguiente").ClickAsync();
-        await Expect(page.GetByText("Completa una partida válida", new() { Exact = false })).ToBeVisibleAsync();
-        await Button(page, "Retirar fila 4").ClickAsync();
-        await Button(page, "Siguiente").ClickAsync();
-        await Expect(page.GetByText("Hay partidas con costo desconocido.")).ToBeVisibleAsync();
+        await Expect(page.GetByText("2 partidas importadas · 1 por corregir", new() { Exact = true })).ToBeVisibleAsync(new() { Timeout = 15_000 });
         await Button(page, "Guardar ingreso").ClickAsync();
-        await Expect(page.GetByText("Ingreso confirmado", new() { Exact = true })).ToBeVisibleAsync();
+        var rowCorrection = page.Locator("summary").Filter(new() { HasText = "Corregir fila 4" });
+        await Expect(rowCorrection).ToBeFocusedAsync();
+        await rowCorrection.ClickAsync();
+        await Button(page, "Retirar fila").ClickAsync();
+        await Expect(page.GetByText("1 con costo desconocido", new() { Exact = true })).ToBeVisibleAsync();
+        await Button(page, "Guardar ingreso").ClickAsync();
+        await Expect(page.GetByText("Ingreso registrado.", new() { Exact = true })).ToBeVisibleAsync();
+        Guid mixedIntake;
         await using (var db = database.CreateContext(owner.TenantId))
         {
             var lines = await db.StockIntakeLines.Where(row => row.BusinessProductId == medicineId).ToArrayAsync(Token);
+            mixedIntake = lines.First().IntakeId;
             Assert.Equal(2, lines.Length);
             Assert.Equal(2, lines.Select(row => row.Expiration).Distinct().Count());
             Assert.Equal(2, lines.Select(row => row.LotCode).Distinct().Count());
@@ -462,6 +525,26 @@ public sealed partial class CashPilotTests
             Assert.False(await db.InventoryLots.AnyAsync(row => row.BusinessProductId == medicineId, Token));
         }
         await Expect(Button(page, "Distribuir")).ToBeVisibleAsync(new() { Timeout = 15_000 });
+        if (includeBaselineVisuals)
+        {
+            await Expect(page.GetByRole(AriaRole.Searchbox, new() { Name = "Buscar ingreso", Exact = true })).ToBeVisibleAsync();
+            await CaptureAsync("historial-guardado", 390);
+            await using var services = IdentityAccessTestSetup.CreateServices(database, TimeProvider.System);
+            await using var scope = services.CreateAsyncScope();
+            await using var db = database.CreateContext(owner.TenantId);
+            var legal = await db.Branches.Where(row => row.Id == owner.BranchId).Select(row => row.LegalEntityId).SingleAsync(Token);
+            var branches = scope.ServiceProvider.GetRequiredService<CreateBranchHandler>();
+            for (var index = 1; index <= 3; index++)
+                await branches.HandleAsync(new(owner.TenantId, legal, $"Sucursal adicional {index}", owner.UserId), Token);
+            await GoToAsync(page, workspace + $"/abastecimiento?ingreso={mixedIntake:D}&distribuir=1");
+            var jump = page.GetByLabel("Ir a sucursal");
+            await Expect(jump).ToBeVisibleAsync();
+            await jump.SelectOptionAsync(new SelectOptionValue { Label = "Sucursal adicional 3" });
+            await Expect(page.GetByRole(AriaRole.Columnheader, new() { Name = "Sucursal adicional 3" })).ToBeInViewportAsync();
+            Assert.True(await page.Locator(".intake-distribution-frame .data-table")
+                .EvaluateAsync<bool>("table => table.scrollLeft > 0 && table.closest('dialog').scrollLeft === 0 && table.closest('.task-dialog-body').scrollLeft === 0"));
+            await CaptureAsync("distribucion-muchas", 390);
+        }
 
         await using (var db = database.CreateContext(owner.TenantId))
         {

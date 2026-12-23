@@ -40,16 +40,25 @@ public sealed class ProductUnit
             throw new ArgumentOutOfRangeException(nameof(conversionToBase), "Conversion must be positive and fit numeric(28,12) exactly.");
         if (isBaseUnit && conversionToBase != 1m)
             throw new ArgumentException("The base unit must have a conversion of one.", nameof(conversionToBase));
+        var validatedName = RequireDescriptiveName(name);
         return new ProductUnit
         {
             Id = Guid.CreateVersion7(),
             TenantId = tenantId,
             BusinessProductId = businessProductId,
-            Name = CatalogFields.Required(name, 128, nameof(name)),
+            Name = validatedName,
             ConversionToBase = conversionToBase,
             IsBaseUnit = isBaseUnit,
             IsActive = isActive,
         };
+    }
+
+    internal static string RequireDescriptiveName(string name)
+    {
+        var validated = CatalogFields.Required(name, 128, nameof(name));
+        if (!validated.EnumerateRunes().Any(System.Text.Rune.IsLetter))
+            throw new ArgumentException("A presentation name must contain a letter.", nameof(name));
+        return validated;
     }
 
     public decimal ToBaseQuantity(decimal quantity)

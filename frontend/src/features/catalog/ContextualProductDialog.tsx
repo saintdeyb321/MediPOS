@@ -17,8 +17,9 @@ import { useCatalogWrite } from './useCatalogWrite'
 import { useCategories } from './useCategories'
 import './catalog.css'
 
-export function ContextualProductDialog({ open, close, onSelectProduct, source: entry, initialSearch = '' }: {
+export function ContextualProductDialog({ open, close, onSelectProduct, onRegisterStock, source: entry, initialSearch = '' }: {
   open: boolean; source: 'digemid' | 'manual' | 'guided'; close: () => void; onSelectProduct: (detail: ProductDetail) => void; initialSearch?: string
+  onRegisterStock?: (detail: ProductDetail) => void
 }) {
   const w = useTenantWorkspace()
   const { http } = useRuntime()
@@ -49,13 +50,13 @@ export function ContextualProductDialog({ open, close, onSelectProduct, source: 
     }
   })
   useEffect(() => {
-    if (!guided || !open || !saved) return
+    if (!guided || !open || !saved || onRegisterStock) return
     let current = true
     queueMicrotask(() => { if (current) acceptSavedProduct() })
     return () => { current = false }
-  }, [guided, open, saved])
+  }, [guided, open, saved, onRegisterStock])
   return <Modal open={open || write.pending} title={guided ? 'Nuevo producto' : source === 'digemid' ? 'Producto desde DIGEMID' : 'Producto manual'} icon={PackagePlus}
-    size={source === 'manual' && type === 'retail' ? 'sm' : 'md'}
+    size={source === 'manual' && type === 'retail' ? 'sm' : reference || source === 'manual' ? 'lg' : 'md'}
     dockedActions onClose={reset} busy={write.busy} recovery={write.pending}>
     <div className="catalog-body">
       {write.error != null && <ApiErrorState error={write.error} />}
@@ -71,15 +72,18 @@ export function ContextualProductDialog({ open, close, onSelectProduct, source: 
       {saved ? <>
         <h3>{saved.product.name}</h3><p role="status">Producto guardado sin stock.</p>
         {!saved.units.some(unit => unit.isActive && unit.isBaseUnit) && <UnitEditor detail={saved} write={write} />}
-        <Button disabled={!saved.product.isActive || !saved.units.some(unit => unit.isActive && unit.isBaseUnit)} onClick={() => { onSelectProduct(saved); reset() }}>Agregar al ingreso</Button>
+        {onRegisterStock ? <div className="operation-actions">
+          <Button disabled={write.locked || !saved.product.isActive} onClick={() => { reset(); onRegisterStock(saved) }}>Registrar existencias</Button>
+          <Button variant="secondary" onClick={() => { onSelectProduct(saved); reset() }}>Listo</Button>
+        </div> : <Button disabled={!saved.product.isActive || !saved.units.some(unit => unit.isActive && unit.isBaseUnit)} onClick={() => { onSelectProduct(saved); reset() }}>Agregar al ingreso</Button>}
       </> : !write.pending && <>
-        {(guided || source === 'manual') && <div className="operation-actions" role="group" aria-label="Tipo de producto">
+        {(guided || source === 'manual') && <div className="catalog-view-toggle" role="group" aria-label="Tipo de producto">
           <Button size="sm" variant={type === 'retail' ? 'secondary' : 'quiet'} aria-pressed={type === 'retail'}
             onClick={() => { setType('retail'); setChoice('manual'); setReference(null) }}>Venta general</Button>
           <Button size="sm" variant={type === 'medicine' ? 'secondary' : 'quiet'} aria-pressed={type === 'medicine'}
             onClick={() => setType('medicine')}>Medicamento</Button>
         </div>}
-        {guided && type === 'medicine' && <div className="operation-actions" role="group" aria-label="Origen del medicamento">
+        {guided && type === 'medicine' && <div className="catalog-view-toggle" role="group" aria-label="Origen del medicamento">
           <Button size="sm" variant={source === 'digemid' ? 'secondary' : 'quiet'} aria-pressed={source === 'digemid'}
             onClick={() => setChoice('digemid')}>Desde DIGEMID</Button>
           <Button size="sm" variant={source === 'manual' ? 'secondary' : 'quiet'} aria-pressed={source === 'manual'}

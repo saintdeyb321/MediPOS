@@ -63,19 +63,19 @@ internal sealed class StockIntakeStore(MediPosDbContext context) : IStockIntakeS
             WITH documents AS (
                 SELECT i.id, 'intake' AS source, NULL::uuid AS branch_id, i.intake_date AS date,
                     COALESCE(i.identifier, i.document_reference) AS identifier, i.supplier_name, i.document_reference AS reference,
-                    CASE WHEN i.distributed_at IS NULL THEN 'pending' ELSE 'distributed' END AS distribution
+                    CASE WHEN i.distributed_at IS NULL THEN 'pending' ELSE 'distributed' END AS distribution, i.kind AS nature
                 FROM public.stock_intakes i WHERE i.tenant_id = {tenant}
                 UNION ALL
                 SELECT p.id, 'purchase', p.branch_id,
                     COALESCE(p.commercial_date, (COALESCE(p.confirmed_at, p.created_at) AT TIME ZONE 'America/Lima')::date),
-                    p.document_reference, COALESCE(p.supplier_name_snapshot, s.name), p.document_reference, NULL
+                    p.document_reference, COALESCE(p.supplier_name_snapshot, s.name), p.document_reference, NULL, 'purchase'
                 FROM public.purchases p
                 LEFT JOIN public.suppliers s ON s.tenant_id = p.tenant_id AND s.id = p.supplier_id
                 WHERE p.tenant_id = {tenant}
                   AND NOT EXISTS (SELECT 1 FROM public.stock_intakes i WHERE i.tenant_id = p.tenant_id AND i.id = p.id)
                 UNION ALL
                 SELECT o.id, 'opening', o.branch_id, (o.created_at AT TIME ZONE 'America/Lima')::date,
-                    o.reference, NULL, o.reference, NULL
+                    o.reference, NULL, o.reference, NULL, 'existing'
                 FROM public.inventory_openings o WHERE o.tenant_id = {tenant}
             ), filtered AS (
                 SELECT * FROM documents
@@ -86,7 +86,8 @@ internal sealed class StockIntakeStore(MediPosDbContext context) : IStockIntakeS
             )
             SELECT counts.total AS "Count", page.id AS "Id", page.source AS "Source", page.branch_id AS "BranchId",
                 page.date AS "Date", page.identifier AS "Identifier", page.supplier_name AS "SupplierName",
-                page.distribution AS "Distribution",
+                page.distribution AS "Distribution", page.nature AS "Nature",
+                EXISTS (SELECT 1 FROM documents WHERE source <> 'intake') AS "HasArchive",
                 CASE WHEN page.source = 'intake' THEN intake_cost.total ELSE p.documentary_total END AS "Total",
                 CASE WHEN page.source = 'intake' THEN 'PEN' ELSE p.currency_code END AS "Currency",
                 COALESCE(intake_cost.has_unknown, false) AS "HasUnknownCost"
@@ -104,11 +105,12 @@ internal sealed class StockIntakeStore(MediPosDbContext context) : IStockIntakeS
             """).ToListAsync(token);
         return new(rows.Where(row => row.Id.HasValue).Select(row => new IntakeHistoryRow(
             row.Id!.Value, row.Source!, row.BranchId, row.Date!.Value, row.Identifier, row.SupplierName,
-            row.Total, row.Currency, row.Distribution, row.HasUnknownCost)).ToArray(), rows[0].Count);
+            row.Total, row.Currency, row.Distribution, row.HasUnknownCost, row.Nature)).ToArray(), rows[0].Count, rows[0].HasArchive);
     }
 
     private sealed record HistoryResult(int Count, Guid? Id, string? Source, Guid? BranchId, DateOnly? Date,
-        string? Identifier, string? SupplierName, string? Distribution, decimal? Total, string? Currency, bool HasUnknownCost);
+        string? Identifier, string? SupplierName, string? Distribution, decimal? Total, string? Currency, bool HasUnknownCost,
+        string? Nature, bool HasArchive);
 
     public async Task<IReadOnlyList<StockIntakeDestination>> ReadDestinationsAsync(Guid tenant, Guid id, CancellationToken token)
     {

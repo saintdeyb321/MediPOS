@@ -157,15 +157,18 @@ public sealed partial class CashPilotTests
 
     private static string ClockTime(DateTimeOffset instant) => instant.ToString("HH:mm:ss", CultureInfo.InvariantCulture);
 
-    private static async Task SignInPersonalOwnerAsync(BrowserHost host, PostgreSqlFixture database, IPage page, Guid userId)
+    private static async Task SignInPersonalOwnerAsync(BrowserHost host, PostgreSqlFixture database, IPage page, Guid userId, Action<string>? enter = null)
     {
+        enter?.Invoke("PWA_POS_AUTH_PROFILE");
         await using var seed = database.CreateConstraintContext();
         var identity = await seed.Users.SingleAsync(row => row.Id == userId, Token);
         // SeedAsync predates verified-email admission. Model the existing Owner's verified Google profile.
         identity.UpdateGoogleProfile(identity.Email, identity.DisplayName, googleEmailVerified: true);
         await seed.SaveChangesAsync(Token);
+        enter?.Invoke("PWA_POS_AUTH_NAVIGATION");
         await GoToAsync(page, host.Origin + "/");
-        await host.SignInThroughPageCallbackAsync(page, identity.GoogleSubject, identity.Email, verified: true);
+        await host.SignInThroughPageCallbackAsync(page, identity.GoogleSubject, identity.Email, verified: true, enter);
+        enter?.Invoke("PWA_POS_AUTH_SESSION");
         Assert.Equal(userId, (await FoundationReadAsync(page, "/auth/me")).GetProperty("userId").GetGuid());
     }
 
