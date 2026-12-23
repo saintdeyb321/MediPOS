@@ -1,10 +1,10 @@
 ## Ejecución activa · B06-UX revisión 2
 
-- Base a58d43386bbf1c4812a3e420b57984188310def4. Se conserva B06_UX_ACTIVO.md editado por el operador. Owner rechazó la revisión anterior.
-- R1–R4 implementados. Inspeccionadas capturas de sidebar, alta, grilla y reparto. Primer piloto comercial/reflow 2/2. Unitarias focales 37/37, arquitectura 8/8. Pendiente pase del candidato definitivo con fixture de cinco sucursales, que respeta el máximo de licencia.
+- HEAD `7d78f23efb2393ece65a323c0b84db3038adeba2` sobre `a58d433`. Se conservan los cambios del operador en el protocolo v1.3 y el paquete activo. Owner rechazó la revisión anterior.
+- R1–R4 implementados. Piloto comercial y reflow previos PASS 2/2. Capturas vigentes de sidebar, alta, grilla y reparto reutilizadas. `b06-expiration` PASS 1/1 en `7d78f23` con el artefacto actual. Binarios del candidato cotejados con el runner.
 - R5 B-02 remoto `a58d433` FAIL 0/6, RUN 51168745946. Access, Pricing, PWA, Opening y Direct PASS local. Direct espera el GET del ticket tras recuperar la venta. Legacy superó P4 con validación de céntimos y se volvió a ejecutar con la adaptación de catálogo.
-- DEV solo lectura en 5434 VerifyFull, esquema 62, FORCE RLS 2, triggers 10, permisos aprobados. `22-12-2026-CP0001` sigue pendiente con dos partidas, huella en `backend/obj/b06-owner-r2-dev-before.txt`. Instalación pendiente de gates.
-- Siguiente comando: `Get-Content backend/obj/b06-owner-r2-candidate-definitive.log -Tail 12`. Si pasan ambos pilotos y se inspeccionan las capturas de `backend/obj/b06-owner-r2-definitive-visual`, ejecutar `& backend/obj/b06-owner-r2-install-dev.ps1` una sola vez en DEV.
+- Instalación única PASS en DEV 5434 TLS VerifyFull / HTTPS 7243, esquema 62. Respaldo de 1.832 archivos, readiness 200, 35 hashes y recarga controlada por el Service Worker. Conteos, balances, permisos, FORCE RLS 2 y triggers 10 idénticos. `22-12-2026-CP0001` pendiente con dos partidas y huella idéntica.
+- Siguiente acción: revisión real del Owner en `https://localhost:7243/`. Evidencia técnica `backend/obj/b06-owner-r2-candidate/dev-browser.json`. Certificación integral y CI del candidato diferidos.
 - SUNAT/CPE off. Producción NO-GO. B07 pendiente.
 
 ## Histórico · B06-UX revisión 1
