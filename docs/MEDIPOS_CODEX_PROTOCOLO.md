@@ -1,13 +1,13 @@
 # MediPOS · Protocolo Codex ligero v1.3
 
-Modelo único GPT-6.2 Sol Medio Standard. Prioridad: terminar implementación profesional y entregar un candidato revisable; certificación integral independiente. Complementa AGENTS.md y mantiene SPEC, ARCHITECTURE, ADR y las decisiones funcionales. No elimina seguridad ni pruebas existentes. Los requisitos de release no se convierten en gates de cada iteración DEV.
+Modelo único GPT-6.2 Sol Medio Standard. ChatGPT dirige investigación, arquitectura y revisión. Codex implementa y verifica. Aplica las invariantes de [AGENTS.md](../AGENTS.md) y los contratos de producto. Entrega un candidato revisable y reserva la certificación integral para su hito.
 
 ## Inicio y ejecución
 
-- Verificar HEAD, status y diff; preservar cambios locales. Leer AGENTS.md aplicables, paquete activo y seis líneas activas de CHECKPOINT. Consultar CURRENT_STATE y contratos canónicos solo por impacto. No releer planes históricos, matriz completa, logs, Designer, lockfiles, bin/obj ni árboles extensos.
-- Localizar símbolos, consumidores y contratos con rg/git. Agrupar cambios relacionados; completar cada circuito antes de ampliar el alcance. No rediseñar código correcto, crear abstracciones innecesarias, skills, subagentes o dependencias sin necesidad y autorización.
+- Verificar HEAD, status y diff y preservar cambios locales. Leer AGENTS aplicables, [CURRENT_STATE](CURRENT_STATE.md), el paquete activo y las seis líneas activas de [CHECKPOINT](audit/rfa/CHECKPOINT.md). Consultar solo contratos y evidencia pertinentes. Recuperar históricos y `PROMPT_CODEX` únicamente cuando se necesite evidencia concreta.
+- Trabajar en un único dominio autorizado. Secuencia por dominio: investigación, auditoría focal, casos de uso, simulación autorizada, corrección mínima, verificación, aceptación Owner y congelación. Localizar símbolos, consumidores y contratos con rg/git. Comprobar los consumidores afectados dentro del alcance. Reabrir un dominio cerrado solo por defecto demostrado. Crear skills, subagentes o dependencias requiere necesidad y autorización.
 - Priorizar código y lógica antes de ampliar QA. Prueba RED/characterization cuando sea útil para un defecto o invariante; no exigirla para cada cambio visual. Reusar pruebas y artefactos del candidato si su correspondencia y alcance están comprobados. No transferir un PASS de otro SHA como si fuera del actual.
-- Build/checks agrupados por ámbito afectado. Reusar compilación y restore bloqueado; --no-build/--no-restore solo cuando corresponda. Guardar logs localmente, leer conteos y primer error útil saneado. Un fallo no crítico admite un diagnóstico focal; si requiere investigación amplia, registrar y diferir. Un fallo crítico exige resolver o bloquear la operación dependiente; no insistir sin nueva hipótesis. Continuar tareas independientes.
+- Agrupar comprobaciones por impacto y reutilizar resultados que correspondan al SHA, entorno y alcance. Leer conteos y el primer error útil saneado. Registrar y diferir diagnósticos amplios de fallos no críticos. Ante un bloqueo crítico, detener el trabajo dependiente y la apertura del siguiente dominio. Continuar solo tareas independientes del mismo dominio autorizado.
 
 ## Verificación por riesgo y etapa
 
@@ -27,4 +27,4 @@ Una sección activa existente, seis líneas útiles: SHA/base y diff; circuito/e
 
 ## Invariantes y salida
 
-Conservar DDD modular, RLS, tenant/rol/sede/licencia/turno, HTTPS/Origin/CSRF, decimal exacto, atomicidad, versiones, auditoría, historia, stock por movimientos, idempotencia y recuperación. Pruebas aisladas autorizadas. Prohibido bypass, datos ficticios productivos, debilitar aserciones o borrar cobertura para ahorrar. SUNAT/CPE separado y deshabilitado según estado vigente. Informe corto: implementación, validación DEV, instalación, aceptación Owner, certificación integral/CI, bloqueos y siguiente acción. Evidencia PASS/FAIL/NOT_RUN/PENDIENTE con SHA y entorno.
+Aplicar las invariantes de [AGENTS.md](../AGENTS.md) y las restricciones vigentes de [CURRENT_STATE](CURRENT_STATE.md). El informe distingue HEAD documental, candidato ejecutable, validación, instalación, aceptación Owner y certificación integral/CI. Registrar PASS/FAIL/NOT_RUN/PENDIENTE con SHA y entorno, bloqueos y siguiente acción.

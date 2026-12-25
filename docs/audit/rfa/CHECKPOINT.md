@@ -1,11 +1,11 @@
 ## Ejecución activa · B06-UX revisión 2
 
-- HEAD `7d78f23efb2393ece65a323c0b84db3038adeba2` sobre `a58d433`. Se conservan los cambios del operador en el protocolo v1.3 y el paquete activo. Owner rechazó la revisión anterior.
-- R1–R4 implementados. Piloto comercial y reflow previos PASS 2/2. Capturas vigentes de sidebar, alta, grilla y reparto reutilizadas. `b06-expiration` PASS 1/1 en `7d78f23` con el artefacto actual. Binarios del candidato cotejados con el runner.
-- R5 B-02 remoto `a58d433` FAIL 0/6, RUN 51168745946. Access, Pricing, PWA, Opening y Direct PASS local. Direct espera el GET del ticket tras recuperar la venta. Legacy superó P4 con validación de céntimos y se volvió a ejecutar con la adaptación de catálogo.
-- Instalación única PASS en DEV 5434 TLS VerifyFull / HTTPS 7243, esquema 62. Respaldo de 1.832 archivos, readiness 200, 35 hashes y recarga controlada por el Service Worker. Conteos, balances, permisos, FORCE RLS 2 y triggers 10 idénticos. `22-12-2026-CP0001` pendiente con dos partidas y huella idéntica.
-- Siguiente acción: revisión real del Owner en `https://localhost:7243/`. Evidencia técnica `backend/obj/b06-owner-r2-candidate/dev-browser.json`. Certificación integral y CI del candidato diferidos.
-- SUNAT/CPE off. Producción NO-GO. B07 pendiente.
+- Base documental `1a587b26de897c2dc02624017504e8852d66ab2e`, rama `ci/postgres-diagnostics-8bc6b4c`, con diff solo documental de Fase 00. Candidato ejecutable reportado `7d78f23efb2393ece65a323c0b84db3038adeba2`.
+- Único dominio activo: Fase 00, Organización técnica, pendiente de revisión ChatGPT y aceptación Owner. Contratos B06-UX revisión 2 R1–R4 implementados, con revisión funcional Owner pendiente. B07 sigue cerrado a ejecución.
+- Alcance documental: instrucciones raíz y frontend, protocolo v1.3, estado, skill DDD, checkpoint, paquete B06-UX y registro de validación.
+- DEV reportado HTTPS 7243, PostgreSQL aislado 5434 TLS VerifyFull, esquema 62. Piloto `b06-expiration` PASS 1/1 en `7d78f23`. Se preservan boticas, DIGEMID, históricos y `22-12-2026-CP0001`, con dos partidas pendientes. [Evidencia](VALIDATION.md#b06-ux--corrección-de-aceptación-owner-sobre-a58d433).
+- B-02 RUN `51376783121` finalizado FAIL 0/6 sobre `7d78f23`, según Owner. Causa sin investigar en Fase 00. Certificación integral pendiente, SUNAT/CPE deshabilitado y producción NO-GO.
+- Siguiente acción: revisar `git diff --check` y el diff documental con ChatGPT y obtener aceptación Owner antes de abrir Productos y categorías. La revisión funcional B06-UX y L3 conservan sus propios criterios.
 
 ## Histórico · B06-UX revisión 1
 

@@ -1,5 +1,11 @@
 # RFA2 · Validación conductual y persistencia
 
+## Fase 00 · Corte documental
+
+- Base documental `1a587b26de897c2dc02624017504e8852d66ab2e`, rama `ci/postgres-diagnostics-8bc6b4c`. Alcance limitado al diff de los ocho documentos autorizados. Se cotejaron las referencias locales, los contratos B06-UX R1–R4, el historial del checkpoint y la recuperación del estado anterior desde Git.
+- Candidato ejecutable DEV reportado `7d78f23efb2393ece65a323c0b84db3038adeba2`, HTTPS 7243, PostgreSQL aislado 5434 TLS VerifyFull, esquema 62. B-02 finalizado **FAIL 0/6** en ese SHA, según el reporte Owner. La causa queda sin investigar en Fase 00. [RUN 51376783121](https://github.com/saintdeyb321/MediPOS/actions/runs/51376783121)
+- Fase 00 verificó documentación y dejó **NOT_RUN** builds, suites, DEV, PostgreSQL y CI. Revisión ChatGPT y aceptación Owner de Fase 00 pendientes. Aceptación funcional B06-UX y L3 permanecen pendientes por separado. SUNAT/CPE deshabilitado y producción NO-GO. [Estado vigente](../../CURRENT_STATE.md)
+
 ## B06-UX · Corrección de aceptación Owner sobre a58d433
 
 - El Owner rechazó la revisión anterior. Base `a58d43386bbf1c4812a3e420b57984188310def4`. B-02 remoto **FAIL 0/6**. Direct falló en el acceso a la recepción anterior, Legacy en P4, Opening en `OPENING_FORM`, Pricing en `SETUP_MODE`, Access en `ACCESS_UNVERIFIED`/`SETUP_AUTH` y PWA en `PWA_POS_AUTH_ORIGIN` después del control SW. [RUN 51168745946](https://github.com/saintdeyb321/MediPOS/actions/runs/51168745946).

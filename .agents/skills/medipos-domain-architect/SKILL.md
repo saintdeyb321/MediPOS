@@ -1,9 +1,11 @@
 ---
 name: medipos-domain-architect
-description: Audita y rediseña fronteras DDD en MediPOS cuando cambian flujos comerciales, escritores de inventario, contratos o responsabilidades entre módulos.
+description: Usar en MediPOS solo ante una solicitud explícita de auditoría de fronteras DDD, transacciones o escritores entre módulos.
 ---
 
 # Arquitectura de dominio en MediPOS
+
+Limita la auditoría explícita al dominio activo y a sus consumidores afectados según el protocolo v1.3. Aplica las invariantes de AGENTS.md.
 
 1. Fija el SHA, el diff y el paquete autorizado. Usa un índice local solo si corresponde al checkout. Contrasta enlaces de navegación, DI, SQL, RLS y pruebas contra el código.
 2. Sigue cada entrada hasta su efecto. Registra UI, contrato, handler, agregado, transacción, escritura PostgreSQL, permisos y consumidores. Busca también las escrituras inversas desde DbSet, mutaciones de entidades, SQL y guardas. Verifica rutas antiguas, recuperaciones pendientes y clientes offline.
