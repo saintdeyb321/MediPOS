@@ -53,6 +53,8 @@ public sealed class ProductUnitConfigurationHandler(IProductUnitConfigurationSto
         if (command.TenantId == Guid.Empty || command.ProductId == Guid.Empty || command.Units is null || command.ExpectedVersion == 0)
             throw new ApplicationErrorException(ApplicationErrors.InvalidRequest);
         await authorization.RequireAsync(command.TenantId, null, command.ActorId, TenantOperation.Administration, token).ConfigureAwait(false);
+        if (pricing?.Enabled != true && command.Units.Any(unit => unit?.RetailPricePerPresentation is not null))
+            throw new ApplicationErrorException(CatalogErrors.PresentationPricingDisabled);
         await using var scope = await provisioning.BeginAsync(command.TenantId, token).ConfigureAwait(false)
             ?? throw new ApplicationErrorException(ApplicationErrors.LicenseNotFound);
         if (scope.TenantId != command.TenantId) throw new ApplicationErrorException(ApplicationErrors.TenantScopeConflict);

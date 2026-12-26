@@ -50,6 +50,7 @@ public sealed record CategoryDetails(Guid Id, string Name, bool IsActive, DateTi
 public sealed record GlobalProductDetails(Guid Id, ProductType ProductType, string Name, Guid CategoryId,
     string BrandOrLaboratory, string? Barcode, bool IsActive, DateTimeOffset CreatedAt, MedicineData? Medicine)
 {
+    public bool? AdoptedProductActive { get; init; }
     public static GlobalProductDetails From(GlobalProduct product) => new(product.Id, product.ProductType, product.Name,
         product.CategoryId, product.BrandOrLaboratory, product.Barcode, product.IsActive, product.CreatedAt, product.MedicineProfile?.Data);
 }

@@ -9,7 +9,7 @@ namespace MediPOS.Application.Modules.Catalog.UpdateBusinessProductPrices;
 
 // TenantId and ActorId are authenticated server context, never freely trusted HTTP fields.
 public sealed record UpdateBusinessProductPricesCommand(Guid TenantId, Guid ProductId, decimal RetailPrice, decimal? WholesalePrice, Guid ActorId,
-    bool PreserveWholesale = false, Guid? SourcePurchaseLineId = null);
+    bool PreserveWholesale = false, Guid? SourcePurchaseLineId = null, uint? ExpectedVersion = null);
 
 public sealed class UpdateBusinessProductPricesHandler(IBusinessProductStore store, ITenantLicenseProvisioning provisioning, TimeProvider timeProvider, ITenantOperationAuthorizer authorization)
 {
@@ -30,8 +30,12 @@ public sealed class UpdateBusinessProductPricesHandler(IBusinessProductStore sto
         var now = timeProvider.GetUtcNow();
         if (!scope.AllowsOperation(now))
             throw new ApplicationErrorException(ApplicationErrors.LicenseDenied);
-        var product = await store.FindAsync(command.TenantId, command.ProductId, cancellationToken).ConfigureAwait(false)
+        var product = (command.ExpectedVersion.HasValue
+            ? await store.FindForUpdateAsync(command.TenantId, command.ProductId, cancellationToken).ConfigureAwait(false)
+            : await store.FindAsync(command.TenantId, command.ProductId, cancellationToken).ConfigureAwait(false))
             ?? throw new ApplicationErrorException(CatalogErrors.BusinessProductNotFound);
+        if (command.ExpectedVersion is { } expected && store.ReadLockedVersion(product) != expected)
+            throw new ApplicationErrorException(CatalogErrors.ConcurrentChange);
         if (product.TenantId != command.TenantId)
             throw new ApplicationErrorException(ApplicationErrors.TenantScopeConflict);
         var before = CatalogAudit.Prices(product);

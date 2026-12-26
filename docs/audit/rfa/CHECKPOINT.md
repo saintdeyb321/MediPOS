@@ -1,11 +1,11 @@
-## Ejecución activa · B06-UX revisión 2
+## Ejecución activa · Fase 01 · Productos y categorías
 
-- Base documental `1a587b26de897c2dc02624017504e8852d66ab2e`, rama `ci/postgres-diagnostics-8bc6b4c`, con diff solo documental de Fase 00. Candidato ejecutable reportado `7d78f23efb2393ece65a323c0b84db3038adeba2`.
-- Único dominio activo: Fase 00, Organización técnica, pendiente de revisión ChatGPT y aceptación Owner. Contratos B06-UX revisión 2 R1–R4 implementados, con revisión funcional Owner pendiente. B07 sigue cerrado a ejecución.
-- Alcance documental: instrucciones raíz y frontend, protocolo v1.3, estado, skill DDD, checkpoint, paquete B06-UX y registro de validación.
-- DEV reportado HTTPS 7243, PostgreSQL aislado 5434 TLS VerifyFull, esquema 62. Piloto `b06-expiration` PASS 1/1 en `7d78f23`. Se preservan boticas, DIGEMID, históricos y `22-12-2026-CP0001`, con dos partidas pendientes. [Evidencia](VALIDATION.md#b06-ux--corrección-de-aceptación-owner-sobre-a58d433).
-- B-02 RUN `51376783121` finalizado FAIL 0/6 sobre `7d78f23`, según Owner. Causa sin investigar en Fase 00. Certificación integral pendiente, SUNAT/CPE deshabilitado y producción NO-GO.
-- Siguiente acción: revisar `git diff --check` y el diff documental con ChatGPT y obtener aceptación Owner antes de abrir Productos y categorías. La revisión funcional B06-UX y L3 conservan sus propios criterios.
+- Base `d9e15d4ca7d6202fde0831c3f0f55f7a1e08d0b5`, rama `ci/postgres-diagnostics-8bc6b4c`, con diff local de Catalog. Candidato ejecutable DEV reportado `7d78f23efb2393ece65a323c0b84db3038adeba2`.
+- Owner aceptó Fase 00. Catalog es el único dominio activo. La revisión funcional de B06-UX y L3 siguen pendientes. Fase 02 y B07 siguen sin iniciar.
+- Alcance local: Productos, Categorías, DIGEMID, presentaciones y precios, filtros y duplicados. Los consumidores de Compras, Inventario y POS conservan sus rutas y escritores.
+- DEV en solo lectura, HTTPS 7243 y PostgreSQL 5434 TLS VerifyFull, esquema 62. Se cotejaron los overrides persistidos del Paracetamol y los costos por identidad de EN02685. Se preservan boticas, DIGEMID, históricos e ingreso `22-12-2026-CP0001`.
+- B-02 RUN `51376783121` FAIL 0/6 reportado sobre `7d78f23`. L3 pendiente, SUNAT/CPE deshabilitado y producción NO-GO. La personalización depende de la capacidad de precios vigente.
+- Siguiente acción: revisar evidencia L1/L2 y el fallo de la aserción de saldo vendible con ChatGPT antes de solicitar instalación DEV y aceptación Owner. [Validación](VALIDATION.md#fase-01--productos-y-categorías).
 
 ## Histórico · B06-UX revisión 1
 

@@ -17,7 +17,7 @@ import { FormSection } from '../../shared/ui/FormLayout'
 import { ApiError } from '../../shared/api/http'
 import { categoryDirectoryKey } from './useCategories'
 import { catalogApi } from './api'
-import type { Category } from './api'
+import type { CatalogStatus, Category } from './api'
 import { useDebouncedCommit } from '../../shared/ui/useDebouncedCommit'
 import { useNavigationProtection } from '../../shared/ui/NavigationProtection'
 import { useToast } from '../../shared/ui/toastContext'
@@ -34,7 +34,7 @@ function CategoryDirectory({ onBack }: { onBack?: () => void }) {
   const { http } = useRuntime()
   const client = useQueryClient()
   const toast = useToast()
-  const [includeInactive, setIncludeInactive] = useState(false)
+  const [status, setStatus] = useState<CatalogStatus>('active')
   const [draft, setDraft] = useState(''); const [search, setSearch] = useState(''); const [offset, setOffset] = useState(0)
   const viewKey = `medipos-categories-view/${w.tenantId}/${w.access.membershipId}`
   const [view, setView] = useState<'cards' | 'table'>(() => {
@@ -51,15 +51,16 @@ function CategoryDirectory({ onBack }: { onBack?: () => void }) {
   const key = categoryDirectoryKey(w)
   const api = http ? catalogApi(http) : null
   useDebouncedCommit(draft.trim(), search, () => { setSearch(draft.trim()); setOffset(0) }, Boolean(api))
-  const categories = useQuery({ queryKey: [...key, search, offset, includeInactive],
-    queryFn: ({ signal }) => api!.categories(w, offset, 20, signal, { search, includeInactive }), enabled: Boolean(api) })
+  const categories = useQuery({ queryKey: [...key, search, offset, status],
+    queryFn: ({ signal }) => api!.categories(w, offset, 20, signal, { search, status }), enabled: Boolean(api) })
   function edit(observed?: Category) { setError(undefined); setEditor({ observed, name: observed?.name ?? '', active: observed?.isActive ?? true }) }
   async function save() {
     if (!api || !editor?.name.trim() || busy || uncertain) return
     setBusy(true); setError(undefined)
     try {
       await api.saveCategory(w, editor.name.trim(), editor.active, editor.observed)
-      await refreshCategories(); setEditor(null)
+      setEditor(null)
+      void refreshCategories()
       toast('success', 'Categoría guardada.')
     } catch (failure) {
       if (failure instanceof ApiError && failure.outcomeUnknown) { setError(failure); setUncertain(true) }
@@ -97,7 +98,10 @@ function CategoryDirectory({ onBack }: { onBack?: () => void }) {
     </div>} />
     <DataSection className="catalog-directory" toolbar={<div className="catalog-filters"><SmartSearch label="Buscar categorías" placeholder="Nombre de categoría" value={draft} maxLength={128}
       onChange={event => setDraft(event.target.value)} onClear={() => setDraft('')} />
-      <label className="form-choice"><input type="checkbox" checked={includeInactive} onChange={event => { setIncludeInactive(event.target.checked); setOffset(0) }} /> Mostrar inactivas</label>
+      <label>Estado<select value={status} onChange={event => { setStatus(event.target.value as CatalogStatus); setOffset(0) }}>
+        <option value="active">Activas</option><option value="inactive">Inactivas</option><option value="all">Todas</option>
+      </select></label>
+      <Button variant="quiet" onClick={() => { setDraft(''); setSearch(''); setStatus('active'); setOffset(0) }}>Restablecer</Button>
       <div className="catalog-view-toggle" role="group" aria-label="Vista de categorías">
         <Button size="sm" variant={view === 'cards' ? 'secondary' : 'quiet'} aria-pressed={view === 'cards'} onClick={() => changeView('cards')}><LayoutGrid size={16} aria-hidden="true" />Tarjetas</Button>
         <Button size="sm" variant={view === 'table' ? 'secondary' : 'quiet'} aria-pressed={view === 'table'} onClick={() => changeView('table')}><List size={16} aria-hidden="true" />Tabla</Button>

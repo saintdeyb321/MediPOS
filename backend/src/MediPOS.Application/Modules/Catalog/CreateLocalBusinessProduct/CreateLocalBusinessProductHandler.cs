@@ -15,7 +15,7 @@ public sealed record CreateLocalBusinessProductCommand(Guid TenantId, string? In
     IReadOnlyList<ProductUnitDefinition>? InitialUnits = null, bool StockIntake = false);
 
 public sealed class CreateLocalBusinessProductHandler(
-    IGlobalCatalogStore globalStore, IBusinessProductStore store, ITenantLicenseProvisioning provisioning, TimeProvider timeProvider, ITenantOperationAuthorizer authorization)
+    IGlobalCatalogStore globalStore, IBusinessProductStore store, ITenantLicenseProvisioning provisioning, TimeProvider timeProvider, ITenantOperationAuthorizer authorization, PresentationPricingOptions? pricing = null)
 {
     public const string ReceiptKind = "product-local-v1";
     public async Task<BusinessProductDetails> HandleAsync(CreateLocalBusinessProductCommand command, CancellationToken cancellationToken)
@@ -23,6 +23,8 @@ public sealed class CreateLocalBusinessProductHandler(
         ArgumentNullException.ThrowIfNull(command);
         AuditTrail.RequireActor(command.ActorId);
         await authorization.RequireAsync(command.TenantId, null, command.ActorId, TenantOperation.Administration, cancellationToken).ConfigureAwait(false);
+        if (pricing?.Enabled != true && command.InitialUnits?.Any(unit => unit?.RetailPricePerPresentation is not null) == true)
+            throw new ApplicationErrorException(CatalogErrors.PresentationPricingDisabled);
         if (!ExactMoney.IsCentAmount(command.RetailPrice) || !ExactMoney.IsCentAmount(command.WholesalePrice ?? 0))
             throw new ApplicationErrorException(CatalogErrors.PricePrecision);
         if (command.TenantId == Guid.Empty)
@@ -46,7 +48,7 @@ public sealed class CreateLocalBusinessProductHandler(
         var category = await globalStore.FindCommercialCategoryAsync(command.TenantId, product.CategoryId, cancellationToken).ConfigureAwait(false);
         if (category is not { IsActive: true })
             throw new ApplicationErrorException(CatalogErrors.CategoryNotFound);
-        if (command.StockIntake && category.IsMedicineSystemCategory() != (product.ProductType == ProductType.Medicine))
+        if (category.IsMedicineSystemCategory() != (product.ProductType == ProductType.Medicine))
             throw new ApplicationErrorException(CatalogErrors.CategoryProductTypeMismatch);
         if (await store.InternalCodeExistsAsync(command.TenantId, product.InternalCode, cancellationToken).ConfigureAwait(false))
             throw new ApplicationErrorException(CatalogErrors.InternalCodeDuplicate);

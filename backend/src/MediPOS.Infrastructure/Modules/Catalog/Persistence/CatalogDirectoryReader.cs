@@ -17,11 +17,11 @@ public sealed class CatalogDirectoryReader(MediPosDbContext context, Presentatio
         .Select(CategoryDetails.From).ToArray();
 
     public async Task<IReadOnlyList<CategoryDetails>> CommercialCategoriesAsync(Guid tenantId, int offset, int limit,
-        CancellationToken token, bool includeInactive = false, string search = "", bool includeCounts = false)
+        CancellationToken token, bool includeInactive = false, string search = "", bool includeCounts = false, bool onlyInactive = false)
     {
         context.SelectTenant(tenantId);
         var rows = context.Categories.AsNoTracking().Where(category => category.TenantId == tenantId || category.TenantId == null);
-        if (!includeInactive) rows = rows.Where(category => category.IsActive);
+        if (onlyInactive || !includeInactive) rows = rows.Where(category => category.IsActive != onlyInactive);
         if (search.Length > 0)
         {
             var pattern = LiteralPattern(search);
@@ -34,7 +34,7 @@ public sealed class CatalogDirectoryReader(MediPosDbContext context, Presentatio
             .ToArrayAsync(token).ConfigureAwait(false);
     }
     public async Task<IReadOnlyList<GlobalProductDetails>> GlobalProductsAsync(int offset, int limit, CancellationToken token,
-        string search = "", Guid? unadoptedTenant = null)
+        string search = "", Guid? unadoptedTenant = null, Guid? adoptionTenant = null)
     {
         var products = context.GlobalProducts.AsNoTracking();
         if (unadoptedTenant is { } tenantId)
@@ -43,8 +43,24 @@ public sealed class CatalogDirectoryReader(MediPosDbContext context, Presentatio
             products = products.Where(reference => reference.ProductType == ProductType.Medicine &&
                 !context.BusinessProducts.Any(local => local.TenantId == tenantId && local.GlobalProductId == reference.Id));
         }
-        return (await GlobalPage(products, offset, limit, search, SearchDigemidCode(search)).ToListAsync(token).ConfigureAwait(false))
-            .Select(GlobalProductDetails.From).ToArray();
+        if (adoptionTenant is { } adoptionScope)
+        {
+            context.SelectTenant(adoptionScope);
+            products = products.Where(reference => reference.ProductType == ProductType.Medicine);
+        }
+        var page = await GlobalPage(products, offset, limit, search, SearchDigemidCode(search)).ToListAsync(token).ConfigureAwait(false);
+        if (adoptionTenant is not { } scope || page.Count == 0)
+            return page.Select(GlobalProductDetails.From).ToArray();
+        var ids = page.Select(row => (Guid?)row.Id).ToArray();
+        var adopted = await context.BusinessProducts.AsNoTracking()
+            .Where(row => row.TenantId == scope && row.GlobalProductId != null && ids.Contains(row.GlobalProductId))
+            .GroupBy(row => row.GlobalProductId!.Value)
+            .Select(group => new { Id = group.Key, Active = group.Any(row => row.IsActive) })
+            .ToDictionaryAsync(row => row.Id, row => row.Active, token).ConfigureAwait(false);
+        return page.Select(row => GlobalProductDetails.From(row) with
+        {
+            AdoptedProductActive = adopted.TryGetValue(row.Id, out var active) ? active : null,
+        }).ToArray();
     }
 
     private IQueryable<Guid>? SearchDigemidCode(string search) =>
@@ -101,6 +117,8 @@ public sealed class CatalogDirectoryReader(MediPosDbContext context, Presentatio
         }
         if (filters.Text.Length > 0)
         {
+            var exact = EscapePattern(filters.Text);
+            var prefix = exact + "%";
             var pattern = LiteralPattern(filters.Text);
             rows = rows.Where(product => EF.Functions.ILike(product.Name, pattern, "\\") ||
                 EF.Functions.ILike(product.InternalCode, pattern, "\\") ||
@@ -108,10 +126,17 @@ public sealed class CatalogDirectoryReader(MediPosDbContext context, Presentatio
                 EF.Functions.ILike(product.BrandOrLaboratory, pattern, "\\") ||
                 (product.Medicine != null && EF.Property<string[]>(product.Medicine, "_activeIngredients")
                     .Any(ingredient => EF.Functions.ILike(ingredient, pattern, "\\"))));
+            return rows.OrderByDescending(product => EF.Functions.ILike(product.Name, exact, "\\"))
+                .ThenByDescending(product => EF.Functions.ILike(product.Name, prefix, "\\"))
+                .ThenByDescending(product => EF.Functions.ILike(product.Name, pattern, "\\"))
+                .ThenByDescending(product => product.Medicine != null && EF.Property<string[]>(product.Medicine, "_activeIngredients")
+                    .Any(ingredient => EF.Functions.ILike(ingredient, pattern, "\\")))
+                .ThenBy(product => product.Name).ThenBy(product => product.Id).Skip(offset).Take(limit);
         }
         return rows.OrderBy(product => product.Id).Skip(offset).Take(limit);
     }
-    private static string LiteralPattern(string text) => "%" + text.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("%", "\\%", StringComparison.Ordinal).Replace("_", "\\_", StringComparison.Ordinal) + "%";
+    private static string LiteralPattern(string text) => "%" + EscapePattern(text) + "%";
+    private static string EscapePattern(string text) => text.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("%", "\\%", StringComparison.Ordinal).Replace("_", "\\_", StringComparison.Ordinal);
 
     public async Task<CatalogProductView?> ProductAsync(Guid tenantId, Guid productId, CancellationToken token)
     {

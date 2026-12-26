@@ -248,7 +248,7 @@ public sealed partial class TenantHttpTestState
             {
                 "CategoriesAsync" => Task.FromResult<IReadOnlyList<CategoryDetails>>(Categories.Select(CategoryDetails.From).ToArray()),
                 "CommercialCategoriesAsync" => Task.FromResult<IReadOnlyList<CategoryDetails>>(Categories
-                    .Where(value => (value.TenantId is null || value.TenantId == (Guid)a[0]!) && ((bool)a[4]! || value.IsActive) &&
+                    .Where(value => (value.TenantId is null || value.TenantId == (Guid)a[0]!) && ((bool)a[7]! ? !value.IsActive : (bool)a[4]! || value.IsActive) &&
                         value.Name.Contains((string)a[5]!, StringComparison.OrdinalIgnoreCase))
                     .OrderBy(value => value.Name, StringComparer.Ordinal).ThenBy(value => value.Id)
                     .Skip((int)a[1]!).Take((int)a[2]!).Select(CategoryDetails.From).ToArray()),

@@ -12,6 +12,8 @@ const messages: Record<string, string> = {
   'tenant.scope_conflict': 'La consulta no pudo mantenerse dentro de la botica solicitada. Reconsulta y comparte la referencia si persiste.',
   'license.concurrent_change': 'La licencia cambió durante esta operación. Consulta el estado actual antes de volver a editarla.',
   'license.state_conflict': 'La licencia no permite esa transición en su estado actual. Reconsulta antes de editarla.',
+  'catalog.product_duplicate': 'Ya existe un producto con esa identidad. Consulta también los inactivos antes de intentar otra alta.',
+  'catalog.presentation_pricing_disabled': 'La personalización del precio por presentación no está disponible.',
   'catalog.internal_code_duplicate': 'Ese código interno ya existe en tu negocio. Consulta el producto antes de intentar otra alta.',
   'catalog.business_product_not_found': 'No encontramos el producto en este negocio.',
   'catalog.product_not_found': 'No encontramos el producto en este negocio.',

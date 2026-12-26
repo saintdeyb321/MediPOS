@@ -2,7 +2,7 @@
 
 ## Dominio activo
 
-**Fase 00 · Organización técnica.** Corte documental sobre `1a587b26de897c2dc02624017504e8852d66ab2e` en `ci/postgres-diagnostics-8bc6b4c`. Implementación documental lista para revisión ChatGPT y aceptación Owner. B06-UX conserva su revisión funcional pendiente. Fase 01 y B07 siguen sin iniciar. [Protocolo v1.3](MEDIPOS_CODEX_PROTOCOLO.md) · [Checkpoint](audit/rfa/CHECKPOINT.md)
+**Fase 01 · Productos y categorías.** Owner aceptó Fase 00 y autorizó Catalog como único dominio activo. El candidato local parte de `d9e15d4ca7d6202fde0831c3f0f55f7a1e08d0b5` en `ci/postgres-diagnostics-8bc6b4c`. B06-UX conserva su revisión funcional pendiente. Fase 02 y B07 siguen sin iniciar. [Protocolo v1.3](MEDIPOS_CODEX_PROTOCOLO.md) · [Checkpoint](audit/rfa/CHECKPOINT.md)
 
 ## Candidato y evidencia reportada
 
@@ -35,4 +35,4 @@
 
 Se trabaja un dominio a la vez, en la secuencia del protocolo v1.3. Los bloqueos críticos detienen el avance dependiente. La reapertura exige un defecto demostrado.
 
-**Siguiente acción.** Revisar el diff documental con ChatGPT y obtener aceptación Owner de Fase 00 antes de abrir Productos y categorías.
+**Siguiente acción.** Revisar el candidato y la [evidencia de Catalog](audit/rfa/VALIDATION.md#fase-01--productos-y-categorías) con ChatGPT. Resolver el resultado pendiente de la aserción de saldo vendible antes de aceptar el cierre. La instalación DEV y la aceptación Owner requieren autorización posterior.

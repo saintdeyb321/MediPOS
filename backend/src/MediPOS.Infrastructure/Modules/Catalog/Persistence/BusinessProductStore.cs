@@ -49,6 +49,27 @@ internal sealed class BusinessProductStore(MediPosDbContext context) : IBusiness
     public async Task AddWithUnitsAsync(BusinessProduct product, IReadOnlyList<ProductUnit> units, AuditLog audit, CancellationToken cancellationToken)
     {
         RequireTransaction();
+        // Creation holds the tenant license row lock. Receipts are resolved before reaching this writer.
+        var existing = context.BusinessProducts.AsNoTracking().Where(row => row.TenantId == product.TenantId);
+        bool duplicate;
+        if (product.GlobalProductId is { } reference)
+            duplicate = await existing.AnyAsync(row => row.GlobalProductId == reference, cancellationToken).ConfigureAwait(false);
+        else
+        {
+            var candidates = await existing.Where(row => row.GlobalProductId == null && row.ProductType == product.ProductType)
+                .Select(row => new { row.Name, row.BrandOrLaboratory, row.Barcode, row.Medicine })
+                .ToListAsync(cancellationToken).ConfigureAwait(false);
+            var name = Category.NameKey(product.Name);
+            var brand = Category.NameKey(product.BrandOrLaboratory);
+            duplicate = candidates.Any(row => Category.NameKey(row.Name) == name &&
+                Category.NameKey(row.BrandOrLaboratory) == brand &&
+                (product.ProductType == ProductType.Medicine
+                    ? product.Medicine?.EquivalenceKey is { } key && row.Medicine?.EquivalenceKey == key
+                    : product.Barcode == null || row.Barcode == null || row.Barcode == product.Barcode));
+        }
+        if (duplicate)
+            throw new ApplicationErrorException(new("catalog.product_duplicate", ErrorCategory.Conflict,
+                "An equivalent product already exists for this tenant, including inactive products."));
         context.AddAudit(audit, product.TenantId, AuditAction.BusinessProductCreated, product.Id);
         context.BusinessProducts.Add(product);
         context.ProductUnits.AddRange(units);

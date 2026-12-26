@@ -31,7 +31,7 @@ public static partial class TenantEndpoints
             return TenantHttp.Response(ProductResponse.From(await handler.HandleAsync(new(TenantHttp.Tenant(c), TenantHttp.Id(c, "productId"), input.ExpectedRevision, input.Name, input.CategoryId, input.BrandOrLaboratory, input.Barcode, input.Medicine, TenantHttp.Actor(c)), c.RequestAborted)));
         }).Accepts<LocalDataRequest>("application/json").WithName("tenant.local_product.correct");
         tenants.MapGet("/categories", async (HttpContext c, CatalogDirectoryQueries queries) => TenantHttp.Response(await queries.CategoriesAsync(TenantHttp.Tenant(c), TenantHttp.Offset(c), TenantHttp.Limit(c), c.RequestAborted,
-            TenantHttp.Query(c, "estado") == "todos", TenantHttp.Query(c, "q") ?? "")))
+            TenantHttp.Query(c, "estado") == "todos", TenantHttp.Query(c, "q") ?? "", TenantHttp.Query(c, "estado") == "inactivos")))
             .Produces<IReadOnlyList<CategoryDetails>>().WithName("tenant.categories.list").WithQuery<CategoryDirectoryFilter>();
         tenants.MapPost("/categories", async (HttpContext c, TenantCategoryMaintenance maintenance) =>
         {
@@ -45,8 +45,11 @@ public static partial class TenantEndpoints
                 input.IsActive, input.Expected, TenantHttp.Actor(c), c.RequestAborted));
         }).Accepts<EditCategoryRequest>("application/json").Produces<CategoryDetails>().WithName("tenant.categories.update");
         tenants.MapGet("/global-products", async (HttpContext c, CatalogDirectoryQueries queries) => TenantHttp.Response((await queries.GlobalProductsAsync(TenantHttp.Tenant(c),
-            TenantHttp.BoundedCount(c, "offset", 0, 0, PlatformGlobalCatalogQueries.MaximumOffset), TenantHttp.Limit(c), c.RequestAborted, TenantHttp.Query(c, "q") ?? "", TenantHttp.Query(c, "unadopted") == "true")).Select(GlobalProductResponse.From).ToArray()))
+            TenantHttp.BoundedCount(c, "offset", 0, 0, PlatformGlobalCatalogQueries.MaximumOffset), TenantHttp.Limit(c), c.RequestAborted, TenantHttp.Query(c, "q") ?? "", TenantHttp.Query(c, "unadopted") == "true", TenantHttp.Query(c, "adoption") == "true")).Select(GlobalProductResponse.From).ToArray()))
             .Produces<GlobalProductResponse[]>().WithName("tenant.global_products.list").WithQuery<GlobalCatalogFilter>();
+        tenants.MapGet("/catalog/capabilities", async (HttpContext c, CatalogDirectoryQueries queries) =>
+            TenantHttp.Response(await queries.CapabilitiesAsync(TenantHttp.Tenant(c), c.RequestAborted)))
+            .Produces<CatalogCapabilities>().WithName("tenant.catalog.capabilities");
         tenants.MapGet("/products", async (HttpContext c, CatalogDirectoryQueries queries) =>
         {
             var filters = new CatalogProductFilters(TenantHttp.Query(c, "q") ?? "", TenantHttp.OptionalId(c, "categoryId"),
@@ -89,7 +92,7 @@ public static partial class TenantEndpoints
         tenants.MapPut("/products/{productId}/prices", async (HttpContext c, UpdateBusinessProductPricesHandler handler) =>
         {
             var input = await TenantHttp.Read<PricesRequest>(c);
-            return TenantHttp.Response(ProductResponse.From(await handler.HandleAsync(new(TenantHttp.Tenant(c), TenantHttp.Id(c, "productId"), input.RetailPrice, input.WholesalePrice, TenantHttp.Actor(c)), c.RequestAborted)));
+            return TenantHttp.Response(ProductResponse.From(await handler.HandleAsync(new(TenantHttp.Tenant(c), TenantHttp.Id(c, "productId"), input.RetailPrice, input.WholesalePrice, TenantHttp.Actor(c), ExpectedVersion: input.ExpectedVersion), c.RequestAborted)));
         }).Accepts<PricesRequest>("application/json").Produces<ProductResponse>().WithName("tenant.products.prices");
         tenants.MapPut("/products/{productId}/status", async (HttpContext c, SetBusinessProductStatusHandler handler) =>
         {
@@ -125,7 +128,7 @@ public static partial class TenantEndpoints
     public sealed record EditCategoryRequest([property: JsonRequired] string Name, [property: JsonRequired] bool IsActive,
         [property: JsonRequired] CategoryObservation Expected);
 
-    public sealed record GlobalCatalogFilter(string? Q, int Offset = 0, int Limit = 50, bool Unadopted = false);
+    public sealed record GlobalCatalogFilter(string? Q, int Offset = 0, int Limit = 50, bool Unadopted = false, bool Adoption = false);
     public sealed record CategoryDirectoryFilter(string? Q, string? Estado, int Offset = 0, int Limit = 50);
     public sealed record OperationalCatalogFilter(string? Q, Guid? CategoryId, int Offset = 0, int Limit = 50);
     public sealed record PosCatalogFilter(Guid? CategoryId, Guid? ProductId, int Offset = 0, int Limit = 50);
@@ -137,7 +140,7 @@ public static partial class TenantEndpoints
         bool IsActive = true, string? Traceability = null, IReadOnlyList<ProductUnitDefinition>? InitialUnits = null, bool StockIntake = false);
     public sealed record GlobalProductRequest([property: JsonRequired] Guid GlobalProductId, [property: JsonRequired] decimal RetailPrice,
         string? InternalCode = null, decimal? WholesalePrice = null, bool IsActive = true, string? Barcode = null, string? Traceability = null, IReadOnlyList<ProductUnitDefinition>? InitialUnits = null);
-    public sealed record PricesRequest([property: JsonRequired] decimal RetailPrice, decimal? WholesalePrice = null);
+    public sealed record PricesRequest([property: JsonRequired] decimal RetailPrice, decimal? WholesalePrice = null, uint? ExpectedVersion = null);
     public sealed record ProductStatusRequest([property: JsonRequired] bool IsActive);
     public sealed record UnitConfigurationRequest([property: JsonRequired] uint ExpectedVersion, [property: JsonRequired] IReadOnlyList<ProductUnitChange> Units, IReadOnlyList<UnitPriceRequest>? PresentationPrices = null);
     public sealed record UnitPriceRequest([property: JsonRequired] Guid UnitId, [property: JsonRequired] PresentationPricesRequest Prices);
@@ -159,7 +162,10 @@ public static partial class TenantEndpoints
     {
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string? DigemidCode { get; init; }
-        internal static GlobalProductResponse From(GlobalProductDetails value) => new(value.Id, value.ProductType, value.Name, value.CategoryId, value.BrandOrLaboratory, value.Barcode, MedicineResponse.From(value.Medicine));
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public bool? AdoptedProductActive { get; init; }
+        internal static GlobalProductResponse From(GlobalProductDetails value) => new(value.Id, value.ProductType, value.Name, value.CategoryId, value.BrandOrLaboratory, value.Barcode, MedicineResponse.From(value.Medicine))
+        { AdoptedProductActive = value.AdoptedProductActive };
     }
     public sealed record ProductWithUnitsResponse(ProductResponse Product, IReadOnlyList<ProductUnitDetails> Units, string Revision);
 }

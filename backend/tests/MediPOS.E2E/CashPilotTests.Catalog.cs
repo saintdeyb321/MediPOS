@@ -18,6 +18,199 @@ namespace MediPOS.E2E;
 
 public sealed partial class CashPilotTests
 {
+    [Fact]
+    public async Task CatalogOwnerSavesCategoriesAndRejectsConcurrentEquivalentNames()
+    {
+        var (build, _, _) = BrowserHost.ReadInputs();
+        await using var database = new PostgreSqlFixture();
+        await database.StartForBrowserAsync();
+        await using var host = new BrowserHost();
+        await host.StartAsync(database, build, Token, access: true);
+        var (owner, _, _) = await SeedAsync(database);
+        await using var context = await host.NewBrowserContextAsync();
+        var page = await context.NewPageAsync();
+        var errors = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        page.PageError += (_, error) => errors.Enqueue(error);
+        await SignInPersonalOwnerAsync(host, database, page, owner.UserId);
+        await GoToAsync(page, host.Origin + Workspace(owner) + "/productos");
+
+        await Button(page, "Categorías").ClickAsync();
+        await Button(page, "Nueva categoría").ClickAsync();
+        await page.GetByRole(AriaRole.Textbox, new() { Name = "Nombre", Exact = true }).FillAsync("Tónicos  naturales");
+        await Button(page, "Guardar categoría").ClickAsync();
+        await Expect(page.GetByRole(AriaRole.Dialog, new() { Name = "Nueva categoría" })).ToBeHiddenAsync();
+        await Expect(page.GetByRole(AriaRole.Link, new() { NameRegex = new("^Tónicos +naturales$") })).ToBeVisibleAsync();
+        Assert.Empty(errors);
+
+        var tenant = $"/api/tenants/{owner.TenantId:D}";
+        var csrf = await host.CsrfAsync(context);
+        var same = await FoundationRequestAsync(page, tenant + "/categories", "POST",
+            new { name = "TONICOS naturales" }, csrfToken: csrf);
+        Assert.Equal(409, same.GetProperty("status").GetInt32());
+
+        var attempts = await Task.WhenAll(
+            FoundationRequestAsync(page, tenant + "/categories", "POST", new { name = "Bebidas" }, csrfToken: csrf),
+            FoundationRequestAsync(page, tenant + "/categories", "POST", new { name = "BEBIDAS" }, csrfToken: csrf));
+        var category = Assert.Single(attempts, result => result.GetProperty("status").GetInt32() == 201).GetProperty("body");
+        Assert.Single(attempts, result => result.GetProperty("status").GetInt32() == 409);
+
+        await page.SetViewportSizeAsync(320, 760);
+        Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= document.documentElement.clientWidth"));
+        var evidence = Environment.GetEnvironmentVariable("MEDIPOS_E2E_EVIDENCE");
+        if (!string.IsNullOrWhiteSpace(evidence))
+            await page.ScreenshotAsync(new() { Path = Path.Combine(evidence, "catalog-categories-320.png") });
+
+        var categoryId = category.GetProperty("id").GetGuid();
+        var name = category.GetProperty("name").GetString();
+        async Task<System.Text.Json.JsonElement> CreateGeneralAsync(string productName) =>
+            await FoundationRequestAsync(page, tenant + "/products/local", "POST", new
+            {
+                name = productName, productType = "retail", internalCode = (string?)null,
+                categoryId, brandOrLaboratory = "", retailPrice = 1.50m,
+            }, Guid.NewGuid().ToString("D"), csrfToken: csrf);
+        var productAttempts = await Task.WhenAll(CreateGeneralAsync("Agua mineral 625 ml"), CreateGeneralAsync("AGUA MINERAL 625 ml"));
+        Assert.Single(productAttempts, result => result.GetProperty("status").GetInt32() == 201);
+        Assert.Single(productAttempts, result => result.GetProperty("status").GetInt32() == 409);
+        Assert.Equal(201, (await CreateGeneralAsync("Agua mineral 1 L")).GetProperty("status").GetInt32());
+
+        var inactive = await FoundationRequestAsync(page, tenant + $"/categories/{categoryId:D}", "PUT",
+            new { name, isActive = false, expected = new { name, isActive = true } }, csrfToken: csrf);
+        Assert.Equal(200, inactive.GetProperty("status").GetInt32());
+        var rows = await FoundationReadAsync(page, tenant + "/categories?estado=inactivos&limit=100");
+        Assert.Equal(categoryId, Assert.Single(rows.EnumerateArray()).GetProperty("id").GetGuid());
+        var forbidden = await FoundationRequestAsync(page, tenant + "/products/local", "POST", new
+        {
+            name = "Agua mineral 625 ml", productType = "retail", internalCode = (string?)null,
+            categoryId, brandOrLaboratory = "", retailPrice = 1.50m,
+        }, Guid.NewGuid().ToString("D"), csrfToken: csrf);
+        Assert.Equal(404, forbidden.GetProperty("status").GetInt32());
+    }
+
+    [Fact]
+    public async Task CatalogOwnerKeepsPresentationOverridesAndRejectsStalePrices()
+    {
+        var (build, _, _) = BrowserHost.ReadInputs();
+        await using var database = new PostgreSqlFixture();
+        await database.StartForBrowserAsync();
+        await using var host = new BrowserHost();
+        await host.StartAsync(database, build, Token, pricing: true, access: true);
+        var (owner, _, _) = await SeedAsync(database);
+        var now = DateTimeOffset.UtcNow;
+        var medicineCategory = Category.Create("Medicamentos", now);
+        await using (var global = database.CreateContext())
+        {
+            global.Categories.Add(medicineCategory);
+            global.GlobalProducts.Add(GlobalProduct.Create(ProductType.Medicine, ReferenceName, medicineCategory.Id,
+                "Laboratorio sintético", null, MedicineData.Create([MedicineComponent.Create("Paracetamol", "500 mg")], "Tableta"), now));
+            await global.SaveChangesAsync(Token);
+        }
+        var category = medicineCategory.Id;
+        await using var context = await host.NewBrowserContextAsync();
+        var page = await context.NewPageAsync();
+        await SignInPersonalOwnerAsync(host, database, page, owner.UserId);
+        await page.SetViewportSizeAsync(1366, 900);
+        var address = host.Origin + Workspace(owner) + "/productos";
+        await GoToAsync(page, address);
+        var tenant = $"/api/tenants/{owner.TenantId:D}";
+        var csrf = await host.CsrfAsync(context);
+        var request = new
+        {
+            name = "Paracetamol sintético 500 mg", internalCode = (string?)null, productType = "medicine", categoryId = category,
+            brandOrLaboratory = "Laboratorio sintético", retailPrice = 0.50m,
+            medicine = new { components = new[] { new { ingredient = "Paracetamol", strengthNormalized = "500 mg" } }, dosageForm = "Tableta" },
+            initialUnits = new[]
+            {
+                new { name = "Tableta", conversionToBase = 1, isBaseUnit = true, retailPricePerPresentation = (decimal?)null },
+                new { name = "Blíster", conversionToBase = 10, isBaseUnit = false, retailPricePerPresentation = (decimal?)4.50m },
+                new { name = "Caja personalizada", conversionToBase = 100, isBaseUnit = false, retailPricePerPresentation = (decimal?)40m },
+                new { name = "Caja automática", conversionToBase = 100, isBaseUnit = false, retailPricePerPresentation = (decimal?)null },
+            },
+        };
+        var key = Guid.NewGuid().ToString("D");
+        var created = await FoundationRequestAsync(page, tenant + "/products/local", "POST", request, key, csrfToken: csrf);
+        Assert.True(created.GetProperty("status").GetInt32() == 201, created.GetProperty("body").ToString());
+        var id = created.GetProperty("body").GetProperty("id").GetGuid();
+        var replay = await FoundationRequestAsync(page, tenant + "/products/local", "POST", request, key, csrfToken: csrf);
+        Assert.Equal(id, replay.GetProperty("body").GetProperty("id").GetGuid());
+        var duplicate = await FoundationRequestAsync(page, tenant + "/products/local", "POST", request,
+            Guid.NewGuid().ToString("D"), csrfToken: csrf);
+        Assert.Equal(409, duplicate.GetProperty("status").GetInt32());
+
+        var product = tenant + $"/products/{id:D}";
+        var before = await FoundationReadAsync(page, product);
+        var revision = uint.Parse(before.GetProperty("revision").GetString()!, System.Globalization.CultureInfo.InvariantCulture);
+        var priceChange = await FoundationRequestAsync(page, product + "/prices", "PUT",
+            new { retailPrice = 0.60m, expectedVersion = revision }, csrfToken: csrf);
+        Assert.Equal(200, priceChange.GetProperty("status").GetInt32());
+        var stale = await FoundationRequestAsync(page, product + "/prices", "PUT",
+            new { retailPrice = 0.70m, expectedVersion = revision }, csrfToken: csrf);
+        Assert.Equal(409, stale.GetProperty("status").GetInt32());
+        var posRows = await FoundationReadAsync(page, BranchApi(owner) + $"/pos-products?productId={id:D}");
+        var posProduct = Assert.Single(posRows.EnumerateArray());
+        Assert.Equal(0.60m, posProduct.GetProperty("retailPrice").GetDecimal());
+        var posUnits = posProduct.GetProperty("units").EnumerateArray().ToDictionary(unit => unit.GetProperty("name").GetString()!);
+        Assert.Equal(4.50m, posUnits["Blíster"].GetProperty("presentationPrice").GetProperty("retail").GetDecimal());
+        Assert.Equal(40m, posUnits["Caja personalizada"].GetProperty("presentationPrice").GetProperty("retail").GetDecimal());
+        Assert.Equal(JsonValueKind.Null, posUnits["Caja automática"].GetProperty("presentationPrice").GetProperty("retail").ValueKind);
+        var purchasingRows = await FoundationReadAsync(page, BranchApi(owner) + "/operational-products?q=" + Uri.EscapeDataString(request.name));
+        Assert.Equal(id, Assert.Single(purchasingRows.EnumerateArray()).GetProperty("id").GetGuid());
+
+        await GoToAsync(page, address);
+        await page.GetByRole(AriaRole.Searchbox, new() { Name = "Buscar en mis productos" }).FillAsync(request.name);
+        var edit = Button(page, "Editar " + request.name);
+        await Expect(edit).ToBeVisibleAsync();
+        var evidence = Environment.GetEnvironmentVariable("MEDIPOS_E2E_EVIDENCE");
+        await CatalogCaptureAsync(page, evidence, "catalog-products.png");
+        await edit.ClickAsync();
+        await Expect(page.GetByRole(AriaRole.Textbox, new() { Name = "Nombre del producto", Exact = true })).ToHaveValueAsync(request.name);
+        await CatalogCaptureAsync(page, evidence, "catalog-editor-data.png");
+        await Button(page, "Presentaciones y precios").ClickAsync();
+        await Expect(page.GetByText("S/ 4.50 · Personalizado", new() { Exact = true })).ToBeVisibleAsync();
+        await Expect(page.GetByText("S/ 40.00 · Personalizado", new() { Exact = true })).ToBeVisibleAsync();
+        await Expect(page.GetByText("S/ 60.00 · Automático", new() { Exact = true })).ToBeVisibleAsync();
+        await CatalogCaptureAsync(page, evidence, "catalog-editor-prices.png");
+        await page.SetViewportSizeAsync(768, 820);
+        Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= document.documentElement.clientWidth"));
+        await page.SetViewportSizeAsync(320, 760);
+        Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= document.documentElement.clientWidth"));
+        await Expect(Button(page, "Guardar presentaciones")).ToBeInViewportAsync();
+        await CatalogCaptureAsync(page, evidence, "catalog-editor-prices-320.png");
+        await page.SetViewportSizeAsync(1366, 900);
+        await Button(page, "Cerrar Editar producto").ClickAsync();
+
+        await Button(page, "Nuevo producto").ClickAsync();
+        await Button(page, "Medicamento").ClickAsync();
+        await Button(page, "Desde DIGEMID").ClickAsync();
+        await page.GetByRole(AriaRole.Searchbox, new() { Name = "Buscar referencias DIGEMID" }).FillAsync(ReferenceName);
+        await Expect(Button(page, "Añadir " + ReferenceName)).ToBeVisibleAsync();
+        await CatalogCaptureAsync(page, evidence, "catalog-digemid.png");
+        await Button(page, "Añadir " + ReferenceName).ClickAsync();
+        await page.GetByLabel("Precio de venta base (S/)").FillAsync("1.00");
+        await Button(page, "Guardar").ClickAsync();
+        await Expect(page.GetByRole(AriaRole.Dialog, new() { Name = "Producto registrado" })).ToBeVisibleAsync();
+        await CatalogCaptureAsync(page, evidence, "catalog-created.png");
+        await Button(page, "Listo").ClickAsync();
+        await Button(page, "Nuevo producto").ClickAsync();
+        await Button(page, "Medicamento").ClickAsync();
+        await Button(page, "Desde DIGEMID").ClickAsync();
+        await page.GetByRole(AriaRole.Searchbox, new() { Name = "Buscar referencias DIGEMID" }).FillAsync(ReferenceName);
+        await Expect(page.GetByText("Incorporado", new() { Exact = true })).ToBeVisibleAsync();
+        await Expect(Button(page, "Añadir " + ReferenceName)).ToHaveCountAsync(0);
+        await Button(page, "Cerrar Nuevo producto").ClickAsync();
+
+        await using var verify = database.CreateContext(owner.TenantId);
+        var saved = await verify.BusinessProducts.SingleAsync(row => row.Id == id, Token);
+        Assert.Equal(0.60m, saved.RetailPrice);
+        Assert.False(await verify.InventoryLots.AnyAsync(row => row.BusinessProductId == id, Token));
+        Assert.False(await verify.StockMovements.AnyAsync(row => row.BusinessProductId == id, Token));
+    }
+
+    private static async Task CatalogCaptureAsync(IPage page, string? directory, string name)
+    {
+        if (!string.IsNullOrWhiteSpace(directory))
+            await page.ScreenshotAsync(new() { Path = Path.Combine(directory, name) });
+    }
+
     private const string CatalogIngredient = "Ingrediente P5 trazable";
     private const string CatalogTarget = "Medicamento sintético P5";
     private const string CatalogCreated = "Producto local P5";
@@ -153,8 +346,10 @@ public sealed partial class CashPilotTests
         await using var otherScope = seed.CreateAsyncScope();
         var otherServices = otherScope.ServiceProvider;
         var outsider = await IdentityAccessTestSetup.CreateAsync(otherServices, TenantRole.Owner, now);
+        var otherCategory = await otherServices.GetRequiredService<MediPOS.Application.Modules.Catalog.TenantCategoryMaintenance>()
+            .SaveAsync(outsider.TenantId, null, "Venta general", true, null, outsider.UserId, Token);
         var other = await otherServices.GetRequiredService<CreateLocalBusinessProductHandler>().HandleAsync(new(outsider.TenantId,
-            "P5-OTHER", ProductType.Retail, "Otro catálogo privado P5", category.Id, CatalogBrand, null, null, 1m, null, outsider.ActorId), Token);
+            "P5-OTHER", ProductType.Retail, "Otro catálogo privado P5", otherCategory.Id, CatalogBrand, null, null, 1m, null, outsider.ActorId), Token);
         await SeedVerifiedPilotProfilesAsync(database, owner.UserId, cashier.UserId, outsider.UserId);
         return (owner, cashier, outsider, retail.Id, target.Id, products[0].Name, reference.Id, other.Id);
     }
@@ -170,15 +365,15 @@ public sealed partial class CashPilotTests
             .EnumerateArray()).GetProperty("id").GetGuid());
         trace.Step("INGREDIENT_UI");
         await GoToAsync(page, workspace + "/productos");
-        var name = Button(page, "Ver " + CatalogTarget);
-        await Expect(Button(page, "Ver " + firstProduct)).ToBeVisibleAsync();
+        var name = Button(page, "Editar " + CatalogTarget);
+        await Expect(Button(page, "Editar " + firstProduct)).ToBeVisibleAsync();
         await Expect(name).ToHaveCountAsync(0);
         var filter = page.GetByRole(AriaRole.Form, new() { Name = "Filtros de mis productos" });
         await filter.GetByRole(AriaRole.Searchbox).FillAsync(CatalogIngredient);
         await filter.GetByLabel("Categoría").SelectOptionAsync(new SelectOptionValue { Label = "Medicamentos" });
-        await filter.GetByLabel("Mostrar inactivos").CheckAsync();
+        await filter.GetByLabel("Estado").SelectOptionAsync("inactive");
         await Expect(name).ToBeVisibleAsync();
-        await Expect(Button(page, "Ver " + firstProduct)).ToHaveCountAsync(0);
+        await Expect(Button(page, "Editar " + firstProduct)).ToHaveCountAsync(0);
         trace.Step("LITERAL_FILTERS");
         var literal = QueryHelpers.AddQueryString(directory, "q", @"%_\");
         Assert.Equal(target, Assert.Single((await GetAsync(host, browser, literal)).EnumerateArray()).GetProperty("id").GetGuid());
@@ -193,7 +388,7 @@ public sealed partial class CashPilotTests
         Assert.Empty(operational.EnumerateArray());
         trace.Step("CLEAR");
         await Button(page, "Restablecer filtros").ClickAsync();
-        await Expect(Button(page, "Ver " + firstProduct)).ToBeVisibleAsync();
+        await Expect(Button(page, "Editar " + firstProduct)).ToBeVisibleAsync();
     }
 
     private static async Task<Guid> CatalogCreateFromUiAsync(BrowserHost host, PostgreSqlFixture database, IdentityAccessTestSetup.Setup owner,
@@ -298,7 +493,7 @@ public sealed partial class CashPilotTests
         trace.Step("RECONCILIATION_COUNTS");
         probe.AssertSinglePost();
         await page.GetByRole(AriaRole.Searchbox, new() { Name = "Buscar en mis productos" }).FillAsync(code);
-        await Expect(Button(page, "Ver " + CatalogCreated)).ToBeVisibleAsync();
+        await Expect(Button(page, "Editar " + CatalogCreated)).ToBeVisibleAsync();
     }
 
     private static async Task VerifyCatalogWritesAsync(BrowserHost host, PostgreSqlFixture database, IBrowserContext browser, IPage page, IdentityAccessTestSetup.Setup owner,
@@ -307,14 +502,13 @@ public sealed partial class CashPilotTests
         var detailPath = BranchApi(owner) + $"/products/{product:D}";
         var target = directory + $"/{product:D}";
         var revision = (await GetAsync(host, browser, detailPath)).GetProperty("revision").GetString();
-        await Button(page, "Ver " + CatalogCreated).ClickAsync();
-        await Button(page, "Corregir datos del producto local").ClickAsync();
+        await Button(page, "Editar " + CatalogCreated).ClickAsync();
         var edit = page.GetByRole(AriaRole.Form, new() { Name = "Corregir producto local" });
         await edit.GetByLabel("Nombre del producto").FillAsync("Corrección P5");
         await edit.GetByRole(AriaRole.Checkbox, new() { NameRegex = new("^Verifiqué los atributos") }).CheckAsync();
         await edit.GetByRole(AriaRole.Button, new() { Name = "Guardar corrección documentada" }).ClickAsync();
         await Expect(edit.GetByLabel("Nombre del producto")).ToHaveValueAsync("Corrección P5");
-        await Expect(page.GetByRole(AriaRole.Dialog, new() { Name = "Corregir datos locales" })
+        await Expect(page.GetByRole(AriaRole.Dialog, new() { Name = "Editar producto" })
             .GetByText("Operación guardada y producto consultado nuevamente en el servidor.", new() { Exact = false })).ToBeVisibleAsync();
         trace.Step("STALE_REVISION");
         await PutCatalogAsync(host, browser, target + "/local-data",
@@ -443,8 +637,8 @@ public sealed partial class CashPilotTests
             await Button(page, "Nuevo producto").ClickAsync();
             await Button(page, "Medicamento").ClickAsync();
             await Button(page, "Desde DIGEMID").ClickAsync();
-            await page.GetByRole(AriaRole.Searchbox, new() { Name = "Buscar referencias DIGEMID no incorporadas" }).FillAsync(ReferenceName);
-            await Button(page, "Elegir " + ReferenceName).ClickAsync();
+            await page.GetByRole(AriaRole.Searchbox, new() { Name = "Buscar referencias DIGEMID" }).FillAsync(ReferenceName);
+            await Button(page, "Añadir " + ReferenceName).ClickAsync();
             var link = page.GetByRole(AriaRole.Form, new() { Name = "Asociar producto global" });
             await Expect(link.GetByLabel("Código interno", new() { Exact = true })).ToHaveCountAsync(0);
             await link.GetByLabel("Precio de venta base (S/)").FillAsync("4.12");
@@ -461,7 +655,7 @@ public sealed partial class CashPilotTests
             var linkedRow = (await linked.JsonAsync())!.Value;
             Assert.Equal(reference, linkedRow.GetProperty("globalProductId").GetGuid());
             trace.Step("READ_ONLY_REFERENCE");
-            await Expect(page.GetByText("Producto guardado sin stock.", new() { Exact = true })).ToBeVisibleAsync();
+            await Expect(page.GetByText("Producto guardado correctamente.", new() { Exact = true })).ToBeVisibleAsync();
             Assert.Equal(1, Volatile.Read(ref posts));
             return linkedRow.GetProperty("id").GetGuid();
         }

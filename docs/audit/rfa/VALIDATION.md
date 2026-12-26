@@ -1,5 +1,15 @@
 # RFA2 · Validación conductual y persistencia
 
+## Fase 01 · Productos y categorías
+
+- Candidato local sobre `d9e15d4ca7d6202fde0831c3f0f55f7a1e08d0b5` con diff sin publicar. La instalación DEV conserva el ejecutable `7d78f23efb2393ece65a323c0b84db3038adeba2`, HTTPS 7243 y PostgreSQL 5434 TLS VerifyFull, esquema 62.
+- DEV en solo lectura. El Paracetamol observado conserva base S/0.50 y overrides S/4.50 para factor 10 y S/40.00 para factor 100. La configuración y los consumidores aplican la capacidad de precios por presentación. El candidato informa esa capacidad en el alta y rechaza nuevos overrides cuando está deshabilitada. La edición de precio base remite la revisión observada.
+- Para EN02685, una identidad comercial mostró un ingreso valorizado propio con último costo y promedio S/5.50. Otra identidad consultada quedó sin ingresos valorizados. La consulta de costo usa tenant e ID comercial. Sin correcciones de datos.
+- Chrome 159 y PostgreSQL 18.4 efímero en Windows. El recorrido actualizado de Categorías guardó y mantuvo visible el directorio sin excepciones de página. Bloqueó una variante con tildes y espacios y dos solicitudes concurrentes terminaron en 201 y 409. La excepción original del Owner no se reprodujo ni con la SPA reportada de DEV `7d78f23` ni con la SPA candidata contra la API local de pruebas. La prueba no acredita la causa de la pantalla blanca. También bloqueó un alta en categoría inactiva y una carrera de productos generales equivalentes, conservando la variante de 1 L. Captura a 320 px en `backend/obj/catalog-phase01-evidence`.
+- El recorrido aislado de precios observó S/0.60 base, S/4.50 y S/40.00 personalizados y S/60.00 automático. Comprobó acuse idempotente, rechazo del precio obsoleto, lectura real de POS y Compras, y cero lotes o movimientos para el alta. DIGEMID reapareció como Incorporado después del guardado. Chrome/PostgreSQL PASS 2/2 para los recorridos de Catalog (`catalog-phase01-contracts.trx`). El recorrido de precios pasó de nuevo con comprobaciones en 1366, 768 y 320 px y acciones en viewport (`catalog-phase01-mobile.trx`).
+- Integración PostgreSQL 18 aislada: importación de filas válidas y aislamiento RLS de trabajos PASS. El caso combinado de directorios falló en saldo vendible, esperado 56.25 y observado 25.00. La diferencia de 31.25 corresponde al lote de la fixture con vencimiento 01/01/2020, que la lectura vendible excluye. Inventario y su aserción quedan intactos.
+- Builds y lint focal PASS. Backend 348 PASS, 0 FAIL, 0 SKIP. Componentes de Catalog 39 PASS, 0 FAIL. El candidato queda pendiente de revisión, instalación autorizada, aceptación Owner y certificación L3. SUNAT/CPE deshabilitado y producción NO-GO.
+
 ## Fase 00 · Corte documental
 
 - Base documental `1a587b26de897c2dc02624017504e8852d66ab2e`, rama `ci/postgres-diagnostics-8bc6b4c`. Alcance limitado al diff de los ocho documentos autorizados. Se cotejaron las referencias locales, los contratos B06-UX R1–R4, el historial del checkpoint y la recuperación del estado anterior desde Git.

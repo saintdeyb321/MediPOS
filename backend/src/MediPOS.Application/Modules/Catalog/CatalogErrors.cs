@@ -11,6 +11,8 @@ public static class CatalogErrors
     public static readonly ApplicationError GlobalProductInactive = new("catalog.global_product_inactive", ErrorCategory.Conflict, "An active global product is required.");
     public static readonly ApplicationError BusinessProductNotFound = new("catalog.business_product_not_found", ErrorCategory.NotFound, "Business product was not found for the tenant.");
     public static readonly ApplicationError InternalCodeDuplicate = new("catalog.internal_code_duplicate", ErrorCategory.Conflict, "Internal code already exists for this tenant.");
+    public static readonly ApplicationError PresentationPricingDisabled = new("catalog.presentation_pricing_disabled", ErrorCategory.Validation,
+        "Custom presentation prices are unavailable.");
     public static readonly ApplicationError ConcurrentChange = new("catalog.concurrent_change", ErrorCategory.Conflict, "Business product changed concurrently; reload before retrying.");
     public static readonly ApplicationError PricePrecision = new("catalog.price_precision", ErrorCategory.Validation, "New PEN prices support up to two decimal places.");
     public static readonly ApplicationError LegacyUnitsWriteBlocked = new("catalog.units_legacy_write_blocked", ErrorCategory.Conflict, "Use the versioned presentation configuration to make changes.");

@@ -17,22 +17,29 @@ public interface ICatalogDirectoryReader
 {
     Task<IReadOnlyList<CategoryDetails>> CategoriesAsync(int offset, int limit, CancellationToken token);
     Task<IReadOnlyList<CategoryDetails>> CommercialCategoriesAsync(Guid tenantId, int offset, int limit, CancellationToken token,
-        bool includeInactive = false, string search = "", bool includeCounts = false) => CategoriesAsync(offset, limit, token);
-    Task<IReadOnlyList<GlobalProductDetails>> GlobalProductsAsync(int offset, int limit, CancellationToken token, string search = "", Guid? unadoptedTenant = null);
+        bool includeInactive = false, string search = "", bool includeCounts = false, bool onlyInactive = false) => CategoriesAsync(offset, limit, token);
+    Task<IReadOnlyList<GlobalProductDetails>> GlobalProductsAsync(int offset, int limit, CancellationToken token, string search = "", Guid? unadoptedTenant = null, Guid? adoptionTenant = null);
     Task<IReadOnlyList<BusinessProductDetails>> ProductsAsync(Guid tenantId, int offset, int limit, CancellationToken token, CatalogProductFilters? filters = null);
     Task<CatalogProductView?> ProductAsync(Guid tenantId, Guid productId, CancellationToken token);
 }
-public sealed class CatalogDirectoryQueries(ICatalogDirectoryReader reader, ITenantOperationAuthorizer authorization)
+public sealed record CatalogCapabilities(bool PresentationPricingEnabled);
+
+public sealed class CatalogDirectoryQueries(ICatalogDirectoryReader reader, ITenantOperationAuthorizer authorization, PresentationPricingOptions? pricing = null)
 {
+    public async Task<CatalogCapabilities> CapabilitiesAsync(Guid tenantId, CancellationToken token)
+    {
+        await authorization.RequireAsync(tenantId, null, null, TenantOperation.Administration, token).ConfigureAwait(false);
+        return new(pricing?.Enabled == true);
+    }
     public Task<IReadOnlyList<CategoryDetails>> CategoriesAsync(Guid tenantId, int offset, int limit, CancellationToken token,
-        bool includeInactive = false, string search = "") =>
+        bool includeInactive = false, string search = "", bool onlyInactive = false) =>
         ReadAdminAsync(tenantId, offset, limit, () => reader.CommercialCategoriesAsync(tenantId, offset, limit, token,
-            includeInactive, PlatformGlobalCatalogQueries.Validate(offset, limit, search), includeCounts: true), token);
-    public async Task<IReadOnlyList<GlobalProductDetails>> GlobalProductsAsync(Guid tenantId, int offset, int limit, CancellationToken token, string search = "", bool unadopted = false)
+            includeInactive, PlatformGlobalCatalogQueries.Validate(offset, limit, search), includeCounts: true, onlyInactive: onlyInactive), token);
+    public async Task<IReadOnlyList<GlobalProductDetails>> GlobalProductsAsync(Guid tenantId, int offset, int limit, CancellationToken token, string search = "", bool unadopted = false, bool includeAdoption = false)
     {
         search = PlatformGlobalCatalogQueries.Validate(offset, limit, search);
         await authorization.RequireAsync(tenantId, null, null, TenantOperation.Administration, token).ConfigureAwait(false);
-        var rows = await reader.GlobalProductsAsync(offset, limit, token, search, unadopted ? tenantId : null).ConfigureAwait(false);
+        var rows = await reader.GlobalProductsAsync(offset, limit, token, search, unadopted ? tenantId : null, includeAdoption ? tenantId : null).ConfigureAwait(false);
         await authorization.RequireAsync(tenantId, null, null, TenantOperation.Administration, token).ConfigureAwait(false);
         return rows;
     }

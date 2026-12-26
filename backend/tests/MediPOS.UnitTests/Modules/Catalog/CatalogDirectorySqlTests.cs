@@ -39,6 +39,8 @@ public sealed class CatalogDirectorySqlTests
         Assert.Contains("ILIKE", predicate, StringComparison.Ordinal);
         Assert.Contains("ESCAPE", predicate, StringComparison.Ordinal);
         Assert.Contains(@"\%\_\\", sql, StringComparison.Ordinal);
-        Assert.Matches(@"ORDER BY \w+\.id\s+LIMIT \S+ OFFSET \S+", sql);
+        var ordering = sql[sql.IndexOf("ORDER BY", StringComparison.Ordinal)..];
+        Assert.Matches(@"ORDER BY \w+\.name ILIKE .+ DESC", ordering);
+        Assert.Matches(@", \w+\.name, \w+\.id\s+LIMIT \S+ OFFSET \S+", ordering);
     }
 }

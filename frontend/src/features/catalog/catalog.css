@@ -46,7 +46,9 @@
 .catalog-card-price { padding: var(--space-3); }
 .catalog-card-price strong { font-size: var(--text-lg); }
 .catalog-stock { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-1) var(--space-2); font-variant-numeric: tabular-nums; }
-.catalog-filters .form-choice { align-self: center; display: flex; flex-wrap: nowrap; align-items: center; }
+.catalog-filters > .button, .catalog-filters .catalog-view-toggle > .button { min-block-size: var(--control-height); white-space: nowrap; }
+.catalog-filters > label:last-of-type { flex-basis: 7rem; }
+.catalog-filters > label select { min-block-size: var(--control-height); }
 .catalog-purchase-flow, .catalog-purchase-flow :where(.operations, .transaction-main, .operation-body) { grid-template-columns: minmax(0, 1fr); }
 .catalog-purchase-flow :where(.transaction-layout, .transaction-grid, .panel, .data-table, section, form, fieldset) { min-inline-size: 0; }
 .catalog-purchase-flow :where(p, li, dd) { overflow-wrap: anywhere; }
@@ -61,8 +63,8 @@
 .catalog-view-toggle { margin-inline-start: auto; }
 .catalog-row-actions { justify-content: flex-end; }
 .catalog-product-card .catalog-row-actions { justify-content: space-between; margin-block-start: var(--space-1); }
-.catalog-table-name { text-align: start; color: var(--primary); font-weight: 650; overflow-wrap: anywhere; }
-.catalog-table-name:hover { text-decoration: underline; }
+.business-product-table th:first-child { overflow-wrap: anywhere; }
+.catalog-reference-card { border: 1px solid var(--border); border-radius: var(--radius-md); }
 .catalog-components-compact { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: var(--space-2); }
 .task-form .catalog-medicine-compact { border: 0; padding: 0; background: transparent; }
 .catalog-presentation-table { min-inline-size: 28rem; }
@@ -83,4 +85,9 @@
   .catalog-presentation-table td:nth-child(3) { min-inline-size: 0; }
   .catalog-presentation-table :is(input, select) { min-inline-size: 0; font-size: var(--text-sm); }
   .catalog-presentation-table .button { white-space: normal; }
+  .catalog-presentation-table.catalog-presentation-editor { min-inline-size: 28rem; table-layout: auto; }
+  .catalog-presentation-editor th { white-space: nowrap; }
+  .catalog-presentation-editor th:first-child, .catalog-presentation-editor th:last-child { inline-size: auto; }
+  .task-dialog:has(.catalog-presentation-editor) .task-dialog-footer .form-actions { gap: var(--space-2); }
+  .task-dialog:has(.catalog-presentation-editor) .task-dialog-footer .button { padding-inline: var(--space-2); }
 }

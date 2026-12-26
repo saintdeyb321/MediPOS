@@ -13,7 +13,7 @@ public sealed record CreateBusinessProductFromGlobalCommand(Guid TenantId, Guid 
     decimal RetailPrice, decimal? WholesalePrice, Guid ActorId, bool IsActive = true, string? Barcode = null, string? Traceability = null, IReadOnlyList<ProductUnitDefinition>? InitialUnits = null);
 
 public sealed class CreateBusinessProductFromGlobalHandler(
-    IGlobalCatalogStore globalStore, IBusinessProductStore store, ITenantLicenseProvisioning provisioning, TimeProvider timeProvider, ITenantOperationAuthorizer authorization)
+    IGlobalCatalogStore globalStore, IBusinessProductStore store, ITenantLicenseProvisioning provisioning, TimeProvider timeProvider, ITenantOperationAuthorizer authorization, PresentationPricingOptions? pricing = null)
 {
     public const string ReceiptKind = "product-adoption-v1";
     public async Task<BusinessProductDetails> HandleAsync(CreateBusinessProductFromGlobalCommand command, CancellationToken cancellationToken)
@@ -21,6 +21,8 @@ public sealed class CreateBusinessProductFromGlobalHandler(
         ArgumentNullException.ThrowIfNull(command);
         AuditTrail.RequireActor(command.ActorId);
         await authorization.RequireAsync(command.TenantId, null, command.ActorId, TenantOperation.Administration, cancellationToken).ConfigureAwait(false);
+        if (pricing?.Enabled != true && command.InitialUnits?.Any(unit => unit?.RetailPricePerPresentation is not null) == true)
+            throw new ApplicationErrorException(CatalogErrors.PresentationPricingDisabled);
         if (!ExactMoney.IsCentAmount(command.RetailPrice) || !ExactMoney.IsCentAmount(command.WholesalePrice ?? 0))
             throw new ApplicationErrorException(CatalogErrors.PricePrecision);
         if (command.TenantId == Guid.Empty || command.GlobalProductId == Guid.Empty)

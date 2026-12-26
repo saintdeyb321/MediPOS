@@ -32,7 +32,7 @@ export const productSearch = object<ProductSearch>({ directMatches: array(produc
 export interface MedicineInput { components: { ingredient: string; strengthNormalized: string }[]; dosageForm: string; route: string | null; sanitaryRegistration: string | null }
 export interface Medicine extends MedicineInput { activeIngredients: string[]; normalizedStrength: string }
 export interface Category { id: string; name: string; isActive: boolean; createdAt: string; tenantId?: string | null; productCount?: number | null }
-export interface GlobalProduct { id: string; productType: 'medicine' | 'retail'; name: string; categoryId: string; brandOrLaboratory: string; barcode: string | null; medicine: Medicine | null; digemidCode?: string }
+export interface GlobalProduct { id: string; productType: 'medicine' | 'retail'; name: string; categoryId: string; brandOrLaboratory: string; barcode: string | null; medicine: Medicine | null; digemidCode?: string; adoptedProductActive?: boolean }
 const traceability = oneOf('simple', 'lot', 'expiration', 'lot_and_expiration')
 export type Traceability = ReturnType<typeof traceability>
 export interface BusinessProduct extends GlobalProduct { tenantId: string; globalProductId: string | null; internalCode: string; retailPrice: JsonNumber; wholesalePrice: JsonNumber | null; isActive: boolean; createdAt: string; traceability?: Traceability | null }
@@ -44,7 +44,7 @@ export type UnitInput = Omit<ProductUnit, 'id' | 'presentationPrice'>
 export type InitialUnitInput = UnitInput & { retailPricePerPresentation?: JsonNumber }
 export interface UnitConfiguration { version: number; units: ProductUnit[]; presentationPricingEnabled?: boolean }
 export interface UnitPriceChange { unitId: string; prices: PresentationPrices }
-export type UnitChange = UnitInput & { id: string | null }
+export type UnitChange = InitialUnitInput & { id: string | null }
 const unitConfiguration = object<UnitConfiguration>({ version: uint, units: array(productUnit), presentationPricingEnabled: value => value === undefined ? undefined : boolean(value) })
 const medicine = nullable(object<Medicine>({ components: array(object({ ingredient: text, strengthNormalized: text })), dosageForm: text,
   route: nullable(text), sanitaryRegistration: nullable(text), activeIngredients: array(text), normalizedStrength: text }))
@@ -56,7 +56,8 @@ export const decodeProductDetail = object<ProductDetail>({ product: businessProd
 const category = object<Category>({ id: uuid, name: text, isActive: boolean, createdAt: utc,
   tenantId: value => value === undefined ? undefined : nullable(uuid)(value),
   productCount: value => value === undefined ? undefined : nullable(uint)(value) })
-export const parseGlobalCatalog = array(object<GlobalProduct>({ ...globalShape, digemidCode: value => value === undefined ? undefined : text(value) }))
+export const parseGlobalCatalog = array(object<GlobalProduct>({ ...globalShape, digemidCode: value => value === undefined ? undefined : text(value), adoptedProductActive: value => value === undefined ? undefined : boolean(value) }))
+export type CatalogStatus = 'all' | 'active' | 'inactive'
 export type CatalogProductFilters = { text: string; categoryId: string; status: 'all' | 'active' | 'inactive'; type?: 'retail' | 'medicine' }
 
 function page(offset: number, limit: number) {
@@ -122,10 +123,14 @@ export function catalogApi(http: HttpClient) {
       const data = array(businessProduct)(await http.request(`${root(scope)}/products?${query}`, { signal, exactNumbers: true }))
       return data.map(item => scopedProduct(item, scope))
     },
-    async categories(scope: TenantScope, offset = 0, limit = 100, signal?: AbortSignal, directory?: { search: string; includeInactive: boolean }) {
+    async capabilities(scope: TenantScope, signal?: AbortSignal) {
+      return object({ presentationPricingEnabled: boolean })(await http.request(`${root(scope)}/catalog/capabilities`, { signal }))
+    },
+    async categories(scope: TenantScope, offset = 0, limit = 100, signal?: AbortSignal, directory?: { search: string; includeInactive?: boolean; status?: CatalogStatus }) {
       const query = page(offset, limit)
       if (directory?.search) query.set('q', directory.search)
-      if (directory?.includeInactive) query.set('estado', 'todos')
+      if (directory?.status === 'inactive') query.set('estado', 'inactivos')
+      else if (directory?.status === 'all' || directory?.includeInactive) query.set('estado', 'todos')
       const rows = array(category)(await http.request(`${root(scope)}/categories?${query}`, { signal, exactNumbers: true }))
       if (rows.some(row => row.tenantId && row.tenantId !== scope.tenantId)) throw new ApiError(0, 'client.unexpected_response')
       return rows
@@ -140,9 +145,10 @@ export function catalogApi(http: HttpClient) {
         return row
       } catch { throw new ApiError(0, 'client.outcome_unknown', undefined, true) }
     },
-    async global(scope: TenantScope, offset = 0, limit = 50, signal?: AbortSignal, search = '', unadopted = false) {
+    async global(scope: TenantScope, offset = 0, limit = 50, signal?: AbortSignal, search = '', unadopted = false, adoption = false) {
       const query = globalCatalogQuery(offset, limit, search)
       if (unadopted) query.set('unadopted', 'true')
+      if (adoption) query.set('adoption', 'true')
       return parseGlobalCatalog(await http.request(`${root(scope)}/global-products?${query}`, { signal, exactNumbers: true }))
     },
     async detail(scope: BranchScope, id: string, signal?: AbortSignal) {
@@ -164,7 +170,7 @@ export function catalogApi(http: HttpClient) {
       return scopedProduct(await recoverCatalogOperation(http, scope, requestId, local ? 'product-local-v1' : 'product-adoption-v1', signal), scope)
     },
     correctLocal: (scope: TenantScope, id: string, input: { expectedRevision: string; name: string; categoryId: string; brandOrLaboratory: string; barcode: string | null; medicine: MedicineInput | null }, signal?: AbortSignal) => write(scope, `/products/${uuid(id)}/local-data`, input, 'PUT', signal, id),
-    prices: (scope: TenantScope, id: string, input: PricesInput, signal?: AbortSignal) => write(scope, `/products/${uuid(id)}/prices`, input, 'PUT', signal, id),
+    prices: (scope: TenantScope, id: string, input: PricesInput & { expectedVersion?: number }, signal?: AbortSignal) => write(scope, `/products/${uuid(id)}/prices`, input, 'PUT', signal, id),
     status: (scope: TenantScope, id: string, isActive: boolean, signal?: AbortSignal) => write(scope, `/products/${uuid(id)}/status`, { isActive }, 'PUT', signal, id),
     async unitConfiguration(scope: TenantScope, id: string, signal?: AbortSignal) {
       return unitConfiguration(await http.request(`${root(scope)}/products/${uuid(id)}/unit-configuration`, { signal, exactNumbers: true }))

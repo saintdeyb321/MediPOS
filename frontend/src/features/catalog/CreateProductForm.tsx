@@ -1,8 +1,11 @@
 import { useId, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { Trash2 } from 'lucide-react'
 import { Button, IconButton } from '../../shared/ui/Button'
 import { DataTable } from '../../shared/ui/DataTable'
 import { FormFooter, FormGrid, FormSection } from '../../shared/ui/FormLayout'
+import { tenantKey } from '../../shared/api/contracts'
+import { useDebouncedCommit } from '../../shared/ui/useDebouncedCommit'
 import { BarcodeField } from '../../shared/ui/IdentityFields'
 import { MoneyField, QuantityField } from '../../shared/ui/NumericFields'
 import { SelectField, TextField } from '../../shared/ui/TextField'
@@ -10,13 +13,12 @@ import { commercialMoneyInput, decimalLabel, isCommercialMoney, multiply, roundE
 import { useRuntime, useTenantWorkspace } from '../access'
 import { catalogApi } from './api'
 import type { Category, GlobalProduct, InitialUnitInput } from './api'
-import { emptyMedicine, medicineInput, required, unitInputs } from './forms'
+import { emptyMedicine, medicineInput, medicinePackages as packs, required, unitInputs } from './forms'
 import { MedicineFieldsForm } from './ProductFields'
 import type { CatalogWrite } from './useCatalogWrite'
 
 type AdditionalPresentation = { key: string; name: string; factor: string; price: string | null }
 const saleUnits = ['Tableta', 'Cápsula', 'Frasco', 'Tubo', 'Sobre', 'Ampolla', 'Vial', 'Unidad']
-const packs = ['Blíster', 'Caja']
 const namedUnit = (value: string) => /\p{L}/u.test(value)
 
 function suggestedUnit(form: string) {
@@ -31,14 +33,15 @@ function suggestedUnit(form: string) {
   return matches.length === 1 ? matches[0]![1] : ''
 }
 
-export function CreateProductForm({ categories, type, write, reference }: {
-  categories: Category[]; type: 'medicine' | 'retail'; write: CatalogWrite; reference?: GlobalProduct
+export function CreateProductForm({ categories, type, write, reference, customPricing }: {
+  categories: Category[]; type: 'medicine' | 'retail'; write: CatalogWrite; reference?: GlobalProduct; customPricing: boolean
 }) {
   const workspace = useTenantWorkspace()
   const { http } = useRuntime()
   const form = useId()
   const [requestId] = useState(() => crypto.randomUUID())
   const [name, setName] = useState('')
+  const [referenceSearch, setReferenceSearch] = useState('')
   const [laboratory, setLaboratory] = useState('')
   const [barcode, setBarcode] = useState('')
   const [category, setCategory] = useState('')
@@ -49,6 +52,14 @@ export function CreateProductForm({ categories, type, write, reference }: {
   const [presentations, setPresentations] = useState<AdditionalPresentation[]>([])
   const [submitted, setSubmitted] = useState(false)
   const isMedicine = type === 'medicine'
+  useDebouncedCommit(name.trim(), referenceSearch, () => setReferenceSearch(name.trim()), isMedicine && !reference)
+  const possibleReferences = useQuery({
+    queryKey: tenantKey(workspace, 'catalog-reference-name', workspace.session.userId, workspace.access.membershipId, referenceSearch),
+    queryFn: ({ signal }) => catalogApi(http!).global(workspace, 0, 20, signal, referenceSearch, false, true),
+    enabled: Boolean(http && isMedicine && !reference && referenceSearch.length >= 3), retry: false,
+  })
+  const hasSimilarReference = referenceSearch === name.trim() && possibleReferences.data?.some(row =>
+    row.name.localeCompare(referenceSearch, 'es-PE', { sensitivity: 'base' }) === 0)
   const medicines = categories.find(row => row.tenantId === null && row.isActive &&
     row.name.localeCompare('Medicamentos', 'es-PE', { sensitivity: 'base' }) === 0)
   const retailCategories = categories.filter(row => row.isActive && row.id !== medicines?.id)
@@ -101,11 +112,12 @@ export function CreateProductForm({ categories, type, write, reference }: {
     setSubmitted(true)
     if (identified && categoryId && retailPrice && initialUnits && validUnits && !hasInvalidPrice) {
       void save(initialUnits.map((unit, index) => {
-        const override = pricesByPresentation[index - 1]
+        const override = customPricing ? pricesByPresentation[index - 1] : undefined
         return override ? { ...unit, retailPricePerPresentation: override } : unit
       }))
     }
   }}>
+    {hasSimilarReference && <p className="form-support" role="status">DIGEMID contiene el mismo nombre. Revisa laboratorio, concentración y forma antes de guardar o busca la referencia para incorporarla.</p>}
     <fieldset className="task-fieldset task-form" disabled={disabled}>
       <FormSection title={isMedicine ? 'Datos del medicamento' : 'Datos'}>
       {reference ? <>
@@ -170,11 +182,11 @@ export function CreateProductForm({ categories, type, write, reference }: {
                   required onChange={event => changePresentation(row.key, { name: event.target.value })} />}</td>
               <td><QuantityField integer label={`Contenido en ${baseName.toLowerCase() || 'unidades'} · ${index + 1}`} value={row.factor} required
                 onChange={event => changePresentation(row.key, { factor: event.target.value })} /></td>
-              <td><MoneyField allowZero label={`Precio de presentación ${index + 1}`}
+              <td><MoneyField allowZero readOnly={!customPricing} label={`Precio de presentación ${index + 1}`}
                 value={row.price ?? (computed ? decimalLabel(computed, 2) : '')}
                 onChange={event => changePresentation(row.key, { price: event.target.value })}
                 onBlur={() => { if (override) changePresentation(row.key, { price: decimalLabel(override, 2) }) }} />
-                <span className="data-caption">{row.price === null ? 'Automático' : 'Personalizado'}</span>
+                <span className="data-caption">{!customPricing ? 'Automático · personalización no disponible' : row.price === null ? 'Automático' : 'Personalizado'}</span>
                 {row.price !== null && <Button size="sm" variant="quiet" onClick={() => changePresentation(row.key, { price: null })}>Usar automático</Button>}</td>
               <td><IconButton label={`Quitar presentación ${index + 1}`} onClick={() => setPresentations(rows => rows.filter(item => item.key !== row.key))}><Trash2 size={16} /></IconButton></td>
             </tr>

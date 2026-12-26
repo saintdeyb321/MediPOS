@@ -12,7 +12,10 @@ public sealed class Category
 
     public bool IsMedicineSystemCategory() => TenantId is null && IsMedicineSystemName(Name);
     public static bool IsMedicineSystemName(string name) =>
-        string.Equals(name.Trim(), MedicineSystemName, StringComparison.OrdinalIgnoreCase);
+        NameKey(name) == NameKey(MedicineSystemName);
+
+    public static string NameKey(string name) => string.IsNullOrWhiteSpace(name) ? string.Empty :
+        PharmaCanonicalization.Normalize(name, int.MaxValue, nameof(name));
 
     public static Category Create(string name, DateTimeOffset createdAt, bool isActive = true) => new()
     {

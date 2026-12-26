@@ -5,7 +5,8 @@ namespace MediPOS.Domain.Modules.Catalog;
 
 public sealed record ProductUnitDefinition(string Name, decimal ConversionToBase, bool IsBaseUnit, bool IsActive = true,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] decimal? RetailPricePerPresentation = null);
-public sealed record ProductUnitChange(Guid? Id, string Name, decimal ConversionToBase, bool IsBaseUnit, bool IsActive);
+public sealed record ProductUnitChange(Guid? Id, string Name, decimal ConversionToBase, bool IsBaseUnit, bool IsActive,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] decimal? RetailPricePerPresentation = null);
 
 public static class ProductUnitConfiguration
 {
@@ -28,7 +29,7 @@ public static class ProductUnitConfiguration
             if (change.Id is { } id)
             {
                 var original = existing.Single(value => value.Id == id);
-                if (original.ConversionToBase != change.ConversionToBase || original.IsBaseUnit != change.IsBaseUnit)
+                if (original.ConversionToBase != change.ConversionToBase || original.IsBaseUnit != change.IsBaseUnit || change.RetailPricePerPresentation.HasValue)
                     throw new ArgumentException("An existing factor and base identity are immutable.");
                 var name = string.Equals(original.Name, suppliedName.Trim(), StringComparison.Ordinal)
                     ? original.Name : ProductUnit.RequireDescriptiveName(suppliedName);
@@ -39,6 +40,12 @@ public static class ProductUnitConfiguration
                 if (productType == ProductType.Medicine && decimal.Truncate(change.ConversionToBase) != change.ConversionToBase)
                     throw new ArgumentException("Medicine presentations require a whole number of sale units.", nameof(changes));
                 unit = ProductUnit.Create(tenantId, productId, tenantId, suppliedName, change.ConversionToBase, change.IsBaseUnit, change.IsActive);
+                if (change.RetailPricePerPresentation is { } price)
+                {
+                    if (unit.IsBaseUnit || !unit.IsActive || !ExactMoney.IsCentAmount(price))
+                        throw new ArgumentException("Only an active additional presentation may override the product price.");
+                    unit = unit.WithSalePrices(new PresentationSalePrices(price, WholesalePresentationPrice.Legacy, null));
+                }
             }
             if (existing.Any(value => value.Id != unit.Id && string.Equals(value.Name, unit.Name, StringComparison.Ordinal)))
                 throw new ArgumentException("A name already occupied by another presentation cannot be reassigned.");

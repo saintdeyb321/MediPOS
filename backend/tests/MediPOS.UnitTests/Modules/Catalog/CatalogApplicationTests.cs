@@ -284,7 +284,7 @@ public sealed class CatalogApplicationTests
         public SetBusinessProductStatusHandler Status => new SetBusinessProductStatusHandler(Business, Provisioning, Clock, new BusinessRuleAuthorizationStub());
 
         public CreateLocalBusinessProductCommand LocalCommand(ProductType type = ProductType.Retail) =>
-            new(TenantId, "R1", type, "Local", Global.Categories[0].Id, "Brand", null,
+            new(TenantId, "R1", type, "Local", Global.Categories[type == ProductType.Medicine ? 1 : 0].Id, "Brand", null,
                 type == ProductType.Medicine ? new([new("A", "1 mg"), new("B", "2 mg")], "Tablet") : null, 0m, null, ActorId);
     }
 
@@ -296,7 +296,7 @@ public sealed class CatalogApplicationTests
 
     private sealed class GlobalStore : IGlobalCatalogStore
     {
-        public List<Category> Categories { get; } = [Category.Create("Category", Now)];
+        public List<Category> Categories { get; } = [Category.Create("Category", Now), Category.Create("Medicamentos", Now)];
         public List<GlobalProduct> Products { get; } = [];
         public Task<Category?> FindCategoryAsync(Guid categoryId, CancellationToken cancellationToken) =>
             Task.FromResult(Categories.SingleOrDefault(value => value.Id == categoryId));

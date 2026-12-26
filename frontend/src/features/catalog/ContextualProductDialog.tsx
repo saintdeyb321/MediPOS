@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { PackagePlus } from 'lucide-react'
+import { CircleCheck, PackagePlus } from 'lucide-react'
 import { ApiErrorState, useRuntime, useTenantWorkspace } from '../access'
 import { tenantKey } from '../../shared/api/contracts'
 import { Button } from '../../shared/ui/Button'
@@ -34,9 +34,11 @@ export function ContextualProductDialog({ open, close, onSelectProduct, onRegist
   const [recoveryCode, setRecoveryCode] = useState('')
   const write = useCatalogWrite(() => undefined)
   const categories = useCategories()
+  const capabilities = useQuery({ queryKey: tenantKey(w, 'catalog-capabilities', w.session.userId, w.access.membershipId),
+    queryFn: ({ signal }) => catalogApi(http!).capabilities(w, signal), enabled: Boolean(http && open), retry: false })
   useDebouncedCommit(draft.trim(), search, () => { setSearch(draft.trim()); setOffset(0) }, open)
-  const results = useQuery({ queryKey: tenantKey(w, 'digemid-unadopted', w.session.userId, w.access.membershipId, search, offset),
-    queryFn: ({ signal }) => catalogApi(http!).global(w, offset, 20, signal, search, true),
+  const results = useQuery({ queryKey: tenantKey(w, 'digemid-adoption', w.session.userId, w.access.membershipId, search, offset),
+    queryFn: ({ signal }) => catalogApi(http!).global(w, offset, 20, signal, search, false, true),
     enabled: Boolean(http && open && source === 'digemid' && !reference && search.length >= 2), staleTime: 0 })
   const saved = write.notice && !write.pending ? write.observed : null
 
@@ -55,6 +57,13 @@ export function ContextualProductDialog({ open, close, onSelectProduct, onRegist
     queueMicrotask(() => { if (current) acceptSavedProduct() })
     return () => { current = false }
   }, [guided, open, saved, onRegisterStock])
+  if (saved && onRegisterStock && saved.units.some(unit => unit.isActive && unit.isBaseUnit)) return <Modal key="registered" open={open}
+    title="Producto registrado" icon={CircleCheck} size="sm" onClose={reset} footer={<>
+      <Button disabled={write.locked || !saved.product.isActive} onClick={() => { reset(); onRegisterStock(saved) }}>Registrar existencias</Button>
+      <Button variant="secondary" onClick={() => { onSelectProduct(saved); reset() }}>Listo</Button>
+    </>}>
+    <div className="catalog-body"><h3>{saved.product.name}</h3><p role="status">Producto guardado correctamente.</p><p>Sin existencias registradas.</p></div>
+  </Modal>
   return <Modal open={open || write.pending} title={guided ? 'Nuevo producto' : source === 'digemid' ? 'Producto desde DIGEMID' : 'Producto manual'} icon={PackagePlus}
     size={source === 'manual' && type === 'retail' ? 'sm' : reference || source === 'manual' ? 'lg' : 'md'}
     dockedActions onClose={reset} busy={write.busy} recovery={write.pending}>
@@ -72,10 +81,7 @@ export function ContextualProductDialog({ open, close, onSelectProduct, onRegist
       {saved ? <>
         <h3>{saved.product.name}</h3><p role="status">Producto guardado sin stock.</p>
         {!saved.units.some(unit => unit.isActive && unit.isBaseUnit) && <UnitEditor detail={saved} write={write} />}
-        {onRegisterStock ? <div className="operation-actions">
-          <Button disabled={write.locked || !saved.product.isActive} onClick={() => { reset(); onRegisterStock(saved) }}>Registrar existencias</Button>
-          <Button variant="secondary" onClick={() => { onSelectProduct(saved); reset() }}>Listo</Button>
-        </div> : <Button disabled={!saved.product.isActive || !saved.units.some(unit => unit.isActive && unit.isBaseUnit)} onClick={() => { onSelectProduct(saved); reset() }}>Agregar al ingreso</Button>}
+        {!onRegisterStock && <Button disabled={!saved.product.isActive || !saved.units.some(unit => unit.isActive && unit.isBaseUnit)} onClick={() => { onSelectProduct(saved); reset() }}>Agregar al ingreso</Button>}
       </> : !write.pending && <>
         {(guided || source === 'manual') && <div className="catalog-view-toggle" role="group" aria-label="Tipo de producto">
           <Button size="sm" variant={type === 'retail' ? 'secondary' : 'quiet'} aria-pressed={type === 'retail'}
@@ -90,18 +96,21 @@ export function ContextualProductDialog({ open, close, onSelectProduct, onRegist
             onClick={() => { setChoice('manual'); setReference(null) }}>Manual</Button>
         </div>}
         {source === 'digemid' && !reference ? <>
-          <SmartSearch label="Buscar referencias DIGEMID no incorporadas" value={draft} maxLength={128} onChange={event => setDraft(event.target.value)} onClear={() => setDraft('')} />
+          <SmartSearch label="Buscar referencias DIGEMID" value={draft} maxLength={128} onChange={event => setDraft(event.target.value)} onClear={() => setDraft('')} />
           {results.isError && <ApiErrorState error={results.error} retry={() => void results.refetch()} />}
           {search.length >= 2 && results.isFetching && <p role="status">Consultando DIGEMID…</p>}
           {search.length >= 2 && !results.isError && draft.trim() === search && results.data && (results.data.length
-            ? <GlobalReferenceCards rows={results.data} select={row => <Button variant="secondary" onClick={() => setReference(row)}>Elegir {row.name}</Button>} />
-            : <p>Sin referencias nuevas que coincidan.</p>)}
+            ? <GlobalReferenceCards rows={results.data} select={row => row.adoptedProductActive === undefined
+              ? <Button size="sm" variant="secondary" aria-label={`Añadir ${row.name}`} onClick={() => setReference(row)}>Añadir</Button>
+              : <span>{row.adoptedProductActive ? 'Incorporado' : 'Incorporado · inactivo'}</span>} />
+            : <p>Sin referencias que coincidan.</p>)}
           {search.length >= 2 && <PageControls size={20} offset={offset} count={results.data?.length} busy={results.isFetching} change={setOffset} />}
         </> : categories.isError ? <ApiErrorState error={categories.error} retry={() => void categories.refetch()} /> : categories.isPending ? (
           <p role="status">Consultando categorías…</p>
         ) : categories.data && (
           <CreateProductForm key={reference?.id ?? type} categories={categories.data}
-            type={reference?.productType ?? type} reference={reference ?? undefined} write={write} />)}
+            type={reference?.productType ?? type} reference={reference ?? undefined} write={write}
+            customPricing={capabilities.data?.presentationPricingEnabled === true} />)}
 
       </>}
     </div>
