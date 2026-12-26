@@ -1,5 +1,7 @@
 using ClosedXML.Excel;
 using MediPOS.Application.Errors;
+using MediPOS.Application.Modules.Catalog;
+using MediPOS.Application.Modules.Catalog.CreateBusinessProductFromGlobal;
 using MediPOS.Application.Modules.Catalog.CreateLocalBusinessProduct;
 using MediPOS.Application.Modules.Catalog.ProductImport;
 using MediPOS.Domain.Modules.AuditSupport;
@@ -20,6 +22,112 @@ namespace MediPOS.IntegrationTests.Modules.Catalog;
 [Trait("Category", "PostgreSql")]
 public sealed class ProductImportIntegrationTests(PostgreSqlFixture fixture)
 {
+    [Fact]
+    public async Task CatalogIdentityEditAndImportShareOneWinnerAndKeepLegitimateVariants()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var (tenant, _) = await TenantIsolationTestData.CreatePairAsync(fixture);
+        await using var services = IdentityAccessTestSetup.CreateServices(fixture);
+        await using var editScope = services.CreateAsyncScope();
+        var source = editScope.ServiceProvider;
+        var create = source.GetRequiredService<CreateLocalBusinessProductHandler>();
+        var original = await create.HandleAsync(new(tenant.TenantId, "EDIT-SKU", ProductType.Retail, "Agua 250 ml",
+            tenant.CategoryId, "Marca", null, null, 2m, null, tenant.Identity.ActorId), token);
+        var queries = source.GetRequiredService<CatalogDirectoryQueries>();
+        var current = await queries.OwnerProductAsync(tenant.TenantId, original.Id, token);
+        var handler = source.GetRequiredService<UpdateLocalProductHandler>();
+        var ownEdit = new UpdateLocalProductCommand(tenant.TenantId, original.Id, current.Revision, "AGUA 250 ML",
+            tenant.CategoryId, "Marca", null, null, tenant.Identity.ActorId);
+        Assert.Equal(original.Id, (await handler.HandleAsync(ownEdit, token)).Id);
+        current = await queries.OwnerProductAsync(tenant.TenantId, original.Id, token);
+
+        var row = ProductImportTestData.Retail(tenant, "IMPORT-SKU");
+        row["Name"] = "Agua mineral 625 ml";
+        var variant = ProductImportTestData.Retail(tenant, "VARIANT-SKU");
+        variant["Name"] = "Agua mineral 1 L";
+        var bytes = await ProductImportTestData.WorkbookAsync(row, variant);
+        await using var importScope = services.CreateAsyncScope();
+        var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        async Task<bool> EditAsync()
+        {
+            await start.Task.WaitAsync(token);
+            try
+            {
+                await handler.HandleAsync(ownEdit with { ExpectedRevision = current.Revision, Name = "ÁGUA  mineral 625 ml" }, token);
+                return true;
+            }
+            catch (ApplicationErrorException error) when (error.Error == CatalogErrors.ProductDuplicate) { return false; }
+        }
+        async Task<ImportJobResult> ImportAsync()
+        {
+            await start.Task.WaitAsync(token);
+            return await ProductImportTestData.RunAsync(importScope.ServiceProvider, tenant, bytes);
+        }
+        var edit = EditAsync();
+        var import = ImportAsync();
+        start.SetResult();
+        await Task.WhenAll(edit, import);
+        var imported = await import;
+        Assert.Equal(await edit ? 1 : 2, imported.ImportedRows);
+        if (await edit) Assert.Equal(ProductImportErrors.DuplicateProduct.Code, Assert.Single(imported.Rows, row => row.Status == "invalid").ErrorCode);
+        await using var verify = fixture.CreateContext(tenant.TenantId);
+        Assert.Single(await verify.BusinessProducts.Select(row => row.Name).ToListAsync(token),
+            name => Category.NameKey(name) == Category.NameKey("Agua mineral 625 ml"));
+        Assert.True(await verify.BusinessProducts.AnyAsync(row => row.InternalCode == "VARIANT-SKU", token));
+    }
+
+    [Fact]
+    public async Task CatalogIdentityKeepsManualMedicineAndDistinctOfficialReferencesButRejectsExactDuplicates()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var (tenant, _) = await TenantIsolationTestData.CreatePairAsync(fixture);
+        var now = DateTimeOffset.UtcNow;
+        const string name = "Medicamento sintético de conciliación";
+        const string laboratory = "Laboratorio sintético";
+        Guid categoryId;
+        Guid firstId;
+        Guid secondId;
+        await using (var seed = fixture.CreateContext())
+        {
+            var category = await seed.Categories.SingleOrDefaultAsync(row => row.TenantId == null && row.Name == "Medicamentos", token);
+            if (category is null)
+            {
+                category = Category.Create("Medicamentos", now);
+                seed.Categories.Add(category);
+            }
+            categoryId = category.Id;
+            var first = GlobalProduct.Create(ProductType.Medicine, name, categoryId, laboratory, null,
+                MedicineData.Create([MedicineComponent.Create("Paracetamol", "500 mg")], "Tableta"), now);
+            var second = GlobalProduct.Create(ProductType.Medicine, name, categoryId, laboratory, null,
+                MedicineData.Create([MedicineComponent.Create("Paracetamol", "500 mg")], "Tableta"), now);
+            firstId = first.Id;
+            secondId = second.Id;
+            seed.GlobalProducts.AddRange(first, second);
+            await seed.SaveChangesAsync(token);
+        }
+        await using var services = IdentityAccessTestSetup.CreateServices(fixture);
+        await using var scope = services.CreateAsyncScope();
+        var source = scope.ServiceProvider;
+        var manual = new CreateLocalBusinessProductCommand(tenant.TenantId, "MANUAL-REVIEW", ProductType.Medicine, name,
+            categoryId, laboratory, null, new MedicineInput([new("Paracetamol", "500 mg")], "Tableta"), 1m, null, tenant.Identity.ActorId);
+        var create = source.GetRequiredService<CreateLocalBusinessProductHandler>();
+        var original = await create.HandleAsync(manual, token);
+        var distinct = await create.HandleAsync(manual with { InternalCode = "MANUAL-VARIANT", Name = "Variante sintética" }, token);
+        var adopt = source.GetRequiredService<CreateBusinessProductFromGlobalHandler>();
+        var adopted = new CreateBusinessProductFromGlobalCommand(tenant.TenantId, firstId, "REF-FIRST", 1m, null, tenant.Identity.ActorId, IsActive: false);
+        Assert.Equal(firstId, (await adopt.HandleAsync(adopted, token)).GlobalProductId);
+        Assert.Equal(secondId, (await adopt.HandleAsync(adopted with { GlobalProductId = secondId, InternalCode = "REF-SECOND" }, token)).GlobalProductId);
+        Assert.Equal(CatalogErrors.ProductDuplicate, (await Assert.ThrowsAsync<ApplicationErrorException>(() =>
+            adopt.HandleAsync(adopted with { InternalCode = "REF-DUPLICATE" }, token))).Error);
+        var view = await source.GetRequiredService<CatalogDirectoryQueries>().OwnerProductAsync(tenant.TenantId, distinct.Id, token);
+        var edit = new UpdateLocalProductCommand(tenant.TenantId, distinct.Id, view.Revision, name, categoryId, laboratory, null, manual.Medicine, tenant.Identity.ActorId);
+        Assert.Equal(CatalogErrors.ProductDuplicate, (await Assert.ThrowsAsync<ApplicationErrorException>(() =>
+            source.GetRequiredService<UpdateLocalProductHandler>().HandleAsync(edit, token))).Error);
+        await using var verify = fixture.CreateContext(tenant.TenantId);
+        Assert.Equal(name, (await verify.BusinessProducts.SingleAsync(row => row.Id == original.Id, token)).Name);
+        Assert.Equal("Variante sintética", (await verify.BusinessProducts.SingleAsync(row => row.Id == distinct.Id, token)).Name);
+    }
+
     [Fact]
     public async Task MixedImportCreatesOnlyValidLocalProductsAndBaseUnitsWithPersistedOutcomesAndOneSummaryAudit()
     {

@@ -1,11 +1,11 @@
 ## Ejecución activa · Fase 01 · Productos y categorías
 
-- Base `d9e15d4ca7d6202fde0831c3f0f55f7a1e08d0b5`, rama `ci/postgres-diagnostics-8bc6b4c`, con diff local de Catalog. Candidato ejecutable DEV reportado `7d78f23efb2393ece65a323c0b84db3038adeba2`.
+- HEAD publicado revisado `42012c979f431e771384d81df23c951fb0e4ea2b`, rama `ci/postgres-diagnostics-8bc6b4c`, con diff local del cierre focal. Último ejecutable DEV reportado `7d78f23efb2393ece65a323c0b84db3038adeba2`.
 - Owner aceptó Fase 00. Catalog es el único dominio activo. La revisión funcional de B06-UX y L3 siguen pendientes. Fase 02 y B07 siguen sin iniciar.
-- Alcance local: Productos, Categorías, DIGEMID, presentaciones y precios, filtros y duplicados. Los consumidores de Compras, Inventario y POS conservan sus rutas y escritores.
-- DEV en solo lectura, HTTPS 7243 y PostgreSQL 5434 TLS VerifyFull, esquema 62. Se cotejaron los overrides persistidos del Paracetamol y los costos por identidad de EN02685. Se preservan boticas, DIGEMID, históricos e ingreso `22-12-2026-CP0001`.
-- B-02 RUN `51376783121` FAIL 0/6 reportado sobre `7d78f23`. L3 pendiente, SUNAT/CPE deshabilitado y producción NO-GO. La personalización depende de la capacidad de precios vigente.
-- Siguiente acción: revisar evidencia L1/L2 y el fallo de la aserción de saldo vendible con ChatGPT antes de solicitar instalación DEV y aceptación Owner. [Validación](VALIDATION.md#fase-01--productos-y-categorías).
+- Cierre local: saldo vendible y físico en CAT-S14, política compartida de duplicados en altas, edición e importación vigente. Código funcional de Inventario, POS y PWA intacto.
+- DEV solo lectura, sin listener HTTPS 7243 en este corte. PostgreSQL 5434 TLS VerifyFull y esquema 62 reportados previamente. Evidencia de overrides del Paracetamol y de costo propio EN02685 preservada. Sin escrituras en boticas, DIGEMID, históricos ni ingreso `22-12-2026-CP0001`.
+- CAT-S14 y duplicados PASS en PostgreSQL aislado 5/5. Compatibilidad PWA focal PASS 3 backend y 2 frontend. B-02 RUN `51376783121` FAIL 0/6 reportado sobre `7d78f23`. L3 pendiente, SUNAT/CPE deshabilitado y producción NO-GO.
+- Siguiente acción: revisar el [cierre focal](VALIDATION.md#fase-01--cierre-técnico-focal), autorizar instalación DEV con precios por presentación apagados y aceptar Catalog con Owner. Habilitación independiente después de verificar runtime y contingencia PWA.
 
 ## Histórico · B06-UX revisión 1
 

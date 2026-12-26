@@ -168,9 +168,16 @@ internal sealed class ProductImportStore(MediPosDbContext context, TimeProvider 
             if (!license.AllowsOperation(clock.GetUtcNow())) throw new ApplicationErrorException(ApplicationErrors.LicenseDenied);
             var categoryActive = await context.Categories.AsNoTracking().AnyAsync(value => value.Id == product.CategoryId && value.IsActive,
                 cancellationToken).ConfigureAwait(false);
-            var result = categoryActive ? ImportRowResult.Imported(job, rowNumber, product) :
-                ImportRowResult.Invalid(job, rowNumber, ProductImportErrors.Category.Code, ProductImportErrors.Category.Message);
-            if (categoryActive)
+            ApplicationError? rejection = categoryActive ? null : ProductImportErrors.Category;
+            if (categoryActive && await CatalogIdentityConflict.ExistsAsync(context, product, cancellationToken).ConfigureAwait(false))
+            {
+                var codeExists = await context.BusinessProducts.AsNoTracking().AnyAsync(value =>
+                    value.TenantId == job.TenantId && value.InternalCode == product.InternalCode, cancellationToken).ConfigureAwait(false);
+                rejection = codeExists ? ProductImportErrors.DuplicateCode : ProductImportErrors.DuplicateProduct;
+            }
+            var result = rejection is null ? ImportRowResult.Imported(job, rowNumber, product) :
+                ImportRowResult.Invalid(job, rowNumber, rejection.Code, rejection.Message);
+            if (rejection is null)
             {
                 context.BusinessProducts.Add(product);
                 context.ProductUnits.Add(baseUnit);

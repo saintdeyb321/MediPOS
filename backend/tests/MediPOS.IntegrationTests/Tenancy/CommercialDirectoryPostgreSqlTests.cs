@@ -162,10 +162,17 @@ public sealed class CommercialDirectoryPostgreSqlTests(PostgreSqlFixture fixture
         Assert.Equal(2, (await purchasing.PurchaseAsync(a.TenantId, a.Identity.BranchId, receiptA.PurchaseId, Token))!.Lines.Count);
         var inventory = source.GetRequiredService<IInventoryDirectoryReader>();
         var stock = Assert.Single(await inventory.StockAsync(a.TenantId, a.Identity.BranchId, null, 0, 100, Token));
-        Assert.Equal(56.25m, stock.QuantityAvailableBase);
+        Assert.Equal(25.00m, stock.QuantityAvailableBase);
+        Assert.Equal(56.25m, stock.PhysicalQuantityBase);
         Assert.Equal(product.Name, stock.ProductName);
         Assert.Empty(await inventory.StockAsync(a.TenantId, b.Identity.BranchId, null, 0, 100, Token));
         Assert.Equal(product.Name, Assert.Single(await inventory.LotsAsync(a.TenantId, a.Identity.BranchId, a.BusinessProductId, 0, 1, Token)).ProductName);
+        var expired = Assert.Single(await inventory.LotsAsync(a.TenantId, a.Identity.BranchId, a.BusinessProductId, 0, 100, Token),
+            lot => lot.ExpirationDate == new DateOnly(2020, 1, 1));
+        Assert.True(expired.IsExpired);
+        Assert.False(expired.IsSellable);
+        Assert.Equal(31.25m, expired.QuantityAvailableBase);
+        Assert.Equal(0m, expired.SellableQuantityBase);
         Assert.Empty(await inventory.LotsAsync(a.TenantId, a.Identity.BranchId, b.BusinessProductId, 0, 100, Token));
         var employees = await source.GetRequiredService<IEmployeeDirectoryReader>().ReadAsync(a.TenantId, 0, 100, Token);
         Assert.Equal(a.Identity.UserId, Assert.Single(employees).UserId); Assert.Single(employees[0].BranchIds); Assert.Single(employees[0].Schedule);
