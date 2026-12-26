@@ -9,7 +9,7 @@ import { catalogApi } from './api'
 import type { ProductDetail } from './api'
 
 type Kind = 'create' | 'global' | 'prices' | 'status' | 'units' | 'metadata'
-export function useCatalogWrite(select: (id: string) => void, onConfirmed?: (detail: ProductDetail) => void) {
+export function useCatalogWrite(select: (id: string) => void, onConfirmed?: (detail: ProductDetail, section: string | null) => void) {
   const w = useTenantWorkspace(); const { http } = useRuntime(); const client = useQueryClient()
   const [parameters, setParameters] = useSearchParams(); const latest = useRef(parameters)
   const creationKey = `medipos-catalog-creation/${w.session.userId}/${w.tenantId}/${w.access.membershipId}`
@@ -91,7 +91,7 @@ export function useCatalogWrite(select: (id: string) => void, onConfirmed?: (det
       const verified = await refresh(affected, controller.current.signal)
       if (!mounted.current) return
       if (creating && !clearCreation()) return
-      mark(null); if (verified) onConfirmed?.(verified); setNotice('Operación guardada y producto consultado nuevamente en el servidor. No se crearon existencias.')
+      mark(null); if (verified) onConfirmed?.(verified, kind); setNotice(creating ? 'Operación guardada y producto consultado nuevamente en el servidor. No se crearon existencias.' : 'Operación guardada y producto consultado nuevamente en el servidor.')
     } catch (failure) {
       if (!mounted.current) return
       setError(failure)
@@ -128,7 +128,8 @@ export function useCatalogWrite(select: (id: string) => void, onConfirmed?: (det
   function acknowledge(code: string) {
     if (!observed || running.current || !pending || !canAcknowledge || code.trim() !== observed.product.internalCode) return
     if (originalCode !== null && !clearCreation()) return
-    mark(null); onConfirmed?.(observed); setError(null); setNotice('El operador revisó el estado consultado y concilió la operación. No se repitió la escritura.')
+    const section = latest.current.get('catalogPending')
+    mark(null); onConfirmed?.(observed, section); setError(null); setNotice('El operador revisó el estado consultado y concilió la operación. No se repitió la escritura.')
   }
   useNavigationProtection({ busy, pending })
   function clearFeedback() {

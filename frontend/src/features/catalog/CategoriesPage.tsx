@@ -12,7 +12,7 @@ import { Badge } from '../../shared/ui/Badge'
 import { Button, IconButton } from '../../shared/ui/Button'
 import { Modal } from '../../shared/ui/Modal'
 import { PageControls } from '../../shared/ui/PageControls'
-import { SmartSearch, TextField } from '../../shared/ui/TextField'
+import { SelectField, SmartSearch, TextField } from '../../shared/ui/TextField'
 import { FormSection } from '../../shared/ui/FormLayout'
 import { ApiError } from '../../shared/api/http'
 import { categoryDirectoryKey } from './useCategories'
@@ -98,9 +98,9 @@ function CategoryDirectory({ onBack }: { onBack?: () => void }) {
     </div>} />
     <DataSection className="catalog-directory" toolbar={<div className="catalog-filters"><SmartSearch label="Buscar categorías" placeholder="Nombre de categoría" value={draft} maxLength={128}
       onChange={event => setDraft(event.target.value)} onClear={() => setDraft('')} />
-      <label>Estado<select value={status} onChange={event => { setStatus(event.target.value as CatalogStatus); setOffset(0) }}>
+      <SelectField className="catalog-filter-select" label="Estado" value={status} onChange={event => { setStatus(event.target.value as CatalogStatus); setOffset(0) }}>
         <option value="active">Activas</option><option value="inactive">Inactivas</option><option value="all">Todas</option>
-      </select></label>
+      </SelectField>
       <Button variant="quiet" onClick={() => { setDraft(''); setSearch(''); setStatus('active'); setOffset(0) }}>Restablecer</Button>
       <div className="catalog-view-toggle" role="group" aria-label="Vista de categorías">
         <Button size="sm" variant={view === 'cards' ? 'secondary' : 'quiet'} aria-pressed={view === 'cards'} onClick={() => changeView('cards')}><LayoutGrid size={16} aria-hidden="true" />Tarjetas</Button>
@@ -132,10 +132,10 @@ function CategoryDirectory({ onBack }: { onBack?: () => void }) {
         <FormSection title="Datos de la categoría">
           <TextField label="Nombre" required maxLength={128} value={editor.name} disabled={busy || uncertain}
             onChange={event => setEditor({ ...editor, name: event.target.value })} />
-          {editor.observed && <label><select aria-label="Estado" value={editor.active ? 'active' : 'inactive'} disabled={busy || uncertain}
+          {editor.observed && <SelectField label="Estado" value={editor.active ? 'active' : 'inactive'} disabled={busy || uncertain}
             onChange={event => setEditor({ ...editor, active: event.target.value === 'active' })}>
             <option value="active">Activa</option><option value="inactive">Inactiva</option>
-          </select></label>}
+          </SelectField>}
         </FormSection>
         {error != null && <ApiErrorState error={error} />}
       </form>

@@ -142,9 +142,9 @@ function fillNewPrice(form: ReturnType<typeof within>, value: string) {
 }
 async function openTask(task: 'prices' | 'units' | 'status') {
   const detail = within(await selectProduct())
-  if (task !== 'status') fireEvent.click(await detail.findByRole('button', { name: 'Presentaciones y precios' }))
-  if (task === 'prices') fireEvent.click(detail.getByRole('button', { name: 'Editar precios base' }))
-  if (task === 'status') fireEvent.click(await detail.findByText('Estado del producto', { selector: 'summary' }))
+  if (task === 'units') fireEvent.click(await detail.findByRole('button', { name: 'Presentaciones registradas' }))
+  if (task === 'prices') await detail.findByRole('button', { name: 'Guardar precios' })
+  if (task === 'status') await detail.findByRole('heading', { name: 'Estado' })
 }
 async function fillLocal(type: 'retail' | 'medicine' = 'retail') {
   const form = within(await screen.findByRole('dialog', { name: 'Producto manual' }))
@@ -171,7 +171,8 @@ it('lists real-shaped records without inventing stock and reads presentations/pr
   expect(screen.getByRole('table')).toBeVisible()
   expect(screen.getByRole('button', { name: 'Registrar existencias de Producto unitario' })).toBeEnabled()
   const detail = within(await selectProduct())
-  fireEvent.click(await detail.findByRole('button', { name: 'Presentaciones y precios' }))
+  expect(detail.queryByRole('navigation', { name: 'Secciones del producto' })).not.toBeInTheDocument()
+  fireEvent.click(await detail.findByRole('button', { name: 'Presentaciones registradas' }))
   expect(await detail.findByText(/S\/ 10.00 · Automático/)).toBeInTheDocument()
   const form = within(await screen.findByRole('form', { name: 'Guardar configuración de presentaciones' }))
   expect(form.getByRole('textbox', { name: 'Contenido 2' })).toBeDisabled()
@@ -240,7 +241,10 @@ it('aborts the previous filter and keeps administrative filters out of the globa
   await screen.findByRole('button', { name: 'Editar Producto unitario' })
   const search = screen.getByRole('searchbox', { name: 'Buscar en mis productos' })
   fireEvent.change(search, { target: { value: 'anterior' } })
-  await waitFor(() => expect(obsolete).toBeDefined())
+  await waitFor(() => {
+    expect(obsolete).toBeDefined()
+    expect(screen.getByTestId('location')).toHaveTextContent('q=anterior')
+  })
   fireEvent.change(search, { target: { value: 'unitario' } })
   await screen.findByRole('button', { name: 'Editar Producto unitario' })
   expect(obsolete?.aborted).toBe(true)
@@ -488,7 +492,7 @@ it('keeps missing categories distinct from a successful empty catalog and blocks
 it('handles a definitive authorization rejection without changing status or retrying', async () => {
   const fake = server(); fake.state.rejectStatus = true; mount(fake); await openTask('status')
   fireEvent.click(screen.getByRole('button', { name: 'Desactivar producto' }))
-  await screen.findByRole('alert')
+  await within(screen.getByRole('dialog', { name: 'Editar producto' })).findByRole('alert')
   expect(screen.getByRole('button', { name: 'Desactivar producto' })).toBeDisabled()
   expect(fake.state.products[0]?.isActive).toBe(true)
   expect(fake.writes()).toHaveLength(1)

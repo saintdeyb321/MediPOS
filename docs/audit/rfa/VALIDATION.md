@@ -1,5 +1,13 @@
 # RFA2 · Validación conductual y persistencia
 
+## Fase 01 · Drawer e instalación DEV
+
+- La discrepancia se verificó antes del corte. El listener servía el binario de `b06-owner-r2-candidate`, bundle `index-B2BLJFmv.js` y shell `medipos-shell-1beba929f879348f1f42` en Chrome, aunque el checkout ya estaba en `817602a327ba73dce9bc1b6a61588554e7cf1112`.
+- Instalación desde `817602a327ba73dce9bc1b6a61588554e7cf1112`, diff funcional SHA-256 `3F39377A8566D19EF9AD3A95007DB054F86ECAB58FDD7ED8B8C6A5FC31FA72F3` y API SHA-256 `B12683C79F6794CFDEAAEC2A109596F1A56A1FF640FA468A6D42AE7CF499DC2E`. Readiness HTTPS 200 y 35 recursos cotejados. Chrome con el shell anterior comprobó la espera del SW nuevo, cerró únicamente su pestaña aislada y recargó bajo `medipos-shell-17c7de875dd11e7920ad` con `index-Ck-Ukccs.js`. Manifiestos en `backend/obj/catalog-drawer-final`.
+- Build, tipos, lint y Vitest focal 28/28. Chrome y PostgreSQL 18.4 aislado 2/2 en `catalog-drawer-reviewed.trx`. Capturas inspeccionadas en 1366, 768 y 320 px, con el mismo frontend empaquetado para DEV. Fixture de precios personalizados con el flag encendido solo en la simulación aislada.
+- Respaldo frío verificado archivo por archivo, 1.833 archivos. PostgreSQL DEV en 5434 TLS VerifyFull, esquema 62, sin migraciones. Las huellas de boticas, catálogo, categorías, precios, compras, inventario, ventas, movimientos, auditoría, constancias e ingreso `22-12-2026-CP0001` coincidieron antes y después. Sin escrituras comerciales de prueba en DEV.
+- `Commerce:PresentationPricing:Enabled=false` fijado en el proceso publicado. NO-GO para habilitar hasta verificar carritos POS, outbox y eventos v2 en el contexto Owner con autorización independiente. La pantalla blanca de Categorías no se reprodujo en la prueba aislada y su comprobación de guardado real queda para el Owner. Se preservó la evidencia de costo propio de EN02685. L3 pendiente, SUNAT/CPE deshabilitado y producción NO-GO.
+
 ## Fase 01 · Cierre técnico focal
 
 - HEAD publicado revisado `42012c979f431e771384d81df23c951fb0e4ea2b` con diff local. Último ejecutable DEV reportado `7d78f23efb2393ece65a323c0b84db3038adeba2`. Instalación y aceptación Owner pendientes. CAT-S14 comprueba 25.00 vendibles, 56.25 físicas y 31.25 físicas sin saldo vendible para el lote vencido el 01/01/2020.

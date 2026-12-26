@@ -5,10 +5,10 @@ import { FormGrid, ReadOnlyFields } from '../../shared/ui/FormLayout'
 import type { Medicine } from './api'
 import type { MedicineFields, PriceFields } from './forms'
 
-export function PriceInputs({ value, change, disabled }: { value: PriceFields; change: (value: PriceFields) => void; disabled: boolean }) {
+export function PriceInputs({ value, change, disabled, compact = false }: { value: PriceFields; change: (value: PriceFields) => void; disabled: boolean; compact?: boolean }) {
   return <>
-    <MoneyField allowZero label="Precio minorista por unidad base (S/)" value={value.retail} maxLength={32} required disabled={disabled} onChange={event => change({ ...value, retail: event.target.value })} />
-    <MoneyField allowZero label="Precio mayorista por unidad base (S/, opcional)" value={value.wholesale} maxLength={32} disabled={disabled} onChange={event => change({ ...value, wholesale: event.target.value })} />
+    <MoneyField allowZero label={compact ? 'Minorista base (S/)' : 'Precio minorista por unidad base (S/)'} aria-label="Precio minorista por unidad base (S/)" value={value.retail} maxLength={32} required disabled={disabled} onChange={event => change({ ...value, retail: event.target.value })} />
+    <MoneyField allowZero label={compact ? 'Mayorista base (opcional)' : 'Precio mayorista por unidad base (S/, opcional)'} aria-label="Precio mayorista por unidad base (S/, opcional)" value={value.wholesale} maxLength={32} disabled={disabled} onChange={event => change({ ...value, wholesale: event.target.value })} />
   </>
 }
 export function MedicineFieldsForm({ value, change, disabled, compact = false }: { value: MedicineFields; change: (value: MedicineFields) => void; disabled: boolean; compact?: boolean }) {

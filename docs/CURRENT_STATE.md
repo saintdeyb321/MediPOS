@@ -2,11 +2,11 @@
 
 ## Dominio activo
 
-**Fase 01 · Productos y categorías.** Catalog es el único dominio activo. El HEAD publicado revisado es `42012c979f431e771384d81df23c951fb0e4ea2b` en `ci/postgres-diagnostics-8bc6b4c`. El cierre técnico añade un diff local por instalar. B06-UX conserva su revisión funcional pendiente. Fase 02 y B07 siguen sin iniciar. [Protocolo v1.3](MEDIPOS_CODEX_PROTOCOLO.md) · [Checkpoint](audit/rfa/CHECKPOINT.md)
+**Fase 01 · Productos y categorías.** Catalog es el único dominio activo. El HEAD publicado revisado es `817602a327ba73dce9bc1b6a61588554e7cf1112` en `ci/postgres-diagnostics-8bc6b4c`. DEV sirve el candidato con el diff local del Drawer. B06-UX conserva su revisión funcional pendiente. Fase 02 y B07 siguen sin iniciar. [Protocolo v1.3](MEDIPOS_CODEX_PROTOCOLO.md) · [Checkpoint](audit/rfa/CHECKPOINT.md)
 
 ## Candidato y evidencia reportada
 
-- **Último ejecutable DEV reportado** `7d78f23efb2393ece65a323c0b84db3038adeba2`, instalado el 23/12/2026 para revisión Owner. En el cierre técnico no había listener HTTPS 7243. [B06-UX revisión 2](audit/rfa/B06_UX_ACTIVO.md) implementa R1–R4.
+- **Ejecutable DEV verificado.** Base `817602a327ba73dce9bc1b6a61588554e7cf1112` con diff funcional `3F39377A8566D19EF9AD3A95007DB054F86ECAB58FDD7ED8B8C6A5FC31FA72F3`. Sirve `index-Ck-Ukccs.js`, que reemplazó `index-B2BLJFmv.js` del ejecutable `7d78f23`. Flag de precios por presentación apagado. [Corte DEV](audit/rfa/VALIDATION.md#fase-01--drawer-e-instalación-dev)
 - **Entorno reportado** [DEV HTTPS 7243](https://localhost:7243/), PostgreSQL 18.4 aislado en 5434 con TLS VerifyFull, `medipos_dev`, runtime `medipos_runtime` y esquema 62. Readiness 200, recursos y Service Worker cotejados. Se preservan boticas, DIGEMID, históricos, saldos y el ingreso `22-12-2026-CP0001`, con dos partidas pendientes y huella idéntica.
 - **Verificación focal** `b06-expiration` PASS 1/1 en Chrome y PostgreSQL aislado con los artefactos de `7d78f23`. El PASS 2/2 del piloto previo de grilla y reflow pertenece a su corte original. [Evidencia de instalación y pruebas](audit/rfa/VALIDATION.md#b06-ux--corrección-de-aceptación-owner-sobre-a58d433)
 - **CI reportado por Owner** [B-02 RUN 51376783121](https://github.com/saintdeyb321/MediPOS/actions/runs/51376783121) finalizado **FAIL 0/6** en `7d78f23`. La causa queda sin investigar en Fase 00. Aceptación funcional Owner y certificación L3 sobre SHA exacto siguen pendientes y se registran por separado.
@@ -35,4 +35,4 @@
 
 Se trabaja un dominio a la vez, en la secuencia del protocolo v1.3. Los bloqueos críticos detienen el avance dependiente. La reapertura exige un defecto demostrado.
 
-**Siguiente acción.** Revisar el diff y la [evidencia focal](audit/rfa/VALIDATION.md#fase-01--cierre-técnico-focal) antes de autorizar una instalación DEV con el flag de presentaciones apagado. La habilitación de precios y la aceptación Owner se deciden después de verificar el runtime y la contingencia PWA. Pantalla blanca de Categorías pendiente de aceptación manual.
+**Siguiente acción.** Aceptación Owner del Drawer y Categorías en el DEV instalado. Mantener los precios por presentación apagados hasta verificar carritos y colas PWA en la sesión Owner y autorizar la habilitación por separado. L3, B07 y Fase 02 pendientes.

@@ -78,12 +78,40 @@ public sealed partial class CashPilotTests
         Assert.Equal(200, inactive.GetProperty("status").GetInt32());
         var rows = await FoundationReadAsync(page, tenant + "/categories?estado=inactivos&limit=100");
         Assert.Equal(categoryId, Assert.Single(rows.EnumerateArray()).GetProperty("id").GetGuid());
+        await GoToAsync(page, host.Origin + Workspace(owner) + "/productos?catalogo=categories");
+        await page.GetByLabel("Estado", new() { Exact = true }).SelectOptionAsync("inactive");
+        await Expect(page.GetByRole(AriaRole.Link, new() { Name = name, Exact = true })).ToBeVisibleAsync();
+        await Expect(page.GetByRole(AriaRole.Link, new() { NameRegex = new("^Tónicos +naturales$") })).ToHaveCountAsync(0);
+        await page.SetViewportSizeAsync(1366, 900);
+        await CatalogCaptureAsync(page, evidence, "catalog-categories.png");
         var forbidden = await FoundationRequestAsync(page, tenant + "/products/local", "POST", new
         {
             name = "Agua mineral 625 ml", productType = "retail", internalCode = (string?)null,
             categoryId, brandOrLaboratory = "", retailPrice = 1.50m,
         }, Guid.NewGuid().ToString("D"), csrfToken: csrf);
         Assert.Equal(404, forbidden.GetProperty("status").GetInt32());
+        Assert.False((await FoundationReadAsync(page, tenant + "/catalog/capabilities")).GetProperty("presentationPricingEnabled").GetBoolean());
+        await GoToAsync(page, host.Origin + Workspace(owner) + "/productos");
+        var pencil = Button(page, "Editar Agua mineral 1 L");
+        var plainName = page.GetByText("Agua mineral 1 L", new() { Exact = true });
+        await plainName.ClickAsync();
+        var drawer = page.GetByRole(AriaRole.Dialog, new() { Name = "Editar producto" });
+        await Expect(drawer).ToHaveCountAsync(0);
+        await pencil.ClickAsync();
+        await Expect(drawer).ToHaveClassAsync(new System.Text.RegularExpressions.Regex("task-drawer"));
+        await Expect(drawer.GetByRole(AriaRole.Navigation, new() { Name = "Secciones del producto" })).ToHaveCountAsync(0);
+        await Expect(drawer.GetByRole(AriaRole.Textbox, new() { Name = "Nombre del producto" })).ToHaveValueAsync("Agua mineral 1 L");
+        await Expect(drawer.GetByRole(AriaRole.Heading, new() { Name = "Estado", Exact = true })).ToBeAttachedAsync();
+        await CatalogCaptureAsync(page, evidence, "catalog-drawer-general.png");
+        await page.SetViewportSizeAsync(320, 760);
+        Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= document.documentElement.clientWidth"));
+        Assert.True(await drawer.EvaluateAsync<bool>("node => new Set([...node.querySelectorAll(\'.task-dialog-footer button\')].map(button => Math.round(button.getBoundingClientRect().top))).size === 1"));
+        await CatalogCaptureAsync(page, evidence, "catalog-drawer-general-320.png");
+        await Button(page, "Cerrar Editar producto").ClickAsync();
+        await Expect(pencil).ToBeFocusedAsync();
+        await page.GetByLabel("Estado", new() { Exact = true }).SelectOptionAsync("inactive");
+        await Expect(page.GetByText("Sin coincidencias en mis productos", new() { Exact = true })).ToBeVisibleAsync();
+        await CatalogCaptureAsync(page, evidence, "catalog-toolbar-320.png");
     }
 
     [Fact]
@@ -102,6 +130,8 @@ public sealed partial class CashPilotTests
             global.Categories.Add(medicineCategory);
             global.GlobalProducts.Add(GlobalProduct.Create(ProductType.Medicine, ReferenceName, medicineCategory.Id,
                 "Laboratorio sintético", null, MedicineData.Create([MedicineComponent.Create("Paracetamol", "500 mg")], "Tableta"), now));
+            global.GlobalProducts.Add(GlobalProduct.Create(ProductType.Medicine, ReferenceName + " alternativa", medicineCategory.Id,
+                "Segundo laboratorio sintético", null, MedicineData.Create([MedicineComponent.Create("Paracetamol", "500 mg")], "Tableta"), now));
             await global.SaveChangesAsync(Token);
         }
         var category = medicineCategory.Id;
@@ -162,6 +192,7 @@ public sealed partial class CashPilotTests
         var evidence = Environment.GetEnvironmentVariable("MEDIPOS_E2E_EVIDENCE");
         await CatalogCaptureAsync(page, evidence, "catalog-products.png");
         await edit.ClickAsync();
+        await Expect(page.GetByRole(AriaRole.Dialog, new() { Name = "Editar producto" })).ToHaveClassAsync(new System.Text.RegularExpressions.Regex("task-drawer"));
         await Expect(page.GetByRole(AriaRole.Textbox, new() { Name = "Nombre del producto", Exact = true })).ToHaveValueAsync(request.name);
         await CatalogCaptureAsync(page, evidence, "catalog-editor-data.png");
         await Button(page, "Presentaciones y precios").ClickAsync();
@@ -196,6 +227,8 @@ public sealed partial class CashPilotTests
         await page.GetByRole(AriaRole.Searchbox, new() { Name = "Buscar referencias DIGEMID" }).FillAsync(ReferenceName);
         await Expect(page.GetByText("Incorporado", new() { Exact = true })).ToBeVisibleAsync();
         await Expect(Button(page, "Añadir " + ReferenceName)).ToHaveCountAsync(0);
+        await Expect(Button(page, "Añadir " + ReferenceName + " alternativa")).ToBeVisibleAsync();
+        await CatalogCaptureAsync(page, evidence, "catalog-digemid.png");
         await Button(page, "Cerrar Nuevo producto").ClickAsync();
 
         await using var verify = database.CreateContext(owner.TenantId);

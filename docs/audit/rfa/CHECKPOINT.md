@@ -1,11 +1,11 @@
 ## Ejecución activa · Fase 01 · Productos y categorías
 
-- HEAD publicado revisado `42012c979f431e771384d81df23c951fb0e4ea2b`, rama `ci/postgres-diagnostics-8bc6b4c`, con diff local del cierre focal. Último ejecutable DEV reportado `7d78f23efb2393ece65a323c0b84db3038adeba2`.
+- HEAD publicado `817602a327ba73dce9bc1b6a61588554e7cf1112`, rama `ci/postgres-diagnostics-8bc6b4c`. DEV instalado con diff funcional `3F39377A8566D19EF9AD3A95007DB054F86ECAB58FDD7ED8B8C6A5FC31FA72F3`.
 - Owner aceptó Fase 00. Catalog es el único dominio activo. La revisión funcional de B06-UX y L3 siguen pendientes. Fase 02 y B07 siguen sin iniciar.
-- Cierre local: saldo vendible y físico en CAT-S14, política compartida de duplicados en altas, edición e importación vigente. Código funcional de Inventario, POS y PWA intacto.
-- DEV solo lectura, sin listener HTTPS 7243 en este corte. PostgreSQL 5434 TLS VerifyFull y esquema 62 reportados previamente. Evidencia de overrides del Paracetamol y de costo propio EN02685 preservada. Sin escrituras en boticas, DIGEMID, históricos ni ingreso `22-12-2026-CP0001`.
-- CAT-S14 y duplicados PASS en PostgreSQL aislado 5/5. Compatibilidad PWA focal PASS 3 backend y 2 frontend. B-02 RUN `51376783121` FAIL 0/6 reportado sobre `7d78f23`. L3 pendiente, SUNAT/CPE deshabilitado y producción NO-GO.
-- Siguiente acción: revisar el [cierre focal](VALIDATION.md#fase-01--cierre-técnico-focal), autorizar instalación DEV con precios por presentación apagados y aceptar Catalog con Owner. Habilitación independiente después de verificar runtime y contingencia PWA.
+- Drawer derecho único con lápiz, venta general por secciones y medicamento por pestañas. Toolbars y formularios de Catalog alineados. CAT-S14 y protección de identidad conservados.
+- DEV HTTPS 7243 readiness 200. Chrome pasó de `index-B2BLJFmv.js` a `index-Ck-Ukccs.js` con actualización del Service Worker. PostgreSQL 5434 TLS VerifyFull, esquema 62 y huellas idénticas, incluido `22-12-2026-CP0001`.
+- Vitest focal 28/28 y Chrome/PostgreSQL aislado 2/2. Precios por presentación apagados, NO-GO de habilitación hasta revisar POS/PWA con Owner. B-02 previo FAIL 0/6, L3 pendiente, SUNAT/CPE deshabilitado y producción NO-GO.
+- Siguiente acción: aceptación Owner del Drawer y Categorías en DEV. Habilitación independiente después de verificar carritos y contingencia PWA. [Evidencia instalada](VALIDATION.md#fase-01--drawer-e-instalación-dev).
 
 ## Histórico · B06-UX revisión 1
 
