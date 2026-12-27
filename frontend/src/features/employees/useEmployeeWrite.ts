@@ -33,7 +33,7 @@ export function useEmployeeWrite(offset: number) {
     next.set('employee', employeeId); next.set('employeePage', String(offset))
     latest.current = next; setParams(next, { replace: true })
   }
-  async function read(employeeId: string, signal: AbortSignal) {
+  async function read(employeeId: string, signal: AbortSignal, reconcileTerminal = true) {
     if (!http) throw new ApiError(0, 'client.https_required')
     const rows = await employeesApi(http).list(w, 0, 1, signal, employeeId)
     if (!mounted.current || signal.aborted) return
@@ -41,7 +41,7 @@ export function useEmployeeWrite(offset: number) {
     if (!result) throw new ApiError(404, 'employees.not_on_page')
     setObserved(result)
     const kind = latest.current.get('employeePending')
-    if (kind === 'deactivate' && !result.isActive || kind === 'archive' && result.archivedAt) {
+    if (reconcileTerminal && (kind === 'deactivate' && !result.isActive || kind === 'archive' && result.archivedAt)) {
       mark(null, employeeId); setError(null); setNotice(kind === 'archive' ? 'Retiro del directorio verificado.' : 'Desactivación verificada al consultar la misma membresía inactiva. No se repitió el POST.')
       void client.invalidateQueries({ queryKey: directory })
     }
@@ -58,7 +58,7 @@ export function useEmployeeWrite(offset: number) {
       await client.cancelQueries({ queryKey: directory })
       await write(controller.current.signal); acknowledged = true
       if (!mounted.current) return
-      const current = await read(employee.membershipId, controller.current.signal)
+      const current = await read(employee.membershipId, controller.current.signal, false)
       if (!mounted.current) return
       if (current && matches(current)) {
         mark(null, employee.membershipId); setNotice('Cambio guardado y empleado consultado nuevamente en el servidor. No se repitió la operación.')

@@ -1,11 +1,11 @@
-## Ejecución activa · Fase 01 · Productos y categorías
+## Ejecución activa · Fase 02 · Personal y permisos
 
-- HEAD publicado `817602a327ba73dce9bc1b6a61588554e7cf1112`, rama `ci/postgres-diagnostics-8bc6b4c`. DEV instalado con diff funcional `3F39377A8566D19EF9AD3A95007DB054F86ECAB58FDD7ED8B8C6A5FC31FA72F3`.
-- Owner aceptó Fase 00. Catalog es el único dominio activo. La revisión funcional de B06-UX y L3 siguen pendientes. Fase 02 y B07 siguen sin iniciar.
-- Drawer derecho único con lápiz, venta general por secciones y medicamento por pestañas. Toolbars y formularios de Catalog alineados. CAT-S14 y protección de identidad conservados.
-- DEV HTTPS 7243 readiness 200. Chrome pasó de `index-B2BLJFmv.js` a `index-Ck-Ukccs.js` con actualización del Service Worker. PostgreSQL 5434 TLS VerifyFull, esquema 62 y huellas idénticas, incluido `22-12-2026-CP0001`.
-- Vitest focal 28/28 y Chrome/PostgreSQL aislado 2/2. Precios por presentación apagados, NO-GO de habilitación hasta revisar POS/PWA con Owner. B-02 previo FAIL 0/6, L3 pendiente, SUNAT/CPE deshabilitado y producción NO-GO.
-- Siguiente acción: aceptación Owner del Drawer y Categorías en DEV. Habilitación independiente después de verificar carritos y contingencia PWA. [Evidencia instalada](VALIDATION.md#fase-01--drawer-e-instalación-dev).
+- HEAD publicado conocido `64d41aa3e628494649288043bc46d2dda734085f`, rama `ci/postgres-diagnostics-8bc6b4c`. Fase 02 instalada con diff `22EC4A70…`, API `D3CDEA53…` y bundle `index-D-8qqF6J.js`.
+- Owner aceptó Catalog y reportó alta Gmail, primer ingreso y control horario del corte anterior. Chrome DEV confirmó la ficha y horarios con sesión Owner existente. Aceptación del candidato pendiente.
+- Ficha por pestañas, selector de sedes, horarios de Lima, menú por rol y catálogo activo farmacéutico. Guard SQL semanal serializado por identidad interna o por Owner y correo pendiente.
+- DEV HTTPS 7243, PostgreSQL 5434 TLS VerifyFull, esquema 63, readiness 200. 35 recursos y SW verificados. RLS entre 2 boticas y función de conflicto ejecutada en modo lectura. Ingreso `22-12-2026-CP0001` intacto.
+- Owner autorizó 62→63 exclusivamente en DEV. Respaldo de 1.833 archivos y ensayo 62→63→62 sobre copia verificados. Pruebas focales PASS. Precios por presentación y SUNAT/CPE apagados. Producción NO-GO.
+- Siguiente acción: aceptación Owner del candidato por rol y sede. Recepción general para farmacéutico pendiente de un flujo autorizado. B07 y Fase 03 siguen pendientes. [Personal y permisos](VALIDATION.md#fase-02--personal-y-permisos)
 
 ## Histórico · B06-UX revisión 1
 

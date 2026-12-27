@@ -64,9 +64,10 @@ function PosRoute() {
 function ProductsRoute({ inventoryAlias = false }: { inventoryAlias?: boolean }) {
   const w = useTenantWorkspace()
   const [params] = useSearchParams()
-  if (w.access.role !== 'owner') return <RouteChunk>{w.access.role === 'pharmacist'
-    ? <InventoryPage productsDirectory /> : <ProductsPage />}</RouteChunk>
   const mode = params.get('catalogo')
+  if (w.access.role !== 'owner') return <RouteChunk>{w.access.role === 'pharmacist' && (inventoryAlias || mode === 'stock')
+    ? <InventoryPage /> : w.access.role === 'pharmacist' && mode === 'movements'
+      ? <InventoryMovements key={w.branchId ?? 'global'} /> : <ProductsPage />}</RouteChunk>
   const intake = params.get('productoIngreso')
   const intakeBranch = params.get('sucursalIngreso')
   if (!inventoryAlias && (isUuid(intake) || params.has('pedido'))) {

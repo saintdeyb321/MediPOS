@@ -11,13 +11,13 @@ import { PageHeader } from '../../shared/ui/PageHeader'
 import { PageControls } from '../../shared/ui/PageControls'
 import { Panel } from '../../shared/ui/Panel'
 import { Drawer, Modal } from '../../shared/ui/Modal'
+import { FormFooter } from '../../shared/ui/FormLayout'
 import { DataSection } from '../../shared/ui/DataSection'
 import { PageToolbar } from '../../shared/ui/PageToolbar'
-import { SmartSearch } from '../../shared/ui/TextField'
+import { SelectField, SmartSearch } from '../../shared/ui/TextField'
 import { Badge } from '../../shared/ui/Badge'
 import { ActionMenu } from '../../shared/ui/ActionMenu'
 import { useDebouncedCommit } from '../../shared/ui/useDebouncedCommit'
-import { DateText } from '../../shared/ui/DateText'
 import { employeesApi, personnelKey, sameId } from './api'
 import type { Employee } from './api'
 import { windowLabel } from './schedule'
@@ -49,7 +49,7 @@ function EmployeesWorkspace() {
   }
   function setDrawerOpen(open: boolean) { setDetailSurface({ selectionKey, open }) }
   const drawerOpen = detailSurface.open && detailSurface.selectionKey === selectionKey
-  const [task, setTask] = useState<'profile' | 'branches' | 'schedule' | 'status' | 'reactivate' | 'archive' | null>(null)
+  const [task, setTask] = useState<'status' | 'reactivate' | 'archive' | null>(null)
   const [taskOpen, setTaskOpen] = useState(false)
   const [editSnapshot, setEditSnapshot] = useState<Employee | null>(null)
   const search = params.get('employeeQ')?.slice(0, 120) ?? ''
@@ -88,7 +88,10 @@ function EmployeesWorkspace() {
   }
   function page(value: number) { setReviewed(false); setParams(current => { const next = new URLSearchParams(current); next.set('employeePage', String(value)); if (!write.pending) next.delete('employee'); return next }, { replace: true }) }
   function edit(value: NonNullable<typeof task>) { setDrawerOpen(false); setEditSnapshot(employee ?? null); setTask(value); setTaskOpen(true) }
-  function closeTask() { setTaskOpen(false); setTask(null); setEditSnapshot(null) }
+  function closeTask() {
+    setTaskOpen(false); setTask(null); setEditSnapshot(null)
+    if (task !== 'archive') setDrawerOpen(true)
+  }
   const taskEmployee = editSnapshot ?? employee
   const deactivationVerified = task === 'status' && editSnapshot?.isActive && write.observed?.isActive === false && sameId(write.observed.membershipId, editSnapshot.membershipId) && !write.pending && !write.busy
   const branchNames = (ids: readonly string[]) => ids.map(id => branches.data?.find(branch => sameId(branch.id, id))?.name ?? 'Sucursal no disponible').join(', ')
@@ -151,21 +154,31 @@ function EmployeesWorkspace() {
         <td>{row.role}</td><td>{row.state}</td><td>{row.branches}</td><td>{row.schedule}</td><td className="table-action">{row.action}</td>
       </tr>)}</tbody></DataTable>}
     </DataSection>
-    <Drawer open={drawerOpen && Boolean(employee)} title={employee ? employee.displayName : 'Detalle del integrante'} onClose={closeDrawer}>
-    {employee && <div className="operation-body"><p>{roleLabels[employee.role]} · {employee.isActive ? 'Activo' : 'Inactivo'}</p>
-      <nav className="task-tabs" aria-label="Ficha del integrante">{([['profile', 'Perfil'], ['branches', 'Sucursales'], ['schedule', 'Horarios'], ['status', 'Estado']] as const).map(([id, label]) => <Button key={id} variant="quiet" aria-pressed={tab === id} onClick={() => setTab(id)}>{label}</Button>)}</nav>
-      {tab === 'profile' && <><h3>Cuenta registrada con Google</h3>{employee.email && <p>{employee.email}</p>}<p>Integrante desde <DateText value={employee.createdAt} />.</p>
-        {employee.role !== 'owner' && <Button disabled={write.locked} onClick={() => edit('profile')}>Editar perfil</Button>}</>}
-      {tab === 'branches' && (employee.role === 'owner' ? <p>Todas las sucursales de la botica.</p> : <><ul>{employee.branchIds.map(id => <li key={id}>{branches.data?.find(branch => sameId(branch.id, id))?.name ?? 'Sucursal no disponible en la consulta'}</li>)}</ul><Button disabled={write.locked || !employee.isActive} onClick={() => edit('branches')}>Editar sucursales</Button></>)}
-      {tab === 'schedule' && (employee.role === 'owner' ? <p>Acceso administrativo.</p> : <><h3>Horario en Lima</h3>{employee.schedule.length ? <ul>{employee.schedule.map(window => <li key={windowLabel(window)}>{windowLabel(window)}</li>)}</ul> : <p>Sin horario configurado. Un horario vacío no habilita operaciones a trabajadores.</p>}<Button disabled={write.locked || !employee.isActive} onClick={() => edit('schedule')}>Editar horario</Button></>)}
+    <Drawer open={drawerOpen && Boolean(employee)} title={employee ? employee.displayName : 'Detalle del integrante'} onClose={closeDrawer}
+      dockedActions busy={write.busy} recovery={Boolean(write.pending)} onRecoveryClose={closeDrawer}>
+    {employee && <div className="operation-body employee-editor">
+      {write.error != null && <ApiErrorState error={write.error} />}
+      {write.notice && <p role="status">{write.notice}</p>}
+      {write.pending && <Notice tone="warning"><p>Consulta el cambio original antes de intentar otro.</p>
+        <Button disabled={write.busy} onClick={() => { closeDrawer(); void write.consult() }}>Ir a conciliación</Button>
+      </Notice>}
+      <nav className="task-tabs" aria-label="Ficha del integrante">{([['profile', 'Perfil'], ['branches', 'Sucursales'], ['schedule', 'Horarios'], ['status', 'Estado']] as const).map(([id, label]) => <Button key={id} variant="quiet" aria-pressed={tab === id} disabled={write.locked} onClick={() => setTab(id)}>{label}</Button>)}</nav>
+      <div hidden={tab !== 'profile'}>{employee.role === 'owner' ? <p>{roleLabels[employee.role]} · {employee.email}</p>
+        : <EmployeeProfileForm key={JSON.stringify([employee.membershipId, employee.givenNames, employee.familyNames, employee.role])}
+          employee={employee} write={write} docked={tab === 'profile'} />}</div>
+      <div hidden={tab !== 'branches'}>{employee.role === 'owner' ? <p>Todas las sucursales de la botica.</p>
+        : <EmployeeBranchesForm key={JSON.stringify([employee.membershipId, employee.branchIds])} employee={employee}
+          branches={branches.data ?? []} complete={complete} write={write} docked={tab === 'branches'} />}</div>
+      <div hidden={tab !== 'schedule'}>{employee.role === 'owner' ? <p>Acceso administrativo.</p>
+        : <EmployeeScheduleForm key={JSON.stringify([employee.membershipId, employee.schedule])} employee={employee}
+          write={write} docked={tab === 'schedule'} />}</div>
       {tab === 'status' && (employee.role === 'owner' ? <p>El estado de un Owner se gestiona fuera de Personal.</p> : <>
-        <p>La desactivación conserva el historial y afecta las nuevas operaciones autorizadas.</p>
-        {employee.isActive ? <Button variant="secondary" disabled={write.locked} onClick={() => edit('status')}>Revisar estado y desactivación</Button>
-          : <Button variant="secondary" disabled={write.locked} onClick={() => edit('reactivate')}>Reactivar empleado</Button>}
+        <EmployeeStatus key={employee.membershipId + '/' + employee.isActive} employee={employee} locked={write.locked}
+          review={() => edit(employee.isActive ? 'status' : 'reactivate')} />
         <Button variant="quiet" disabled={write.locked} onClick={() => edit('archive')}>Retirar del directorio</Button></>)}
     </div>}
     </Drawer>
-    <Modal dockedActions open={taskOpen && task !== null && !deactivationVerified} title={task === 'branches' ? 'Asignar sucursales' : task === 'schedule' ? 'Configurar horario' : task === 'profile' ? 'Editar perfil' : task === 'reactivate' ? 'Reactivar empleado' : task === 'archive' ? 'Retirar del directorio' : 'Estado del integrante'} onClose={closeTask} onRecoveryClose={() => setTaskOpen(false)} busy={write.busy} recovery={Boolean(write.pending)} wide={task === 'schedule'}>
+    <Modal dockedActions open={taskOpen && task !== null && !deactivationVerified} title={task === 'reactivate' ? 'Reactivar empleado' : task === 'archive' ? 'Retirar del directorio' : 'Estado del integrante'} onClose={closeTask} onRecoveryClose={() => setTaskOpen(false)} busy={write.busy} recovery={Boolean(write.pending)}>
       <div className="operation-body">
         {write.error != null && <ApiErrorState error={write.error} />}{write.notice && <p role="status">{write.notice}</p>}
         {!taskEmployee && <Notice tone="warning">El integrante no está disponible en esta consulta. Conserva la operación original y vuelve a consultarlo antes de editar.</Notice>}
@@ -178,14 +191,23 @@ function EmployeesWorkspace() {
         </Notice>}
         {taskEmployee && <div key={JSON.stringify(taskEmployee)}>
           {sameId(taskEmployee.userId, w.session.userId) && <Notice>Modificar tu propia membresía obliga a volver a verificar el acceso.</Notice>}
-          {task === 'branches' && <EmployeeBranchesForm employee={taskEmployee} branches={branches.data ?? []} complete={complete} write={write} onSaved={closeTask} />}
-          {task === 'schedule' && <EmployeeScheduleForm employee={taskEmployee} write={write} onSaved={closeTask} />}
           {task === 'archive' && <EmployeeArchive employee={taskEmployee} write={write} onSaved={closeTask} />}
           {task === 'status' && <EmployeeDeactivation employee={taskEmployee} write={write} onSaved={closeTask} />}
-          {(task === 'profile' || task === 'reactivate') && <EmployeeProfileForm employee={taskEmployee} write={write} reactivate={task === 'reactivate'} onSaved={closeTask} />}
+          {task === 'reactivate' && <EmployeeProfileForm employee={taskEmployee} write={write} reactivate onSaved={closeTask} />}
         </div>}
       </div>
     </Modal>
     {drawerOpen && !write.pending && detail.isSuccess && !employee && <Notice>El integrante ya no está disponible en el directorio.</Notice>}
+  </div>
+}
+
+function EmployeeStatus({ employee, locked, review }: { employee: Employee; locked: boolean; review: () => void }) {
+  const [active, setActive] = useState(employee.isActive)
+  return <div className="task-form">
+    <SelectField label="Estado del integrante" value={active ? 'active' : 'inactive'} disabled={locked}
+      onChange={event => setActive(event.target.value === 'active')}>
+      <option value="active">Activo</option><option value="inactive">Inactivo</option>
+    </SelectField>
+    <FormFooter docked><Button disabled={locked || active === employee.isActive} onClick={review}>Revisar cambio de estado</Button></FormFooter>
   </div>
 }

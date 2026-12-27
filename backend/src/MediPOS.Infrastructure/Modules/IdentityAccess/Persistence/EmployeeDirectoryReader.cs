@@ -27,7 +27,7 @@ internal sealed class EmployeeDirectoryReader(MediPosDbContext context) : IEmplo
         if (members.Count == 0) return [];
         var memberIds = members.Select(value => value.Id).ToArray(); var userIds = members.Select(value => value.UserId).ToArray();
         var profiles = await context.Users.AsNoTracking().Where(value => userIds.Contains(value.Id))
-            .Select(value => new { value.Id, value.DisplayName, value.Email }).ToDictionaryAsync(value => value.Id, token).ConfigureAwait(false);
+            .Select(value => new { value.Id, value.DisplayName, value.Email, value.GoogleEmailVerified }).ToDictionaryAsync(value => value.Id, token).ConfigureAwait(false);
         var branches = await context.MembershipBranches.AsNoTracking().Where(value => memberIds.Contains(value.MembershipId)).ToListAsync(token).ConfigureAwait(false);
         var schedules = await context.WorkSchedules.AsNoTracking().Where(value => memberIds.Contains(value.MembershipId)).ToListAsync(token).ConfigureAwait(false);
         return members.Select(value => new EmployeeSummary(value.Id, value.UserId,
@@ -35,6 +35,6 @@ internal sealed class EmployeeDirectoryReader(MediPosDbContext context) : IEmplo
             branches.Where(branch => branch.MembershipId == value.Id).Select(branch => branch.BranchId).Order().ToArray(),
             schedules.Where(window => window.MembershipId == value.Id).OrderBy(window => window.DayOfWeek).ThenBy(window => window.StartTime)
                 .Select(window => new WorkWindow(window.DayOfWeek, window.StartTime, window.EndTime, window.StartTime > window.EndTime)).ToArray(),
-            value.GivenNames, value.FamilyNames, profiles[value.UserId].Email, value.ArchivedAt)).ToArray();
+            value.GivenNames, value.FamilyNames, profiles[value.UserId].Email, value.ArchivedAt, profiles[value.UserId].GoogleEmailVerified)).ToArray();
     }
 }

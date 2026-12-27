@@ -39,7 +39,7 @@ export const windowLabel = (window: WorkWindow) => `${dayLabels[window.dayOfWeek
 export type Shift = { id: number; days: Weekday[]; from: string; to: string }
 
 export function newShift(id = 0): Shift {
-  return { id, days: [], from: '', to: '' }
+  return { id, days: [], from: '08:00', to: '20:00' }
 }
 
 export function groupWindows(windows: readonly WorkWindow[]): Shift[] {
@@ -85,6 +85,24 @@ export function readSchedule(shifts: readonly Shift[], maximumWindows?: number) 
   const windows = rows.flatMap(row => row.windows)
   const error = maximumWindows !== undefined && windows.length > maximumWindows
     ? 'El horario admite hasta ' + maximumWindows + ' ventanas.'
-    : !validSchedule(windows) ? 'Hay días y horas repetidos entre los horarios.' : undefined
+    : !validSchedule(windows) || overlaps(windows) ? 'Hay horarios que se superponen.' : undefined
   return { rows, windows, error, valid: !error && !rows.some(row => row.daysError || row.startError || row.endError) }
+}
+
+function overlaps(windows: WorkWindow[]) {
+  const dayLength = 86_400_000_000
+  const instant = (value: string) => {
+    const [hour, minute, second] = timeKey(value).split(':')
+    return (+hour! * 3600 + +minute! * 60) * 1_000_000 + Number(second!.replace('.', ''))
+  }
+  const intervals = windows.flatMap(window => {
+    const day = days.indexOf(window.dayOfWeek)
+    const start = instant(window.startTime)
+    const end = instant(window.endTime)
+    const origin = day * dayLength
+    return window.endsNextDay
+      ? [[origin + start, origin + dayLength], [((day + 1) % 7) * dayLength, ((day + 1) % 7) * dayLength + end]]
+      : [[origin + start, origin + end]]
+  }).filter(([start, end]) => start! < end!).sort((a, b) => a[0]! - b[0]!)
+  return intervals.some(([start], index) => index > 0 && start! < intervals[index - 1]![1]!)
 }

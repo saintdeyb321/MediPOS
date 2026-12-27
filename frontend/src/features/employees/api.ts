@@ -7,14 +7,15 @@ import type { WorkWindow } from './schedule'
 import { designation } from './gmail.api'
 
 // EmployeeEndpoints / EmployeeDirectoryQueries / MembershipDetails; no invitation or global user directory.
-export interface Employee { membershipId: string; userId: string; displayName: string; role: TenantRole; isActive: boolean; createdAt: string; branchIds: string[]; schedule: WorkWindow[]; givenNames?: string | null; familyNames?: string | null; email?: string | null; archivedAt?: string | null }
+export interface Employee { membershipId: string; userId: string; displayName: string; role: TenantRole; isActive: boolean; createdAt: string; branchIds: string[]; schedule: WorkWindow[]; givenNames?: string | null; familyNames?: string | null; email?: string | null; archivedAt?: string | null; googleEmailVerified?: boolean }
 export interface WorkerProfile { givenNames: string; familyNames: string; role: Exclude<TenantRole, 'owner'>; reactivate: boolean }
 export interface Membership { id: string; tenantId: string; userId: string; role: TenantRole; isActive: boolean; createdAt: string; deactivatedAt: string | null }
 export interface CreateEmployeeInput { userId: string; role: TenantRole }
 const role = oneOf('owner', 'pharmacist', 'cashier')
 const window = object<WorkWindow>({ dayOfWeek: weekday, startTime: wireTime, endTime: wireTime, endsNextDay: value => value === undefined ? undefined : boolean(value) })
 const optionalText = (value: unknown) => value === undefined ? undefined : nullable(text)(value)
-const summary = object<Employee>({ membershipId: uuid, userId: uuid, displayName: text, role, isActive: boolean, createdAt: utc, branchIds: array(uuid), schedule: array(window), givenNames: optionalText, familyNames: optionalText, email: optionalText, archivedAt: value => value === undefined ? null : nullable(utc)(value) })
+const summary = object<Employee>({ membershipId: uuid, userId: uuid, displayName: text, role, isActive: boolean, createdAt: utc, branchIds: array(uuid), schedule: array(window), givenNames: optionalText, familyNames: optionalText, email: optionalText, archivedAt: value => value === undefined ? null : nullable(utc)(value),
+  googleEmailVerified: value => value === undefined ? false : boolean(value) })
 const personnel = object({ employees: array(summary), designations: array(designation), hasMore: boolean })
 export function personnelKey(tenantId: string, actorId: string, membershipId: string) {
   return ['tenant', tenantId, 'personnel', actorId, membershipId] as const

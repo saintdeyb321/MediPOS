@@ -82,6 +82,10 @@ internal sealed class IdentityAccessStore(MediPosDbContext context) : IIdentityA
         RequireProvisioningTransaction();
         context.ValidateAudit(audit, membership.TenantId, AuditAction.MembershipWorkerUpdated, membership.Id);
         var employees = context.Memberships.Where(value => value.TenantId == membership.TenantId && value.Id == membership.Id && value.Role != TenantRole.Owner);
+        if (membership.IsActive && await employees.AnyAsync(value => !value.IsActive, cancellationToken).ConfigureAwait(false))
+            await WeeklyScheduleGuard.CheckMemberAsync(context, membership.Id,
+                await FindWorkScheduleAsync(membership.TenantId, membership.Id, cancellationToken).ConfigureAwait(false),
+                audit, cancellationToken).ConfigureAwait(false);
         var updated = await employees.ExecuteUpdateAsync(setters => setters
             .SetProperty(value => value.GivenNames, membership.GivenNames)
             .SetProperty(value => value.FamilyNames, membership.FamilyNames)
@@ -119,6 +123,9 @@ internal sealed class IdentityAccessStore(MediPosDbContext context) : IIdentityA
             throw new InvalidOperationException("Work windows must belong to the selected tenant and membership.");
         context.ValidateAudit(audit, tenantId, AuditAction.MembershipScheduleReplaced, membershipId);
         RequireProvisioningTransaction();
+        if (await context.Memberships.AnyAsync(value => value.TenantId == tenantId && value.Id == membershipId
+            && value.Role != TenantRole.Owner, cancellationToken).ConfigureAwait(false))
+            await WeeklyScheduleGuard.CheckMemberAsync(context, membershipId, schedule, audit, cancellationToken).ConfigureAwait(false);
         await context.WorkSchedules.Where(value => value.TenantId == tenantId && value.MembershipId == membershipId)
             .ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
         context.WorkSchedules.AddRange(schedule);

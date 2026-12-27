@@ -15,7 +15,7 @@ export interface AccessContext {
   membershipIsActive: boolean; branchAssigned: boolean; licenseStatus: string | null
   licenseStartsAt: string | null; licenseExpiresAt: string | null; withinSchedule: boolean
   scheduleEndsAtUtc?: string | null; evaluatedAtUtc: string
-  license?: LicenseAccess; tradingName?: string | null; licenseDeadline?: number
+  license?: LicenseAccess; tradingName?: string | null; branchName?: string | null; licenseDeadline?: number
   workSchedule?: WorkWindow[]; nextScheduleStartsAtUtc?: string | null; scheduleDeadline?: number
 }
 export interface WorkWindow { dayOfWeek: string; startTime: string; endTime: string; endsNextDay?: boolean }

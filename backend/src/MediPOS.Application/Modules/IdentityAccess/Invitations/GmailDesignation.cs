@@ -61,10 +61,11 @@ public sealed class GmailDesignation(IGmailDesignationStore store, IIdentityAcce
             input.Windows.Any(window => window is null) || input.Windows.Distinct().Count() != input.Windows.Length)
             throw new ApplicationErrorException(ApplicationErrors.InvalidRequest);
         var windows = input.Windows.OrderBy(w => w.DayOfWeek).ThenBy(w => w.StartTime).ThenBy(w => w.EndTime).ToArray();
+        WorkSchedule[] schedule;
         string? given = null, family = null;
         try
         {
-            _ = Schedule(tenant, input.IntentionId, windows);
+            schedule = Schedule(tenant, input.IntentionId, windows);
             if (input.GivenNames is not null || input.FamilyNames is not null)
             {
                 given = Membership.NormalizeWorkerName(input.GivenNames ?? "");
@@ -88,6 +89,8 @@ public sealed class GmailDesignation(IGmailDesignationStore store, IIdentityAcce
             await scope.CompleteAsync(token).ConfigureAwait(false);
             return Details(original);
         }
+
+        if (WorkSchedule.HasOverlap(schedule)) Invalid();
 
         foreach (var id in branchIds)
             if (await branches.FindBranchAsync(tenant, id, token).ConfigureAwait(false) is not { IsActive: true })
@@ -167,14 +170,23 @@ public sealed class GmailDesignation(IGmailDesignationStore store, IIdentityAcce
             if (branch is not { IsActive: true } || branch.TenantId != tenant) return null;
         }
 
+        var windows = ReadWindows(row);
+        if (WorkSchedule.HasOverlap(Schedule(tenant, row.Id, windows))) return null;
         var now = clock.GetUtcNow();
         var membership = await MembershipProvisioning.CreateAsync(identities,
             new(tenant, userId, TenantRoleCodes.FromCode(row.Role), userId, row.GivenNames, row.FamilyNames), now, token).ConfigureAwait(false);
         await identities.ReplaceBranchesAsync(tenant, membership.Id, row.Branches.Select(branch => MembershipBranch.Create(tenant, membership.Id, tenant, branch, tenant)).ToArray(),
             AuditTrail.Record(tenant, userId, AuditAction.MembershipBranchesReplaced, membership.Id, now, null, AuditTrail.BranchAssignments(row.Branches)), token).ConfigureAwait(false);
-        var schedule = Schedule(tenant, membership.Id, ReadWindows(row));
-        await identities.ReplaceScheduleAsync(tenant, membership.Id, schedule,
-            AuditTrail.Record(tenant, userId, AuditAction.MembershipScheduleReplaced, membership.Id, now, null, AuditTrail.WorkSchedule(schedule)), token).ConfigureAwait(false);
+        var schedule = Schedule(tenant, membership.Id, windows);
+        try
+        {
+            await identities.ReplaceScheduleAsync(tenant, membership.Id, schedule,
+                AuditTrail.Record(tenant, userId, AuditAction.MembershipScheduleReplaced, membership.Id, now, null, AuditTrail.WorkSchedule(schedule)), token).ConfigureAwait(false);
+        }
+        catch (ApplicationErrorException exception) when (exception.Error == ApplicationErrors.WorkScheduleConflict)
+        {
+            return null; // Leave the designation pending and roll back all provisioning for this tenant.
+        }
         var completed = clock.GetUtcNow();
         if (completed >= row.ExpiresAt || !scope.AllowsOperation(completed)) return null;
         row = row with { Status = "claimed", MembershipId = membership.Id };

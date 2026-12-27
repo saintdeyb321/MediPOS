@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest'
-import { timeInput, validSchedule, weekday, wireTime } from './schedule'
+import { readSchedule, timeInput, validSchedule, weekday, wireTime } from './schedule'
+import type { Weekday } from './schedule'
 
 it('uses named weekdays and exact microseconds with no time-zone/Date conversions', () => {
   expect(weekday('sunday')).toBe('sunday'); expect(weekday('wednesday')).toBe('wednesday')
@@ -15,9 +16,20 @@ it('rejects duplicates, equal bounds and implicit midnight crossings', () => {
   for (const [startTime, endTime] of [['18:00', '09:00'], ['09:00', '09:00'], ['23:00', '01:00'], ['09:00:00.000001', '09:00:00.000000']]) expect(validSchedule([{ dayOfWeek: 'monday', startTime: startTime!, endTime: endTime! }])).toBe(false)
   expect(validSchedule([{ dayOfWeek: 'monday', startTime: '09:00', endTime: '18:00' }, { dayOfWeek: 'monday', startTime: '09:00:00.0000000', endTime: '18:00:00' }])).toBe(false)
 })
-it('preserves empty and multiple windows, without inventing an overlap prohibition', () => {
+it('reads historical schedules including overlapping windows', () => {
   expect(validSchedule([])).toBe(true)
   expect(validSchedule([{ dayOfWeek: 'monday', startTime: '09:00', endTime: '12:00' }, { dayOfWeek: 'monday', startTime: '11:00', endTime: '18:00' }, { dayOfWeek: 'tuesday', startTime: '09:00:00.000001', endTime: '09:00:00.000002' }])).toBe(true)
+})
+
+it.each([
+  ['monday', '08:00', '14:00', 'monday', '12:00', '20:00', false],
+  ['monday', '08:00', '14:00', 'monday', '14:00', '20:00', true],
+  ['monday', '22:00', '06:00', 'tuesday', '04:00', '08:00', false],
+  ['sunday', '22:00', '06:00', 'monday', '04:00', '08:00', false],
+  ['saturday', '22:00', '06:00', 'sunday', '06:00', '08:00', true],
+  ['monday', '08:00', '08:00', 'tuesday', '04:00', '08:00', false],
+] as const)('validates weekly windows %s %s–%s with %s %s–%s', (first: Weekday, from, to, second: Weekday, from2, to2, valid) => {
+  expect(readSchedule([{ id: 0, days: [first], from, to }, { id: 1, days: [second], from: from2, to: to2 }]).valid).toBe(valid)
 })
 
 it('requires explicit overnight intent and refuses windows of 24 hours or more', () => {

@@ -35,6 +35,8 @@ public sealed class UpdateWorker(IIdentityAccessStore identities, ITenantLicense
         {
             if (await identities.HasActiveMembershipAsync(request.TenantId, employee.UserId, token).ConfigureAwait(false))
                 throw new ApplicationErrorException(ApplicationErrors.MembershipDuplicate);
+            if (WorkSchedule.HasOverlap(await identities.FindWorkScheduleAsync(request.TenantId, employee.Id, token).ConfigureAwait(false)))
+                throw new ApplicationErrorException(ApplicationErrors.InvalidRequest);
             employee.ReactivateWorker();
         }
         var after = Snapshot(employee);

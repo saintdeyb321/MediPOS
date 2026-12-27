@@ -16,7 +16,7 @@ import { Panel } from '../../shared/ui/Panel'
 import { LicenseBlocked } from '../../features/tenants'
 import { SelectionLayout } from './SelectionLayout'
 import { WorkspaceShell } from './WorkspaceShell'
-import { availableNavigation, tenantModules } from '../navigation'
+import { availableNavigation, tenantModules, workspaceLanding } from '../navigation'
 
 export function WorkspaceLayout() {
   const state = useOperationalWorkspace()
@@ -81,7 +81,9 @@ function WorkspaceForSession({ state, identity }: { state: ReturnType<typeof use
   const errors = [access.error, branches.error, session.error].filter(error => error != null)
   const error = denial ?? errors.find(error => !isTransportLoss(error)) ?? errors[0]
   if (license) return <SelectionLayout><LicenseBlocked key={license.state} tenantId={tenantId} license={license} tradingName={context?.tradingName} /></SelectionLayout>
-  if (context && access.data?.code === 'access.schedule_denied') return <SelectionLayout><OutsideSchedule context={context} branchName={branch?.name} /></SelectionLayout>
+  if (context && !denied && !access.isError && access.data?.code === 'access.schedule_denied') return <SelectionLayout><OutsideSchedule
+    context={context} branchName={branch?.name} session={session.isSuccess ? identity : null}
+    retry={() => void access.refetch()} checking={access.isFetching} /></SelectionLayout>
   if (deadlineReached && !access.isError) return <LoadingState label="Verificando la vigencia de tu licencia…" />
   if (shiftBoundary && !access.isError) return <LoadingState label="Verificando el horario de trabajo…" />
   const grant = readModule && grants[readModule]
@@ -128,9 +130,10 @@ function WorkspaceForSession({ state, identity }: { state: ReturnType<typeof use
   const options = branches.data
   if (lastFrame?.workspace.branchId !== branchId || lastFrame.branches !== options || lastFrame.workspace.access.role !== context.role)
     setLastFrame({ workspace, branches: options })
-  const main = ({ auditoria: 'reportes', importacion: 'productos', categorias: 'productos', inventario: 'productos' } as Record<string, string>)[module] ?? module
-  const redirect = location.state?.branchSwitch === true && !availableNavigation(context.role).some(item => item.id === main)
-  return frame(workspace, options, true, redirect ? <Navigate to={workspace.base} replace /> : independent || global
+  const main = ({ auditoria: 'reportes', importacion: 'productos', categorias: 'productos', inventario: 'productos', compras: 'abastecimiento' } as Record<string, string>)[module] ?? module
+  const redirect = context.role !== 'owner' && (!availableNavigation(context.role).some(item => item.id === main) ||
+    module === 'importacion' || module === 'categorias')
+  return frame(workspace, options, true, redirect ? <Navigate to={workspaceLanding(workspace.base, context.role)} replace /> : independent || global
     ? <Outlet />
     : <VolatileCartContext.Provider key={`${branchId}/${context.membershipId}`} value={memory}><WorkspaceOutboxSync /><Outlet /></VolatileCartContext.Provider>)
 }

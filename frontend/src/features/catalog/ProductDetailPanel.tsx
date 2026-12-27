@@ -49,9 +49,14 @@ export function EditPrices({ detail, write, docked = true, verifiedRevision, sho
 export function EditStatus({ detail, write, docked = true }: { detail: ProductDetail; write: CatalogWrite; docked?: boolean }) {
   const form = useId()
   const w = useTenantWorkspace(); const { http } = useRuntime(); const p = detail.product
-  return <form id={form} className="catalog-status-form" aria-label="Cambiar estado" onSubmit={event => { event.preventDefault(); if (http && !write.locked) void write.run('status', p.id, async signal => (await catalogApi(http).status(w, p.id, !p.isActive, signal)).id) }}>
-    <p>Desactivar retira el producto de nuevas operaciones; no elimina su historial.</p>
-    <FormFooter docked={docked}><Button form={form} type="submit" size="sm" variant="secondary" disabled={write.locked}>{p.isActive ? 'Desactivar producto' : 'Activar producto'}</Button></FormFooter>
+  const [active, setActive] = useState(p.isActive)
+  const canSave = active !== p.isActive && !write.locked
+  return <form id={form} className="catalog-status-form" aria-label="Cambiar estado" onSubmit={event => { event.preventDefault(); if (http && canSave) void write.run('status', p.id, async signal => (await catalogApi(http).status(w, p.id, active, signal)).id) }}>
+    <SelectField label="Estado del producto" value={active ? 'active' : 'inactive'} disabled={write.locked}
+      onChange={event => setActive(event.target.value === 'active')}>
+      <option value="active">Activo</option><option value="inactive">Inactivo</option>
+    </SelectField>
+    <FormFooter docked={docked}><Button form={form} type="submit" variant="secondary" disabled={!canSave}>Guardar estado</Button></FormFooter>
   </form>
 }
 export function UnitEditor({ detail, write, active = true, docked = active }: { detail: ProductDetail; write: CatalogWrite; active?: boolean; docked?: boolean }) {

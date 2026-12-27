@@ -189,6 +189,32 @@ public sealed class IdentityApplicationTests
         Assert.Empty(store.Schedule);
     }
 
+    [Theory]
+    [InlineData(DayOfWeek.Monday, 8, 14, DayOfWeek.Monday, 12, 20, false)]
+    [InlineData(DayOfWeek.Monday, 8, 14, DayOfWeek.Monday, 14, 20, true)]
+    [InlineData(DayOfWeek.Monday, 22, 6, DayOfWeek.Tuesday, 4, 8, false)]
+    [InlineData(DayOfWeek.Sunday, 22, 6, DayOfWeek.Monday, 4, 8, false)]
+    [InlineData(DayOfWeek.Saturday, 22, 6, DayOfWeek.Sunday, 6, 8, true)]
+    public async Task WeeklyReplacementChecksHalfOpenWindows(DayOfWeek firstDay, int firstStart, int firstEnd,
+        DayOfWeek nextDay, int nextStart, int nextEnd, bool allowed)
+    {
+        var store = WithMembership();
+        var handler = new ReplaceWorkScheduleHandler(store, new RecordingProvisioning(store), new Clock(), new BusinessRuleAuthorizationStub());
+        var command = new ReplaceWorkScheduleCommand(store.TenantId, store.Memberships[0].Id,
+            [new(firstDay, new(firstStart, 0), new(firstEnd, 0), firstStart > firstEnd),
+             new(nextDay, new(nextStart, 0), new(nextEnd, 0), nextStart > nextEnd)], Guid.NewGuid());
+        if (allowed)
+        {
+            await handler.HandleAsync(command, TestContext.Current.CancellationToken);
+            Assert.Equal(2, store.Schedule.Count);
+        }
+        else
+        {
+            await Assert.ThrowsAsync<ApplicationErrorException>(() => handler.HandleAsync(command, TestContext.Current.CancellationToken));
+            Assert.DoesNotContain("replace_schedule", store.Steps);
+        }
+    }
+
     [Fact]
     public async Task DeactivationPreservesAssignmentsAndScheduleAndRejectsFurtherReplacement()
     {

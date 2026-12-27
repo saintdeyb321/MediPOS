@@ -190,6 +190,8 @@ public sealed class PostgreSqlFixture : IAsyncLifetime
         command.CommandText = """
             GRANT SELECT, INSERT, UPDATE (status, membership_id, completed_at)
             ON public.gmail_employee_designations TO medipos_test_runtime;
+            GRANT EXECUTE ON FUNCTION public.medipos_weekly_schedule_conflict(uuid, uuid, text, jsonb, timestamptz)
+            TO medipos_test_runtime;
             """;
         await command.ExecuteNonQueryAsync(token);
         command.CommandText = EmployeeInvitationRuntimeGrant;

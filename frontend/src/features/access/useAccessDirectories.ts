@@ -1,7 +1,7 @@
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import type { Branch, OperationalAccess, Session } from './contracts'
-import { isUuid, sessionAudience } from './contracts'
+import { isUuid, openLicense, sessionAudience } from './contracts'
 import { useRuntime } from './useSession'
 import { ApiError } from '../../shared/api/http'
 
@@ -15,6 +15,22 @@ export function useTenantDirectory(session: Session | null | undefined, chooser 
     enabled: Boolean(session), staleTime: 30_000, refetchOnMount: chooser ? 'always' : true,
     refetchOnReconnect: 'always', refetchInterval: chooser ? 60_000 : false,
   })
+}
+
+export function useAlternativeTenant(session: Session | null | undefined, currentTenant: string) {
+  const directory = useTenantDirectory(session)
+  const eligible = directory.data?.pages.flatMap(page => page.items).filter(tenant =>
+    tenant.tenantId !== currentTenant && openLicense(tenant.license)) ?? []
+  const deadline = Math.min(...eligible.map(tenant => tenant.licenseDeadline ?? Infinity))
+  const expired = useLicenseBoundary(Number.isFinite(deadline) ? deadline : undefined, directory.refetch)
+  const ready = Boolean(session) && directory.isSuccess && !directory.isFetching && !expired
+  const available = ready && eligible.length > 0
+  const fetchNext = ready && !available && directory.hasNextPage
+  const { fetchNextPage } = directory
+  useEffect(() => {
+    if (fetchNext) void fetchNextPage({ cancelRefetch: false })
+  }, [fetchNext, fetchNextPage])
+  return available
 }
 
 // The delay is anchored to the server's evaluation and the start of its request.

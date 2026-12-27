@@ -4,7 +4,7 @@ import type { TenantRole } from '../features/access'
 import type { Availability } from '../shared/ui/availability'
 export interface NavigationItem { id: string; label: string; description: string; icon: LucideIcon; roles: TenantRole[]; section: 'operation' | 'management'; availability: Availability }
 export const navigation: NavigationItem[] = [
-  { id: '', label: 'Inicio', description: 'Tu espacio de trabajo', icon: LayoutDashboard, roles: ['owner', 'pharmacist', 'cashier'], section: 'operation', availability: 'implemented' },
+  { id: '', label: 'Inicio', description: 'Tu espacio de trabajo', icon: LayoutDashboard, roles: ['owner'], section: 'operation', availability: 'implemented' },
   { id: 'ventas', label: 'Punto de venta', description: 'Buscar, vender, cobrar e imprimir el ticket o seguir vendiendo', icon: ShoppingBasket, roles: ['owner', 'pharmacist', 'cashier'], section: 'operation', availability: 'implemented' },
   { id: 'productos', label: 'Productos', description: 'Catálogo, precios y existencias', icon: Package, roles: ['owner', 'pharmacist'], section: 'operation', availability: 'implemented' },
   { id: 'abastecimiento', label: 'Compras e ingresos', description: 'Registrar mercadería y consultar ingresos', icon: ClipboardList, roles: ['owner', 'pharmacist'], section: 'operation', availability: 'implemented' },
@@ -18,5 +18,9 @@ export const navigation: NavigationItem[] = [
   { id: 'configuracion', label: 'Configuración', description: 'Datos fiscales, sucursales, plan y licencia', icon: Settings2, roles: ['owner'], section: 'management', availability: 'implemented' },
 ]
 export const availableNavigation = (role: TenantRole) => navigation.filter(item => item.roles.includes(role))
+
+export function workspaceLanding(base: string, role: TenantRole) {
+  return role === 'owner' ? base : base + (role === 'pharmacist' ? '/productos' : '/ventas')
+}
 
 export const tenantModules = new Set(['productos', 'categorias', 'comisiones', 'empleados', 'configuracion'])

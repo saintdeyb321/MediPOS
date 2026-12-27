@@ -10,7 +10,8 @@ public sealed record AccessContext(
     DateTimeOffset? LicenseStartsAt, DateTimeOffset? LicenseExpiresAt, bool WithinSchedule,
     DateTimeOffset EvaluatedAtUtc, DateTimeOffset? ScheduleEndsAtUtc = null,
     LicenseAccessSummary? License = null, string? TradingName = null,
-    IReadOnlyList<WorkWindow>? WorkSchedule = null, DateTimeOffset? NextScheduleStartsAtUtc = null);
+    IReadOnlyList<WorkWindow>? WorkSchedule = null, DateTimeOffset? NextScheduleStartsAtUtc = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? BranchName = null);
 
 public sealed record OperationalAccessResult(bool IsAllowed, string Code, AccessContext? Context)
 {
@@ -73,6 +74,7 @@ public static class EvaluateOperationalAccess
             var nextUtc = next is { } start ? new DateTimeOffset(start, Lima.GetUtcOffset(start)).ToUniversalTime() : (DateTimeOffset?)null;
             return OperationalAccessResult.Denied("access.schedule_denied", context with
             {
+                BranchName = snapshot.BranchName,
                 WorkSchedule = schedule.OrderBy(row => ((int)row.DayOfWeek + 6) % 7).ThenBy(row => row.StartTime)
                     .Select(row => new WorkWindow(row.DayOfWeek, row.StartTime, row.EndTime, row.EndsNextDay)).ToArray(),
                 NextScheduleStartsAtUtc = nextUtc is { } nextShift && license.AllowsOperation(nextShift) ? nextShift : null,

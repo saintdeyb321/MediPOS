@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import { X } from 'lucide-react'
 import type { Branch, TenantWorkspace } from '../../features/access'
+import { useAlternativeTenant } from '../../features/access'
 import { LicenseExpiryNotice } from '../../features/tenants'
 import { NotificationBell } from '../../features/notifications'
 import { IconButton } from '../../shared/ui/Button'
@@ -24,6 +25,7 @@ export function WorkspaceShell({ workspace, branches, ready, children }: {
   workspace: TenantWorkspace; branches: readonly Branch[]; ready: boolean; children: ReactNode
 }) {
   const mobile = useRef<HTMLDialogElement>(null)
+  const canSwitchTenant = useAlternativeTenant(ready ? workspace.session : null, workspace.tenantId)
   const [desktop, setDesktop] = useState(() => window.matchMedia?.('(min-width: 1100px)').matches ?? false)
   const navigate = useNavigate()
   const { pathname, search } = useLocation(); const content = useRef<HTMLElement>(null)
@@ -74,12 +76,13 @@ export function WorkspaceShell({ workspace, branches, ready, children }: {
     <div className={`app-shell${relative === 'ventas' && workspace.branch ? ' app-shell-pos' : ''}${workspace.branch ? '' : ' app-shell-global'}`}>
       <a href="#contenido" className="skip-link">Saltar al contenido</a>
       <aside className="desktop-sidebar navigation-rail">
-        <WorkspaceNavigation workspace={workspace} branches={branches} onBranchChange={changeBranch} activeSection={activeSection} ready={ready}
+        <WorkspaceNavigation workspace={workspace} branches={branches} onBranchChange={changeBranch} activeSection={activeSection} ready={ready} canSwitchTenant={canSwitchTenant}
           headingAction={desktop && ready && workspace.branch ? <NotificationBell /> : undefined} />
       </aside>
       <Dialog dialogRef={mobile} label="Menú de MediPOS" className="mobile-navigation navigation-rail">
         <IconButton className="close-nav" label="Cerrar navegación" onClick={closeMenu}><X /></IconButton>
-        <WorkspaceNavigation workspace={workspace} branches={branches} onBranchChange={changeBranch} activeSection={activeSection} ready={ready} onNavigate={closeMenu} />
+        <WorkspaceNavigation workspace={workspace} branches={branches} onBranchChange={changeBranch} activeSection={activeSection} ready={ready}
+          canSwitchTenant={canSwitchTenant} onNavigate={closeMenu} />
       </Dialog>
       <div className="workspace">
         {!desktop && <WorkspaceHeader workspace={workspace} ready={ready} openMenu={() => mobile.current?.showModal()} />}

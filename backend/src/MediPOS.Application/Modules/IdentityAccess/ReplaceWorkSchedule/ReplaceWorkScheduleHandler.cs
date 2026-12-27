@@ -44,6 +44,8 @@ public sealed class ReplaceWorkScheduleHandler(IIdentityAccessStore store, ITena
         var after = AuditTrail.WorkSchedule(schedule);
         if (!string.Equals(before, after, StringComparison.Ordinal))
         {
+            if (WorkSchedule.HasOverlap(schedule))
+                throw new ApplicationErrorException(ApplicationErrors.InvalidRequest);
             var audit = AuditTrail.Record(command.TenantId, command.ActorId, AuditAction.MembershipScheduleReplaced, membership.Id,
                 timeProvider.GetUtcNow(), before, after);
             await store.ReplaceScheduleAsync(command.TenantId, membership.Id, schedule, audit, cancellationToken).ConfigureAwait(false);

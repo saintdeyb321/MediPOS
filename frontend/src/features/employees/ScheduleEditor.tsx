@@ -1,7 +1,6 @@
 import { useId } from 'react'
 import { Button } from '../../shared/ui/Button'
 import { FormSection } from '../../shared/ui/FormLayout'
-import { TimePicker } from '../../shared/ui/TemporalFields'
 import { TextField } from '../../shared/ui/TextField'
 import { dayLabels, days, newShift, readSchedule } from './schedule'
 import type { Shift } from './schedule'
@@ -51,21 +50,12 @@ export function ScheduleEditor({ shifts, onChange, showErrors, maximumWindows, a
                 {errorText(shiftRead.daysError) && <p id={dayErrorId} className="field-error" role="alert">{shiftRead.daysError}</p>}
               </div>
               <div className="employee-shift-time">
-                <TimePicker label="Hora de inicio" required value={shift.from} error={errorText(shiftRead.startError)}
+                <TextField type="time" step={60} label="Hora de inicio" required value={shift.from.slice(0, 5)} error={errorText(shiftRead.startError)}
                   onChange={event => setShift(shift.id, { from: event.target.value })} />
-                <TimePicker label="Hora de fin" required value={shift.to} error={errorText(shiftRead.endError)}
+                <TextField type="time" step={60} label="Hora de fin" required value={shift.to.slice(0, 5)} error={errorText(shiftRead.endError)}
                   onChange={event => setShift(shift.id, { to: event.target.value })} />
               </div>
               {shiftRead.duration && <p className="employee-shift-note" role="status">{shiftRead.duration}{shiftRead.endsNextDay && <> · <span>El turno termina al día siguiente.</span></>}</p>}
-              <details className="employee-shift-note">
-                <summary>Segundos y precisión</summary>
-                <div className="employee-shift-time">
-                  <TextField label="Inicio con segundos" placeholder="08:00:00" value={shift.from}
-                    onChange={event => setShift(shift.id, { from: event.target.value })} />
-                  <TextField label="Fin con segundos" placeholder="18:00:00" value={shift.to}
-                    onChange={event => setShift(shift.id, { to: event.target.value })} />
-                </div>
-              </details>
             </div>
           })}
         </div>

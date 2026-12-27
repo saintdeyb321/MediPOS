@@ -97,13 +97,14 @@ export function parseAccess(data: unknown, tenantId: string, branchId: string | 
       (v.scheduleEndsAtUtc === undefined || optionalDate(v.scheduleEndsAtUtc)))
     const license = v.license == null ? undefined : parseLicense(v.license)
     assert((v.tradingName == null || typeof v.tradingName === 'string') && (v.nextScheduleStartsAtUtc === undefined || optionalDate(v.nextScheduleStartsAtUtc)))
+    assert(v.branchName == null || value.code === 'access.schedule_denied' && branchId !== null && v.branchAssigned && typeof v.branchName === 'string')
     context = {
       userId: v.userId, tenantId, branchId, membershipId: v.membershipId, role: v.role,
       membershipIsActive: v.membershipIsActive, branchAssigned: v.branchAssigned, withinSchedule: v.withinSchedule,
       scheduleEndsAtUtc: v.scheduleEndsAtUtc as string | null | undefined,
       licenseStatus: v.licenseStatus as string | null, licenseStartsAt: v.licenseStartsAt as string | null,
       licenseExpiresAt: v.licenseExpiresAt as string | null, evaluatedAtUtc: v.evaluatedAtUtc as string,
-      license, tradingName: v.tradingName as string | null | undefined,
+      license, tradingName: v.tradingName as string | null | undefined, branchName: v.branchName as string | null | undefined,
       licenseDeadline: licenseDeadline(license, v.evaluatedAtUtc, startedAt),
       workSchedule: parseWorkSchedule(v.workSchedule), nextScheduleStartsAtUtc: v.nextScheduleStartsAtUtc as string | null | undefined,
       scheduleDeadline: observedDeadline(v.withinSchedule ? v.scheduleEndsAtUtc : v.nextScheduleStartsAtUtc, v.evaluatedAtUtc, startedAt),

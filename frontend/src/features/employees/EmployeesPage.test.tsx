@@ -15,19 +15,23 @@ async function employeeDetails(name = worker.displayName) {
 }
 async function manage(name = worker.displayName, task: 'branches' | 'schedule' | 'status' = 'branches') {
   const details = await employeeDetails(name)
-  const [tab, edit] = { branches: ['Sucursales', 'Editar sucursales'], schedule: ['Horarios', 'Editar horario'], status: ['Estado', 'Revisar estado y desactivación'] }[task]
+  const tab = { branches: 'Sucursales', schedule: 'Horarios', status: 'Estado' }[task]
   fireEvent.click(details.getByRole('button', { name: tab }))
-  const action = await waitFor(() => {
-    const button = within(screen.getByRole('dialog', { name })).getByRole('button', { name: edit })
-    expect(button).toBeEnabled()
-    return button
-  })
-  fireEvent.click(action)
+  if (task === 'status') {
+    const button = details.getByRole('button', { name: 'Revisar cambio de estado' })
+    expect(button).toBeDisabled()
+    fireEvent.change(details.getByRole('combobox', { name: 'Estado del integrante' }), { target: { value: 'inactive' } })
+    fireEvent.click(button)
+  }
+  return details
 }
 async function saveBranches() {
-  const form = within(screen.getByRole('dialog', { name: 'Asignar sucursales' }))
-  fireEvent.click(form.getByText('Sede unitaria', { selector: 'summary span' }))
+  const form = within(screen.getByRole('dialog', { name: worker.displayName }))
+  const menu = form.getByText('Sede unitaria', { selector: 'summary span' }).closest('summary')!
+  fireEvent.click(menu)
   const second = form.getByRole('button', { name: 'Otra sede unitaria' }); await waitFor(() => expect(second).toBeEnabled()); fireEvent.click(second)
+  expect(menu.parentElement).not.toHaveAttribute('open')
+  expect(menu).toHaveFocus()
   const save = form.getByRole('button', { name: 'Guardar sucursales' }); fireEvent.click(save); return save
 }
 async function expectSavedAccess(title: string) {
@@ -43,8 +47,9 @@ it('lists names, roles, state, assigned branches, schedules and registration fro
   const row = within(await screen.findByRole('row', { name: /Trabajador unitario/ }))
   expect(row.getByText('Químico farmacéutico')).toBeInTheDocument(); expect(row.getByText('Activo')).toBeInTheDocument()
   await row.findByText('Sede unitaria')
-  const details = await employeeDetails(); expect(details.getByText(/Integrante desde/)).toBeInTheDocument()
-  fireEvent.click(details.getByRole('button', { name: 'Horarios' })); expect(details.getByText('Lunes 09:00:00–18:00:00')).toBeInTheDocument()
+  const details = await employeeDetails(); expect(details.getByRole('textbox', { name: 'Correo registrado' })).toHaveAttribute('readonly')
+  expect(details.getByRole('button', { name: 'Guardar perfil' })).toBeDisabled()
+  fireEvent.click(details.getByRole('button', { name: 'Horarios' })); expect(details.getByLabelText('Hora de inicio')).toHaveValue('09:00')
   fireEvent.click(details.getByRole('button', { name: /Cerrar/ }))
   expect(screen.queryByRole('button', { name: 'Invitaciones' })).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Invitar integrante' })).not.toBeInTheDocument()
@@ -70,7 +75,7 @@ it.each(['pharmacist', 'cashier'] as const)('denies %s before querying or exposi
 })
 it('replaces the complete branch set using 204, checks review and rereads after one write', async () => {
   const fake = employeeServer(); mountEmployees(fake, <EmployeesPage />); await manage()
-  const form = within(screen.getByRole('dialog', { name: 'Asignar sucursales' }))
+  const form = within(screen.getByRole('dialog', { name: worker.displayName }))
   expect(form.getByText('Sede unitaria', { selector: 'summary span' })).toBeVisible(); expect(form.getByRole('button', { name: 'Guardar sucursales' })).toBeDisabled()
   const button = await saveBranches(); fireEvent.click(button)
   await expectSavedAccess('Asignar sucursales')
@@ -81,7 +86,7 @@ it('replaces the complete branch set using 204, checks review and rereads after 
 it('never erases an unconsultable assignment or invents branch names when lookup fails', async () => {
   const fake = employeeServer(); fake.state.employees[1]!.branchIds = [id(99)]
   const view = mountEmployees(fake, <EmployeesPage />); await manage()
-  const form = within(screen.getByRole('dialog', { name: 'Asignar sucursales' }))
+  const form = within(screen.getByRole('dialog', { name: worker.displayName }))
   expect(form.getByText(/No se pudo cargar la lista completa de sucursales/)).toBeInTheDocument(); expect(form.getByRole('button', { name: 'Guardar sucursales' })).toBeDisabled()
   view.unmount(); fake.state.failBranches = true; mountEmployees(fake, <EmployeesPage />); await manage()
   await screen.findByText('No pudimos consultar las sucursales'); expect(screen.getByRole('button', { name: 'Guardar sucursales' })).toBeDisabled(); expect(fake.writes()).toHaveLength(0)
@@ -92,32 +97,38 @@ it('refuses a foreign-tenant branch response and leaves the full replacement dis
   expect(screen.getByRole('button', { name: 'Guardar sucursales' })).toBeDisabled(); expect(fake.writes()).toHaveLength(0)
 })
 it('keeps microseconds, supports overnight shifts and prevents exact duplicates', async () => {
-  const fake = employeeServer(); mountEmployees(fake, <EmployeesPage />); await manage(worker.displayName, 'schedule')
-  const form = within(screen.getByRole('dialog', { name: 'Configurar horario' }))
+  const fake = employeeServer()
+  fake.state.employees[1]!.schedule = [{ dayOfWeek: 'monday', startTime: '09:00:00.000001', endTime: '18:00:00' }]
+  mountEmployees(fake, <EmployeesPage />); await manage(worker.displayName, 'schedule')
+  const form = within(screen.getByRole('dialog', { name: worker.displayName }))
   fireEvent.click(form.getByRole('button', { name: 'Añadir otro horario' }))
   fireEvent.click(form.getAllByRole('checkbox', { name: 'Martes' })[1]!)
-  fireEvent.click(form.getAllByText('Segundos y precisión')[1]!)
-  fireEvent.change(form.getAllByLabelText('Inicio con segundos')[1]!, { target: { value: '23:00:00.000001' } })
+  expect(form.queryByText('Segundos y precisión')).not.toBeInTheDocument()
+  expect(form.getAllByLabelText('Hora de inicio')[1]).toHaveValue('08:00')
+  expect(form.getAllByLabelText('Hora de fin')[1]).toHaveValue('20:00')
+  fireEvent.change(form.getAllByLabelText('Hora de inicio')[1]!, { target: { value: '23:00' } })
   fireEvent.change(form.getAllByLabelText('Hora de fin')[1]!, { target: { value: '01:00' } })
   expect(form.getByText('El turno termina al día siguiente.')).toBeVisible()
   fireEvent.click(form.getByRole('button', { name: 'Añadir otro horario' }))
   fireEvent.click(form.getAllByRole('checkbox', { name: 'Martes' })[2]!)
-  fireEvent.change(form.getAllByLabelText('Inicio con segundos')[2]!, { target: { value: '23:00:00.000001' } })
+  fireEvent.change(form.getAllByLabelText('Hora de inicio')[2]!, { target: { value: '23:30' } })
   fireEvent.change(form.getAllByLabelText('Hora de fin')[2]!, { target: { value: '01:00' } })
   fireEvent.click(form.getByRole('button', { name: 'Guardar horario' }))
-  expect(form.getByText('Hay días y horas repetidos entre los horarios.')).toBeVisible()
+  expect(form.getByText('Hay horarios que se superponen.')).toBeVisible()
   expect(fake.writes()).toHaveLength(0)
   fireEvent.click(form.getByRole('button', { name: 'Quitar horario 3' }))
   fireEvent.click(form.getByRole('button', { name: 'Guardar horario' }))
   await expectSavedAccess('Configurar horario')
   expect(fake.writes()).toHaveLength(1)
-  expect(JSON.parse(String(fake.writes()[0]![1]?.body)).windows).toContainEqual({
-    dayOfWeek: 'tuesday', startTime: '23:00:00.000001', endTime: '01:00:00', endsNextDay: true,
+  const windows = JSON.parse(String(fake.writes()[0]![1]?.body)).windows
+  expect(windows).toContainEqual({ dayOfWeek: 'monday', startTime: '09:00:00.000001', endTime: '18:00:00' })
+  expect(windows).toContainEqual({
+    dayOfWeek: 'tuesday', startTime: '23:00:00', endTime: '01:00:00', endsNextDay: true,
   })
 })
 it('requires an explicit save for an empty schedule and never labels it as permanent access', async () => {
   const fake = employeeServer(); mountEmployees(fake, <EmployeesPage />); await manage(worker.displayName, 'schedule')
-  const form = within(screen.getByRole('dialog', { name: 'Configurar horario' }))
+  const form = within(screen.getByRole('dialog', { name: worker.displayName }))
   fireEvent.click(form.getByRole('button', { name: 'Quitar horario 1' }))
   expect(form.getByText(/Sin horario, el trabajador no puede operar/)).toBeInTheDocument(); expect(fake.writes()).toHaveLength(0)
   fireEvent.click(form.getByRole('button', { name: 'Guardar horario' }))
@@ -138,25 +149,28 @@ it('deactivates an active non-Owner only after explicit activation, then rereads
   await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Estado del integrante' })).not.toBeInTheDocument())
   await within(screen.getByRole('row', { name: /Trabajador unitario/ })).findByText('Inactivo'); expect(fake.writes()).toHaveLength(1); expect(fake.state.employees).toHaveLength(2)
   expect(screen.queryByRole('form', { name: 'Desactivar empleado' })).not.toBeInTheDocument()
-  const details = await employeeDetails(); fireEvent.click(details.getByRole('button', { name: 'Horarios' })); expect(details.getByRole('button', { name: 'Editar horario' })).toBeDisabled()
+  await waitFor(() => expect(screen.getByTestId('location')).not.toHaveTextContent('employeePending'))
+  const details = within(screen.getByRole('dialog', { name: worker.displayName }))
+  fireEvent.click(details.getByRole('button', { name: 'Horarios' })); expect(details.getByRole('button', { name: 'Guardar horario' })).toBeDisabled()
 })
 it('keeps lost branch writes blocked even if the read matches, including reload and consultation', async () => {
   const fake = employeeServer(); fake.state.loseBranches = true; const view = mountEmployees(fake, <EmployeesPage />); await manage(); await saveBranches()
+  fireEvent.click(await screen.findByRole('button', { name: 'Volver a la página' }))
   await screen.findByRole('heading', { name: 'Cambio pendiente de conciliación' })
   await waitFor(() => expect(screen.getByRole('button', { name: 'Consultar empleado de la operación' })).toBeEnabled()); fireEvent.click(screen.getByRole('button', { name: 'Consultar empleado de la operación' }))
   await waitFor(() => expect(screen.getAllByRole('button', { name: 'Continuar tras conciliación verificada' }).every(button => button.hasAttribute('disabled'))).toBe(true))
   expect(screen.getByTestId('location').textContent).toContain('employeePending=branches'); expect(fake.writes()).toHaveLength(1)
   view.unmount(); mountEmployees(fake, <EmployeesPage />, `?employee=${id(20)}&employeePage=0&employeePending=branches`)
   await screen.findByRole('heading', { name: 'Cambio pendiente de conciliación' }); const details = await employeeDetails()
-  fireEvent.click(details.getByRole('button', { name: 'Sucursales' })); expect(details.getByRole('button', { name: 'Editar sucursales' })).toBeDisabled(); expect(fake.writes()).toHaveLength(1)
+  expect(details.getByRole('button', { name: 'Sucursales' })).toBeDisabled(); expect(fake.writes()).toHaveLength(1)
 })
 it('requires verified reconciliation to unlock an uncertain schedule rather than retrying it', async () => {
   const fake = employeeServer(); fake.state.loseSchedule = true; mountEmployees(fake, <EmployeesPage />); await manage(worker.displayName, 'schedule')
-  const form = within(screen.getByRole('dialog', { name: 'Configurar horario' }));
+  const form = within(screen.getByRole('dialog', { name: worker.displayName }));
   fireEvent.click(form.getByRole('button', { name: 'Quitar horario 1' }))
   fireEvent.click(form.getByRole('button', { name: 'Guardar horario' }))
-  await screen.findByRole('heading', { name: 'Cambio pendiente de conciliación' })
   fireEvent.click(await screen.findByRole('button', { name: 'Volver a la página' }))
+  await screen.findByRole('heading', { name: 'Cambio pendiente de conciliación' })
   const acknowledge = await screen.findByRole('button', { name: 'Continuar tras conciliación verificada' }); expect(acknowledge).toBeDisabled()
   fireEvent.click(screen.getByRole('checkbox', { name: /Verifiqué el empleado y el conjunto original/ })); fireEvent.click(acknowledge)
   await waitFor(() => expect(screen.getByTestId('location').textContent).not.toContain('employeePending'))

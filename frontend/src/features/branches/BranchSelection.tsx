@@ -41,7 +41,8 @@ export function BranchSelection() {
   const root = `/boticas/${tenantId}`
   if (!valid) return <Notice tone="error">El identificador de botica no es válido.</Notice>
   if (license) return <LicenseBlocked key={license.state} tenantId={tenantId} license={license} tradingName={tenantName} />
-  if (branchContext && access.data?.code === 'access.schedule_denied') return <OutsideSchedule context={branchContext} branchName={single?.name} />
+  if (branchContext && !access.isError && access.data?.code === 'access.schedule_denied') return <OutsideSchedule context={branchContext} branchName={single?.name}
+    session={session.isSuccess ? session.data : null} retry={() => void access.refetch()} checking={access.isFetching} />
   if (licenseDenied && tenantAccess.isPending) return <LoadingState label="Verificando la vigencia de tu licencia…" />
   if (tenantDeadlineReached && !tenantAccess.isError || branchDeadlineReached && !access.isError) return <LoadingState label="Verificando la vigencia de tu licencia…" />
   if (single && !tenantDeadlineReached && !branchDeadlineReached && !branches.isFetching && access.isSuccess && access.isFetchedAfterMount && !access.isFetching && access.data.isAllowed && branchContext) {

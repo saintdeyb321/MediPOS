@@ -48,4 +48,27 @@ public sealed class WorkSchedule
 
     public DateOnly EndDate(DateOnly localDate) =>
         EndsNextDay && localDate.DayOfWeek == DayOfWeek ? localDate.AddDays(1) : localDate;
+
+    public static bool HasOverlap(IEnumerable<WorkSchedule> windows)
+    {
+        const long day = TimeSpan.TicksPerDay;
+        const long week = 7 * day;
+        var intervals = new List<(long Start, long End)>();
+        foreach (var window in windows)
+        {
+            var offset = (long)window.DayOfWeek * day;
+            var start = offset + window.StartTime.Ticks;
+            var end = offset + window.EndTime.Ticks + (window.EndsNextDay ? day : 0);
+            intervals.Add((start, Math.Min(end, week)));
+            if (end > week) intervals.Add((0, end - week));
+        }
+
+        long previousEnd = 0;
+        foreach (var (start, end) in intervals.OrderBy(interval => interval.Start))
+        {
+            if (start < previousEnd) return true;
+            previousEnd = end;
+        }
+        return false;
+    }
 }

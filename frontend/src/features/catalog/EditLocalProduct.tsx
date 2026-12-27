@@ -23,8 +23,14 @@ export function EditLocalProduct({ detail, categories, write, docked = true, ver
   const [medicine, setMedicine] = useState<MedicineFields>({ components: p.medicine?.components.map(c => ({ ...c })) ?? [{ ingredient: '', strengthNormalized: '' }], dosageForm: p.medicine?.dosageForm ?? '', route: p.medicine?.route ?? '', sanitaryRegistration: p.medicine?.sanitaryRegistration ?? '' })
   const [reviewed, setReviewed] = useState(false)
   const clinical = p.productType === 'medicine' ? medicineInput(medicine) : null
+  const changed = name.trim() !== original.name || brand.trim() !== original.brandOrLaboratory ||
+    (barcode.trim() || null) !== original.barcode || categoryId !== original.categoryId ||
+    JSON.stringify(clinical) !== JSON.stringify(original.medicine && medicineInput({
+      components: original.medicine.components, dosageForm: original.medicine.dosageForm,
+      route: original.medicine.route ?? '', sanitaryRegistration: original.medicine.sanitaryRegistration ?? '',
+    }))
   const valid = !p.globalProductId && Boolean(revision) && required(name, 256) && brand.trim().length <= 200 && barcode.trim().length <= 128 && categories.some(c => c.id === categoryId && (c.isActive || c.id === p.categoryId)) && (p.productType !== 'medicine' || required(brand, 200) && Boolean(clinical))
-  return <form id={form} className="task-form" aria-label="Corregir producto local" onSubmit={event => { event.preventDefault(); if (http && valid && (p.productType !== 'medicine' || reviewed)) { setReviewed(false); void write.run('metadata', p.id, async signal => (await catalogApi(http).correctLocal(w, p.id, { expectedRevision: revision, name: name.trim(), categoryId, brandOrLaboratory: brand.trim(), barcode: barcode.trim() || null, medicine: clinical }, signal)).id) } }}>
+  return <form id={form} className="task-form" aria-label="Corregir producto local" onSubmit={event => { event.preventDefault(); if (http && valid && changed && !write.locked && (p.productType !== 'medicine' || reviewed)) { setReviewed(false); void write.run('metadata', p.id, async signal => (await catalogApi(http).correctLocal(w, p.id, { expectedRevision: revision, name: name.trim(), categoryId, brandOrLaboratory: brand.trim(), barcode: barcode.trim() || null, medicine: clinical }, signal)).id) } }}>
     <fieldset className="task-fieldset" disabled={write.locked || Boolean(p.globalProductId)} onChange={() => setReviewed(false)}><FormGrid>
       <TextField label="Nombre del producto" value={name} maxLength={256} onChange={e => setName(e.target.value)} />
       <TextField label={p.productType === 'medicine' ? 'Laboratorio o fabricante' : 'Marca (opcional)'} required={p.productType === 'medicine'} value={brand} maxLength={200} onChange={e => setBrand(e.target.value)} />
@@ -34,6 +40,6 @@ export function EditLocalProduct({ detail, categories, write, docked = true, ver
       {p.productType === 'medicine' && <div className="form-span"><MedicineFieldsForm value={medicine} change={setMedicine} disabled={write.locked} /></div>}
     </FormGrid></fieldset>
     {p.productType === 'medicine' && <label className="form-choice"><input type="checkbox" checked={reviewed} disabled={write.locked || !valid} onChange={e => setReviewed(e.target.checked)} /> Verifiqué los atributos contra su fuente y autorizo la corrección auditada.</label>}
-    {showAction && <FormFooter docked={docked}><Button form={form} type="submit" disabled={write.locked || !valid || p.productType === 'medicine' && !reviewed} aria-label={p.productType === 'medicine' ? 'Guardar corrección documentada' : undefined}>Guardar datos</Button></FormFooter>}
+    {showAction && <FormFooter docked={docked}><Button form={form} type="submit" disabled={write.locked || !valid || !changed || p.productType === 'medicine' && !reviewed} aria-label={p.productType === 'medicine' ? 'Guardar corrección documentada' : undefined}>Guardar datos</Button></FormFooter>}
   </form>
 }

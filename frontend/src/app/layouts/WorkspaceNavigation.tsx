@@ -1,21 +1,21 @@
 import { Link } from 'react-router'
 import type { ReactNode } from 'react'
 import { ArrowRightLeft, MapPin, Store, UserRound } from 'lucide-react'
-import { availableNavigation } from '../navigation'
+import { availableNavigation, workspaceLanding } from '../navigation'
 import type { Branch, TenantWorkspace } from '../../features/access'
 import { LogoutButton } from '../../features/auth'
 import { Brand } from '../../shared/ui/Brand'
 import { availabilityLabels } from '../../shared/ui/availability'
 
-export function WorkspaceNavigation({ workspace: w, branches, onBranchChange, activeSection = '', headingAction, ready = true, onNavigate }: {
+export function WorkspaceNavigation({ workspace: w, branches, onBranchChange, activeSection = '', headingAction, ready = true, canSwitchTenant = false, onNavigate }: {
   workspace: TenantWorkspace; branches: readonly Branch[]; onBranchChange: (id: string) => void;
-  activeSection?: string; headingAction?: ReactNode; ready?: boolean; onNavigate?: () => void
+  activeSection?: string; headingAction?: ReactNode; ready?: boolean; canSwitchTenant?: boolean; onNavigate?: () => void
 }) {
   const links = availableNavigation(w.access.role)
   const active = activeSection === 'compras' ? 'abastecimiento' : activeSection
   return (
     <>
-      <div className="sidebar-brand"><Link to={w.base} aria-label="MediPOS, inicio" onClick={onNavigate}><Brand /></Link>{headingAction}</div>
+      <div className="sidebar-brand"><Link to={workspaceLanding(w.base, w.access.role)} aria-label="MediPOS, inicio" onClick={onNavigate}><Brand /></Link>{headingAction}</div>
       <div className="sidebar-tenant"><Store size={20} aria-hidden="true" /><div><strong>{w.tenantName}</strong></div></div>
       <div className="sidebar-branch" title={w.branch?.name ?? 'Todas las sucursales'}>
         <MapPin size={18} aria-hidden="true" />
@@ -48,7 +48,7 @@ export function WorkspaceNavigation({ workspace: w, branches, onBranchChange, ac
       </nav>
       <div className="sidebar-bottom">
         <div className="sidebar-profile" title={w.session.displayName}><UserRound size={20} aria-hidden="true" />{w.session.displayName && <span>{w.session.displayName}</span>}</div>
-        <Link to="/seleccionar-botica?elegir=1" className="switch-tenant" aria-label="Cambiar botica" title="Cambiar botica" onClick={onNavigate}><ArrowRightLeft size={18} aria-hidden="true" /><span>Cambiar botica</span></Link>
+        {canSwitchTenant && <Link to="/seleccionar-botica?elegir=1" className="switch-tenant" aria-label="Cambiar botica" title="Cambiar botica" onClick={onNavigate}><ArrowRightLeft size={18} aria-hidden="true" /><span>Cambiar botica</span></Link>}
         <LogoutButton />
       </div>
     </>

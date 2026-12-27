@@ -62,6 +62,7 @@ internal sealed class GmailDesignationStore(MediPosDbContext context) : IGmailDe
     public async Task CreateAsync(GmailDesignationRow row, AuditLog audit, CancellationToken token)
     {
         RequireTransaction();
+        await WeeklyScheduleGuard.CheckAsync(context, null, row.Email, row.Windows, audit, token).ConfigureAwait(false);
         await context.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT INTO public.gmail_employee_designations
                 (id, tenant_id, issuer_id, intention_id, email, role, branches, windows, created_at, expires_at, given_names, family_names, replaces_id)

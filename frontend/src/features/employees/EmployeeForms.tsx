@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState } from 'react'
+import { useId, useState } from 'react'
 import type { Branch } from '../access'
 import { Button } from '../../shared/ui/Button'
 import { SelectField, TextField } from '../../shared/ui/TextField'
@@ -12,62 +12,63 @@ import type { WorkWindow } from './schedule'
 import type { EmployeeWrite } from './useEmployeeWrite'
 import { BranchMultiSelect } from './BranchMultiSelect'
 
-export function EmployeeProfileForm({ employee, write, reactivate, onSaved }: { employee: Employee; write: EmployeeWrite; reactivate: boolean; onSaved: () => void }) {
+export function EmployeeProfileForm({ employee, write, reactivate = false, docked = true, onSaved }: {
+  employee: Employee; write: EmployeeWrite; reactivate?: boolean; docked?: boolean; onSaved?: () => void
+}) {
   const form = useId()
   const [givenNames, setGivenNames] = useState(employee.givenNames ?? '')
   const [familyNames, setFamilyNames] = useState(employee.familyNames ?? '')
   const [role, setRole] = useState<WorkerProfile['role']>(employee.role === 'pharmacist' ? 'pharmacist' : 'cashier')
   const profile: WorkerProfile = { givenNames: givenNames.trim(), familyNames: familyNames.trim(), role, reactivate }
-  const changed = reactivate || profile.givenNames !== employee.givenNames || profile.familyNames !== employee.familyNames || role !== employee.role
+  const changed = reactivate || profile.givenNames !== (employee.givenNames ?? '') || profile.familyNames !== (employee.familyNames ?? '') || role !== employee.role
   const canSave = changed && profile.givenNames && profile.familyNames && !write.locked
-  return <form id={form} className="task-form" onSubmit={event => { event.preventDefault(); if (canSave) void write.profile(employee, profile).then(saved => { if (saved) onSaved() }) }}>
+  return <form id={form} className="task-form" onSubmit={event => { event.preventDefault(); if (canSave) void write.profile(employee, profile).then(saved => { if (saved) onSaved?.() }) }}>
     <fieldset className="task-fieldset" disabled={write.locked}><FormSection title="Datos del integrante" columns={2}>
       <TextField label="Nombres" required maxLength={100} value={givenNames} onChange={event => setGivenNames(event.target.value)} />
       <TextField label="Apellidos" required maxLength={100} value={familyNames} onChange={event => setFamilyNames(event.target.value)} />
       <SelectField label="Rol" value={role} onChange={event => setRole(event.target.value === 'pharmacist' ? 'pharmacist' : 'cashier')}>
         <option value="cashier">Cajero</option><option value="pharmacist">Químico Farmacéutico</option>
       </SelectField>
+      <TextField label={employee.googleEmailVerified
+        ? employee.email?.toLowerCase().endsWith('@gmail.com') ? 'Gmail verificado' : 'Correo de Google verificado'
+        : 'Correo registrado'} value={employee.email ?? ''} readOnly />
     </FormSection></fieldset>
     {reactivate && <p>Se restablecerá el acceso con las sucursales y horarios guardados.</p>}
-    <FormFooter docked><Button form={form} type="submit" disabled={!canSave} pending={write.busy}>{reactivate ? 'Confirmar reactivación' : 'Guardar perfil'}</Button></FormFooter>
+    <FormFooter docked={docked}><Button form={form} type="submit" disabled={!canSave} pending={write.busy}>{reactivate ? 'Confirmar reactivación' : 'Guardar perfil'}</Button></FormFooter>
   </form>
 }
 
-export function EmployeeBranchesForm({ employee, branches, complete, write, onSaved }: { employee: Employee; branches: readonly Branch[]; complete: boolean; write: EmployeeWrite; onSaved?: () => void }) {
+export function EmployeeBranchesForm({ employee, branches, complete, write, docked = true }: {
+  employee: Employee; branches: readonly Branch[]; complete: boolean; write: EmployeeWrite; docked?: boolean
+}) {
   const form = useId()
   const [ids, setIds] = useState([...employee.branchIds])
   const unresolved = employee.branchIds.some(id => !branches.some(branch => sameId(branch.id, id)))
   const changed = ids.length !== employee.branchIds.length || ids.some(id => !employee.branchIds.some(previous => sameId(id, previous)))
   const disabled = write.locked || !employee.isActive || !complete || unresolved
-  return <form id={form} className="task-form" aria-label="Asignar sucursales" onSubmit={event => { event.preventDefault(); if (!disabled && changed) void write.branches(employee, ids, branches.map(row => row.id)).then(saved => { if (saved) onSaved?.() }) }}>
+  return <form id={form} className="task-form" aria-label="Asignar sucursales" onSubmit={event => { event.preventDefault(); if (!disabled && changed) void write.branches(employee, ids, branches.map(row => row.id)) }}>
     {(!complete || unresolved) && <p role="alert">No se pudo cargar la lista completa de sucursales. Reintenta antes de guardar.</p>}
     <BranchMultiSelect label="Sucursales autorizadas" branches={branches} selected={ids} onChange={setIds} disabled={disabled} />
-      <p>{employee.displayName} · {ids.length} {ids.length === 1 ? 'sucursal seleccionada' : 'sucursales seleccionadas'}.{!ids.length && employee.role !== 'owner' ? ' Sin asignación, el trabajador perderá el acceso a estas sucursales.' : ''}</p>
-      <FormFooter docked><Button form={form} type="submit" disabled={disabled || !changed} pending={write.busy}>Guardar sucursales</Button></FormFooter>
+      {!ids.length && <p>Sin asignación, el trabajador perderá el acceso a estas sucursales.</p>}
+      <FormFooter docked={docked}><Button form={form} type="submit" disabled={disabled || !changed} pending={write.busy}>Guardar sucursales</Button></FormFooter>
   </form>
 }
-export function EmployeeScheduleForm({ employee, write, onSaved }: { employee: Employee; write: EmployeeWrite; onSaved?: () => void }) {
+export function EmployeeScheduleForm({ employee, write, docked = true }: { employee: Employee; write: EmployeeWrite; docked?: boolean }) {
   const formId = useId()
   const [shifts, setShifts] = useState(() => groupWindows(employee.schedule))
-  const [attempt, setAttempt] = useState(0)
-  const form = useRef<HTMLFormElement>(null)
   const schedule = readSchedule(shifts)
   const key = (rows: readonly WorkWindow[]) => rows.map(row => `${row.dayOfWeek}/${row.startTime}/${row.endTime}`).sort().join('|')
   const disabled = write.locked || !employee.isActive
-  useLayoutEffect(() => {
-    if (attempt) form.current?.querySelector<HTMLElement>('[aria-invalid="true"], [data-schedule-error]')?.focus()
-  }, [attempt])
-  return <form id={formId} ref={form} className="employee-onboarding" aria-label="Configurar horario" noValidate onSubmit={event => {
+  const changed = key(schedule.windows) !== key(employee.schedule)
+  return <form id={formId} className="employee-onboarding" aria-label="Configurar horario" noValidate onSubmit={event => {
     event.preventDefault()
-    if (disabled) return
-    if (!schedule.valid) { setAttempt(current => current + 1); return }
-    if (key(schedule.windows) === key(employee.schedule)) { onSaved?.(); return }
-    void write.schedule(employee, schedule.windows).then(saved => { if (saved) onSaved?.() })
+    if (disabled || !schedule.valid || !changed) return
+    void write.schedule(employee, schedule.windows)
   }}>
     <fieldset className="employee-onboarding-fields task-fieldset" disabled={disabled}>
-      <ScheduleEditor shifts={shifts} onChange={setShifts} showErrors={attempt > 0} allowEmpty />
+      <ScheduleEditor shifts={shifts} onChange={setShifts} showErrors allowEmpty />
     </fieldset>
-    <FormFooter docked><Button form={formId} type="submit" disabled={disabled} pending={write.busy}>Guardar horario</Button></FormFooter>
+    <FormFooter docked={docked}><Button form={formId} type="submit" disabled={disabled || !schedule.valid || !changed} pending={write.busy}>Guardar horario</Button></FormFooter>
   </form>
 }
 export function EmployeeDeactivation({ employee, write, onSaved }: { employee: Employee; write: EmployeeWrite; onSaved?: () => void }) {

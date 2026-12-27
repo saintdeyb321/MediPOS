@@ -68,10 +68,12 @@ public sealed class InventoryDirectoryQueries(IInventoryDirectoryReader reader, 
             productIds.Length != productIds.Distinct().Count() || search.Length > 128 || search.Any(char.IsControl) ||
             offset is < 0 or > 10_000 || limit is < 1 or > 50 || productIds.Length > 0 && (offset != 0 || search.Length != 0))
             throw new ApplicationErrorException(ApplicationErrors.InvalidRequest);
-        await authorization.RequireAsync(tenantId, branchId, null, TenantOperation.Administration, token).ConfigureAwait(false);
+        var operation = branchId.HasValue && activeOnly && productIds.Length > 0
+            ? TenantOperation.Inventory : TenantOperation.Administration;
+        await authorization.RequireAsync(tenantId, branchId, null, operation, token).ConfigureAwait(false);
         var rows = await reader.AvailabilityAsync(tenantId, branchId, productIds, search.Trim(), InventoryCalendar.Today(clock),
             offset, limit, activeOnly, token).ConfigureAwait(false);
-        await authorization.RequireAsync(tenantId, branchId, null, TenantOperation.Administration, token).ConfigureAwait(false);
+        await authorization.RequireAsync(tenantId, branchId, null, operation, token).ConfigureAwait(false);
         return new(tenantId, branchId, rows);
     }
     public Task<IReadOnlyList<ProductStockDetails>> StockAsync(Guid tenantId, Guid branchId, Guid? productId, int offset, int limit, CancellationToken token) =>
