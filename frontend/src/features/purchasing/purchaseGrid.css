@@ -17,7 +17,9 @@
 .intake-progress li span { display: grid; place-items: center; inline-size: 1.5rem; block-size: 1.5rem; flex-shrink: 0; border-radius: 50%; background: var(--section-fill); }
 .intake-progress li[aria-current] { background: var(--primary-soft); color: var(--primary); }
 .intake-progress li[aria-current] span { background: var(--primary); color: var(--on-primary); }
-.task-dialog-lg:has(.intake-progress, .intake-distribution) { --dialog-width: 70rem; }
+.task-dialog-lg:has(.intake-progress, .intake-distribution, .intake-detail) { --dialog-width: 70rem; }
+.task-dialog:has(.intake-detail) { height: fit-content; max-height: calc(100dvh - 2rem); }
+.intake-detail .data-table { max-inline-size: 100%; }
 .task-dialog-lg:has(.intake-progress) { block-size: min(46rem, calc(100dvh - 2rem)); }
 .task-dialog:has(.intake-distribution) .task-dialog-heading h2[tabindex="-1"]:focus-visible { outline: none; }
 .task-dialog:has(.intake-progress, .intake-distribution) > .task-dialog-body { flex: 1; }
@@ -48,8 +50,9 @@
 .intake-history-actions { flex-wrap: nowrap; }
 .intake-history-actions svg { display: none; }
 .task-dialog-body .intake-supplier-picker > .operation-body { padding: var(--space-3); }
-.intake-suppliers { display: grid; gap: var(--space-1); list-style: none; padding: 0; }
-.intake-suppliers li { display: grid; align-items: center; grid-template-columns: minmax(0, 1fr) minmax(0, 45%); gap: var(--space-2); padding: var(--space-2); border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+.intake-suppliers { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: var(--space-2); list-style: none; padding: 0; }
+.intake-suppliers li { display: grid; align-items: center; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-2); padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); overflow-wrap: anywhere; }
+.intake-suppliers li:has([aria-pressed="true"]) { background: var(--surface-muted); }
 .intake-suppliers small { display: block; color: var(--text-muted); }
 .intake-suppliers .button { justify-self: end; white-space: normal; }
 .intake-distribution :is(th, td) { min-inline-size: 6.5rem; overflow-wrap: anywhere; vertical-align: middle; }
@@ -60,7 +63,6 @@
 .intake-distribution tr > :last-child { box-shadow: -2px 0 3px -2px var(--control-border); }
 .intake-distribution .form-field > label { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
 .intake-distribution .form-field input { text-align: end; }
-.intake-confirmation { margin-inline-end: auto; font-size: var(--text-sm); }
 .intake-branch-tools:not([data-many]) { display: none; }
 @media (min-height: 490px) {
   .task-dialog:has(.intake-product-step:not([hidden])) > .task-dialog-body,
@@ -76,10 +78,11 @@
 @media (max-width: 40rem) {
   .task-dialog-lg:has(.intake-progress) { block-size: 100dvh; }
   .task-dialog-lg:has(.intake-distribution) { block-size: auto; max-block-size: calc(100dvh - 1rem); inline-size: calc(100% - 1rem); border-radius: var(--radius-lg); }
+  .task-dialog.task-dialog-lg:has(.intake-detail) { block-size: auto; max-block-size: calc(100dvh - 1rem); inline-size: calc(100% - 1rem); border: 1px solid var(--border); border-radius: var(--radius-lg); }
   .intake-progress li { gap: var(--space-1); font-size: .75rem; }
   .task-dialog:has(.intake-progress) .task-dialog-footer .form-actions { gap: var(--space-2); }
   .task-dialog:has(.intake-progress) .task-dialog-footer .form-actions > .button { padding-inline: var(--space-2); }
-  .intake-total, .intake-confirmation { flex-basis: 100%; }
+  .intake-total { flex-basis: 100%; }
   .intake-tools > .inline-product-lookup { flex-basis: 100%; }
   .intake-tool-actions { gap: var(--space-1); }
   .intake-tool-actions .button { font-size: .75rem; padding-inline: var(--space-2); }

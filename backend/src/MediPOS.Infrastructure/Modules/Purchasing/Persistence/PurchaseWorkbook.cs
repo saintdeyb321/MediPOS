@@ -18,6 +18,7 @@ internal sealed class PurchaseWorkbook : IPurchaseWorkbook
     private const string Version = "MEDIPOS_COMPRA_V1";
     private const string IntakeVersion = "MEDIPOS_INGRESO_V1";
     private const string IntakeVersion2 = "MEDIPOS_INGRESO_V2";
+    private const string IntakeVersion3 = "MEDIPOS_INGRESO_V3";
     private const string IntakeDataSheet = "Ingreso";
     private const string MetadataSheet = "Metadatos";
     private static readonly string[] ReferenceSheets = ["Productos y unidades", "Sucursales", "Instrucciones"];
@@ -28,6 +29,10 @@ internal sealed class PurchaseWorkbook : IPurchaseWorkbook
     private static readonly string[] IntakeSupportSheets = ["Catálogo", "Instrucciones", "Ejemplo", MetadataSheet];
     private static readonly string[] IntakeColumns = ["Código de producto", "Producto", "Presentación", "Cantidad",
         "Costo por presentación (S/)", "Lote fabricante", "Vencimiento", "Naturaleza"];
+
+    private static readonly string[] GuidedIntakeColumns = ["Producto y presentación", "Cantidad", "Costo por presentación (S/)",
+        "Lote fabricante", "Vencimiento", "Tipo de ingreso"];
+    private static readonly int[] GuidedIntakeWidths = [72, 14, 29, 22, 16, 24];
 
     public byte[] Create(Guid tenantId, IReadOnlyList<CatalogProductView> products, IReadOnlyList<PurchaseWorkbookBranch> destinations,
         bool stockIntake = false)
@@ -71,56 +76,66 @@ internal sealed class PurchaseWorkbook : IPurchaseWorkbook
     {
         using var file = new XLWorkbook(ProductImportWorkbook.CreateLoadOptions());
         var data = file.AddWorksheet(IntakeDataSheet);
-        Header(data, IntakeColumns, [22, 40, 22, 14, 29, 22, 16, 27]);
-        data.Range("A2:H201").Style.NumberFormat.Format = "@";
-        data.Range("D2:D201").Style.NumberFormat.Format = "0.###############";
-        data.Range("E2:E201").Style.NumberFormat.Format = "\"S/ \"0.00#############";
-        data.Range("G2:G201").Style.NumberFormat.Format = "yyyy-mm-dd";
-        data.Range("A1:H201").SetAutoFilter();
-        data.Range("H2:H201").CreateDataValidation().List("\"Adquisición,Mercadería existente\"", true);
-        var quantity = data.Range("D2:D201").CreateDataValidation();
+        Header(data, GuidedIntakeColumns, GuidedIntakeWidths);
+        data.Range("A2:F201").Style.NumberFormat.Format = "@";
+        data.Range("B2:B201").Style.NumberFormat.Format = "0.###############";
+        data.Range("C2:C201").Style.NumberFormat.Format = "\"S/ \"0.00#############";
+        data.Range("E2:E201").Style.NumberFormat.Format = "yyyy-mm-dd";
+        data.Range("A1:F201").SetAutoFilter();
+        data.Range("F2:F201").CreateDataValidation().List("\"Nueva compra,Stock inicial\"", true);
+        var quantity = data.Range("B2:B201").CreateDataValidation();
         quantity.Decimal.GreaterThan(0);
         quantity.ErrorMessage = "Ingresa una cantidad mayor a cero.";
-        var cost = data.Range("E2:E201").CreateDataValidation();
+        var cost = data.Range("C2:C201").CreateDataValidation();
         cost.Decimal.EqualOrGreaterThan(0);
         cost.ErrorMessage = "Ingresa un costo mayor o igual a cero.";
 
         var directory = file.AddWorksheet(IntakeSupportSheets[0]);
-        Header(directory, ["Código de producto", "Producto", "Presentación"], [24, 56, 30]);
+        Header(directory, ["Producto y presentación", "Código de producto", "Producto", "Presentación"], [72, 24, 56, 30]);
         var number = 2;
-        foreach (var (product, unit) in products.SelectMany(item => item.Units.Select(unit => (item.Product, Unit: unit))).Take(2000))
+        foreach (var (product, unit) in products.Where(item => item.Product.IsActive)
+            .SelectMany(item => item.Units.Where(unit => unit.IsActive).Select(unit => (item.Product, Unit: unit))).Take(2000))
         {
-            directory.Cell(number, 1).Value = product.InternalCode;
-            directory.Cell(number, 2).Value = product.Name;
-            directory.Cell(number++, 3).Value = unit.Name;
+            directory.Cell(number, 1).Value = IntakeWorkbookSelection.Format(product, unit);
+            directory.Cell(number, 2).Value = product.InternalCode;
+            directory.Cell(number, 3).Value = product.Name;
+            directory.Cell(number++, 4).Value = unit.Name;
         }
-        if (number > 2) directory.Range(1, 1, number - 1, 3).SetAutoFilter();
-        else directory.Cell(2, 2).Value = "Crea productos en el asistente de ingresos para incorporarlos al catálogo.";
+        if (number > 2)
+        {
+            directory.Range(1, 1, number - 1, 4).SetAutoFilter();
+            file.DefinedNames.Add("IngresoOpciones", directory.Range(2, 1, number - 1, 1));
+            data.Range("A2:A201").CreateDataValidation().List("IngresoOpciones", true);
+        }
+        else directory.Cell(2, 3).Value = "Agrega productos al catálogo y vuelve a descargar la plantilla.";
 
         var instructions = file.AddWorksheet(IntakeSupportSheets[1]);
         Header(instructions, ["Cómo llenar la plantilla"], [92]);
-        instructions.Cell(2, 1).Value = "Escribe en Ingreso. Usa el código y la presentación exactos que figuran en Catálogo.";
-        instructions.Cell(3, 1).Value = "Una fila por presentación y lote. Puedes usar hasta 200 partidas.";
-        instructions.Cell(4, 1).Value = "El costo corresponde a una presentación. Déjalo vacío solo si la mercadería ya existía y se desconoce su costo.";
+        instructions.Cell(2, 1).Value = "Elige una opción en Producto y presentación. Cada opción contiene las presentaciones activas del producto indicado.";
+        instructions.Cell(3, 1).Value = "Usa una fila por presentación y lote, hasta 200 partidas. Si dejas el tipo vacío, se usa Nueva compra, o Stock inicial al importar desde ese asistente.";
+        instructions.Cell(4, 1).Value = "El costo corresponde a una presentación. Para Stock inicial, si no conoces el costo original, déjalo vacío.";
         instructions.Cell(5, 1).Value = "Para medicamentos registra lote y vencimiento. Para otros productos el vencimiento es opcional.";
-        instructions.Cell(6, 1).Value = "Usa AAAA-MM-DD. Si un número requiere más de 15 cifras significativas, ingrésalo como texto con punto decimal.";
-        instructions.Cell(7, 1).Value = "El catálogo muestra hasta 2.000 presentaciones activas. También puedes usar otros códigos vigentes de la botica.";
-        instructions.Cell(8, 1).Value = "Revisa la vista previa en MediPOS. El ingreso de stock solo se realiza al confirmar.";
+        instructions.Cell(6, 1).Value = "Usa AAAA-MM-DD. Si necesitas más de 15 cifras significativas, cambia la celda a Texto antes de escribir el importe o la cantidad.";
+        instructions.Cell(7, 1).Value = "La lista contiene hasta 2.000 presentaciones activas. Para una presentación fuera de la lista, agrégala manualmente en MediPOS.";
+        instructions.Cell(8, 1).Value = "Revisa el borrador en MediPOS. La importación solo prepara las partidas.";
         instructions.Range("A2:A8").Style.Alignment.WrapText = true;
-        instructions.Rows(2, 8).Height = 30;
+        instructions.Rows(2, 8).Height = 32;
 
         var example = file.AddWorksheet(IntakeSupportSheets[2]);
-        Header(example, IntakeColumns, [22, 40, 22, 14, 29, 22, 16, 27]);
-        example.Cell("A2").Value = "CÓDIGO DEL CATÁLOGO";
-        example.Cell("B2").Value = "Ejemplo de venta general";
-        example.Cell("C2").Value = "Unidad";
-        example.Cell("D2").Value = 6;
-        example.Cell("E2").Value = 2.5;
-        example.Cell("H2").Value = "Adquisición";
-        example.Cell("A4").Value = "Solo se importan las filas de la hoja Ingreso.";
+        Header(example, GuidedIntakeColumns, GuidedIntakeWidths);
+        example.Cell("A2").Value = "Elige la presentación de un producto de venta general";
+        example.Cell("B2").Value = 6;
+        example.Cell("C2").Value = 2.5;
+        example.Cell("F2").Value = "Nueva compra";
+        example.Cell("A3").Value = "Elige la presentación de un medicamento";
+        example.Cell("B3").Value = 12;
+        example.Cell("D3").Value = "0007";
+        example.Cell("E3").Value = "2027-05-02";
+        example.Cell("F3").Value = "Stock inicial";
+        example.Cell("A5").Value = "Solo se importan las filas de la hoja Ingreso.";
 
         var metadata = file.AddWorksheet(MetadataSheet);
-        metadata.Cell("A1").Value = IntakeVersion2;
+        metadata.Cell("A1").Value = IntakeVersion3;
         metadata.Cell("B1").Value = tenantId.ToString("D");
         metadata.Protect();
         metadata.Visibility = XLWorksheetVisibility.Hidden;
@@ -192,10 +207,13 @@ internal sealed class PurchaseWorkbook : IPurchaseWorkbook
         using var workbook = new XLWorkbook(stream, ProductImportWorkbook.CreateLoadOptions());
         var metadata = workbook.Worksheet(MetadataSheet);
         var sheet = workbook.Worksheet(IntakeDataSheet);
-        if (Text(metadata.Cell("A1")) != IntakeVersion2 ||
+        var version = Text(metadata.Cell("A1"));
+        var guided = version == IntakeVersion3;
+        var headers = guided ? GuidedIntakeColumns : IntakeColumns;
+        if (version is not (IntakeVersion2 or IntakeVersion3) ||
             !Guid.TryParseExact(Text(metadata.Cell("B1")), "D", out var scope) || scope != tenantId ||
-            IntakeColumns.Where((name, index) => Text(sheet.Cell(1, index + 1)) != name).Any() ||
-            sheet.CellsUsed(XLCellsUsedOptions.Contents).Any(cell => cell.Address.ColumnNumber > IntakeColumns.Length))
+            headers.Where((name, index) => Text(sheet.Cell(1, index + 1)) != name).Any() ||
+            sheet.CellsUsed(XLCellsUsedOptions.Contents).Any(cell => cell.Address.ColumnNumber > headers.Length))
             throw Invalid();
         var last = sheet.LastRowUsed(XLCellsUsedOptions.Contents)?.RowNumber() ?? 1;
         if (last is < 2 or > 201) throw Invalid();
@@ -203,10 +221,10 @@ internal sealed class PurchaseWorkbook : IPurchaseWorkbook
         for (var number = 2; number <= last; number++)
         {
             token.ThrowIfCancellationRequested();
-            var cells = Enumerable.Range(1, IntakeColumns.Length).Select(column =>
+            var cells = Enumerable.Range(1, headers.Length).Select(column =>
             {
                 var cell = sheet.Cell(number, column);
-                return (column, cell.CachedValue.Type) switch
+                return (guided ? column + 2 : column, cell.CachedValue.Type) switch
                 {
                     (4 or 5, XLDataType.Number) => ExcelNumber(cell.CachedValue.GetNumber()),
                     (7, XLDataType.DateTime) when cell.CachedValue.GetDateTime().TimeOfDay == TimeSpan.Zero =>
@@ -215,10 +233,16 @@ internal sealed class PurchaseWorkbook : IPurchaseWorkbook
                 };
             }).ToArray();
             if (cells.All(cell => cell == "")) continue;
-            var invalid = cells.Select((cell, index) => cell is null ? IntakeColumns[index] : null).OfType<string>().ToArray();
+            var invalid = cells.Select((cell, index) => cell is null ? headers[index] : null).OfType<string>().ToArray();
             string Value(int index) => cells[index] ?? "";
-            result.Add(new(number, Value(0), Value(2), Value(3), Value(4), Value(5), Value(6), "", "",
-                invalid.Length == 0 ? null : "Tipo de celda inválido en: " + string.Join(", ", invalid), Value(7)));
+            var error = invalid.Length == 0 ? null : "Tipo de celda inválido en: " + string.Join(", ", invalid);
+            if (guided)
+            {
+                var selection = Value(0);
+                result.Add(new(number, "", selection, Value(1), Value(2), Value(3), Value(4), "", "", error,
+                    Value(5), selection, IntakeWorkbookSelection.ReadProductId(selection)));
+            }
+            else result.Add(new(number, Value(0), Value(2), Value(3), Value(4), Value(5), Value(6), "", "", error, Value(7)));
         }
         return result.Count == 0 ? throw Invalid() : result;
     }
@@ -252,11 +276,12 @@ internal sealed class PurchaseWorkbook : IPurchaseWorkbook
 
 internal sealed class PurchaseWorkbookDirectory(MediPosDbContext context) : IPurchaseWorkbookDirectory
 {
-    public async Task<IReadOnlyList<CatalogProductView>> ProductsAsync(Guid tenantId, string[]? skus, CancellationToken token)
+    public async Task<IReadOnlyList<CatalogProductView>> ProductsAsync(Guid tenantId, string[]? skus, CancellationToken token, Guid[]? productIds = null)
     {
         context.SelectTenant(tenantId);
         var catalog = context.BusinessProducts.AsNoTracking().Where(product => product.TenantId == tenantId);
-        catalog = skus is null ? catalog.Where(product => product.IsActive) : catalog.Where(product => skus.Contains(product.InternalCode));
+        catalog = skus is null ? catalog.Where(product => product.IsActive) : catalog.Where(product => skus.Contains(product.InternalCode) ||
+            productIds != null && productIds.Contains(product.Id));
         var rows = await catalog.OrderBy(product => product.InternalCode).Take(2000).Select(product => new
         {
             Product = product, Version = EF.Property<uint>(product, "Version")

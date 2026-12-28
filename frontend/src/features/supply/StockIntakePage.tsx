@@ -1,10 +1,11 @@
+import { InfoAccordion } from '../../shared/ui/InfoAccordion'
 import { useEffect, useEffectEvent, useId, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeftRight, CalendarPlus, ClipboardList, Eye, Maximize, Minimize, PackageOpen, Pencil } from 'lucide-react'
 import { Link, useSearchParams } from 'react-router'
 import { ApiErrorState, isUuid, useBranchDirectory, useRuntime, useTenantWorkspace } from '../access'
 import { catalogApi } from '../catalog'
-import { purchasingApi, PurchaseWorkbookActions, StockIntakeGrid, SuppliersPanel, invalidateSupplyReads } from '../purchasing'
+import { intakeKindLabel, purchasingApi, PurchaseWorkbookActions, StockIntakeGrid, SuppliersPanel, invalidateSupplyReads } from '../purchasing'
 import type { IntakeAllocation, IntakeDetail, IntakeGridStatus, IntakeReviewLine, IntakeWorkbookPreview, Supplier } from '../purchasing'
 import { dateOnly, tenantKey } from '../../shared/api/contracts'
 import { add, compare, decimalInput, decimalLabel, divide, maximumQuantity, multiply, zero } from '../../shared/api/decimal'
@@ -49,7 +50,7 @@ export function StockIntakePage({ initialProductId }: { initialProductId?: strin
   const distributing = Boolean(entryId) && params.get('distribuir') === '1'
   const key = `${w.session.userId}/${w.access.membershipId}/${w.tenantId}`
   const receipt = usePostedDocument(`medipos-stock-intake/${key}`, (id, signal) => api!.recoverIntake(w, id, false, signal), Boolean(api))
-  const allocation = usePostedDocument(`medipos-stock-intake-distribution/${key}`, (id, signal) => api!.recoverIntake(w, id, true, signal), Boolean(api))
+  const allocation = usePostedDocument(`medipos-stock-intake-distribution/${key}`, (id, signal) => api!.recoverIntake(w, id, true, signal), Boolean(api), true)
   const expiration = usePostedDocument(`medipos-stock-intake-expiration/${key}`, (id, signal) => api!.recoverIntakeExpiration(w, id, signal), Boolean(api))
   const defaultNature = params.get('origen') === 'opening' ? 'existing' : 'purchase'
   const [date, setDate] = useState(() => businessDates.format(new Date(w.access.evaluatedAtUtc)))
@@ -59,7 +60,7 @@ export function StockIntakePage({ initialProductId }: { initialProductId?: strin
   const [excelBusy, setExcelBusy] = useState(false)
   const [initialPreview, setInitialPreview] = useState<IntakeWorkbookPreview>()
   const opening = defaultNature === 'existing'
-  const wizardTitle = opening ? 'Registrar existencias' : 'Nuevo ingreso'
+  const wizardTitle = opening ? intakeKindLabel.existing : 'Nuevo ingreso'
   const [step, setStep] = useState(() => catalogPending ? 2 : opening ? 1 : 0)
   const [expanded, setExpanded] = useState(false)
   const [summary, setSummary] = useState(emptySummary)
@@ -130,6 +131,18 @@ export function StockIntakePage({ initialProductId }: { initialProductId?: strin
   useEffect(() => {
     if (creating && receipt.verified && !receipt.busy) conclude()
   }, [creating, receipt.verified, receipt.busy])
+  function finishDistribution() {
+    void allocation.open(id => {
+      setConfirmedId(id)
+      void queryClient.invalidateQueries({ queryKey: tenantKey(w, 'stock-intake', ...audience, id) })
+      open(id)
+      toast('success', 'Distribución confirmada.')
+    })
+  }
+  const concludeDistribution = useEffectEvent(finishDistribution)
+  useEffect(() => {
+    if (allocation.verified && !allocation.busy) concludeDistribution()
+  }, [allocation.verified, allocation.busy])
   const pendingIntake = creating && Boolean(receipt.pending)
   const identifierInput = identifier ?? suggested.data ?? ''
   const firstStep = opening ? 1 : 0
@@ -146,36 +159,39 @@ export function StockIntakePage({ initialProductId }: { initialProductId?: strin
         </div>} />
     {[{ operation: receipt, name: 'Ingreso' }, { operation: allocation, name: 'Distribución' }, { operation: expiration, name: 'Vencimiento' }].map(({ operation, name }) =>
       !(creating && operation === receipt) && !(entryId && (operation === allocation || operation === expiration)) &&
-      (operation.pending || operation.error != null) && <Panel key={name} className="operation-body">
+      (operation.pending || operation.error != null) && !(operation === allocation && operation.verified && !operation.error) && <Panel key={name} className="operation-body">
         {operation.error != null && <ApiErrorState error={operation.error} />}
         {operation.pending && <><h2>{operation.verified ? 'Operación confirmada' : `${name} por conciliar`}</h2>
           {operation.verified
-            ? <Button onClick={() => void operation.open(operation === receipt ? visitConfirmed : id => open(id))}>Ver ingreso confirmado</Button>
+            ? <Button onClick={() => operation === allocation ? finishDistribution() : void operation.open(operation === receipt ? visitConfirmed : id => open(id))}>Ver ingreso confirmado</Button>
             : <Button disabled={!api || busy} onClick={() => void operation.recover()}>Consultar constancia original</Button>}</>}
       </Panel>)}
     <IntakeHistory confirmedId={confirmedId}
       open={open} start={!busy && !pending && api ? () => start() : undefined} />
-    {entryId && <Modal open size={distributing ? 'lg' : 'md'} title={distributing ? 'Distribuir ingreso' : 'Detalle del ingreso'} icon={ClipboardList}
+    {entryId && <Modal open size="lg" title={distributing ? 'Distribuir ingreso' : 'Detalle del ingreso'} icon={ClipboardList}
       busy={allocation.busy || expiration.busy} recovery={Boolean(allocation.pending || expiration.pending)}
-      dockedActions onClose={() => setParams({})}>
+      dockedActions cancelLabel={distributing ? 'Cancelar' : 'Cerrar'} compactFeedback={Boolean(allocation.verified)} onClose={() => setParams({})}>
       {allocation.error != null && <ApiErrorState error={allocation.error} />}
       {allocation.pending && (allocation.verified
-        ? <Button onClick={() => void allocation.open(id => open(id))}>Ver ingreso confirmado</Button>
-        : <Button disabled={busy} onClick={() => void allocation.recover()}>Consultar constancia original</Button>)}
+        ? allocation.error != null && <Button onClick={finishDistribution}>Ver ingreso confirmado</Button>
+        : !allocation.busy && <Button disabled={busy} onClick={() => void allocation.recover()}>Consultar constancia original</Button>)}
       {expiration.error != null && <ApiErrorState error={expiration.error} />}
       {expiration.pending && (expiration.verified
         ? <Button onClick={() => void expiration.open(id => open(id))}>Ver vencimiento confirmado</Button>
         : <Button disabled={busy} onClick={() => void expiration.recover()}>Consultar constancia de vencimiento</Button>)}
-      {detail.isPending && <p role="status">Consultando ingreso…</p>}
+      {(detail.isPending || (!distributing && detail.isFetching && confirmedId === entryId)) && <p role="status">Consultando ingreso…</p>}
       {detail.isError && <ApiErrorState error={detail.error} retry={() => void detail.refetch()} />}
-      {detail.data && !detail.isError && <IntakeDetailPane key={detail.data.intake.id} detail={detail.data}
+      {detail.data && !detail.isError && (distributing || !detail.isFetching || confirmedId !== entryId) && <IntakeDetailPane key={detail.data.intake.id} detail={detail.data}
         distributing={distributing} disabled={busy || pending} reviseExpiration={(line, date, reason) => {
           if (!api || busy || pending) return
           void expiration.submit((request, signal) => api.reviseIntakeExpiration(w, entryId, line.id,
             { expectedRevision: line.expirationRevision, expiration: date ? dateOnly(date) : null, reason }, request, signal))
         }} openDistribution={() => open(entryId, true)}
-        submit={rows => { if (api && !busy && !pending) void allocation.submit((request, signal) =>
-          api.distributeIntake(w, entryId, detail.data.intake.version, rows, request, signal)) }} />}
+        submit={rows => { if (api && !busy && !pending) void allocation.submit(async (request, signal) => {
+          const posted = await api.distributeIntake(w, entryId, detail.data.intake.version, rows, request, signal)
+          if (posted.id !== entryId) throw new Error('La constancia no corresponde a este ingreso.')
+          return posted
+        }) }} />}
     </Modal>}
     {creating && <Modal open title={wizardTitle} size={expanded ? 'editor' : 'lg'} icon={ClipboardList} onClose={closeWizard}
       busy={busy} recovery={pendingIntake || supplierPending || catalogPending}
@@ -193,8 +209,11 @@ export function StockIntakePage({ initialProductId }: { initialProductId?: strin
             {summary.unknownCost > 0 && <small>{summary.unknownCost} con costo desconocido</small>}
           </div>}
           {step > firstStep && <Button variant="secondary" disabled={busy || pending} onClick={previous}>Anterior</Button>}
-          {step === 0 ? <Button key="supplier-next" disabled={busy || pending}
-            onClick={event => { event.preventDefault(); next() }}>Siguiente</Button>
+          {step === 0 ? <>
+            {supplier?.isActive && <Button key="supplier-next" disabled={busy || pending} onClick={next}>Continuar con el proveedor</Button>}
+            <Button key="supplier-none" variant={supplier ? 'secondary' : 'primary'} disabled={busy || pending}
+              onClick={() => { selectSupplier(null); next() }}>Continuar sin proveedor</Button>
+          </>
             : step === 1 ? <Button key="details-next" disabled={busy || pending} type="submit" form={formId + '-datos'}>Siguiente</Button>
               : <Button disabled={busy || pending || !summary.ready || !directory.isSuccess || !directory.data.length || !api}
                 type="submit" form={formId}>Guardar ingreso</Button>}
@@ -203,7 +222,8 @@ export function StockIntakePage({ initialProductId }: { initialProductId?: strin
       {receipt.error != null && <ApiErrorState error={receipt.error} />}
       {pendingIntake && <p role="status">{receipt.verified ? 'Ingreso registrado.' : 'Ingreso por conciliar'}</p>}
       {!opening && <div hidden={step !== 0}>
-        <SuppliersPanel compact wizard selected={supplier} select={selectSupplier} disabled={receipt.busy || Boolean(receipt.pending)} onBusyChange={setSupplierBusy} />
+        <SuppliersPanel compact wizard selected={supplier} select={selectSupplier} choose={row => { selectSupplier(row); next() }}
+          disabled={receipt.busy || Boolean(receipt.pending)} onBusyChange={setSupplierBusy} />
       </div>}
       <form id={formId + '-datos'} hidden={step !== 1} onSubmit={event => { event.preventDefault(); if (!busy && !pending) next() }}>
         <FormGrid columns={2}>
@@ -288,8 +308,8 @@ function IntakeHistory({ open, start, confirmedId }: {
         <th scope="col" className="table-number">Total conocido</th><th scope="col">Distribución</th><th scope="col" className="table-action">Acciones</th></tr></thead>
       <tbody>{rows?.rows.map(row => <tr key={`${row.source}/${row.id}`} data-intake-confirmed={confirmedId === row.id || undefined}>
         <th scope="row">{row.identifier ?? row.id}
-          {row.nature === 'existing' && <div className="data-caption">Existencias iniciales</div>}
-          {row.nature === 'mixed' && <div className="data-caption">Ingreso mixto</div>}
+          <div className="data-caption">{row.nature ? intakeKindLabel[row.nature] :
+            row.source === 'intake' ? 'Sin tipo registrado' : intakeKindLabel[row.source === 'opening' ? 'existing' : 'purchase']}</div>
         </th>
         <td><DateText value={row.date} dateOnly /></td><td>{row.supplierName ?? 'Sin proveedor'}</td>
         <td className="table-number">{row.total ? `${row.currency === 'PEN' ? 'S/' : row.currency ?? ''} ${decimalLabel(row.total, 2)}` : row.hasUnknownCost ? 'Costo desconocido' : 'Sin total registrado'}
@@ -318,8 +338,10 @@ function IntakeDetailPane({ detail, distributing, disabled, submit, openDistribu
   const w = useTenantWorkspace()
   const directory = useBranchDirectory(w.tenantId, w.session)
   const [amounts, setAmounts] = useState<Record<string, string>>({})
-  const [baseUnits, setBaseUnits] = useState<Record<string, boolean>>({})
-  const [arrived, setArrived] = useState(false)
+  const [baseUnits, setBaseUnits] = useState<Record<string, boolean>>(() => Object.fromEntries(detail.lines.map(line => [
+    line.id, decimalLabel(line.quantity).includes('.') && !decimalLabel(line.quantityBase).includes('.'),
+  ])))
+  const [confirming, setConfirming] = useState(false)
   const [editingLot, setEditingLot] = useState<IntakeDetail['lines'][number] | null>(null)
   const [conversionError, setConversionError] = useState('')
   const columns = useRef<HTMLDivElement>(null)
@@ -341,6 +363,11 @@ function IntakeDetailPane({ detail, distributing, disabled, submit, openDistribu
   })
   const valid = directory.isSuccess && rows.length > 0 && rows.every(row => row.valid)
   function changeUnit(line: IntakeDetail['lines'][number], inBase: boolean) {
+    const received = inBase ? line.quantity : line.quantityBase
+    if (decimalLabel(received).includes('.')) {
+      setConversionError(`La cantidad de ${line.productName} solo se puede repartir en la unidad actual.`)
+      return
+    }
     const converted = { ...amounts }
     for (const branch of branches) {
       const key = `${line.id}/${branch.id}`
@@ -354,14 +381,16 @@ function IntakeDetailPane({ detail, distributing, disabled, submit, openDistribu
       }
       converted[key] = decimalLabel(next)
     }
-    setAmounts(converted); setConversionError(''); setArrived(false)
+    setAmounts(converted); setConversionError('')
     setBaseUnits(current => ({ ...current, [line.id]: !inBase }))
   }
-  return <Panel className="operation-body">
+  const linesById = new Map(detail.lines.map(line => [line.id, line]))
+  return <Panel className={distributing ? 'operation-body' : 'operation-body intake-detail'}>
     <dl className="intake-document-caption">
       <div><dt>Ingreso</dt><dd>{detail.intake.identifier ?? detail.intake.documentReference ?? detail.intake.id}</dd></div>
       <div><dt>Fecha</dt><dd><DateText value={detail.intake.date} dateOnly /></dd></div>
       <div><dt>Proveedor</dt><dd>{detail.intake.supplierName ?? 'Sin proveedor'}</dd></div>
+      <div><dt>Tipo de ingreso</dt><dd>{intakeKindLabel[detail.intake.kind]}</dd></div>
       <div><dt>Estado</dt><dd>{detail.intake.isDistributed ? 'Ingresado' : 'Distribución pendiente'}</dd></div>
     </dl>
     {distributing && !detail.intake.isDistributed ? <>
@@ -378,12 +407,15 @@ function IntakeDetailPane({ detail, distributing, disabled, submit, openDistribu
         }}><option value="">Elige una sucursal</option>
           {branches.map(branch => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
         </SelectField>
-        {branches.length > 4 && <details><summary>Resumen de asignaciones</summary>
-          <ul>{branches.map(branch => {
-            const assigned = rows.filter(row => row.allocations.some(item => item.branchId === branch.id)).length
-            return <li key={branch.id}>{branch.name} · {assigned} {assigned === 1 ? 'partida' : 'partidas'}</li>
-          })}</ul>
-        </details>}
+        {branches.length > 4 && <InfoAccordion heading="Resumen de asignaciones" description="Partidas asignadas a cada sucursal.">
+          <DataTable label="Partidas por sucursal" density="compact">
+            <thead><tr><th scope="col">Sucursal</th><th scope="col">Partidas asignadas</th></tr></thead>
+            <tbody>{branches.map(branch => {
+              const assigned = rows.filter(row => row.allocations.some(item => item.branchId === branch.id)).length
+              return <tr key={branch.id}><th scope="row">{branch.name}</th><td>{assigned}</td></tr>
+            })}</tbody>
+          </DataTable>
+        </InfoAccordion>}
       </div>}
       <div ref={columns} className="intake-distribution-frame">
       <DataTable label="Distribución por partida" density="compact" tableClassName="intake-distribution" contained>
@@ -395,41 +427,69 @@ function IntakeDetailPane({ detail, distributing, disabled, submit, openDistribu
             {line.expiration && <> · Vence <DateText value={line.expiration} dateOnly /></>}</div></th>
           <td><div className="intake-row-actions">
             <span>{decimalLabel(inBaseUnits ? line.quantityBase : line.quantity)} {inBaseUnits ? 'unidades de venta' : line.unitName}</span>
-            {compare(line.conversionToBase, one) !== 0 && <IconButton size="sm" disabled={disabled}
+            {compare(line.conversionToBase, one) !== 0 && <IconButton size="sm" disabled={disabled || confirming}
               label={`Repartir ${line.lotCode} en ${inBaseUnits ? line.unitName : 'unidades de venta'}`}
               title={inBaseUnits ? 'Repartir en presentaciones de ingreso' : 'Repartir en unidades de venta'}
               onClick={() => changeUnit(line, inBaseUnits)}><ArrowLeftRight size={16} /></IconButton>}
           </div>
             {compare(line.conversionToBase, one) !== 0 && <div className="data-caption">{line.unitName} × {decimalLabel(line.conversionToBase)} unidades de venta</div>}
           </td>
-          {branches.map(branch => <td key={branch.id}><QuantityField integer allowZero disabled={disabled}
-            label={`${line.lotCode} en ${branch.name}`} value={amounts[`${line.id}/${branch.id}`] ?? ''}
-            onChange={event => {
-              setAmounts(current => ({ ...current, [`${line.id}/${branch.id}`]: event.target.value })); setArrived(false); setConversionError('')
-            }} /></td>)}
+          {branches.map(branch => {
+            const key = `${line.id}/${branch.id}`
+            const raw = amounts[key] ?? ''
+            const limit = add(remaining, decimalInput(raw, maximumQuantity, 0, true) ?? zero)
+            return <td key={branch.id}><QuantityField integer allowZero restrictCharacters disabled={disabled || confirming}
+              label={`${line.lotCode} en ${branch.name}`} value={raw}
+              onChange={event => {
+                const next = event.target.value
+                const amount = next ? decimalInput(next, maximumQuantity, 0, true) : zero
+                if (!amount || (next && compare(amount, limit) > 0)) {
+                  setConversionError(`En ${branch.name}, el máximo para ${line.lotCode} es ${decimalLabel(limit)} en la unidad elegida.`)
+                  return
+                }
+                setAmounts(current => ({ ...current, [key]: next })); setConversionError('')
+              }} /></td>
+          })}
           <td className="table-number">{compare(remaining, zero) < 0 ? <span className="field-error">Excede {decimalLabel(multiply(remaining, negativeOne))}</span> : decimalLabel(remaining)}</td>
         </tr>)}</tbody>
       </DataTable>
       </div>
       <FormFooter docked>
-        <label className="form-choice intake-confirmation"><input type="checkbox" checked={arrived} disabled={disabled || !valid}
-          onChange={event => setArrived(event.target.checked)} /> Mercadería disponible en las sucursales indicadas</label>
-        <Button disabled={disabled || !arrived || !valid} onClick={() => submit(rows.flatMap(row => row.allocations))}>Confirmar distribución</Button>
+        <Button disabled={disabled || !valid || confirming} onClick={() => setConfirming(true)}>Confirmar distribución</Button>
       </FormFooter>
+      {confirming && <Modal open title="Confirmar llegada de la mercadería" size="sm" onClose={() => setConfirming(false)} cancelLabel="Volver"
+        footer={<Button disabled={disabled || !valid} onClick={() => {
+          if (disabled || !valid) return
+          setConfirming(false)
+          submit(rows.flatMap(row => row.allocations))
+        }}>Confirmar llegada y distribuir</Button>}>
+        <p>Confirma que la mercadería ya está físicamente en las sucursales indicadas. Al continuar se registrarán las existencias.</p>
+      </Modal>}
     </> : <>
       <DataTable label="Partidas del ingreso" density="compact">
-        <thead><tr><th scope="col">Producto</th><th scope="col">Partida</th><th scope="col">Lote fabricante</th><th scope="col">Vencimiento</th>
+        <thead><tr><th scope="col">Producto</th><th scope="col">Partida</th><th scope="col">Tipo de ingreso</th><th scope="col">Lote fabricante</th><th scope="col">Vencimiento</th>
           <th scope="col">Cantidad</th><th scope="col">Costo por presentación</th><th scope="col">Acción</th></tr></thead>
         <tbody>{detail.lines.map(line => <tr key={line.id}><th scope="row">{line.productName}</th><td>{line.lotCode}</td>
+          <td>{line.nature ? intakeKindLabel[line.nature] : detail.intake.kind === 'mixed' ? 'Sin tipo registrado' : intakeKindLabel[detail.intake.kind]}</td>
           <td>{line.manufacturerBatch ?? '—'}</td><td><DateText value={line.expiration} dateOnly /></td>
-          <td>{decimalLabel(line.quantity)} {line.unitName}</td><td>{line.cost ? `S/ ${decimalLabel(line.cost, 2)}` : 'Desconocido'}</td>
+          <td>{decimalLabel(line.quantity)} {line.unitName}</td><td>{line.cost ? `S/ ${decimalLabel(line.cost, 2)}` : 'Costo desconocido'}</td>
           <td><IconButton size="sm" disabled={disabled} onClick={() => setEditingLot(line)}
             label={`Corregir vencimiento de ${line.lotCode}`} title="Corregir vencimiento"><Pencil size={16} aria-hidden="true" /></IconButton></td></tr>)}</tbody>
       </DataTable>
       {!detail.intake.isDistributed && <Button disabled={disabled} onClick={openDistribution}>Distribuir</Button>}
-      {detail.destinations.length > 0 && <details><summary>Sucursales de destino</summary><ul>{detail.destinations.map(row => <li key={`${row.lineId}/${row.branchId}`}>
-        {detail.lines.find(line => line.id === row.lineId)?.lotCode} · {directory.data?.find(branch => branch.id === row.branchId)?.name ?? 'Sucursal histórica'} · {decimalLabel(row.quantityBase)} base
-      </li>)}</ul></details>}
+      {detail.destinations.length > 0 && <InfoAccordion heading="Sucursales de destino" description="Cantidades recibidas por sucursal y partida.">
+        <DataTable label="Detalle por destino" density="compact">
+          <thead><tr><th scope="col">Producto</th><th scope="col">Partida</th><th scope="col">Sucursal</th><th scope="col" className="table-number">Cantidad</th></tr></thead>
+          <tbody>{detail.destinations.map(row => {
+            const line = linesById.get(row.lineId)
+            return <tr key={`${row.lineId}/${row.branchId}`}>
+              <th scope="row">{line?.productName ?? 'Producto histórico'}</th><td>{line?.lotCode ?? '—'}</td>
+              <td>{directory.data?.find(branch => branch.id === row.branchId)?.name ?? 'Sucursal histórica'}</td>
+              <td className="table-number">{decimalLabel(row.quantityBase)} {line && compare(line.conversionToBase, one) === 0 ? line.unitName : 'unidades base'}</td>
+            </tr>
+          })}</tbody>
+        </DataTable>
+      </InfoAccordion>}
     </>}
     {editingLot && <IntakeExpirationDialog line={editingLot} close={() => setEditingLot(null)} submit={(date, reason) => {
       reviseExpiration(editingLot, date, reason)

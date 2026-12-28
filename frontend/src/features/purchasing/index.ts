@@ -1,4 +1,4 @@
-export { purchasingApi } from './api'
+export { intakeKindLabel, purchasingApi } from './api'
 export type { IntakeAllocation, IntakeDetail, IntakeKind, IntakeLineInput, PurchaseDistributionAllocation, PurchasePriceChange, Supplier } from './api'
 export { invalidateSupplyReads } from './invalidateSupplyReads'
 export { PurchaseHistory } from './PurchaseHistory'

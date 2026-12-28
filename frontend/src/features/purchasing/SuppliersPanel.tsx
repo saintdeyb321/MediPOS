@@ -19,8 +19,9 @@ import { invalidateTenantResources } from '../../shared/api/workspaceFreshness'
 import { SupplierFields } from './SupplierFields'
 import { OwnerSupplierEditor } from './OwnerSupplierEditor'
 
-export function SuppliersPanel({ selected, select, disabled, onBusyChange, receiptSupplierId, compact = false, wizard = false }: {
+export function SuppliersPanel({ selected, select, choose, disabled, onBusyChange, receiptSupplierId, compact = false, wizard = false }: {
   selected: Supplier | null; select: (supplier: Supplier | null) => void; disabled: boolean
+  choose?: (supplier: Supplier) => void
   onBusyChange: (busy: boolean) => void; receiptSupplierId?: string | null; compact?: boolean; wizard?: boolean
 }) {
   const form = useId()
@@ -81,15 +82,20 @@ export function SuppliersPanel({ selected, select, disabled, onBusyChange, recei
   const directory = <>
     {rows.isPending && <p>Consultando proveedores…</p>}
     {rows.isError && <ApiErrorState error={rows.error} title="No pudimos consultar proveedores" retry={() => void rows.refetch()} />}
-    {rows.data && !rows.isError && <ul className={wizard ? 'intake-suppliers' : undefined}>{!rows.data.length && <li>{search ? 'Sin proveedores que coincidan.' : 'No hay proveedores en esta página.'}</li>}{rows.data.map(row => <li key={row.id}>
-      {wizard ? <><span><strong>{row.name}</strong>{row.ruc && <small>RUC {row.ruc}</small>}</span>
-        <Button variant={selected?.id === row.id ? 'secondary' : 'quiet'} size="sm" aria-pressed={selected?.id === row.id}
-          disabled={disabled || busy || pending || !row.isActive} onClick={() => select(row)}>Elegir {row.name}</Button></>
-        : <>{row.name} · RUC {row.ruc ?? 'No informado'} · {row.contact ?? 'Sin contacto'} · {row.isActive ? 'Activo' : 'Inactivo'}{row.id === receiptSupplierId && <strong> · Proveedor de la recepción consultada</strong>} <Button variant="quiet" disabled={disabled || busy || !row.isActive} onClick={() => select(row)}>Elegir {row.name}</Button></>}
+    {rows.data && !rows.isError && <ul className="intake-suppliers">{!rows.data.length && <li>{search ? 'Sin proveedores que coincidan.' : 'No hay proveedores en esta página.'}</li>}{rows.data.map(row => <li key={row.id}>
+      <div><strong>{row.name}</strong>
+        {(row.ruc || !wizard) && <small>RUC {row.ruc ?? 'No informado'}</small>}
+        {!wizard && <small>{row.contact ?? 'Sin contacto'} · {row.isActive ? 'Activo' : 'Inactivo'}</small>}
+        {row.id === receiptSupplierId && <small>Proveedor de la recepción consultada</small>}
+      </div>
+      <Button variant={selected?.id === row.id ? 'secondary' : 'quiet'} size="sm" aria-pressed={selected?.id === row.id}
+        aria-label={`Elegir ${row.name}`} disabled={disabled || busy || pending || !row.isActive}
+        onClick={() => (choose ?? select)(row)}>Elegir</Button>
     </li>)}</ul>}
     <PageControls offset={offset} count={rows.isError ? undefined : rows.data?.length} busy={rows.isFetching} change={setOffset} />
   </>
-  return <Panel className={wizard ? 'intake-supplier-picker' : undefined}><div className="operation-body"><div className="operation-actions">{compact ? <strong>{selected?.name ?? 'Sin proveedor'}</strong> : <h2>Proveedores</h2>}
+  return <Panel className={wizard ? 'intake-supplier-picker' : undefined}><div className="operation-body"><div className="operation-actions">
+    {!wizard && (compact ? <strong>{selected?.name ?? 'Sin proveedor'}</strong> : <h2>Proveedores</h2>)}
     {!wizard && <Button variant="secondary" size={compact ? 'sm' : 'md'} onClick={() => setDirectoryOpen(!directoryOpen)}>{directoryOpen ? 'Ocultar directorio' : 'Elegir proveedor'}</Button>}
     {wizard && canCreate && selected?.revision !== undefined && <Button size="sm" variant="quiet" disabled={disabled || busy || pending}
       onClick={() => setEditing(selected)}>Editar proveedor</Button>}
@@ -97,7 +103,7 @@ export function SuppliersPanel({ selected, select, disabled, onBusyChange, recei
     {!compact && <dl className="data-summary"><div><dt>Proveedor seleccionado</dt><dd>{selected?.name ?? 'Sin proveedor'}</dd></div></dl>}
     <div className={wizard ? 'task-form' : undefined} hidden={!wizard && !directoryOpen && !pending}><SmartSearch label="Buscar proveedor" placeholder="Nombre o RUC" value={draftSearch} maxLength={128}
       onChange={event => setDraftSearch(event.target.value)} onClear={() => setDraftSearch('')} />{directory}
-      {(!wizard || selected) && <Button variant="quiet" disabled={disabled || busy || wizard && pending} onClick={() => select(null)}>Continuar sin proveedor</Button>}</div>
+      {!wizard && <Button variant="quiet" disabled={disabled || busy} onClick={() => select(null)}>Continuar sin proveedor</Button>}</div>
     {error != null && <ApiErrorState error={error} title="No pudimos crear el proveedor" />}
     {created && <p role="status">Proveedor seleccionado: {created.name}.</p>}
     {pending && <section aria-label="Recuperar alta de proveedor">{!isUuid(params.get('supplierPending') ?? '') && <p role="alert">Solicitud anterior sin intención consultable: requiere conciliación del registro original con soporte, sin otra alta.</p>}<Button disabled={busy || !isUuid(params.get('supplierPending') ?? '')} onClick={() => void reconcile()}>Consultar constancia original del proveedor</Button><p role="alert">Revisa el proveedor original antes de volver a enviar. Busca por nombre y compara RUC, contacto y fecha. Si no aparece en esta página, consulta el resto del directorio.</p>

@@ -5,7 +5,7 @@ import { uuid } from './contracts'
 type Submit = (requestId: string, signal: AbortSignal) => Promise<{ id: string }>
 
 // Only the original request key survives reload. Web Locks serialize reservation across same-origin tabs.
-export function usePostedDocument(storageKey: string, recover: Submit, connected: boolean) {
+export function usePostedDocument(storageKey: string, recover: Submit, connected: boolean, recoverAfterUncertainWrite = false) {
   const subscribe = useCallback((notify: () => void) => {
     const changed = (event: StorageEvent) => { if (!event.key || event.key === storageKey) notify() }
     window.addEventListener('storage', changed)
@@ -48,7 +48,18 @@ export function usePostedDocument(storageKey: string, recover: Submit, connected
           const posted = await (write ?? recover)(requestId, controller.signal)
           if (!controller.signal.aborted) setResult({ requestId, id: uuid(posted.id) })
         } catch (failure) {
-          if (write && !controller.signal.aborted && failure instanceof ApiError && !failure.outcomeUnknown && snapshot() === requestId) update(null)
+          if (write && !controller.signal.aborted && snapshot() === requestId) {
+            if (failure instanceof ApiError && !failure.outcomeUnknown) update(null)
+            else if (recoverAfterUncertainWrite) {
+              try {
+                const posted = await recover(requestId, controller.signal)
+                if (!controller.signal.aborted) setResult({ requestId, id: uuid(posted.id) })
+                return
+              } catch {
+                // Keep the original request reserved until its receipt can be verified.
+              }
+            }
+          }
           throw failure
         }
       })
@@ -79,10 +90,12 @@ export function usePostedDocument(storageKey: string, recover: Submit, connected
     active.current = controller
     try {
       await navigator.locks.request(storageKey, { ifAvailable: true }, lock => {
-        if (!lock || controller.signal.aborted || snapshot() !== pending) return
+        if (controller.signal.aborted || snapshot() !== pending) return
+        if (!lock) throw new Error('La misma operación está en curso en otra pestaña.')
         visit(verified)
         update(null)
         setResult(null)
+        setError(null)
       })
     } catch (failure) { if (!controller.signal.aborted) setError(failure) }
     finally { if (active.current === controller) active.current = null }

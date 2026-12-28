@@ -1,3 +1,4 @@
+import { InfoAccordion } from '../../shared/ui/InfoAccordion'
 import { EditLocalProduct } from './EditLocalProduct'
 import { useContext, useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
@@ -133,19 +134,20 @@ function OperationalProducts({ branchId }: { branchId: string }) {
         <IconButton label={`Ver ${item.name}`} onClick={() => { setSelected(item); setTab('data'); setLotOffset(0) }}><Eye size={17} aria-hidden="true" /></IconButton>}
       /> : rows && <EmptyState title="Sin productos en esta página" description="Ajusta los filtros o vuelve a la página anterior." />}
     </DataSection>
-    <Drawer open={Boolean(selected)} title={selected?.name ?? 'Producto'} description={w.branch?.name} onClose={() => setSelected(null)}>
-      {selected && <div className="operation-body">
+    {selected && <Drawer key={selected.id} open size="lg" dismissOnEscape title={selected.name} description={w.branch?.name} onClose={() => setSelected(null)}>
+      <div className="catalog-product-editor catalog-product-reader operation-body">
         <nav className="task-tabs" aria-label="Secciones del producto">
-          {([['data', 'Datos'], ['prices', 'Presentaciones y precios'], ['stock', 'Existencias']] as const).map(([id, label]) =>
+          {([['data', 'Datos'], ['prices', selected.productType === 'medicine' ? 'Presentaciones y precios' : 'Precios'], ['stock', 'Existencias']] as const).map(([id, label]) =>
             <Button key={id} variant="quiet" aria-pressed={tab === id} onClick={() => setTab(id)}>{label}</Button>)}
         </nav>
-        {tab === 'data' && <>
+        {tab === 'data' && <section className="catalog-editor-section operation-body" aria-label="Datos del producto">
           <ReadOnlyFields columns={2} entries={[
             ['Nombre', selected.name], ['Categoría', categoryName(selected.categoryId)],
             ['Marca o laboratorio', selected.brandOrLaboratory || 'No indicado'], ['Código de barras', selected.barcode ?? 'No indicado'],
+            ['Estado', selected.isActive ? 'Activo' : 'Inactivo'],
           ]} />
           <MedicineView value={selected.medicine} />
-        </>}
+        </section>}
         {tab === 'prices' && <>
           {detail.isPending && <p role="status">Consultando presentaciones…</p>}
           {detail.isError && <ApiErrorState error={detail.error} retry={() => void detail.refetch()} />}
@@ -162,7 +164,7 @@ function OperationalProducts({ branchId }: { branchId: string }) {
             </section>)}
           </section>}
         </>}
-        {tab === 'stock' && <>
+        {tab === 'stock' && <section className="catalog-editor-section operation-body" aria-label="Existencias de la sucursal">
           {availability.isError && <ApiErrorState error={availability.error} retry={() => void availability.refetch()} />}
           {selectedStock && <ReadOnlyFields columns={2} entries={[
             ['Existencia física', decimalLabel(selectedStock.physicalStockBase)],
@@ -178,9 +180,9 @@ function OperationalProducts({ branchId }: { branchId: string }) {
             </tr>)}</tbody>
           </DataTable> : lots.isSuccess && <p>No hay lotes en esta página.</p>}
           <PageControls offset={lotOffset} count={lots.data?.length} busy={lots.isFetching} change={setLotOffset} />
-        </>}
-      </div>}
-    </Drawer>
+        </section>}
+      </div>
+    </Drawer>}
   </div>
 }
 
@@ -426,12 +428,12 @@ function CatalogWorkspace() {
             <tbody>{branchBalances.data[0].branches.map(branch => <tr key={branch.branchId}><th scope="row">{branch.branchName}</th>
               <td>{decimalLabel(branch.physicalStockBase)}</td><td>{decimalLabel(branch.sellableStockBase)}</td></tr>)}</tbody>
           </DataTable> : <p>Sin existencias consultables.</p>}
-        <details open={params.has('inventoryPending') || (general ? generalLotsOpen : undefined)} onToggle={event => { if (general) setGeneralLotsOpen(event.currentTarget.open) }}><summary>Lotes y movimientos</summary>
+        <InfoAccordion heading="Lotes y movimientos" description="Detalle de existencias e historial de inventario." open={params.has('inventoryPending') || (general ? generalLotsOpen : undefined)} onToggle={event => { if (general) setGeneralLotsOpen(event.currentTarget.open) }}>
         {(!general || generalLotsOpen || params.has('inventoryPending')) && <ProductLots key={detail.data.product.id} productId={detail.data.product.id} productName={detail.data.product.name}
           branches={branchBalances.data?.[0]?.branches ?? []} />}
         <Button variant="quiet" aria-expanded={history} onClick={() => setHistory(!history)}>Historial de movimientos</Button>
         {history && <InventoryMovements key={selected} productId={selected} />}
-        </details>
+        </InfoAccordion>
       </div>}
       {showCosts && detail.data && !detail.isError && <div className="operation-body catalog-editor-section">
         <h3>Costos de compra</h3>
@@ -448,10 +450,9 @@ function CatalogWorkspace() {
             {latestCost.data[0].supplierName && <> · {latestCost.data[0].supplierName}</>}
             {latestCost.data[0].commercialDate && <> · <DateText value={latestCost.data[0].commercialDate} dateOnly /></>}</p>
           : null}
-        {Boolean(latestCost.data?.length) && <details open={costHistoryOpen} onToggle={event => setCostHistoryOpen(event.currentTarget.open)}>
-          <summary>Historial de costos</summary>
+        {Boolean(latestCost.data?.length) && <InfoAccordion heading="Historial de costos" description="Costos registrados en los ingresos previos." open={costHistoryOpen} onToggle={event => setCostHistoryOpen(event.currentTarget.open)}>
           {costHistoryOpen && <PurchaseCostHistory key={selected} productId={selected} />}
-        </details>}
+        </InfoAccordion>}
       </div>}
       </div>
     </Drawer>

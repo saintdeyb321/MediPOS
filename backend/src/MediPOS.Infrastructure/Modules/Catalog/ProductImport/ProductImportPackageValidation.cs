@@ -1,6 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.IO.Compression;
+using System.Text.RegularExpressions;
 using System.Xml;
 using System.Xml.Linq;
 using MediPOS.Application.Errors;
@@ -108,6 +109,8 @@ internal static class ProductImportPackageValidation
                 if (sheets.Length != sheetNames.Length || !sheets.Select(sheet => (string?)sheet.Attribute("name"))
                     .Order(StringComparer.Ordinal).SequenceEqual(sheetNames.Order(StringComparer.Ordinal)))
                     Fail(ProductImportErrors.TemplateVersion);
+                if (allowIntakeValidation && document.Descendants(Spreadsheet + "definedName").Any(name => !IsIntakeDefinedName(name)))
+                    Fail(ProductImportErrors.UnsafeWorkbook);
             }
             if (entry.FullName == "xl/styles.xml")
                 foreach (var collection in document.Descendants().Where(value => StyleCollections.Contains(value.Name.LocalName)))
@@ -145,10 +148,22 @@ internal static class ProductImportPackageValidation
             element != first && (element.Name != Spreadsheet + "formula2" || element.Value.Length != 0)) return false;
         return ((string?)rule.Attribute("type"), first.Value) switch
         {
-            ("list", "\"Adquisición,Mercadería existente\"") => true,
+            ("list", "\"Adquisición,Mercadería existente\"" or "\"Nueva compra,Stock inicial\"") => true,
+            ("list", "IngresoOpciones") => (string?)rule.Attribute("sqref") == "A2:A201",
             ("decimal", "0") => true,
             _ => false,
         };
+    }
+
+    private static bool IsIntakeDefinedName(XElement name)
+    {
+        if (name.HasElements) return false;
+        if ((string?)name.Attribute("name") == "IngresoOpciones")
+            return name.Attribute("localSheetId") is null && Regex.IsMatch(name.Value,
+                @"\A(?:'Catálogo'|Catálogo)!\$A\$2(?::\$A\$(?:[2-9]|[1-9][0-9]{1,2}|1[0-9]{3}|200[01]))?\z", RegexOptions.CultureInvariant);
+        return (string?)name.Attribute("name") == "_xlnm._FilterDatabase" && name.Attribute("localSheetId") is not null &&
+            Regex.IsMatch(name.Value, @"\A(?:'Ingreso'|Ingreso|'Catálogo'|Catálogo)!\$A\$1:\$[CDFH]\$[1-9][0-9]{0,3}\z",
+                RegexOptions.CultureInvariant);
     }
 
     private static void ValidateWorksheet(XDocument document, Dictionary<(int, int), string> numeric, List<int> sharedStringReferences)

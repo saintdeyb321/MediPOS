@@ -1,3 +1,4 @@
+import { InfoAccordion } from '../../shared/ui/InfoAccordion'
 import { useEffect, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router'
@@ -94,15 +95,13 @@ function SupplyDirectory({ open, openingId, openOpening }: { open?: (id: string)
     items={w.access.role === 'owner' ? sections : sections.slice(0, 2)} value={section} change={setSection}>
     {section === 'entries' ? <>
       <PurchaseHistory open={open} />
-      {openOpening && w.access.role === 'owner' && <details open={openingId ? true : undefined}
+      {openOpening && w.access.role === 'owner' && <InfoAccordion heading="Aperturas de existencias" description="Consulta el historial de aperturas." open={openingId ? true : undefined}
         onToggle={event => setShowOpenings(event.currentTarget.open)}>
-        <summary>Aperturas de existencias</summary>
         {(showOpenings || openingId) && <OpeningHistory id={openingId} open={openOpening} />}
-      </details>}
-      {open && <details onToggle={event => setShowArchive(event.currentTarget.open)}>
-        <summary>Comprobantes históricos</summary>
+      </InfoAccordion>}
+      {open && <InfoAccordion heading="Comprobantes históricos" description="Consulta los documentos de proveedores." onToggle={event => setShowArchive(event.currentTarget.open)}>
         {showArchive && <SupplierDocumentArchive open={open} />}
-      </details>}
+      </InfoAccordion>}
     </>
       : section === 'costs' ? <PurchaseCostsDirectory />
       : section === 'payables' ? <OutstandingPurchases open={open} />

@@ -1,11 +1,11 @@
-## Ejecución activa · Fase 02 · Personal y permisos
+## Ejecución activa · Fase 03 · Compras e ingresos
 
-- HEAD funcional `88d8b5ba44c98fe6319017d717aef9c582dc9f9a` más diff operativo. DEV ejecuta el proyecto en Development, API `E943602C…` y bundle `index-DUyE0bN7.js`.
-- La publicación anterior de Catalog apuntaba a `backend/obj`. El arranque común usa `backend/tools/start-dev.ps1`, `https-local` y `frontend/dist`.
-- Personal conserva turnos por sede, alta progresiva, consulta farmacéutica y guardado único de Productos. La aceptación final sigue pendiente.
-- PostgreSQL 5434 TLS VerifyFull y esquema 64. Doce turnos asociados, RLS y ACL verificadas, huellas conservadas. Ingreso `22-12-2026-CP0001` pendiente.
-- Respaldo de 1.834 archivos, restauración y rollback 63 con API/SPA verificados. Readiness, 35 recursos, Service Worker, CSRF y desafío Google PASS. SUNAT/CPE y precios por presentación apagados. Producción NO-GO.
-- Acceso Owner real y recorrido de Personal/Productos comprobados en Boticas SAS. Siguiente acción: aceptación final de Personal. Recepción general farmacéutica queda para Fase 03. [Corte DEV](VALIDATION.md#fase-02--migración-64-y-arranque-desde-fuente)
+- HEAD local `28e9471d` con cambios locales preservados. Owner reportó Personal 20/20 y correcciones previas 14/14 PASS.
+- Cierre focal de detalle, tipos de ingreso y Excel V3 verificado. DEV sirve `index-DB6CYQ9g.js` desde el proyecto.
+- `StockIntakePage`, `StockIntakeGrid`, `PurchaseWorkbook` y `PurchaseWorkbookService` mantienen contratos y borradores.
+- PASS 6 pruebas ClosedXML, 2 frontend, build y smoke DEV. Detalle PASS en Chrome de escritorio y a 320 px. [Evidencia](VALIDATION.md#fase-03--cierre-focal-de-compras)
+- DEV conserva esquema 64 y ambos ingresos. Recepción farmacéutica general y crédito/pagos del flujo nuevo siguen pendientes.
+- Siguiente acción de Owner: revisar Compras en `https://localhost:7243`. Fase 04 queda pendiente de instrucción.
 
 ## Histórico · B06-UX revisión 1
 

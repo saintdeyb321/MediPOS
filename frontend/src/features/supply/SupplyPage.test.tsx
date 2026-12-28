@@ -1,7 +1,7 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { id, json, mountOperation, operationServer, purchase, storedLine, time, workspace } from '../../test/operations'
+import { id, json, mountOperation, n, operationServer, purchase, storedLine, time, workspace } from '../../test/operations'
 import { SupplyPage } from './SupplyPage'
 import { consolidatedKey, scopedKey, tenantKey } from '../../shared/api/contracts'
 import { branchDirectoryKey } from '../access'
@@ -93,14 +93,162 @@ function saveLine() {
 }
 
 function advanceToProducts() {
-  fireEvent.click(screen.getByRole('button', { name: 'Siguiente' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Continuar sin proveedor' }))
   fireEvent.click(screen.getByRole('button', { name: 'Siguiente' }))
 }
+
+it('advances on choosing a supplier and keeps draft data when continuing without one', async () => {
+  const fake = operationServer()
+  fake.state.suppliers = [{ id: id(70), name: 'Proveedor de prueba', ruc: null, contact: null, isActive: true, createdAt: time }]
+  mountOperation(fake, <SupplyPage />, '?nueva=1')
+  const choose = await screen.findByRole('button', { name: 'Elegir Proveedor de prueba' })
+  expect(choose).toHaveTextContent(/^Elegir$/)
+  fireEvent.click(choose)
+  const identifier = screen.getByRole('textbox', { name: 'Identificador de ingreso' })
+  fireEvent.change(identifier, { target: { value: 'BORRADOR-LOCAL' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Anterior' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Continuar sin proveedor' }))
+  expect(identifier).toHaveValue('BORRADOR-LOCAL')
+  fireEvent.click(screen.getByRole('button', { name: 'Siguiente' }))
+  expect(screen.getByText('Sin proveedor', { selector: 'dd' })).toBeVisible()
+  expect(fake.writes()).toHaveLength(0)
+})
+
+it('validates discrete quantities, exact decimals and unknown cost in the intake line', async () => {
+  const fake = operationServer()
+  fake.state.detail.revision = '17'
+  const fallback = fake.fetcher.getMockImplementation()!
+  fake.fetcher.mockImplementation((input, init) => String(input).includes('/products?')
+    ? Promise.resolve(json([fake.state.detail.product])) : fallback(input, init))
+  mountOperation(fake, <SupplyPage />, '?nueva=1')
+  advanceToProducts()
+  await pickProduct()
+  const editor = within(screen.getByRole('dialog', { name: 'Editar partida' }))
+  const presentation = editor.getByRole('combobox', { name: 'Presentación de ingreso' })
+  const nature = editor.getByRole('combobox', { name: 'Tipo de ingreso' })
+  const quantity = editor.getByRole('textbox', { name: 'Cantidad' })
+  const cost = editor.getByRole('textbox', { name: 'Costo por presentación (S/)' })
+  const save = editor.getByRole('button', { name: 'Guardar' })
+  expect(nature).toHaveValue('purchase')
+  fireEvent.change(presentation, { target: { value: id(11) } })
+  fireEvent.change(quantity, { target: { value: '1.5' } })
+  expect(quantity).toHaveValue('')
+  expect(save).toBeDisabled()
+  fireEvent.change(presentation, { target: { value: id(12) } })
+  fireEvent.change(quantity, { target: { value: '0.5' } })
+  fireEvent.change(cost, { target: { value: '0,12345' } })
+  expect(fireEvent.paste(cost, { clipboardData: { getData: () => 'x' } })).toBe(false)
+  expect(cost).toHaveValue('0,12345')
+  fireEvent.change(editor.getByRole('textbox', { name: 'Lote fabricante' }), { target: { value: '0007' } })
+  fireEvent.change(editor.getByLabelText('Vencimiento'), { target: { value: '2027-12-31' } })
+  expect(save).toBeEnabled()
+  fireEvent.change(cost, { target: { value: '' } })
+  expect(save).toBeDisabled()
+  fireEvent.change(nature, { target: { value: 'existing' } })
+  expect(save).toBeEnabled()
+  fireEvent.click(save)
+  expect(screen.getByRole('cell', { name: 'Costo desconocido' })).toBeVisible()
+  expect(fake.writes()).toHaveLength(0)
+})
+
+it.each(['direct', 'recovered', 'unobserved'])('caps distribution by line and resolves only a valid receipt (%s)', async outcome => {
+  vi.stubGlobal('navigator', Object.assign(Object.create(navigator), {
+    locks: { request: async (_key: string, _options: unknown, work: (lock: object) => Promise<void>) => work({}) },
+  }))
+  const fake = operationServer()
+  const fallback = fake.fetcher.getMockImplementation()!
+  const branch = { ...workspace.branch!, id: id(77), name: 'Segunda sucursal' }
+  let intention: string | null = null
+  let distributed = false
+  fake.fetcher.mockImplementation(async (input, init) => {
+    const path = String(input)
+    if (path.includes('/branches?')) return json([workspace.branch, branch])
+    if (path.includes('/stock-intakes/history?')) return historyResponse('existing', purchase.id, 'INGRESO-PRUEBA')
+    if (path.endsWith('/stock-intakes/' + purchase.id)) return json({
+      intake: { id: purchase.id, kind: 'purchase', date: '2026-12-18', supplierName: null, documentReference: null,
+        total: 9, isDistributed: distributed, version: distributed ? 2 : 1 },
+      lines: [{ id: id(80), productId: id(10), productName: 'Producto de prueba', unitName: 'Caja', conversionToBase: 10,
+        quantity: n('0.5'), quantityBase: 5, cost: 18, lotCode: 'PART-1', manufacturerBatch: null, expiration: null,
+        originalExpiration: null, expirationRevision: 1 }],
+      destinations: distributed ? [{ lineId: id(80), branchId: branch.id, quantityBase: 3 }] : [],
+    })
+    if (path.endsWith('/distribution') && init?.method === 'POST') {
+      intention = new Headers(init.headers).get('Idempotency-Key')
+      expect(String(init.body)).toContain('"quantity":3')
+      expect(String(init.body)).toContain('"inBaseUnits":true')
+      distributed = outcome !== 'unobserved'
+      if (outcome !== 'direct') throw new TypeError('Sin respuesta')
+      return json({ id: purchase.id })
+    }
+    if (intention && path.endsWith('/operations/' + intention)) return distributed
+      ? json({ requestId: intention, kind: 'stock-intake-distribution-v1', resultJson: JSON.stringify({ id: purchase.id }) })
+      : json({ code: 'operation.not_observed' }, 404)
+    return fallback(input, init)
+  })
+  const client = new QueryClient()
+  client.setQueryData(branchDirectoryKey(workspace.tenantId, workspace.session), [workspace.branch, branch])
+  mountOperation(fake, <QueryClientProvider client={client}><SupplyPage /></QueryClientProvider>, '?ingreso=' + purchase.id + '&distribuir=1')
+  const first = await screen.findByRole('textbox', { name: 'PART-1 en ' + workspace.branch!.name })
+  const second = screen.getByRole('textbox', { name: 'PART-1 en ' + branch.name })
+  const confirm = screen.getByRole('button', { name: 'Confirmar distribución' })
+  fireEvent.change(first, { target: { value: '2' } })
+  expect(confirm).toBeDisabled()
+  fireEvent.change(second, { target: { value: '4' } })
+  expect(second).toHaveValue('')
+  expect(screen.getByText(/el máximo para PART-1 es 3/)).toBeVisible()
+  fireEvent.change(second, { target: { value: '3' } })
+  fireEvent.click(confirm)
+  expect(fake.writes()).toHaveLength(0)
+  fireEvent.click(screen.getByRole('button', { name: 'Confirmar llegada y distribuir' }))
+  if (outcome === 'unobserved') {
+    expect(await screen.findByRole('button', { name: 'Consultar constancia original' })).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Cerrar Distribuir ingreso' })).toBeDisabled()
+    expect(confirm).toBeDisabled()
+  } else {
+    expect(await screen.findByText('Ingresado')).toBeVisible()
+    expect(await screen.findByRole('button', { name: 'Cerrar Detalle del ingreso' })).toBeEnabled()
+    expect(screen.queryByRole('button', { name: 'Consultar constancia original' })).not.toBeInTheDocument()
+  }
+  expect(fake.writes()).toHaveLength(1)
+  expect(fake.fetcher.mock.calls.filter(([path]) => String(path).includes('/operations/'))).toHaveLength(outcome === 'direct' ? 0 : 1)
+})
 
 function historyResponse(intention: string | null, receipt: string, identifier: string) {
   return json(intention ? { rows: [{ id: receipt, source: 'intake', branchId: null, date: '2026-10-16',
     identifier, supplierName: null, total: null, currency: 'PEN', distribution: 'pending', hasUnknownCost: true }], total: 1 } : { rows: [], total: 0 })
 }
+
+it('reads a mixed intake with destination product and unit, unknown cost and zero cost', async () => {
+  const fake = operationServer()
+  const fallback = fake.fetcher.getMockImplementation()!
+  const firstLine = { id: id(80), productId: id(10), productName: 'Producto de prueba', unitName: 'Unidad', conversionToBase: 1,
+    quantity: 2, quantityBase: 2, cost: 0, lotCode: 'PART-1', manufacturerBatch: null, expiration: null,
+    originalExpiration: null, expirationRevision: 0, nature: 'purchase' }
+  fake.fetcher.mockImplementation((input, init) => {
+    if (!String(input).endsWith('/stock-intakes/' + purchase.id)) return fallback(input, init)
+    return Promise.resolve(json({
+      intake: { id: purchase.id, kind: 'mixed', date: '2026-12-18', supplierName: null, documentReference: null,
+        total: null, isDistributed: true, version: 2 },
+      lines: [firstLine, { ...firstLine, id: id(81), productName: 'Segundo producto', lotCode: 'PART-2', cost: null, nature: 'existing' }],
+      destinations: [{ lineId: firstLine.id, branchId: workspace.branchId, quantityBase: 2 }],
+    }))
+  })
+  const client = new QueryClient()
+  client.setQueryData(branchDirectoryKey(workspace.tenantId, workspace.session), [workspace.branch])
+  mountOperation(fake, <QueryClientProvider client={client}><SupplyPage /></QueryClientProvider>, '?ingreso=' + purchase.id)
+  const dialog = within(await screen.findByRole('dialog', { name: 'Detalle del ingreso' }))
+  expect(await dialog.findByText('Ingreso mixto')).toBeVisible()
+  expect(dialog.getByText('Nueva compra')).toBeVisible()
+  expect(dialog.getByText('Stock inicial')).toBeVisible()
+  expect(dialog.getByText('S/ 0.00')).toBeVisible()
+  expect(dialog.getByText('Costo desconocido')).toBeVisible()
+  fireEvent.click(dialog.getByText('Sucursales de destino').closest('summary')!)
+  const destinations = within(dialog.getByRole('region', { name: 'Detalle por destino' }))
+  expect(destinations.getByRole('row', { name: /Producto de prueba PART-1 Sede unitaria 2 Unidad/ })).toBeVisible()
+  expect(dialog.getByRole('button', { name: 'Cerrar' })).toBeEnabled()
+  expect(dialog.queryByRole('button', { name: 'Cancelar' })).not.toBeInTheDocument()
+  expect(fake.writes()).toHaveLength(0)
+})
 
 it('restores a prior draft without sending a write', async () => {
   const fake = operationServer()
@@ -155,7 +303,7 @@ it.each(['manual', 'workbook'])('keeps exact existing-merchandise quantities thr
     fireEvent.change(screen.getByLabelText('Vencimiento'), { target: { value: '2027-12-31' } })
     saveLine()
   } else {
-    fireEvent.change(within(screen.getByRole('dialog', { name: 'Registrar existencias' })).getByLabelText('Archivo Excel de compra'), { target: {
+    fireEvent.change(within(screen.getByRole('dialog', { name: 'Stock inicial' })).getByLabelText('Archivo Excel de ingresos'), { target: {
       files: [new File(['Synthetic workbook transport'], 'opening.xlsx')],
     } })
     await screen.findByText('1 partidas importadas · 0 por corregir')

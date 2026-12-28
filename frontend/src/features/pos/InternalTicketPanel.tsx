@@ -1,3 +1,5 @@
+import { InfoAccordion } from '../../shared/ui/InfoAccordion'
+import { DataTable } from '../../shared/ui/DataTable'
 import { Button } from '../../shared/ui/Button'
 import { decimalLabel, isCommercialMoney } from '../../shared/api/decimal'
 import type { InternalTicket } from './tickets.api'
@@ -19,11 +21,16 @@ export function InternalTicketPanel({ ticket }: { ticket: InternalTicket }) {
       <p>{line.unitPriceBasis === 'PRESENTATION' ? 'Precio por presentación' : 'Precio por unidad base'}: S/ {decimalLabel(line.unitPrice, 2)} · Unidades base: {decimalLabel(line.baseQuantity)}</p>
       <p>Subtotal: S/ {decimalLabel(line.lineTotal, 2)}</p>
     </li>)}</ul>
-    {Boolean(ticket.allocations?.length) && <details className="no-print"><summary>Lotes asignados</summary>
-      <ul>{ticket.allocations?.map((row, index) => <li key={index}>
-        {row.productName} · {[row.internalLotCode, row.manufacturerBatch].filter(Boolean).join(' · ') || 'Lote histórico'} · {decimalLabel(row.quantityBase)} base
-      </li>)}</ul>
-    </details>}
+    {Boolean(ticket.allocations?.length) && <InfoAccordion className="no-print" heading="Lotes asignados" description="Partidas y cantidades de la venta.">
+      <DataTable label="Detalle de lotes asignados" density="compact">
+        <thead><tr><th scope="col">Producto</th><th scope="col">Lote</th><th scope="col">Cantidad base</th></tr></thead>
+        <tbody>{ticket.allocations?.map((row, index) => <tr key={index}>
+          <th scope="row">{row.productName}</th>
+          <td>{[row.internalLotCode, row.manufacturerBatch].filter(Boolean).join(' · ') || 'Lote histórico'}</td>
+          <td>{decimalLabel(row.quantityBase)}</td>
+        </tr>)}</tbody>
+      </DataTable>
+    </InfoAccordion>}
     <p><strong>Total registrado: S/ {decimalLabel(ticket.totalAmount, 2)}</strong></p>
     <ul>{ticket.payments.map((payment, index) => <li key={index}>{paymentMethods.find(item => item.method === payment.method)?.label ?? payment.method}: S/ {decimalLabel(payment.amount, 2)}</li>)}</ul>
     <p>{ticket.footer}</p>

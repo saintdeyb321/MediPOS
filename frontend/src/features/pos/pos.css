@@ -26,8 +26,6 @@
 .cart-list { margin: 0; padding: 0; list-style: none; }
 .cart-item { border-top: 1px solid var(--border); overflow-wrap: anywhere; }
 .cart-item h3 { font-size: var(--text-base); }
-.cart-line-facts > div { display: flex; justify-content: space-between; flex-wrap: wrap; gap: var(--space-2); }
-.cart-line-facts dd { margin: 0; font-variant-numeric: tabular-nums; }
 .saved-draft { border-block: 1px solid var(--border); padding-block: var(--space-3); overflow-wrap: anywhere; }
 .saved-draft ul { padding-left: var(--space-4); }
 .pos-sale .muted { color: var(--text-muted); font-size: var(--text-sm); }
@@ -109,8 +107,6 @@
 .cart-item-inputs { display: grid; grid-template-columns: minmax(0, 1fr) minmax(5rem, .6fr); align-items: start; gap: var(--space-3); }
 .cart-item-inputs label { font-size: var(--text-sm); margin-bottom: var(--space-1); }
 .cart-item-subtotal { display: flex; justify-content: space-between; gap: var(--space-2); font-size: var(--text-sm); }
-.cart-line-details { font-size: var(--text-sm); color: var(--text-muted); }
-.cart-line-details summary { cursor: pointer; padding-block: var(--space-2); }
 .cart-totals { padding: var(--space-3) var(--space-4); }
 .cart-grand-total { margin: 0; font-size: var(--text-xl); color: var(--primary-hover); }
 .pos-search { padding: var(--space-3) var(--space-4); flex-shrink: 0; background: var(--surface-muted); border-radius: var(--radius-lg) var(--radius-lg) 0 0; }

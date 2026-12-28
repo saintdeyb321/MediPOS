@@ -133,6 +133,37 @@ function mount(fake: ReturnType<typeof server>, search = '', context = workspace
   return { ...view, changeContext: (current: Workspace) => view.rerender(tree(current)) }
 }
 async function selectProduct() { fireEvent.click(await screen.findByRole('button', { name: 'Editar Producto unitario' })); return screen.findByRole('dialog', { name: 'Editar producto' }) }
+
+it('closes and reopens the pharmacist drawer for the same and another product without writes', async () => {
+  const fake = server()
+  const other = { ...record, id: id('14'), name: 'Otro producto', internalCode: 'OTHER' }
+  const fallback = fake.fetcher.getMockImplementation()!
+  fake.fetcher.mockImplementation((input, init) => {
+    const path = String(input)
+    if (path.includes('/operational-products?')) return Promise.resolve(json([record, other]))
+    if (path.includes('/operational-categories?') || path.includes('/lots?')) return Promise.resolve(json([]))
+    return fallback(input, init)
+  })
+  mount(fake, '', { ...workspace, access: { ...workspace.access, role: 'pharmacist' } })
+  const first = await screen.findByRole('button', { name: 'Ver Producto unitario' })
+  fireEvent.click(first)
+  const drawer = await screen.findByRole('dialog', { name: record.name })
+  fireEvent.click(within(drawer).getByRole('button', { name: 'Existencias' }))
+  expect(await within(drawer).findByText('No hay lotes en esta página.')).toBeVisible()
+  fireEvent(drawer, new Event('cancel', { cancelable: true }))
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  fireEvent.click(first)
+  const reopened = screen.getByRole('dialog', { name: record.name })
+  expect(within(reopened).getByRole('button', { name: 'Datos' })).toHaveAttribute('aria-pressed', 'true')
+  fireEvent.click(within(reopened).getByRole('button', { name: 'Cerrar ' + record.name }))
+  fireEvent.click(screen.getByRole('button', { name: 'Ver Otro producto' }))
+  const second = within(screen.getByRole('dialog', { name: other.name }))
+  expect(second.getByText('Marca unitaria')).toBeVisible()
+  expect(second.queryByRole('textbox')).not.toBeInTheDocument()
+  expect(second.queryByRole('button', { name: /costos|guardar|editar/i })).not.toBeInTheDocument()
+  expect(fake.writes()).toHaveLength(0)
+})
+
 function mountIntake(fake: ReturnType<typeof server>, source: 'digemid' | 'manual') {
   const onSelectProduct = vi.fn()
   const view = render(<RuntimeProvider runtime={{ service: createPreviewService('owner'), http: new HttpClient(fake.fetcher), preview: false }}>

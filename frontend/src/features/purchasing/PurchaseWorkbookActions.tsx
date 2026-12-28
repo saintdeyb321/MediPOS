@@ -34,11 +34,11 @@ export function PurchaseWorkbookActions({ disabled, imported, busyChange, intake
   return <>
     <Button variant="quiet" disabled={disabled || busy} onClick={() => void simulate()}>Descargar plantilla</Button>
     <Button variant="secondary" disabled={disabled || busy} onClick={() => input.current?.click()}>Importar Excel</Button>
-    <input ref={input} hidden type="file" accept=".xlsx" aria-label="Archivo Excel de compra" onChange={event => {
+    <input ref={input} hidden type="file" accept=".xlsx" aria-label={intakeKind ? 'Archivo Excel de ingresos' : 'Archivo Excel de compra'} onChange={event => {
       const file = event.target.files?.[0]; event.target.value = ''
       if (file) void simulate(file)
     }} />
     {notice && <p role="status">{notice}</p>}
-    {error != null && <ApiErrorState error={error} title="No pudimos leer la plantilla de compra" />}
+    {error != null && <ApiErrorState error={error} title={intakeKind ? 'No pudimos leer la plantilla de ingresos' : 'No pudimos leer la plantilla de compra'} />}
   </>
 }

@@ -1,3 +1,4 @@
+import { InfoAccordion } from '../../shared/ui/InfoAccordion'
 import { useEffect, useId, useRef, useState } from 'react'
 import { FileSpreadsheet } from 'lucide-react'
 import { DataTable } from '../../shared/ui/DataTable'
@@ -464,7 +465,7 @@ function OfficialCatalogWorkspace({ http, identity, categories, disabled, access
           <th scope="col">Fila original</th><th scope="col">Validación</th><th scope="col">Curación</th>
         </tr></thead><tbody>{observedBatch.rows.map(row => <tr key={row.id}>
           <td>{row.rowNumber} · {row.originalName} {row.originalRegistration}
-            {row.rawFields && <details><summary>Fila original</summary><p>{row.rawFields}</p></details>}</td>
+            {row.rawFields && <InfoAccordion heading="Fila original" description="Campos conservados de la fuente."><p>{row.rawFields}</p></InfoAccordion>}</td>
           <td>{[row.validationStatus, ...row.validationErrorCodes, ...row.duplicateSignals].join(' · ')}</td>
           <td>{access.canReview && observedBatch.batch.status === 'staged' && <Button variant="secondary" disabled={locked}
             onClick={() => void run(async signal => { const saved = await api.prepare(row.id, signal); signal.throwIfAborted(); setQueueOffset(0); setSelectedId(saved.id) })}>Preparar revisión</Button>}</td>
@@ -521,14 +522,14 @@ function OfficialCatalogWorkspace({ http, identity, categories, disabled, access
           <p>{selected.proposal.laboratory} · {selected.proposal.registration ?? 'Registro no documentado'} · {selected.proposal.presentation}</p>
           {selected.errors.length > 0 && <Notice tone="warning">{selected.errors.join(' · ')}</Notice>}
           {selected.duplicateEvidence.length > 0 && <ul>{selected.duplicateEvidence.map((item, index) => <li key={item.globalProductId + '/' + index}>{item.name} · {item.kind}</li>)}</ul>}
-          <details><summary>Fuente e historial de decisiones</summary>
+          <InfoAccordion heading="Fuente e historial de decisiones" description="Versión de origen y revisiones del registro.">
             <p>{detail.data.batch.sourceCode} · versión {detail.data.batch.sourceVersion}</p>
             {detail.data.publication && <p>Versión publicada {detail.data.publication.approvedVersion} · <DateText value={detail.data.publication.publishedAtUtc} /></p>}
             {detail.data.decisions.length > 0 && <ul>{detail.data.decisions.map(decision => <li key={decision.id}>
               Versión {decision.version} · {decision.action} · <DateText value={decision.atUtc} /> · {decision.reason}
             </li>)}</ul>}
             {detail.data.hasMoreDecisions && <p>Se muestra un resumen del historial.</p>}
-          </details>
+          </InfoAccordion>
           {canHaveRefresh && refresh.isFetching && <p role="status">Consultando la referencia publicada…</p>}
           {canHaveRefresh && refresh.isError && <ApiErrorState error={refresh.error} retry={() => void refresh.refetch()} />}
           {target && <OfficialRefreshControls key={selected.id + '/' + (target.refresh?.version ?? 0)}

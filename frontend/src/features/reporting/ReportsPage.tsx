@@ -1,3 +1,4 @@
+import { InfoAccordion } from '../../shared/ui/InfoAccordion'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { DataTable } from '../../shared/ui/DataTable'
 import { useQuery } from '@tanstack/react-query'
@@ -113,7 +114,7 @@ function ReportsWorkspace() {
         {view.page && <PageControls offset={applied.offset} count={moreRows(view.page.count, applied.offset, view.page.shown) ? 20 : 0} busy={exporting} change={offset => setSaved(current => ({ ...current, filters: { ...current.filters, offset } }))} />}
         <MetricGrid metrics={view.metrics.slice(0, 4)} />
         {query.data && <ReportCharts result={query.data} branchName={branchName} />}
-        <details className="detail-disclosure"><summary>Cómo leer este reporte{view.metrics.length > 4 ? ' e indicadores adicionales' : ''}</summary><p>{view.explanation}</p>{view.metrics.length > 4 && <MetricGrid metrics={view.metrics.slice(4)} />}</details>
+        <InfoAccordion heading="Cómo leer este reporte" description={view.metrics.length > 4 ? 'Interpretación e indicadores adicionales.' : 'Interpretación de los indicadores.'}><p>{view.explanation}</p>{view.metrics.length > 4 && <MetricGrid metrics={view.metrics.slice(4)} />}</InfoAccordion>
         <p>Última generación: <DateText value={query.data?.data.generatedAtUtc} /></p>
         {!['overview', 'dashboard'].includes(applied.kind) && <section aria-label="Exportar reporte"><ActionMenu label="Descargar consulta aplicada"><Button variant="quiet" disabled={exporting} onClick={() => void download('xlsx')}>Descargar Excel</Button><Button variant="quiet" disabled={exporting} onClick={() => void download('pdf')}>Descargar PDF</Button></ActionMenu><p>Se exportan los filtros aplicados completos, no solo la página visible. Máximo 10000 filas y 10 MiB.</p></section>}
       </>}{exporting && <p role="status">Generando archivo…</p>}{exportError != null && <ApiErrorState error={exportError} title="No pudimos descargar el reporte" />}{exportNotice && <p role="status">{exportNotice}</p>}

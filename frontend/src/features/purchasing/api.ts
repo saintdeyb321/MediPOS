@@ -36,6 +36,7 @@ const workbookLine = object({ row: uint, sku: text, presentation: text, productI
   nature: value => nullable(oneOf('purchase', 'existing'))(value ?? null) })
 export type WorkbookLine = ReturnType<typeof workbookLine>
 export type IntakeKind = 'purchase' | 'existing'
+export const intakeKindLabel = { purchase: 'Nueva compra', existing: 'Stock inicial', mixed: 'Ingreso mixto' } as const
 export interface IntakeLineInput {
   productId: string; unitId: string; expectedProductVersion: number; quantity: JsonNumber
   cost: JsonNumber | null; manufacturerBatch: string | null; expiration: string | null; nature: IntakeKind

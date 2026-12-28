@@ -198,6 +198,15 @@ html:has(dialog:modal) { overflow: hidden; }
 .form-grid > :is(.form-span, .form-span-two) { grid-column: 1 / -1; }
 .read-only-fields { margin: 0; }
 .read-only-fields > div { align-self: stretch; padding: var(--space-2) var(--space-3); background: var(--surface-muted); border-radius: var(--radius-sm); min-inline-size: 0; }
+.catalog-product-reader .read-only-fields > div { border: 1px solid var(--border); }
+.info-accordion { min-inline-size: 0; max-inline-size: 100%; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); }
+.info-accordion > summary { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); cursor: pointer; list-style: none; min-block-size: 44px; overflow-wrap: anywhere; }
+.info-accordion > summary::-webkit-details-marker { display: none; }
+.info-accordion > summary:focus-visible { outline-offset: -3px; }
+.info-accordion > summary small { display: block; color: var(--text-muted); }
+.info-accordion[open] > summary { border-block-end: 1px solid var(--border); }
+.info-accordion[open] > summary .info-accordion-chevron { transform: rotate(180deg); }
+.info-accordion-content { display: grid; min-inline-size: 0; gap: var(--space-2); padding: var(--space-3); overflow-wrap: anywhere; }
 .read-only-fields dt { color: var(--text-muted); font-size: var(--text-sm); overflow-wrap: anywhere; }
 .read-only-fields dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
 .read-only-fields ul { margin: 0; padding-inline-start: var(--space-4); }
@@ -288,9 +297,6 @@ html:has(dialog:modal) { overflow: hidden; }
 .chart-track { height: .65rem; background: var(--surface-muted); border-radius: var(--radius-sm); overflow: hidden; }
 .chart-fill { display: block; height: 100%; border-radius: inherit; background: var(--primary); }
 .chart-info { background: var(--info); }.chart-success { background: var(--success); }.chart-warning { background: var(--warning); }.chart-error { background: var(--error); }
-.detail-disclosure { padding: var(--space-5); }
-.detail-disclosure > summary { cursor: pointer; font-weight: 650; color: var(--info); padding-block: var(--space-2); }
-.detail-disclosure > p { font-size: var(--text-sm); color: var(--text-muted); margin-top: var(--space-3); }
 .loading-strip { padding: var(--space-6); border-radius: var(--radius-md); background: var(--info-soft); color: var(--info); }
 .category-chips { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .category-chips .button { border-radius: 2rem; border-color: var(--border); background: var(--surface); font-size: var(--text-sm); }

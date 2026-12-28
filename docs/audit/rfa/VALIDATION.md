@@ -1,5 +1,17 @@
 # RFA2 · Validación conductual y persistencia
 
+## Fase 03 · Cierre focal de Compras
+
+- **Aceptación reportada por Owner.** Personal 20/20 PASS y correcciones previas 14/14 PASS. El cierre de Compras abarca el detalle, los rótulos y Excel. La recepción general farmacéutica y crédito/pagos del flujo nuevo siguen pendientes.
+- **PASS focal sobre `28e9471d` más diff local.** Seis pruebas ClosedXML cubrieron generación V3, previa por botica, compra con costo cero, stock inicial sin costo, medicamento con lote y fecha, filas inválidas, presentación incompatible, plantillas V1/V2 y rechazo de contenido activo. Dos pruebas frontend cubrieron detalle y borrador Excel. Chrome Owner verificó el detalle en escritorio y a 320 px. El historial mostró `22-12-2026-CP0001` pendiente y `28-12-2026-CP0001` distribuido. La prueba Chrome consultó los ingresos existentes sin confirmar operaciones.
+- **PASS DEV desde el proyecto.** Build y ESLint focal, API SHA-256 `30DAD332B65C88197C110A5B561E2823AC65F9D440BE7C2474019ED2B981390E`, Infraestructura `AFC7E429C2AAC78AC69101347AC4EF6AAC23C7E14F92B3D2BC76A6BC9776668B`, SPA `index-DB6CYQ9g.js`, 36 recursos cotejados y Service Worker activo. Readiness y CSRF 200. PostgreSQL en 5434 TLS VerifyFull y esquema 64. La distribución real y L3 quedan fuera del corte.
+
+## Fase 02 · Drawer farmacéutico y correcciones puntuales de Compras
+
+- **PASS frontend focal.** HEAD `28e9471da0f1618b053a16273cd87d207d993dc2` más diff local. Se reprodujo que Escape dejaba abierto el Drawer farmacéutico. La regresión cubre cierre, reapertura del mismo producto y apertura de otro, sin escrituras. Trece pruebas focales cubrieron además proveedor, cantidades/costos exactos, asignaciones y constancias directas, recuperadas e inciertas. PASS tipos, build y ESLint de archivos afectados.
+- **PASS DEV desde el proyecto.** API SHA-256 `E05A330B855A0B1A4A26D642E291CFCF56DDA71E7AEF00626833FADCC7D7BD1B`, SPA `index-nOQMepAg.js`, 36 recursos cotejados y Service Worker activo. Readiness y CSRF 200, sesión anónima 401, desafío Google 302. Esquema 64 comprobado en solo lectura por 5434 TLS VerifyFull.
+- **PASS recorrido Owner de solo lectura.** Selección de proveedor avanzó a Datos. El acordeón de destinos abrió en escritorio y a 360 px. Se observaron `22-12-2026-CP0001` pendiente y `28-12-2026-CP0001` distribuido. Owner reportó 18/20 PASS de Personal para el corte anterior. La validación manual como farmacéutico y la aceptación de los ajustes quedan pendientes. Distribución real NOT_RUN. SUNAT/CPE y precios por presentación apagados, producción NO-GO.
+
 ## Fase 02 · Migración 64 y arranque desde fuente
 
 - **PASS respaldo y reversión.** Copia física fría de 1.834 archivos cotejada por SHA-256 y restaurada en aislamiento. Ensayo 63→64→63 con huellas de todas las tablas y secuencias, excluyendo el historial EF y proyectando los horarios sin la columna nueva. El par anterior de Personal arrancó por HTTPS contra el clon en 63, con todas sus conexiones auxiliares dirigidas al clon y TLS VerifyFull. Custodia en el clúster privado DEV bajo `schema64-20261228T022328Z/backup`.

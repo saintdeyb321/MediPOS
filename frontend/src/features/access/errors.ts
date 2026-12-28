@@ -95,7 +95,7 @@ const messages: Record<string, string> = {
   'operation.in_progress': 'La intención original sigue en curso. Consulta su constancia; no crees otra operación.',
   'purchasing.intake_changed': 'El ingreso cambió. Vuelve a consultar el detalle antes de confirmar.',
   'purchasing.intake_identifier_exists': 'Este identificador ya existe. Vuelve al paso Datos y elige otro o deja el campo vacío.',
-  'purchasing.intake_fractional_distribution': 'Para distribuir entre sucursales, la partida debe sumar una cantidad entera en su presentación o en unidades base.',
+  'purchasing.intake_fractional_distribution': 'Revisa la cantidad: los productos indivisibles requieren unidades base enteras. Si vas a repartir, usa presentaciones o unidades base enteras.',
   'purchasing.workbook_invalid': 'Revisa el archivo y usa la plantilla de esta botica. Si corresponde a otra versión, descarga la plantilla actual.',
   'operation.not_observed': 'Aún no se observa una constancia confirmada. Esto no demuestra que la escritura haya fallado. Conserva la operación y vuelve a consultar.',
   'operation.intention_conflict': 'La clave pertenece a otra solicitud original. Conserva esa intención y concilia su resultado antes de continuar.',

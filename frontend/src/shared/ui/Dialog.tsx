@@ -21,15 +21,16 @@ function containTab(event: KeyboardEvent<HTMLDialogElement>) {
   }
 }
 
-export function Dialog({ dialogRef, label, labelledBy, describedBy, className, children, onClose }: {
+export function Dialog({ dialogRef, label, labelledBy, describedBy, className, children, onClose, onCancel }: {
   dialogRef: RefObject<HTMLDialogElement | null>; label: string; className?: string; children: ReactNode
   labelledBy?: string; describedBy?: string
   onClose?: () => void
+  onCancel?: () => void
 }) {
   return (
     <dialog ref={dialogRef} aria-modal="true" aria-label={labelledBy ? undefined : label} aria-labelledby={labelledBy} aria-describedby={describedBy}
       className={className} tabIndex={-1} onKeyDown={containTab}
-      onCancel={event => event.preventDefault()}
+      onCancel={event => { event.preventDefault(); if (event.target === event.currentTarget) onCancel?.() }}
       onClose={event => { if (event.target === event.currentTarget) onClose?.() }}>
       {children}
     </dialog>

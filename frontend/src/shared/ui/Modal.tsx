@@ -18,6 +18,7 @@ export interface ModalProps {
   dockedActions?: boolean
   cancelLabel?: string
   onClose: () => void
+  dismissOnEscape?: boolean
   busy?: boolean
   recovery?: boolean
   // Hide only: retain the original request, form state and persistent recovery marker.
@@ -32,7 +33,7 @@ export interface ModalProps {
 // Children remain mounted: closing a surface must not discard an operation's hook,
 // identity or reconciliation state. The feature owns those states and resets them.
 export function Modal({ open, title, description, children, footer, headingActions, progress, dockedActions = false, cancelLabel = dockedActions ? 'Cancelar' : undefined,
-  onClose, onRecoveryClose, busy = false, recovery = false, wide = false, size = wide ? 'lg' : 'md', icon: Icon = PanelTop,
+  onClose, onRecoveryClose, dismissOnEscape = false, busy = false, recovery = false, wide = false, size = wide ? 'lg' : 'md', icon: Icon = PanelTop,
   trackNavigation = true, compactFeedback = false, side = false }: ModalProps & { side?: boolean }) {
   useNavigationProtection({ busy: trackNavigation && open && busy, pending: trackNavigation && open && recovery })
   const dialog = useRef<HTMLDialogElement>(null)
@@ -77,7 +78,7 @@ export function Modal({ open, title, description, children, footer, headingActio
     if (recovery) onRecoveryClose?.()
     else onClose()
   }
-  return <Dialog dialogRef={dialog} label={title} labelledBy={titleId} describedBy={description ? descriptionId : undefined} className={`task-dialog task-dialog-${size}${side ? ' task-drawer' : ''}`}>
+  return <Dialog dialogRef={dialog} label={title} labelledBy={titleId} describedBy={description ? descriptionId : undefined} onCancel={dismissOnEscape ? requestClose : undefined} className={`task-dialog task-dialog-${size}${side ? ' task-drawer' : ''}`}>
     <header className="task-dialog-heading">
       <Icon className="task-dialog-icon" size={20} aria-hidden="true" />
       <div><h2 id={titleId} ref={heading} tabIndex={-1}>{title}</h2>

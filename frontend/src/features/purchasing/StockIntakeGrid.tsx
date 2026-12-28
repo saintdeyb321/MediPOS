@@ -6,6 +6,7 @@ import { catalogApi, ContextualProductDialog, InlineProductLookup } from '../cat
 import type { ProductDetail } from '../catalog'
 import { dateOnly, tenantKey } from '../../shared/api/contracts'
 import { add, compare, decimalLabel, isSystemDecimal, multiply, roundEven2, systemDecimalInput, zero } from '../../shared/api/decimal'
+import type { JsonNumber } from '../../shared/api/exactJson'
 import { ActionMenu } from '../../shared/ui/ActionMenu'
 import { Button, IconButton } from '../../shared/ui/Button'
 import { DataTable } from '../../shared/ui/DataTable'
@@ -16,6 +17,7 @@ import { MoneyField, QuantityField } from '../../shared/ui/NumericFields'
 import { DatePicker } from '../../shared/ui/TemporalFields'
 import { SelectField, TextField } from '../../shared/ui/TextField'
 import type { IntakeKind, IntakeLineInput, WorkbookLine } from './api'
+import { intakeKindLabel } from './api'
 import { PurchaseWorkbookActions } from './PurchaseWorkbookActions'
 import './purchaseGrid.css'
 
@@ -33,6 +35,17 @@ function makeRow(detail: ProductDetail, nature: IntakeKind, imported?: WorkbookL
   }
 }
 
+function requiresWholeBase(row: Row) {
+  if (row.nature === 'existing') return false
+  const base = row.detail.units.find(unit => unit.isBaseUnit)
+  return row.detail.product.productType === 'medicine' ||
+    /^(unidad|pieza|tableta|comprimido|cápsula|ampolla|sobre|frasco|caja|blíster|blister)$/i.test(base?.name.trim() ?? '')
+}
+
+function invalidFraction(row: Row, quantity: JsonNumber, baseQuantity: JsonNumber, needsDistribution: boolean) {
+  return decimalLabel(baseQuantity).includes('.') && (requiresWholeBase(row) || needsDistribution && decimalLabel(quantity).includes('.'))
+}
+
 function prepare(row: Row, needsDistribution: boolean): IntakeReviewLine | null {
   const product = row.detail.product
   const medicine = product.productType === 'medicine'
@@ -41,11 +54,11 @@ function prepare(row: Row, needsDistribution: boolean): IntakeReviewLine | null 
   const cost = row.cost.trim() ? systemDecimalInput(row.cost, true) : null
   const revision = row.detail.revision
   if (!unit || !product.isActive || !quantity || !/^[1-9]\d{0,9}$/.test(revision) || Number(revision) > 4294967295 ||
-    !isSystemDecimal(multiply(quantity, unit.conversionToBase)) || (row.nature === 'purchase' || row.cost.trim()) && !cost ||
+    (row.nature === 'purchase' || row.cost.trim()) && !cost ||
     cost && !isSystemDecimal(multiply(quantity, cost)) ||
     medicine && !row.batch.trim()) return null
-  if (needsDistribution && decimalLabel(quantity).includes('.') &&
-    decimalLabel(multiply(quantity, unit.conversionToBase)).includes('.')) return null
+  const baseQuantity = multiply(quantity, unit.conversionToBase)
+  if (!isSystemDecimal(baseQuantity) || invalidFraction(row, quantity, baseQuantity, needsDistribution)) return null
   let expiration: string | null = null
   if (medicine || row.dated) {
     try { expiration = dateOnly(row.expiration) } catch { return null }
@@ -88,8 +101,7 @@ export function StockIntakeGrid({ initial, defaultNature, disabled, formId, save
   const invalid = count - valid.length
   const unknownCost = valid.filter(row => row.input.cost === null).length
   const total = decimalLabel(sum, 2)
-  const ready = valid.length > 0 && !selected && !draft && !contextual
-  const canSave = ready && invalid === 0 && isSystemDecimal(sum)
+  const ready = valid.length > 0 && invalid === 0 && isSystemDecimal(sum) && !selected && !draft && !contextual
   const publishSummary = useEffectEvent((status: IntakeGridStatus) => onSummary(status))
   useEffect(() => publishSummary({ count, invalid, unknownCost, total, ready }), [count, invalid, unknownCost, total, ready])
 
@@ -158,15 +170,15 @@ export function StockIntakeGrid({ initial, defaultNature, disabled, formId, save
     <form id={formId} onSubmit={event => {
       event.preventDefault()
       if (locked) return
-      if (canSave) save(valid)
+      if (ready) save(valid)
       else event.currentTarget.querySelector<HTMLElement>('[data-incomplete] :is(button, summary), [data-total-error]')?.focus()
     }}>
       <DataTable label="Partidas del ingreso" density="compact" tableClassName="intake-worksheet" contained>
-        <thead><tr><th scope="col">Producto</th><th scope="col">Presentación</th><th scope="col" className="table-number">Cantidad</th>
+        <thead><tr><th scope="col">Producto</th><th scope="col">Presentación</th><th scope="col">Tipo de ingreso</th><th scope="col" className="table-number">Cantidad</th>
           <th scope="col" className="table-number">Costo unitario S/</th><th scope="col">Vence</th>
           <th scope="col" className="table-number">Subtotal S/</th><th scope="col">Acciones</th></tr></thead>
         <tbody>
-          {count === 0 && <tr><td colSpan={7} className="intake-empty">Busca un producto o importa tu plantilla Excel.</td></tr>}
+          {count === 0 && <tr><td colSpan={8} className="intake-empty">Busca un producto o importa tu plantilla Excel.</td></tr>}
           {rows.map((row, index) => {
             const product = row.detail.product
             const line = prepared[index]?.input
@@ -180,8 +192,9 @@ export function StockIntakeGrid({ initial, defaultNature, disabled, formId, save
                 {!line && <div className="field-error">Partida incompleta</div>}
               </th>
               <td>{unit ? unitLabel(unit, base?.name) : 'Por elegir'}</td>
+              <td>{intakeKindLabel[row.nature]}</td>
               <td className="table-number">{row.quantity || '—'}</td>
-              <td className="table-number">{line?.cost ? decimalLabel(line.cost, 2) : line ? 'Desconocido' : row.cost || '—'}
+              <td className="table-number">{line?.cost ? decimalLabel(line.cost, 2) : line ? 'Costo desconocido' : row.cost || '—'}
                 {costWarning && <AlertTriangle className="intake-cost-warning" size={15} role="img" aria-label="Precio de venta igual o inferior al costo" />}</td>
               <td>{line?.expiration ? <DateText value={line.expiration} dateOnly /> : <span aria-label="Sin vencimiento">—</span>}</td>
               <td className="table-number">{line?.cost ? decimalLabel(multiply(line.quantity, line.cost), 2) : '—'}</td>
@@ -197,7 +210,7 @@ export function StockIntakeGrid({ initial, defaultNature, disabled, formId, save
           })}
           {unresolved.map((row, index) => <tr key={index} data-incomplete>
             <th scope="row">Fila {row.row} · {row.sku || 'Sin código'}</th>
-            <td colSpan={5} className="field-error">{row.errors.join(' ')}</td>
+            <td colSpan={6} className="field-error">{row.errors.join(' ')}</td>
             <td><ActionMenu label={`Corregir fila ${row.row}`}>
               <Button variant="quiet" disabled={locked || Boolean(selected) || defaultNature === 'existing' && row.nature === 'purchase'} onClick={() => {
                 setResolving(row)
@@ -236,27 +249,36 @@ function IntakeLineEditor({ row, opening, close, save, needsDistribution }: {
 }) {
   const form = useId()
   const [draft, setDraft] = useState(row)
-  const [attempted, setAttempted] = useState(false)
   const medicine = draft.detail.product.productType === 'medicine'
   const units = draft.detail.units.filter(unit => unit.isActive)
   const base = units.find(unit => unit.isBaseUnit)
+  const unit = units.find(item => item.id === draft.unitId)
+  const quantity = systemDecimalInput(draft.quantity)
+  const integer = Boolean(unit?.isBaseUnit && (requiresWholeBase(draft) || needsDistribution))
+  const quantityError = quantity && unit && invalidFraction(draft, quantity, multiply(quantity, unit.conversionToBase), needsDistribution)
+    ? 'La cantidad debe equivaler a unidades enteras de venta.' : undefined
+  const valid = Boolean(prepare(draft, needsDistribution))
   const patch = (value: Partial<Row>) => setDraft(current => ({ ...current, ...value }))
   return <Modal open title="Editar partida" description={draft.detail.product.name} size="md" onClose={close} cancelLabel="Cancelar"
-    footer={<Button type="submit" form={form}>Guardar</Button>}>
+    footer={<Button type="submit" form={form} disabled={!valid}>Guardar</Button>}>
     <form id={form} className="task-form" onSubmit={event => {
       event.preventDefault()
-      if (prepare(draft, needsDistribution)) save(draft)
-      else setAttempted(true)
+      if (valid) save(draft)
     }}>
       <FormGrid>
-        {units.length > 1 && <SelectField label="Presentación de ingreso" value={draft.unitId} required onChange={event => patch({ unitId: event.target.value })}>
-          <option value="">Elige una presentación</option>
-          {units.map(unit => <option key={unit.id} value={unit.id}>{unitLabel(unit, base?.name)}</option>)}
+        {!opening && <SelectField label="Tipo de ingreso" value={draft.nature}
+          onChange={event => patch({ nature: event.target.value === 'existing' ? 'existing' : 'purchase' })}>
+          <option value="purchase">{intakeKindLabel.purchase}</option><option value="existing">{intakeKindLabel.existing}</option>
         </SelectField>}
-        <QuantityField exact label="Cantidad" required value={draft.quantity} onChange={event => patch({ quantity: event.target.value })}
-          hint={needsDistribution ? 'Para repartir, usa presentaciones o unidades de venta enteras.' : undefined} />
-        <MoneyField exact allowZero label="Costo por presentación (S/)" required={draft.nature === 'purchase'} value={draft.cost}
-          hint={draft.nature === 'existing' ? 'Déjalo vacío si el costo es desconocido.' : undefined}
+        <SelectField label="Presentación de ingreso" value={draft.unitId} required onChange={event => patch({ unitId: event.target.value })}>
+          {units.length > 1 && <option value="">Elige una presentación</option>}
+          {units.map(unit => <option key={unit.id} value={unit.id}>{unitLabel(unit, base?.name)}</option>)}
+        </SelectField>
+        <QuantityField fullWidth exact integer={integer} restrictCharacters label="Cantidad" required value={draft.quantity}
+          error={quantityError} onChange={event => patch({ quantity: event.target.value })}
+          hint={integer ? 'Usa una cantidad entera.' : needsDistribution ? 'La cantidad debe poder repartirse en unidades enteras.' : undefined} />
+        <MoneyField fullWidth exact allowZero restrictCharacters label="Costo por presentación (S/)" required={draft.nature === 'purchase'} value={draft.cost}
+          hint={draft.nature === 'existing' ? 'Si no conoces el costo original, déjalo vacío' : undefined}
           onChange={event => patch({ cost: event.target.value })} />
         {medicine && <TextField label="Lote fabricante" hint="Está impreso en el envase." required maxLength={128} value={draft.batch}
           onChange={event => patch({ batch: event.target.value })} />}
@@ -265,10 +287,8 @@ function IntakeLineEditor({ row, opening, close, save, needsDistribution }: {
       </FormGrid>
       {!medicine && <label className="form-choice"><input type="checkbox" checked={draft.dated}
         onChange={event => patch({ dated: event.target.checked, expiration: '' })} /> Tiene fecha de vencimiento</label>}
-      {!opening && <label className="form-choice"><input type="checkbox" checked={draft.nature === 'existing'}
-        onChange={event => patch({ nature: event.target.checked ? 'existing' : 'purchase' })} /> Mercadería existente</label>}
       {belowCost(draft) && <p className="data-caption">El costo iguala o supera el precio de venta de esta presentación.</p>}
-      {attempted && <p role="alert" className="field-error">Revisa presentación, cantidad, costo y trazabilidad de la partida.</p>}
+      {!valid && <p className="data-caption">Completa los datos de la partida para guardar.</p>}
     </form>
   </Modal>
 }

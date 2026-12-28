@@ -15,7 +15,8 @@ import { Panel } from '../../shared/ui/Panel'
 import { EmptyState } from '../../shared/ui/States'
 import { Drawer } from '../../shared/ui/Modal'
 import { DateText } from '../../shared/ui/DateText'
-import { InlineHelp, ReadOnlyFields } from '../../shared/ui/FormLayout'
+import { ReadOnlyFields } from '../../shared/ui/FormLayout'
+import { InfoAccordion } from '../../shared/ui/InfoAccordion'
 import { auditApi, validPeriod } from './api'
 import type { AuditFilters } from './api'
 import '../../shared/styles/operations.css'
@@ -96,7 +97,11 @@ function AuditWorkspace({ embedded }: { embedded: boolean }) {
         <h3>{selected.action}</h3>
         <ReadOnlyFields columns={2} entries={[[ 'Entidad', selected.entityType ], [ 'Fecha', <DateText value={selected.occurredAt} /> ],
           [ 'Estado anterior', selected.hasBefore ? 'Registrado' : 'No registrado' ], [ 'Estado posterior', selected.hasAfter ? 'Registrado' : 'No registrado' ]]} />
-        <InlineHelp title="Identificadores para soporte"><dl className="technical-details"><dt>Actor</dt><dd>{selected.actorId}</dd><dt>Entidad</dt><dd>{selected.entityId}</dd><dt>Correlación</dt><dd>{selected.correlationId}</dd><dt>Evento</dt><dd>{selected.auditId}</dd></dl></InlineHelp>
+        <InfoAccordion heading="Identificadores para soporte" description="Referencias del evento de auditoría.">
+          <ReadOnlyFields columns={2} entries={[
+            ['Actor', selected.actorId], ['Entidad', selected.entityId], ['Correlación', selected.correlationId], ['Evento', selected.auditId],
+          ]} />
+        </InfoAccordion>
       </div>}
     </Drawer>
   </div>

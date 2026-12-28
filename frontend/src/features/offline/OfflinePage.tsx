@@ -1,3 +1,5 @@
+import { InfoAccordion } from '../../shared/ui/InfoAccordion'
+import { ReadOnlyFields } from '../../shared/ui/FormLayout'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { DataTable } from '../../shared/ui/DataTable'
 import { Link } from 'react-router'
@@ -113,10 +115,11 @@ export function OutboxTable({ rows, base }: { rows: OutboxRow[]; base?: string }
           {row.status === 'rejected' && 'Consulta el motivo con soporte'}
           {base && row.status === 'accepted' && row.result?.resultReferenceId &&
             <Link to={base + '/ventas?sale=' + row.result.resultReferenceId}>Consultar venta y ticket con conexión</Link>}
-          <details className="inline-help">
-            <summary>Referencia de soporte</summary>
-            <dl className="technical-details"><dt>Evento original</dt><dd>{row.id}</dd><dt>Resultado del servidor</dt><dd>{row.result?.resultCode ?? 'Sin respuesta definitiva'}</dd></dl>
-          </details>
+          <InfoAccordion heading="Referencia de soporte" description="Identificador del evento y resultado del servidor.">
+            <ReadOnlyFields columns={1} entries={[
+              ['Evento original', row.id], ['Resultado del servidor', row.result?.resultCode ?? 'Sin respuesta definitiva'],
+            ]} />
+          </InfoAccordion>
         </td>
         <td>{row.attempts}</td>
       </tr>)}</tbody>

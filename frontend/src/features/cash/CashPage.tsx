@@ -1,3 +1,4 @@
+import { InfoAccordion } from '../../shared/ui/InfoAccordion'
 import { useState } from 'react'
 import { DataTable } from '../../shared/ui/DataTable'
 import { Link } from 'react-router'
@@ -10,7 +11,7 @@ import { Button } from '../../shared/ui/Button'
 import { MoneyField } from '../../shared/ui/NumericFields'
 import { Notice } from '../../shared/ui/Notice'
 import { Drawer, Modal } from '../../shared/ui/Modal'
-import { FormFooter } from '../../shared/ui/FormLayout'
+import { FormFooter, ReadOnlyFields } from '../../shared/ui/FormLayout'
 import { DataSection } from '../../shared/ui/DataSection'
 import { PageControls } from '../../shared/ui/PageControls'
 import '../../shared/styles/operations.css'
@@ -89,11 +90,15 @@ export function CashManagement({ cash, embedded = false, blocked = false }: { ca
         <CashDifference value={close.receipt.cashDifference} />
         {close.receipt.cashRoundingAdjustment && decimalLabel(close.receipt.cashRoundingAdjustment) !== '0' &&
           <Notice>El saldo histórico tiene fracciones de céntimo. Ajuste de redondeo del arqueo: S/ {decimalLabel(close.receipt.cashRoundingAdjustment)}.</Notice>}
-        <details className="detail-disclosure"><summary>Ver pagos y movimientos del arqueo</summary>
+        <InfoAccordion heading="Ver pagos y movimientos del arqueo" description="Totales por medio de pago y movimientos de esta caja.">
         <BarChart title="Pagos de esta caja cerrada" description="Totales por medio de pago del arqueo consultado. No son un reporte de todas las ventas del negocio." rows={Object.entries(close.receipt.paymentTotals).map(([method, value]) => ({ key: method, label: ({ cash: 'Efectivo', yape: 'Yape', plin: 'Plin', card: 'Tarjeta', transfer: 'Transferencia' })[method] ?? method, value, formatted: `S/ ${decimalLabel(value, 2)}`, tone: 'info' }))} />
-        <p>Apertura: S/ {decimalLabel(close.receipt.openingAmount, 2)} · Ventas netas: S/ {decimalLabel(close.receipt.netSalesAmount, 2)}</p>
-        <p>Sencillo recibido: S/ {decimalLabel(close.receipt.cashTransfers.incoming, 2)} · Enviado: S/ {decimalLabel(close.receipt.cashTransfers.outgoing, 2)}</p>
-        </details>
+        <ReadOnlyFields columns={2} entries={[
+          ['Apertura', `S/ ${decimalLabel(close.receipt.openingAmount, 2)}`],
+          ['Ventas netas', `S/ ${decimalLabel(close.receipt.netSalesAmount, 2)}`],
+          ['Sencillo recibido', `S/ ${decimalLabel(close.receipt.cashTransfers.incoming, 2)}`],
+          ['Sencillo enviado', `S/ ${decimalLabel(close.receipt.cashTransfers.outgoing, 2)}`],
+        ]} />
+        </InfoAccordion>
       </section>}
         </div>
       </Modal>

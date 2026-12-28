@@ -147,11 +147,12 @@ public sealed class StockIntakeHandler(IStockIntakeStore intakeStore, IPurchasin
                     var unit = state.Units.SingleOrDefault(item => item.Id == row.UnitId)
                         ?? throw new ApplicationErrorException(CatalogErrors.ConcurrentChange);
                     intake.AddLine(product, unit, row.Quantity, row.Cost, row.ManufacturerBatch, row.Expiration, checked(++sequence), ReadNature(row.Nature));
+                    if (requiresIdentifier && StockIntakeLineRules.InvalidFraction(product.ProductType,
+                        state.Units.FirstOrDefault(candidate => candidate.IsBaseUnit && candidate.IsActive)?.Name,
+                        row.Nature == "purchase", row.Quantity, intake.Lines[^1].QuantityBase, active.Count > 1))
+                        throw new ApplicationErrorException(FractionalDistribution);
                 }
                 _ = intake.Lines.Sum(line => line.Subtotal ?? 0m);
-                if (requiresIdentifier && active.Count > 1 && intake.Lines.Any(line =>
-                    decimal.Truncate(line.Quantity) != line.Quantity && decimal.Truncate(line.QuantityBase) != line.QuantityBase))
-                    throw new ApplicationErrorException(FractionalDistribution);
             }
             catch (Exception error) when (error is ArgumentException or ArithmeticException)
             {

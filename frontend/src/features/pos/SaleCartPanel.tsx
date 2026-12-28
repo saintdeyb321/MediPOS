@@ -1,3 +1,5 @@
+import { InfoAccordion } from '../../shared/ui/InfoAccordion'
+import { ReadOnlyFields } from '../../shared/ui/FormLayout'
 import { ShoppingBasket, Trash2 } from 'lucide-react'
 import { Panel } from '../../shared/ui/Panel'
 import { Badge } from '../../shared/ui/Badge'
@@ -23,13 +25,14 @@ function CartItem({ line, disabled, change, remove }: { line: CartLine; disabled
       maxLength={32} disabled={disabled} onChange={event => change({ ...line, quantity: event.target.value })}
       error={line.priceUnavailable ? 'Esta presentación no tiene el precio elegido.' : !amounts ? 'Revisa la cantidad y su conversión exacta.' : undefined} /></div>
     <p className="cart-item-subtotal">Subtotal estimado <strong>{amounts ? `S/ ${decimalLabel(amounts.total, 2)}` : '—'}</strong></p>
-    <details className="cart-line-details"><summary>Precio y conversión</summary><dl className="cart-line-facts">
-      <div><dt>Unidades base</dt><dd>{amounts ? decimalLabel(amounts.base) : '—'}</dd></div>
-      <div><dt>Precio estimado por presentación</dt><dd>{amounts ? `S/ ${decimalLabel(amounts.unitPrice, 2)}` : '—'}</dd></div>
-      <div><dt>Subtotal estimado</dt><dd>{amounts ? `S/ ${decimalLabel(amounts.total, 2)}` : '—'}</dd></div>
-    </dl>
+    <InfoAccordion heading="Precio y conversión" description="Cálculo de la presentación y stock consultado.">
+    <ReadOnlyFields columns={2} entries={[
+      ['Unidades base', amounts ? decimalLabel(amounts.base) : '—'],
+      ['Precio estimado por presentación', amounts ? `S/ ${decimalLabel(amounts.unitPrice, 2)}` : '—'],
+      ['Subtotal estimado', amounts ? `S/ ${decimalLabel(amounts.total, 2)}` : '—'],
+    ]} />
     <p className="muted">Stock consultado: {line.stock ? `${decimalLabel(line.stock)} unidades base` : 'sin consulta actual; actualízalo mediante el buscador'}. El borrador no reserva stock.</p>
-    </details>
+    </InfoAccordion>
   </li>
 }
 export function SaleCartPanel({ lines, total, error, change, disabled, message, readOnly = false }: {
