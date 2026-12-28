@@ -31,7 +31,7 @@ export function WorkspaceShell({ workspace, branches, ready, children }: {
   const { pathname, search } = useLocation(); const content = useRef<HTMLElement>(null)
   const relative = pathname.slice(workspace.base.length).replace(/^\//, '')
   const submodules: Record<string, { label: string; parent: string }> = {
-    'transferencias/sencillo': { label: 'Transferencia de sencillo', parent: 'transferencias' },
+    'transferencias/sencillo': { label: 'Transferencias de efectivo', parent: 'transferencias' },
     comisiones: { label: 'Reglas de comisiones', parent: 'reportes' },
     auditoria: { label: 'Historial de actividad', parent: 'reportes' },
     importacion: { label: 'Importaciones anteriores', parent: 'productos' },

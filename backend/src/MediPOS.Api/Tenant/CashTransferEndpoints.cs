@@ -21,6 +21,10 @@ public static partial class TenantEndpoints
         tenants.MapGet("/cash-transfers/pending", async (HttpContext c, GetPendingCashTransfersHandler handler) =>
             TenantHttp.Response(await handler.HandleAsync(new(TenantHttp.Tenant(c), TenantHttp.OptionalId(c, "destinationBranchId"), TenantHttp.Offset(c), TenantHttp.Limit(c)), c.RequestAborted)))
             .Produces<PendingCashTransfers>().WithName("tenant.cash_transfers.pending").WithQuery<TenantOpenApi.CashTransfers>();
+        tenants.MapGet("/cash-transfers", async (HttpContext c, GetCashTransferHistoryHandler handler) =>
+            TenantHttp.Response(await handler.HandleAsync(TenantHttp.Tenant(c), TenantHttp.OptionalId(c, "branchId"),
+                TenantHttp.Query(c, "status"), TenantHttp.Offset(c), TenantHttp.Limit(c), c.RequestAborted)))
+            .Produces<CashTransferHistory>().WithName("tenant.cash_transfers.history").WithQuery<CashTransferHistoryQuery>();
         tenants.MapGet("/cash-transfers/{cashTransferId}", async (HttpContext c, GetCashTransferHandler handler) =>
             TenantHttp.Response(await handler.HandleAsync(new(TenantHttp.Tenant(c), TenantHttp.Id(c, "cashTransferId")), c.RequestAborted)))
             .Produces<CashTransferDetails>().WithName("tenant.cash_transfers.read");
@@ -57,4 +61,5 @@ public static partial class TenantEndpoints
 
     public sealed record DispatchCashTransferRequest([property: JsonRequired] Guid SourceCashSessionId, [property: JsonRequired] Guid DestinationBranchId, [property: JsonRequired] decimal Amount);
     public sealed record ReceiveCashTransferRequest([property: JsonRequired] Guid DestinationCashSessionId);
+    public sealed record CashTransferHistoryQuery(Guid? BranchId = null, string? Status = null, int Offset = 0, int Limit = 50);
 }

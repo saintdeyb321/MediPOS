@@ -9,7 +9,7 @@ export const navigation: NavigationItem[] = [
   { id: 'productos', label: 'Productos', description: 'Catálogo, precios y existencias', icon: Package, roles: ['owner', 'pharmacist'], section: 'operation', availability: 'implemented' },
   { id: 'abastecimiento', label: 'Compras e ingresos', description: 'Registrar mercadería y consultar ingresos', icon: ClipboardList, roles: ['owner', 'pharmacist'], section: 'operation', availability: 'implemented' },
   { id: 'caja', label: 'Caja', description: 'Apertura, movimientos, cierre y conciliación', icon: Banknote, roles: ['owner', 'pharmacist', 'cashier'], section: 'operation', availability: 'implemented' },
-  { id: 'transferencias', label: 'Transferencias', description: 'Mercadería y sencillo entre sucursales autorizadas', icon: ArrowLeftRight, roles: ['owner', 'pharmacist', 'cashier'], section: 'operation', availability: 'implemented' },
+  { id: 'transferencias', label: 'Transferencias', description: 'Productos y efectivo entre sucursales autorizadas', icon: ArrowLeftRight, roles: ['owner', 'pharmacist', 'cashier'], section: 'operation', availability: 'implemented' },
   { id: 'notificaciones', label: 'Notificaciones', description: 'Alertas y lecturas de tu membresía', icon: Bell, roles: ['owner', 'pharmacist', 'cashier'], section: 'operation', availability: 'implemented' },
   { id: 'reportes', label: 'Reportes', description: 'Consultas, exportaciones y comisiones', icon: BarChart3, roles: ['owner'], section: 'management', availability: 'implemented' },
   { id: 'comisiones', label: 'Comisiones', description: 'Configuración de reglas y revisiones', icon: Banknote, roles: ['owner'], section: 'management', availability: 'implemented' },

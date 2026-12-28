@@ -44,11 +44,11 @@ function AuditRedirect() {
   const w = useTenantWorkspace()
   return <Navigate to={`${w.base}/reportes?seccion=actividad`} replace />
 }
-function BranchRoute({ title, path, action, overview, children }: {
-  title: string; path: string; action: string; overview?: 'cash' | 'transfers'; children: ReactNode
+function BranchRoute({ title, path, action, overview, allowOwnerGlobal = false, children }: {
+  title: string; path: string; action: string; overview?: 'cash' | 'transfers'; allowOwnerGlobal?: boolean; children: ReactNode
 }) {
   const w = useTenantWorkspace()
-  if (w.branch) return children
+  if (w.branch || allowOwnerGlobal && w.access.role === 'owner') return children
   const icon = overview === 'cash' ? Banknote : MapPin
   return <section className="operations">
     <PageHeader icon={icon} title={title} />
@@ -111,8 +111,8 @@ export function AppRoutes() {
           <Route path="abastecimiento" element={<RouteChunk><SupplyPage /></RouteChunk>} />
           <Route path="inventario" element={<ProductsRoute inventoryAlias />} />
           <Route path="empleados" element={<RouteChunk><EmployeesPage /></RouteChunk>} />
-          <Route path="transferencias" element={<BranchRoute title="Transferencias" path="transferencias" action="Gestionar transferencias de la sucursal" overview="transfers"><RouteChunk><TransfersPage /></RouteChunk></BranchRoute>} />
-          <Route path="transferencias/sencillo" element={<BranchRoute title="Transferencias de sencillo" path="transferencias/sencillo" action="Ir a transferencias de sencillo"><RouteChunk><CashTransfersPage /></RouteChunk></BranchRoute>} />
+          <Route path="transferencias" element={<BranchRoute title="Transferencias" path="transferencias" action="Gestionar transferencias de la sucursal" allowOwnerGlobal><RouteChunk><TransfersPage /></RouteChunk></BranchRoute>} />
+          <Route path="transferencias/sencillo" element={<BranchRoute title="Transferencias de efectivo" path="transferencias/sencillo" action="Ir a transferencias de efectivo" allowOwnerGlobal><RouteChunk><CashTransfersPage /></RouteChunk></BranchRoute>} />
           <Route path="reportes" element={<RouteChunk><ReportsPage /></RouteChunk>} />
           <Route path="comisiones" element={<RouteChunk><CommissionsPage /></RouteChunk>} />
           <Route path="notificaciones" element={<BranchRoute title="Notificaciones" path="notificaciones" action="Ver avisos de la sucursal"><RouteChunk><NotificationsPage /></RouteChunk></BranchRoute>} />

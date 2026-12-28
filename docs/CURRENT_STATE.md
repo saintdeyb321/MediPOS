@@ -2,13 +2,13 @@
 
 ## Dominio activo
 
-**Fase 03 · Compras e ingresos.** Owner aceptó Personal 20/20 y las correcciones anteriores 14/14. El corte focal de Compras queda verificado en DEV para detalle del ingreso, tipos de ingreso y plantilla Excel guiada. La recepción general farmacéutica y el crédito/pagos del flujo nuevo siguen abiertos. B06-UX conserva su revisión funcional pendiente. [Protocolo v1.3](MEDIPOS_CODEX_PROTOCOLO.md) · [Checkpoint](audit/rfa/CHECKPOINT.md)
+**Fase 04 · Transferencias.** Owner aceptó Personal y el flujo principal de Compras. Excel queda registrado como FAIL diferido por Owner. El alcance activo cubre transferencias de productos y efectivo. B06-UX conserva su revisión funcional pendiente. [Protocolo v1.3](MEDIPOS_CODEX_PROTOCOLO.md) · [Checkpoint](audit/rfa/CHECKPOINT.md)
 
 ## Candidato y evidencia reportada
 
 - **Incidencia DEV.** PostgreSQL 5434 se reanudó tras observar readiness 503 sin listener. La excepción del callback original sigue sin acreditarse. [Evidencia](audit/rfa/VALIDATION.md#fase-01--recuperación-de-acceso-dev)
 
-- **DEV desde fuente.** HEAD local `28e9471d` más diff de trabajo. El proyecto en Development sirve `frontend/dist`, bundle `index-DB6CYQ9g.js`, API `30DAD332…` y Service Worker vigente. [Arranque](../backend/README.md#arrancar-dev) · [Corte focal](audit/rfa/VALIDATION.md#fase-03--cierre-focal-de-compras)
+- **DEV desde fuente.** HEAD local `99f057e0` más diff de Transferencias. El proyecto en Development sirve `index-xPt2wMQ3.js` y `transfers-ywreM6X-.js`, ambos cotejados con `frontend/dist`. API `6F4B12B7…` y readiness 200. [Arranque](../backend/README.md#arrancar-dev) · [Corte focal](audit/rfa/VALIDATION.md#fase-04--transferencias)
 - **Datos DEV.** PostgreSQL 5434 TLS VerifyFull, `medipos_dev`, `medipos_runtime`, esquema 64. El corte de migración conservó doce turnos ligados a sede y ensayó el rollback 63 en un clon restaurado. En la sesión Owner se observó `22-12-2026-CP0001` pendiente y `28-12-2026-CP0001` distribuido. [Migración](audit/rfa/VALIDATION.md#fase-02--migración-64-y-arranque-desde-fuente)
 - **Verificación focal** `b06-expiration` PASS 1/1 en Chrome y PostgreSQL aislado con los artefactos de `7d78f23`. El PASS 2/2 del piloto previo de grilla y reflow pertenece a su corte original. [Evidencia de instalación y pruebas](audit/rfa/VALIDATION.md#b06-ux--corrección-de-aceptación-owner-sobre-a58d433)
 - **CI reportado por Owner.** B-02 RUN 51376783121 finalizado **FAIL 0/6** en `7d78f23`. Causa sin investigar. Aceptación Owner y certificación L3 sobre SHA exacto siguen pendientes. [B-02](https://github.com/saintdeyb321/MediPOS/actions/runs/51376783121)
@@ -37,4 +37,4 @@
 
 Se trabaja un dominio a la vez, en la secuencia del protocolo v1.3. Los bloqueos críticos detienen el avance dependiente. La reapertura exige un defecto demostrado.
 
-**Siguiente acción.** Revisión Owner del corte focal en DEV. Inventario requiere una instrucción posterior. Mantener `Commerce__PresentationPricing__Enabled=false`. Su habilitación y verificación en POS, carritos y colas PWA son requisitos antes de certificar POS. L3 y B07 siguen pendientes. [Corte focal](audit/rfa/VALIDATION.md#fase-03--cierre-focal-de-compras)
+**Siguiente acción.** Aceptación visual y funcional de Transferencias por Owner en DEV. Mantener `Commerce__PresentationPricing__Enabled=false`. Su habilitación y verificación en POS, carritos y colas PWA son requisitos antes de certificar POS. L3 y B07 siguen pendientes.

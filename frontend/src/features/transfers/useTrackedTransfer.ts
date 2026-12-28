@@ -23,6 +23,7 @@ export function useTrackedTransfer<T extends { id: string }>(prefix: 'goods' | '
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; controller.current?.abort() } }, [])
   function mark(action: string | null, target: string, unknown = latest.current.has(unknownKey), request?: string) {
     const next = new URLSearchParams(latest.current)
+    next.delete('nueva')
     if (action) next.set(pendingKey, action); else next.delete(pendingKey)
     if (target) next.set(idKey, target); else next.delete(idKey)
     if (action && unknown) next.set(unknownKey, '1'); else next.delete(unknownKey)
@@ -44,7 +45,7 @@ export function useTrackedTransfer<T extends { id: string }>(prefix: 'goods' | '
     const completed = action && settled(value, action)
     if (action && !latest.current.has(unknownKey) && (completed || superseded?.(value, action)) && releaseRequest(latest.current.get(requestKey) ?? '')) {
       mark(null, value.id); setError(null)
-      setNotice(completed ? 'Estado verificado al consultar la misma transferencia. No se repitió la operación.' : 'Otra transición impide la operación pendiente. Se muestra el estado persistido; no se declara exitosa la acción solicitada ni se repite.')
+      setNotice(completed ? '' : 'La transferencia cambió mientras se procesaba tu acción. Revisa su estado actual.')
     }
   }
   const observe = useEffectEvent((value: T) => apply(value))
@@ -84,7 +85,22 @@ export function useTrackedTransfer<T extends { id: string }>(prefix: 'goods' | '
         if (releaseRequest(request)) mark(null, target, false)
         if (failure.status === 401 || failure.status === 403) setDenied(true)
       }
-      if (target && !request) { try { const current = await read(target, controller.current.signal); if (mounted.current && !controller.current.signal.aborted) apply(current) } catch { /* Preserve error and pending; no blind retry. */ } }
+      else if (request && creation) {
+        try {
+          const signal = controller.current.signal
+          const original = await creation.recover(request, signal)
+          if (!mounted.current || signal.aborted) return false
+          mark(action, original.id, false, request)
+          const current = await read(original.id, signal)
+          if (mounted.current && !signal.aborted) apply(current)
+        } catch { /* Keep the original intention available for a later read. */ }
+      }
+      else if (target) {
+        try {
+          const current = await read(target, controller.current.signal)
+          if (mounted.current && !controller.current.signal.aborted) apply(current)
+        } catch { /* Keep the operation blocked while its result is uncertain. */ }
+      }
       return false
     } finally { running.current = false; if (mounted.current) setBusy(false) }
   }
@@ -109,7 +125,20 @@ export function useTrackedTransfer<T extends { id: string }>(prefix: 'goods' | '
     } catch (failure) { if (mounted.current) setError(failure) }
     finally { running.current = false; if (mounted.current) setBusy(false) }
   }
-  function acknowledge() { if (!record || running.current || !unidentified || !pending) return; mark(null, record.id, false); setError(null); setNotice('El operador concilió la creación original y su finalización. No se reenvió el POST.') }
-  function startNew() { if (running.current || pending || denied) return; initial.current?.abort(); setRecord(null); setError(null); setNotice(''); mark(null, '', false) }
-  return { id, pending, unidentified, keyedCreation, recoverCreation, record, busy, error, notice, run, consult, acknowledge, startNew, locked: busy || Boolean(pending) || denied }
+  const resume = useEffectEvent(() => { void recoverCreation() })
+  useEffect(() => {
+    if (!keyedCreation) return
+    let active = true
+    queueMicrotask(() => { if (active && !running.current) resume() })
+    return () => { active = false }
+  }, [keyedCreation])
+  function acknowledge() { if (!record || running.current || !unidentified || !pending) return; mark(null, record.id, false); setError(null); setNotice('Transferencia original revisada.') }
+  function returnToDirectory() {
+    if (running.current || !unidentified || !pending) return
+    setRecord(null)
+    setError(null)
+    mark(pending, '', true)
+  }
+  function startNew() { if (running.current || pending) return; initial.current?.abort(); setRecord(null); setError(null); setNotice(''); mark(null, '', false) }
+  return { id, pending, unidentified, keyedCreation, recoverCreation, record, busy, error, notice, run, consult, acknowledge, returnToDirectory, startNew, locked: busy || Boolean(pending) || denied }
 }

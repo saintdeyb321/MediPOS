@@ -1,44 +1,150 @@
-import { useId, useState } from 'react'
+import { useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { Pencil, Trash2, Truck } from 'lucide-react'
+import { ApiErrorState, useRuntime, useWorkspace } from '../access'
 import type { Branch } from '../access'
-import { ProductLookup } from '../catalog'
-import type { ProductDetail } from '../catalog'
-import { decimalLabel } from '../../shared/api/decimal'
-import { Button } from '../../shared/ui/Button'
-import { FormFooter, FormGrid, ReadOnlyFields } from '../../shared/ui/FormLayout'
-import { SelectField } from '../../shared/ui/TextField'
+import { catalogApi, InlineProductLookup } from '../catalog'
+import { readAvailability } from '../../shared/api/availability'
+import { scopedKey } from '../../shared/api/contracts'
+import { compare, decimalLabel, zero } from '../../shared/api/decimal'
+import { Button, IconButton } from '../../shared/ui/Button'
+import { DataTable } from '../../shared/ui/DataTable'
+import { FormGrid, ReadOnlyFields } from '../../shared/ui/FormLayout'
+import { Modal } from '../../shared/ui/Modal'
 import { QuantityField } from '../../shared/ui/NumericFields'
+import { SelectField } from '../../shared/ui/TextField'
 import { equalId } from './api'
 import type { TransferLineInput } from './api'
-import { requestLine, validRequest } from './model'
+import { requestLine, total, usableAccess, validRequest } from './model'
 import type { RequestLine } from './model'
+import { TransferProgress } from './TransferProgress'
 
-export function RequestGoods({ branches, destinationId, destinationName, disabled, create, cancel }: { branches: readonly Branch[]; destinationId: string; destinationName: string; disabled: boolean; create: (source: string, lines: TransferLineInput[]) => void; cancel?: () => void }) {
-  const [source, setSource] = useState(''); const [product, setProduct] = useState<ProductDetail | null>(null); const [unitId, setUnitId] = useState(''); const [quantity, setQuantity] = useState('')
-  const [lines, setLines] = useState<RequestLine[]>([]); const id = useId()
-  const candidate = product ? requestLine(product, product.units.find(row => equalId(row.id, unitId)), quantity) : null
-  const sources = branches.filter(branch => !equalId(branch.id, destinationId))
-  return <section className="task-form" aria-label="Solicitar mercadería"><h2>Solicitar mercadería</h2>
-    <ReadOnlyFields columns={2} entries={[[ 'Sucursal destino', destinationName ]]} />
-    <p className="form-support">El stock se descuenta al despachar. Cada sucursal actúa con sus propios permisos.</p>
-    <fieldset disabled={disabled}><legend>Origen, productos y cantidades</legend>
-      <SelectField id={id} label="Sucursal origen" value={source} onChange={event => { setSource(event.target.value) }}><option value="">Seleccionar origen consultable</option>{sources.map(branch => <option key={branch.id} value={branch.id}>{branch.name}</option>)}</SelectField>
-      {!sources.length && <p>No tienes otra sucursal disponible como origen.</p>}
-      <ProductLookup disabled={disabled || Boolean(quantity.trim())} onSelect={value => { setProduct(value); setUnitId(''); setQuantity('') }} />
-      {product && <><p>{product.product.name}</p>{!product.units.some(unit => unit.isActive) && <p>Sin presentaciones activas. Owner debe configurar o activar una presentación desde Productos antes de solicitar este producto.</p>}
-        <FormGrid>
-        <SelectField id={id + '-unit'} label="Presentación solicitada" value={unitId} onChange={event => setUnitId(event.target.value)}><option value="">Seleccionar presentación</option>{product.units.filter(unit => unit.isActive).map(unit => <option key={unit.id} value={unit.id}>{unit.name} · {decimalLabel(unit.conversionToBase)} unidades base</option>)}</SelectField>
-        <QuantityField label="Cantidad solicitada" value={quantity} maxLength={60} onChange={event => setQuantity(event.target.value)} />
-        </FormGrid>
-        {candidate && <p className="form-support">Conversión base exacta: {decimalLabel(candidate.base)}</p>}
-        <Button variant="secondary" disabled={!candidate || !validRequest([...lines, candidate])} onClick={() => { if (candidate && validRequest([...lines, candidate])) { setLines(current => [...current, candidate]); setQuantity('') } }}>Agregar producto a la solicitud</Button>
+const steps = ['Sucursales', 'Productos', 'Revisión'] as const
+const lineKey = (line: RequestLine) => line.input.businessProductId + '/' + line.input.productUnitId
+
+export function RequestGoods({ branches, disabled, busy, pending, create, cancel, feedback }: {
+  branches: readonly Branch[]; disabled: boolean; busy: boolean; pending: boolean; cancel: () => void
+  create: (source: string, lines: TransferLineInput[]) => void; feedback: React.ReactNode
+}) {
+  const w = useWorkspace()
+  const { http, service } = useRuntime()
+  const [step, setStep] = useState(0)
+  const [sourceId, setSource] = useState('')
+  const [productId, selectProduct] = useState('')
+  const [unitId, setUnitId] = useState('')
+  const [quantity, setQuantity] = useState('')
+  const [editing, setEditing] = useState('')
+  const [lines, setLines] = useState<RequestLine[]>([])
+  const scope = { tenantId: w.tenantId, branchId: sourceId }
+  const sources = branches.filter(branch => !equalId(branch.id, w.branchId) && equalId(branch.legalEntityId, w.branch.legalEntityId))
+  const source = sources.find(branch => equalId(branch.id, sourceId))
+  const product = useQuery({
+    queryKey: scopedKey(w, 'catalog-detail', w.session.userId, w.access.membershipId, productId),
+    queryFn: ({ signal }) => catalogApi(http!).detail(w, productId, signal),
+    enabled: Boolean(http && productId && step === 1), retry: false,
+  })
+  const sourceAccess = useQuery({
+    queryKey: scopedKey(scope, 'transfer-access', w.session.userId, w.access.membershipId),
+    queryFn: ({ signal }) => service.access(w.tenantId, sourceId, signal),
+    enabled: Boolean(source && step > 0), retry: false, staleTime: 0,
+  })
+  const sourceRole = sourceAccess.data?.context?.role
+  const canSeeStock = !sourceAccess.isError && !sourceAccess.isFetching && usableAccess(sourceAccess.data, w, sourceId) &&
+    (sourceRole === 'owner' || sourceRole === 'pharmacist')
+  const ids = [...new Set([...lines.map(line => line.input.businessProductId), ...(productId ? [productId] : [])])].sort()
+  const stock = useQuery({
+    queryKey: scopedKey(scope, 'stock-availability', w.session.userId, w.access.membershipId, 'transfer-request', ids),
+    queryFn: async ({ signal }) => (await Promise.all(Array.from({ length: Math.ceil(ids.length / 50) }, (_, index) =>
+      readAvailability(http!, scope, sourceId, { ids: ids.slice(index * 50, index * 50 + 50), activeOnly: true }, signal)))).flat(),
+    enabled: Boolean(http && canSeeStock && ids.length && step > 0), retry: false, staleTime: 0,
+  })
+  const visibleUnits = !product.isError ? product.data?.units.filter(unit => unit.isActive) ?? [] : []
+  const selection = unitId || (visibleUnits.length === 1 ? visibleUnits[0]!.id : '')
+  const candidate = product.data && requestLine(product.data, visibleUnits.find(unit => equalId(unit.id, selection)), quantity)
+  const candidates = candidate ? (editing ? lines.map(line => lineKey(line) === editing ? candidate : line) : [...lines, candidate]) : []
+  function sufficient(rows: readonly RequestLine[]) {
+    if (!canSeeStock) return !sourceAccess.isFetching && !sourceAccess.isError
+    if (!stock.isSuccess || stock.isFetching) return false
+    return rows.every(row => {
+      const id = row.input.businessProductId
+      const available = stock.data.find(item => equalId(item.businessProductId, id))?.sellableStockBase ?? zero
+      const requested = total(rows.filter(line => line.input.businessProductId === id).map(line => line.base))
+      return compare(available, requested) >= 0
+    })
+  }
+  function resetLine() { selectProduct(''); setUnitId(''); setQuantity(''); setEditing('') }
+  const canReview = !disabled && !productId && validRequest(lines) && sufficient(lines)
+  return <Modal open size="lg" icon={Truck} title="Nueva transferencia de productos" onClose={cancel}
+    busy={busy} recovery={pending} compactFeedback cancelLabel="Cancelar" dismissOnEscape progress={<TransferProgress steps={steps} active={step} />}
+    footer={<>
+      {step > 0 && <Button variant="secondary" disabled={disabled} onClick={() => setStep(step - 1)}>Anterior</Button>}
+      {step === 0 && <Button disabled={disabled || !source} onClick={() => setStep(1)}>Siguiente</Button>}
+      {step === 1 && <Button disabled={!canReview} onClick={() => setStep(2)}>Revisar transferencia</Button>}
+      {step === 2 && <Button disabled={!canReview || !source} onClick={() => { if (source && canReview) create(source.id, lines.map(row => row.input)) }}>Enviar solicitud</Button>}
+    </>}>
+    <section className="transfer-lines operation-body" aria-label={steps[step]}>
+      {feedback}
+      {step === 0 ? <FormGrid>
+        <SelectField label="Sucursal de origen" value={sourceId} disabled={disabled} onChange={event => setSource(event.target.value)}>
+          <option value="">Elige el origen</option>
+          {sources.map(branch => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
+        </SelectField>
+        <ReadOnlyFields columns={1} entries={[[ 'Sucursal de destino', w.branch.name ]]} />
+        {!sources.length && <p>No hay otra sucursal con la misma razón social.</p>}
+      </FormGrid> : <>
+        <ReadOnlyFields columns={2} entries={[[ 'Origen', source?.name ?? '—' ], [ 'Destino', w.branch.name ]]} />
+        {sourceAccess.isError && <ApiErrorState error={sourceAccess.error} title="No pudimos verificar el acceso al origen" retry={() => void sourceAccess.refetch()} />}
+        {canSeeStock && stock.isError && <ApiErrorState error={stock.error} title="No pudimos consultar las existencias del origen" retry={() => void stock.refetch()} />}
+        {(sourceAccess.isFetching || canSeeStock && stock.isFetching) && <p role="status">Consultando disponibilidad…</p>}
+        {!sourceAccess.isFetching && !sourceAccess.isError && !canSeeStock && <p>El equipo de origen verificará las existencias al despachar.</p>}
+        {step === 1 && <>
+          <InlineProductLookup disabled={disabled || Boolean(productId) || lines.length >= 200} onSelect={({ id }) => selectProduct(id)} />
+          {productId && <div className="transfer-line-picker operation-body">
+            {product.isPending && <p role="status">Consultando producto…</p>}
+            {product.isError && <ApiErrorState error={product.error} retry={() => void product.refetch()} />}
+            {product.data && !product.isError && <>
+              <h3>{product.data.product.name}</h3>
+              <FormGrid>
+                <SelectField label="Presentación" value={selection} disabled={disabled} onChange={event => setUnitId(event.target.value)}>
+                  <option value="">Elige una presentación</option>
+                  {visibleUnits.map(unit => <option key={unit.id} value={unit.id}>{unit.name}</option>)}
+                </SelectField>
+                <QuantityField label="Cantidad" fullWidth restrictCharacters value={quantity} disabled={disabled} maxLength={60}
+                  onChange={event => setQuantity(event.target.value)} />
+              </FormGrid>
+              {candidate && <p>Equivale a {decimalLabel(candidate.base)} unidades base.</p>}
+              {candidate && !validRequest(candidates) && <p className="field-error">Esta presentación ya figura en la solicitud.</p>}
+              {candidate && canSeeStock && stock.isSuccess && !stock.isFetching && !sufficient(candidates) &&
+                <p className="field-error">La cantidad supera el stock vendible del origen.</p>}
+            </>}
+            <div className="operation-actions">
+              <Button variant="secondary" disabled={disabled} onClick={resetLine}>Descartar edición</Button>
+              <Button disabled={disabled || !candidate || !validRequest(candidates) || !sufficient(candidates)}
+                onClick={() => { setLines(candidates); resetLine() }}>{editing ? 'Guardar partida' : 'Agregar partida'}</Button>
+            </div>
+          </div>}
+        </>}
+        <DataTable label="Partidas de la transferencia" density="compact" contained>
+          <thead><tr><th scope="col">Producto</th><th scope="col">Presentación</th><th scope="col" className="table-number">Cantidad</th>
+            {canSeeStock && <th scope="col" className="table-number">Disponible en origen (base)</th>}
+            {step === 1 && <th scope="col" className="table-action">Acciones</th>}</tr></thead>
+          <tbody>
+            {!lines.length && <tr><td colSpan={5}>Busca un producto para agregar la primera partida.</td></tr>}
+            {lines.map(line => <tr key={lineKey(line)}><th scope="row">{line.name}</th><td>{line.unit}</td><td className="table-number">{decimalLabel(line.input.quantity)}</td>
+              {canSeeStock && <td className="table-number">{stock.isSuccess && !stock.isFetching
+                ? decimalLabel(stock.data.find(row => equalId(row.businessProductId, line.input.businessProductId))?.sellableStockBase ?? zero)
+                : '—'}</td>}
+              {step === 1 && <td className="table-action"><div className="operation-actions">
+                <IconButton label={'Editar ' + line.name} disabled={disabled || Boolean(productId)}
+                  onClick={() => { setEditing(lineKey(line)); selectProduct(line.input.businessProductId); setUnitId(line.input.productUnitId); setQuantity(decimalLabel(line.input.quantity)) }}><Pencil size={16} /></IconButton>
+                <IconButton label={'Quitar ' + line.name} disabled={disabled || Boolean(productId)}
+                  onClick={() => setLines(lines.filter(other => other !== line))}><Trash2 size={16} /></IconButton>
+              </div></td>}
+            </tr>)}
+          </tbody>
+        </DataTable>
+        {step === 2 && <p>La solicitud se enviará al origen para su aprobación y despacho.</p>}
       </>}
-      <p>Puedes solicitar hasta 200 productos y presentaciones distintos.</p>
-      <ul>{lines.map((row, index) => <li key={row.input.businessProductId + '/' + row.input.productUnitId}>{row.name} · {decimalLabel(row.input.quantity)} {row.unit} = {decimalLabel(row.base)} base <Button variant="quiet" onClick={() => { setLines(current => current.filter((_, position) => position !== index)) }}>Quitar {row.name} · {row.unit}</Button></li>)}</ul>
-      {quantity.trim() && <p>Agrega la cantidad en edición o vacía el campo antes de enviar.</p>}
-    </fieldset>
-    <FormFooter>
-      {cancel && <Button variant="secondary" onClick={cancel}>Cancelar solicitud</Button>}
-      <Button disabled={disabled || !sources.some(branch => equalId(branch.id, source)) || !validRequest(lines) || Boolean(quantity.trim())} onClick={() => { create(source, lines.map(row => row.input)) }}>Enviar solicitud de mercadería</Button>
-    </FormFooter>
-  </section>
+    </section>
+  </Modal>
 }

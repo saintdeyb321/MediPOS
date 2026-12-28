@@ -1,11 +1,11 @@
 import { Link } from 'react-router'
-import { useWorkspace } from '../access'
+import { useTenantWorkspace } from '../access'
 
 export function TransferTabs({ cash = false }: { cash?: boolean }) {
-  const w = useWorkspace()
+  const w = useTenantWorkspace()
   return <nav className="task-tabs transfer-tabs" aria-label="Tipos de transferencia">
-    {cash ? <Link className="button quiet" to={w.base + '/transferencias'}>Mercadería</Link> : <span aria-current="page">Mercadería</span>}
-    {cash ? <span aria-current="page">Efectivo entre cajas</span>
-      : w.access.role !== 'pharmacist' && <Link className="button quiet" to={w.base + '/transferencias/sencillo'}>Efectivo entre cajas</Link>}
+    {cash ? <Link className="button quiet" to={w.base + '/transferencias'}>Productos</Link> : <span aria-current="page">Productos</span>}
+    {cash ? <span aria-current="page">Efectivo</span>
+      : w.access.role !== 'pharmacist' && <Link className="button quiet" to={w.base + '/transferencias/sencillo'}>Efectivo</Link>}
   </nav>
 }

@@ -1,11 +1,11 @@
-## Ejecución activa · Fase 03 · Compras e ingresos
+## Ejecución activa · Fase 04 · Transferencias
 
-- HEAD local `28e9471d` con cambios locales preservados. Owner reportó Personal 20/20 y correcciones previas 14/14 PASS.
-- Cierre focal de detalle, tipos de ingreso y Excel V3 verificado. DEV sirve `index-DB6CYQ9g.js` desde el proyecto.
-- `StockIntakePage`, `StockIntakeGrid`, `PurchaseWorkbook` y `PurchaseWorkbookService` mantienen contratos y borradores.
-- PASS 6 pruebas ClosedXML, 2 frontend, build y smoke DEV. Detalle PASS en Chrome de escritorio y a 320 px. [Evidencia](VALIDATION.md#fase-03--cierre-focal-de-compras)
-- DEV conserva esquema 64 y ambos ingresos. Recepción farmacéutica general y crédito/pagos del flujo nuevo siguen pendientes.
-- Siguiente acción de Owner: revisar Compras en `https://localhost:7243`. Fase 04 queda pendiente de instrucción.
+- HEAD local `99f057e0` más diff de Transferencias. Personal y flujo principal de Compras aceptados por Owner. Excel FAIL diferido.
+- Directorios de Productos y Efectivo, detalle modal y asistentes por pasos implementados.
+- `TransfersPage`, `CashTransfersPage`, `useTrackedTransfer` y `GetCashTransferHistoryHandler`. El backend nuevo se limita a lectura histórica.
+- PASS API Release, tipos y build frontend. DEV readiness 200 y bundle `transfers-ywreM6X-.js` cotejado con `frontend/dist`.
+- Suite automática, Chrome, matrices responsive y capturas NOT_RUN. Aceptación visual y funcional pendiente. Corte sin migraciones.
+- Siguiente acción: revisar Productos y Efectivo en `https://localhost:7243` con la sesión Owner y las sedes operativas.
 
 ## Histórico · B06-UX revisión 1
 

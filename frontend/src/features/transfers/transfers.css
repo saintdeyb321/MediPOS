@@ -1,0 +1,45 @@
+.transfer-progress {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-2);
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.transfer-progress li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.transfer-progress li > span {
+  display: inline-grid;
+  place-items: center;
+  inline-size: 1.65rem;
+  block-size: 1.65rem;
+  flex: 0 0 auto;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+}
+
+.transfer-progress [aria-current="step"] { color: var(--primary); font-weight: 700; }
+.transfer-progress [aria-current="step"] > span { background: var(--primary); color: var(--on-primary); }
+.transfer-detail { min-inline-size: 0; }
+.transfer-detail .data-table, .transfer-lines .data-table { max-inline-size: 100%; }
+.transfer-line-picker { padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); }
+
+.task-dialog:has(.transfer-detail, .transfer-lines) { --dialog-width: 68rem; }
+@media (max-width: 40rem) {
+  .task-dialog.task-dialog-lg:has(.transfer-detail, .transfer-lines) {
+    inline-size: calc(100% - 1rem);
+    block-size: auto;
+    max-block-size: calc(100dvh - 1rem);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+  }
+  .transfer-progress li { align-items: flex-start; }
+}

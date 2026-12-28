@@ -1,120 +1,217 @@
-import { invalidateWorkspaceReads } from '../../shared/api/workspaceFreshness'
 import { useCallback, useMemo, useState } from 'react'
-import { DataTable } from '../../shared/ui/DataTable'
-import { ArrowLeft, Banknote } from 'lucide-react'
+import { Link, useSearchParams } from 'react-router'
+import { Banknote, Eye } from 'lucide-react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ApiErrorState, useRuntime, useWorkspace } from '../access'
+import { ApiErrorState, useBranchDirectory, useRuntime, useTenantWorkspace } from '../access'
+import { ChooseOperationBranch } from '../branches'
 import { ApiError } from '../../shared/api/http'
-import { scopedKey } from '../../shared/api/contracts'
+import { consolidatedKey, scopedKey } from '../../shared/api/contracts'
 import { commercialMoneyInput, decimalLabel } from '../../shared/api/decimal'
-import { Button } from '../../shared/ui/Button'
-import { MoneyField } from '../../shared/ui/NumericFields'
-import { PageHeader } from '../../shared/ui/PageHeader'
-import { Notice } from '../../shared/ui/Notice'
-import { Panel } from '../../shared/ui/Panel'
-import { PageControls } from '../../shared/ui/PageControls'
-import { DateText } from '../../shared/ui/DateText'
-import { EmptyState } from '../../shared/ui/States'
+import { invalidateTenantResources, invalidateWorkspaceReads } from '../../shared/api/workspaceFreshness'
+import { Badge } from '../../shared/ui/Badge'
+import { Button, IconButton } from '../../shared/ui/Button'
 import { DataSection } from '../../shared/ui/DataSection'
-import { FilterBar } from '../../shared/ui/PageToolbar'
-import { EditorLayout } from '../../shared/ui/EditorLayout'
-import { FormFooter, FormGrid } from '../../shared/ui/FormLayout'
-import { SelectField } from '../../shared/ui/TextField'
+import { DataTable } from '../../shared/ui/DataTable'
+import { DateText } from '../../shared/ui/DateText'
+import { FormGrid, ReadOnlyFields } from '../../shared/ui/FormLayout'
+import { InfoAccordion } from '../../shared/ui/InfoAccordion'
+import { Modal } from '../../shared/ui/Modal'
 import { useNavigationProtection } from '../../shared/ui/NavigationProtection'
+import { Notice } from '../../shared/ui/Notice'
+import { MoneyField } from '../../shared/ui/NumericFields'
+import { PageControls } from '../../shared/ui/PageControls'
+import { PageHeader } from '../../shared/ui/PageHeader'
+import { EmptyState } from '../../shared/ui/States'
+import { SelectField } from '../../shared/ui/TextField'
 import { equalId } from './api'
 import { cashSettled, cashTransfersApi } from './cashApi'
 import type { CashTransfer } from './cashApi'
-import { useTrackedTransfer } from './useTrackedTransfer'
-import { TransferRecovery } from './TransferRecovery'
-import { useTransferCash } from './useTransferCash'
-import { TransferTabs } from './TransferTabs'
 import { CashSelection } from './CashSelection'
+import { TransferProgress } from './TransferProgress'
+import { TransferRecovery } from './TransferRecovery'
+import { TransferTabs } from './TransferTabs'
+import { useTrackedTransfer } from './useTrackedTransfer'
+import { useTransferCash } from './useTransferCash'
 import '../../shared/styles/operations.css'
+import './transfers.css'
+
+const steps = ['Origen y caja', 'Destino', 'Importe y confirmación'] as const
+const amountLabel = (amount: CashTransfer['amount']) => 'S/ ' + decimalLabel(amount, 2)
 
 export function CashTransfersPage() {
-  const w = useWorkspace()
-  if (w.access.role !== 'owner' && w.access.role !== 'cashier') return <Notice tone="warning">Sencillo requiere Owner o Cashier con acceso operacional vigente. Pharmacist no tiene este permiso.</Notice>
+  const w = useTenantWorkspace()
+  if (w.access.role !== 'owner' && w.access.role !== 'cashier') return <Notice tone="warning">Tu rol no tiene acceso a transferencias de efectivo.</Notice>
   return <CashTransfersWorkspace key={`${w.session.userId}/${w.access.membershipId}/${w.tenantId}/${w.branchId}`} />
 }
+
 function CashTransfersWorkspace() {
-  const w = useWorkspace(); const { http, service } = useRuntime(); const client = useQueryClient()
+  const w = useTenantWorkspace()
+  const { http } = useRuntime()
+  const client = useQueryClient()
+  const [params] = useSearchParams()
+  const [destination, setDestination] = useState('')
+  const [amountText, setAmountText] = useState('')
+  const [status, setStatus] = useState<CashTransfer['status'] | ''>('')
+  const [offset, setOffset] = useState(0)
+  const [step, setStep] = useState(0)
+  const [dispatchOpen, setDispatchOpen] = useState(() => Boolean(w.branchId && params.has('nueva')))
+  const [choosingBranch, setChoosingBranch] = useState(false)
   const api = useMemo(() => http ? cashTransfersApi(http) : null, [http])
-  const [destination, setDestination] = useState(''); const [amountText, setAmountText] = useState('')
-  const [filter, setFilter] = useState(w.branchId); const [offset, setOffset] = useState(0)
-  const [directory, setDirectory] = useState(false)
-  const [dispatchOpen, setDispatchOpen] = useState(false)
-  const read = useCallback((id: string, signal: AbortSignal) => { if (!api) throw new ApiError(0, 'client.https_required'); return api.read(w, id, signal) }, [api, w])
+  const scope = w.branchId ? { tenantId: w.tenantId, branchId: w.branchId } : null
+  const tenantId = w.tenantId
+  const read = useCallback((id: string, signal: AbortSignal) => {
+    if (!api) throw new ApiError(0, 'client.https_required')
+    return api.read({ tenantId }, id, signal)
+  }, [api, tenantId])
   const verified = useCallback((value: CashTransfer) => {
-    void invalidateWorkspaceReads(client, w.tenantId, [value.sourceBranchId, value.destinationBranchId], ['branch-overview'])
-    void client.invalidateQueries({ predicate: query => query.queryKey[0] === 'tenant' && query.queryKey[1] === w.tenantId && ['cash-transfers', 'transfer-cash-status', 'transfer-cash-choices', 'current-cash', 'cash-status', 'active-cash'].includes(String(query.queryKey[3])) && (query.queryKey[3] === 'cash-transfers' || [value.sourceBranchId, value.destinationBranchId].includes(String(query.queryKey[2]))) })
+    void invalidateTenantResources(client, w.tenantId, ['cash-transfers'])
+    void invalidateWorkspaceReads(client, w.tenantId, [value.sourceBranchId, value.destinationBranchId],
+      ['branch-overview', 'transfer-cash-status', 'transfer-cash-choices', 'current-cash', 'cash-status', 'active-cash'])
   }, [client, w.tenantId])
-  const tracked = useTrackedTransfer('cashTransfer', read, cashSettled, verified, undefined, {
-    storageKey: `medipos-cash-dispatch/${w.session.userId}/${w.access.membershipId}/${w.tenantId}/${w.branchId}`,
-    recover: (requestId, signal) => {
-      if (!api) throw new ApiError(0, 'client.https_required')
-      return api.recoverDispatch(w, requestId, w.session.userId, signal)
-    },
-  })
-  const t = tracked.record
-  const editor = !directory && Boolean(dispatchOpen || tracked.id || t || tracked.keyedCreation)
-  const receiveHere = t?.status === 'in_transit' && equalId(t.destinationBranchId, w.branchId)
-  const newDispatch = dispatchOpen && !t
-  const needsCash = editor && (newDispatch || receiveHere)
-  const cash = useTransferCash(needsCash)
+  const tracked = useTrackedTransfer('cashTransfer', read, cashSettled, verified, undefined, scope ? {
+    storageKey: `medipos-cash-dispatch/${w.session.userId}/${w.access.membershipId}/${w.tenantId}/${scope.branchId}`,
+    recover: (id, signal) => api!.recoverDispatch(scope, id, w.session.userId, signal),
+  } : undefined)
   useNavigationProtection({ busy: tracked.busy, pending: Boolean(tracked.pending) })
-  const branches = useQuery({ queryKey: scopedKey(w, 'transfer-branches', w.session.userId, w.access.membershipId), queryFn: ({ signal }) => service.branches(w.tenantId, signal), retry: false, staleTime: 0, refetchOnWindowFocus: false })
-  const pending = useQuery({ queryKey: scopedKey(w, 'cash-transfers', w.session.userId, w.access.membershipId, filter, offset), queryFn: ({ signal }) => { if (!api) throw new ApiError(0, 'client.https_required'); return api.pending(w, w.access.role === 'owner' ? filter || undefined : w.branchId, offset, signal) }, enabled: Boolean(api && (!editor || tracked.unidentified)), retry: false, staleTime: 0, refetchOnWindowFocus: false })
-  const complete = branches.isSuccess && !branches.isError && branches.data.length < 100
-  const label = (id: string) => branches.data?.find(row => equalId(row.id, id))?.name ?? 'Sucursal no disponible en el directorio'
-  const amount = commercialMoneyInput(amountText)
-  const canDispatch = Boolean(!tracked.locked && !tracked.record && api && complete && branches.data.some(row => equalId(row.id, destination) && !equalId(row.id, w.branchId)) && cash.session && amount)
-  const canReceive = Boolean(receiveHere && cash.session && !equalId(cash.session.cashSessionId, t.sourceCashSessionId))
+  const t = tracked.record
+  const canOperate = w.viewReady !== false && w.access.membershipIsActive &&
+    Boolean(scope && (w.access.role === 'owner' || w.access.branchAssigned && w.access.withinSchedule))
+  const receiveHere = Boolean(canOperate && t?.status === 'in_transit' && w.branchId && equalId(t.destinationBranchId, w.branchId))
+  const showWizard = dispatchOpen && !t && Boolean(scope)
+  const showDetail = !showWizard && Boolean(t || tracked.id || tracked.keyedCreation)
+  const cash = useTransferCash(canOperate && (showWizard || receiveHere))
+  const branches = useBranchDirectory(w.tenantId, w.session)
+  const audience = [w.session.userId, w.access.membershipId, status, offset]
+  const history = useQuery({
+    queryKey: scope ? scopedKey(scope, 'cash-transfers', ...audience) : consolidatedKey(w, 'cash-transfers', ...audience),
+    queryFn: ({ signal }) => api!.history(w, scope?.branchId ?? null, status, offset, signal),
+    enabled: Boolean(api && w.viewReady !== false && (scope || w.access.role === 'owner')), retry: false,
+  })
+  const destinations = branches.isSuccess ? branches.data.filter(row => w.branch && !equalId(row.id, w.branch.id) &&
+    equalId(row.legalEntityId, w.branch.legalEntityId)) : []
+  const destinationName = destinations.find(row => equalId(row.id, destination))?.name
+  const selectedRow = history.data?.items.find(row => t && equalId(row.transfer.id, t.id))
+  const branchName = (id: string) => branches.data?.find(row => equalId(row.id, id))?.name ?? 'Sucursal histórica'
+  const sourceName = t && (selectedRow?.sourceBranchName ?? branchName(t.sourceBranchId))
+  const targetName = t && (selectedRow?.destinationBranchName ?? branchName(t.destinationBranchId))
   const cashLabel = cash.choices.data?.find(row => equalId(row.id, cash.session?.cashSessionId ?? ''))?.label
-  const resume = directory && dispatchOpen && !tracked.id && !t
-  return <div className="operations">
-    {editor && <Button variant="quiet" disabled={tracked.busy || Boolean(tracked.pending)} onClick={() => setDirectory(true)}><ArrowLeft size={16} aria-hidden="true" />Volver a transferencias</Button>}
-    <PageHeader icon={Banknote} eyebrow="" focusOnChange title={editor ? tracked.pending ? 'Recuperar transferencia' : t || tracked.id ? 'Transferencia de efectivo' : 'Despachar sencillo' : 'Transferencias'}
-      action={!editor && <Button disabled={tracked.locked} onClick={() => {
-        setDirectory(false)
-        if (!resume) { tracked.startNew(); setDispatchOpen(true); setAmountText(''); setDestination(''); cash.setId('') }
-      }}>{resume ? 'Retomar envío de sencillo' : 'Nuevo envío de sencillo'}</Button>} />
-    {tracked.error != null && <ApiErrorState error={tracked.error} title="No pudimos completar o consultar el sencillo" />}{tracked.notice && <p role="status">{tracked.notice}</p>}
-    {tracked.pending && <Notice tone="warning">No pudimos confirmar el resultado. Consulta el envío original.</Notice>}
-    <div hidden={editor && !tracked.unidentified}><DataSection className="transfer-directory" tabs={<TransferTabs cash />}
-      toolbar={<FilterBar>{w.access.role === 'owner' ? <label>Destino de consulta<select id="cash-transfer-destination" value={w.access.role === 'owner' ? filter : w.branchId} disabled={w.access.role !== 'owner' || tracked.busy} onChange={event => { setFilter(event.target.value); setOffset(0) }}>
-      {w.access.role === 'owner' && <option value="">Todos los destinos autorizados</option>}<option value={w.branchId}>{w.branch.name} · actual</option>{!branches.isError && branches.data?.filter(row => !equalId(row.id, w.branchId)).map(row => <option key={row.id} value={row.id}>{row.name}</option>)}</select></label> : <span>Sencillo pendiente de recepción</span>}</FilterBar>}
-      footer={<PageControls offset={offset} count={!pending.isError && pending.data?.hasMore ? 20 : 0} busy={pending.isFetching || tracked.busy} change={setOffset} />}>
-      {pending.isFetching && <p>Consultando sencillo pendiente…</p>}{pending.isError && <ApiErrorState error={pending.error} title="No pudimos consultar sencillo pendiente" retry={() => void pending.refetch()} />}
-      {branches.isError && <ApiErrorState error={branches.error} title="No pudimos consultar sucursales" retry={() => void branches.refetch()} />}
-      {pending.data && !pending.isError && (pending.data.items.length === 0
-        ? <EmptyState title="No hay sencillo pendiente en esta página y filtro." description="Consulta otra página o cambia el destino si tienes acceso." />
-        : <DataTable label="Listado de sencillo pendiente"><thead><tr><th scope="col">Origen → destino</th><th scope="col" className="table-number">Importe PEN</th><th scope="col">Despacho</th><th scope="col" className="table-action">Acción</th></tr></thead><tbody>{pending.data.items.map(row => <tr key={row.id}><td>{label(row.sourceBranchId)} → {label(row.destinationBranchId)}</td><td className="table-number">{decimalLabel(row.amount, 2)}</td><td><DateText value={row.dispatchedAt} /></td><td className="table-action"><Button variant="quiet" disabled={tracked.busy || (dispatchOpen && !t && !tracked.pending) || tracked.keyedCreation || Boolean(tracked.pending && !tracked.unidentified && !equalId(tracked.id, row.id))} aria-label={`Consultar sencillo de ${label(row.sourceBranchId)}`} onClick={() => { setDirectory(false); setDispatchOpen(false); void tracked.consult(row.id) }}>Ver</Button></td></tr>)}</tbody></DataTable>)}
-    </DataSection></div>
-    <div hidden={(editor || resume) && !tracked.pending && !tracked.error}><details className="transfer-support" open={Boolean(tracked.pending)}
-      onToggle={event => { if (tracked.pending && !event.currentTarget.open) event.currentTarget.open = true }}>
-      <summary>Consultar por código de soporte</summary>
-      <TransferRecovery {...tracked} observed={Boolean(t)} consult={id => { setDirectory(false); return tracked.consult(id) }} />
-      {tracked.unidentified && <p>Una transferencia ya recibida no figura en pendientes. Si eres cajero y no puedes localizarla, consulta con el propietario antes de repetir el despacho.</p>}
-    </details></div>
-    <div hidden={!editor}>
-      <EditorLayout summary={needsCash && <Panel><div className="operation-body"><CashSelection cash={cash} disabled={tracked.locked} /></div></Panel>}>
-    {t && <Panel><div className="operation-body"><h2>Sencillo: {t.status === 'received' ? 'RECIBIDO' : 'EN TRÁNSITO'}</h2><p>{label(t.sourceBranchId)} → {label(t.destinationBranchId)} · S/ {decimalLabel(t.amount, 2)}</p><p>Despacho UTC: {t.dispatchedAt} · {equalId(t.dispatchedByActorId, w.session.userId) ? 'Tu usuario' : 'Otro operador registrado'}</p>
-      {t.status === 'received' ? <p>Recepción UTC: {t.receivedAt} · {t.receivedByActorId && equalId(t.receivedByActorId, w.session.userId) ? 'Tu usuario' : 'Otro operador registrado'}. Estado terminal; no se reenvía.</p> : <fieldset disabled={tracked.locked || !canReceive}><legend>Recepción completa en la caja elegida</legend><p>Recibe físicamente S/ {decimalLabel(t.amount)} de {label(t.sourceBranchId)} en {cashLabel ?? 'la caja destino que selecciones'} de {w.branch.name}. La recepción es por el importe completo.</p><Button onClick={() => { if (api && cash.session && canReceive) void tracked.run('receive', signal => api.receive(w, t.id, cash.session!.cashSessionId, signal)) }}>Confirmar recepción de sencillo</Button>
-        {!canReceive && <p>Selecciona una caja abierta autorizada en la sucursal destino. Si estás en otra sede, cambia de sucursal y recupera esta transferencia; no se presume autorización remota.</p>}</fieldset>}
-    </div></Panel>}
-    <Panel hidden={!dispatchOpen || Boolean(t)}><div className="operation-body"><h2>Despachar sencillo desde {w.branch.name}</h2><fieldset className="task-fieldset" disabled={tracked.locked || !api || !complete}><legend className="sr-only">Destino e importe</legend><FormGrid><SelectField id="new-cash-transfer-destination" label="Sucursal destino de sencillo" value={destination} onChange={event => { setDestination(event.target.value) }}><option value="">Seleccionar otra sucursal consultable</option>{complete && branches.data.filter(row => !equalId(row.id, w.branchId)).map(row => <option key={row.id} value={row.id}>{row.name}</option>)}</SelectField>
-      <MoneyField label="Importe de sencillo PEN" value={amountText} maxLength={60} onChange={event => { setAmountText(event.target.value) }} hint="El saldo se verifica al confirmar el envío." />
-      </FormGrid>
-      {canDispatch && amount && <p>Entrega S/ {decimalLabel(amount)} de {cashLabel ?? 'la caja seleccionada'} de {w.branch.name} a {label(destination)}. El efectivo quedará en tránsito hasta su recepción.</p>}
-      {!canDispatch && !tracked.locked && <p>Selecciona una caja abierta de esta sede, otra sucursal como destino e ingresa un importe positivo con hasta dos decimales.</p>}</fieldset>
-      <FormFooter>{!tracked.pending && <Button variant="secondary" disabled={tracked.busy} onClick={() => {
-        setDispatchOpen(false); setAmountText(''); setDestination(''); cash.setId(''); setDirectory(true)
-      }}>Cancelar despacho</Button>}
-      <Button disabled={!canDispatch} onClick={() => { if (api && amount && cash.session && canDispatch) void tracked.run('create', (signal, requestId) => api.dispatch(w, cash.session!.cashSessionId, destination, amount, requestId, signal)) }}>Confirmar despacho de sencillo</Button>
-      </FormFooter>
-    </div></Panel>
-    {t && <Button variant="secondary" disabled={tracked.locked} onClick={() => { tracked.startNew(); setDispatchOpen(true); setAmountText(''); setDestination(''); cash.setId('') }}>Preparar otro despacho de sencillo</Button>}
-      </EditorLayout>
-    </div>
-  </div>
+  const amount = commercialMoneyInput(amountText)
+  const canDispatch = Boolean(canOperate && !tracked.locked && api && destinationName && cash.session && amount)
+  const canReceive = Boolean(receiveHere && !tracked.locked && cash.session && t && !equalId(cash.session.cashSessionId, t.sourceCashSessionId))
+  const stateLabel = (row: CashTransfer) => row.status === 'received' ? 'Recibida' : w.branchId && equalId(row.destinationBranchId, w.branchId)
+    ? 'Pendiente de recepción' : 'Enviada · en tránsito'
+
+  function resetDraft() { setStep(0); setDestination(''); setAmountText(''); cash.setId(''); cash.setOffset(0) }
+  function close() {
+    setDispatchOpen(false)
+    resetDraft()
+    if (tracked.unidentified) tracked.returnToDirectory()
+    else tracked.startNew()
+  }
+  const feedback = <>
+    {tracked.pending && <TransferRecovery {...tracked} observed={Boolean(t)} />}
+    {!tracked.pending && tracked.error != null && <ApiErrorState error={tracked.error} title="No pudimos completar la transferencia"
+      retry={tracked.id ? () => void tracked.consult() : undefined} />}
+    {tracked.notice && <p role="status">{tracked.notice}</p>}
+  </>
+
+  return <section className="operations">
+    <PageHeader icon={Banknote} title="Transferencias" action={<Button disabled={!api || w.viewReady === false || tracked.locked || Boolean(scope && !canOperate)}
+      onClick={() => { if (scope) { tracked.startNew(); resetDraft(); setDispatchOpen(true) } else setChoosingBranch(true) }}>Nueva transferencia</Button>} />
+    {!showWizard && !showDetail && feedback}
+    <DataSection className="transfer-directory" tabs={<TransferTabs cash />}
+      toolbar={<SelectField label="Estado" value={status} onChange={event => { setStatus(event.target.value as typeof status); setOffset(0) }}>
+        <option value="">Todos</option><option value="in_transit">En tránsito</option><option value="received">Recibidas</option>
+      </SelectField>}
+      footer={<PageControls offset={offset} count={history.isSuccess && history.data.hasMore ? 20 : undefined}
+        busy={history.isFetching} change={setOffset} />}>
+      {history.isPending && <p role="status">{api ? 'Consultando transferencias…' : 'Conéctate a MediPOS para consultar transferencias.'}</p>}
+      {history.isError && <ApiErrorState error={history.error} title="No pudimos consultar las transferencias" retry={() => void history.refetch()} />}
+      {history.isSuccess && (history.data.items.length === 0
+        ? <EmptyState title="Sin transferencias de efectivo" description="Cambia el estado o registra una transferencia." />
+        : <DataTable label="Transferencias de efectivo" density="compact" contained>
+          <thead><tr><th scope="col">Origen</th><th scope="col">Destino</th><th scope="col" className="table-number">Importe</th>
+            <th scope="col">Estado</th><th scope="col">Envío</th><th scope="col" className="table-action">Acción</th></tr></thead>
+          <tbody>{history.data.items.map(({ transfer: row, sourceBranchName, destinationBranchName }) => <tr key={row.id}>
+            <th scope="row">{sourceBranchName}</th><td>{destinationBranchName}</td><td className="table-number">{amountLabel(row.amount)}</td>
+            <td><Badge tone={row.status === 'received' ? 'success' : 'info'}>{stateLabel(row)}</Badge></td>
+            <td><DateText value={row.dispatchedAt} /></td><td className="table-action"><IconButton size="sm"
+              label={`Ver transferencia de ${sourceBranchName} a ${destinationBranchName}`}
+              disabled={tracked.busy || tracked.keyedCreation || Boolean(tracked.pending && !tracked.unidentified && !equalId(tracked.id, row.id))}
+              onClick={() => { setDispatchOpen(false); resetDraft(); void tracked.consult(row.id) }}><Eye size={17} /></IconButton></td>
+          </tr>)}</tbody>
+        </DataTable>)}
+    </DataSection>
+    {choosingBranch && <Modal open size="sm" title="Sucursal de origen" onClose={() => setChoosingBranch(false)} cancelLabel="Cerrar" dismissOnEscape>
+      <ChooseOperationBranch path="transferencias/sencillo?nueva=1" action="Continuar" />
+    </Modal>}
+    {showWizard && <Modal open size="lg" icon={Banknote} title="Nueva transferencia de efectivo" onClose={close}
+      busy={tracked.busy} recovery={Boolean(tracked.pending)} compactFeedback cancelLabel="Cancelar" dismissOnEscape
+      progress={<TransferProgress steps={steps} active={step} />}
+      footer={<>
+        {step > 0 && <Button variant="secondary" disabled={tracked.locked} onClick={() => setStep(step - 1)}>Anterior</Button>}
+        {step < 2 && <Button disabled={!canOperate || tracked.locked || !cash.session || step === 1 && !destinationName}
+          onClick={() => setStep(step + 1)}>Siguiente</Button>}
+        {step === 2 && <Button disabled={!canDispatch} onClick={() => {
+          if (api && scope && amount && cash.session && canDispatch)
+            void tracked.run('create', (signal, id) => api.dispatch(scope, cash.session!.cashSessionId, destination, amount, id, signal))
+        }}>Confirmar envío</Button>}
+      </>}>
+      <section className="transfer-lines operation-body" aria-label={steps[step]}>
+        {feedback}
+        {step === 0 && <FormGrid>
+          <ReadOnlyFields columns={1} entries={[[ 'Sucursal de origen', w.branch?.name ?? '—' ]]} />
+          <CashSelection cash={cash} label="Caja de origen" disabled={tracked.locked} />
+        </FormGrid>}
+        {step === 1 && <FormGrid>
+          <ReadOnlyFields columns={1} entries={[[ 'Origen', w.branch?.name ?? '—' ], [ 'Caja', cashLabel ?? 'Por elegir' ]]} />
+          <SelectField label="Sucursal de destino" value={destination} disabled={tracked.locked || !branches.isSuccess}
+            onChange={event => setDestination(event.target.value)}>
+            <option value="">Elige el destino</option>{destinations.map(branch => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
+          </SelectField>
+          {branches.isError && <ApiErrorState error={branches.error} retry={() => void branches.refetch()} />}
+          {branches.isSuccess && !destinations.length && <p>No hay otra sucursal con la misma razón social.</p>}
+        </FormGrid>}
+        {step === 2 && <>
+          <ReadOnlyFields columns={3} entries={[[ 'Origen', w.branch?.name ?? '—' ], [ 'Caja', cashLabel ?? 'Por elegir' ], [ 'Destino', destinationName ?? 'Por elegir' ]]} />
+          <FormGrid columns={1}><MoneyField label="Importe (S/)" fullWidth restrictCharacters disabled={tracked.locked}
+            value={amountText} maxLength={60} onChange={event => setAmountText(event.target.value)} /></FormGrid>
+          <p>Confirma al entregar el efectivo. El saldo de la caja se verifica al enviar.</p>
+        </>}
+      </section>
+    </Modal>}
+    {showDetail && <Modal open size="lg" icon={Banknote} title="Detalle de la transferencia de efectivo" onClose={close}
+      busy={tracked.busy} recovery={Boolean(tracked.pending && !tracked.unidentified)} compactFeedback cancelLabel="Cerrar" dismissOnEscape>
+      <div className="transfer-detail operation-body">
+        {feedback}
+        {!t && tracked.error == null && !tracked.pending && <p role="status">Consultando transferencia…</p>}
+        {t && <>
+          <ReadOnlyFields columns={3} entries={[
+            ['Origen', sourceName], ['Destino', targetName], ['Importe', amountLabel(t.amount)],
+            ['Estado', <Badge tone={t.status === 'received' ? 'success' : 'info'}>{stateLabel(t)}</Badge>],
+          ]} />
+          <InfoAccordion heading="Seguimiento" description={stateLabel(t)}>
+            <DataTable label="Seguimiento del efectivo" density="compact" contained>
+              <thead><tr><th scope="col">Acción</th><th scope="col">Fecha</th><th scope="col">Registrada por</th></tr></thead>
+              <tbody>
+                <tr><th scope="row">Envío</th><td><DateText value={t.dispatchedAt} /></td><td>{equalId(t.dispatchedByActorId, w.session.userId) ? 'Tú' : 'Otro operador'}</td></tr>
+                <tr><th scope="row">Recepción</th><td>{t.receivedAt ? <DateText value={t.receivedAt} /> : 'Pendiente'}</td>
+                  <td>{t.receivedByActorId ? equalId(t.receivedByActorId, w.session.userId) ? 'Tú' : 'Otro operador' : '—'}</td></tr>
+              </tbody>
+            </DataTable>
+          </InfoAccordion>
+          {receiveHere && <section className="transfer-line-picker operation-body">
+            <CashSelection cash={cash} label="Caja de destino" disabled={tracked.locked} />
+            <p>Confirma cuando recibas físicamente {amountLabel(t.amount)} en la caja elegida.</p>
+            <div><Button disabled={!canReceive} onClick={() => {
+              if (api && scope && cash.session && canReceive)
+                void tracked.run('receive', signal => api.receive(scope, t.id, cash.session!.cashSessionId, signal))
+            }}>Confirmar recepción</Button></div>
+          </section>}
+          {t.status === 'in_transit' && !receiveHere && !tracked.locked && branches.data?.some(branch => equalId(branch.id, t.destinationBranchId)) &&
+            <div><Link className="button secondary" to={`/boticas/${w.tenantId}/sucursales/${t.destinationBranchId}/transferencias/sencillo?cashTransferId=${t.id}`}>Ir a {targetName}</Link></div>}
+        </>}
+      </div>
+    </Modal>}
+  </section>
 }

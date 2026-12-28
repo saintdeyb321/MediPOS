@@ -1,4 +1,4 @@
-import type { OperationalAccess, Workspace } from '../access'
+import type { OperationalAccess, TenantWorkspace } from '../access'
 import { add, compare, decimalInput, fits, maximumQuantity, multiply, zero } from '../../shared/api/decimal'
 import { JsonNumber } from '../../shared/api/exactJson'
 import type { ProductDetail, ProductUnit } from '../catalog'
@@ -8,10 +8,10 @@ import type { DispatchSelection, GoodsAction, ReceiptSelection, Transfer, Transf
 
 export const difference = (sent: JsonNumber, received: JsonNumber) => add(sent, new JsonNumber('-' + received.literal))
 export const total = (values: readonly JsonNumber[]) => values.reduce(add, zero)
-export function usableAccess(access: OperationalAccess | undefined, w: Workspace, branchId = w.branchId) {
-  return access?.isAllowed === true && access.context != null && equalId(access.context.tenantId, w.tenantId) && access.context.branchId != null && equalId(access.context.branchId, branchId) && equalId(access.context.userId, w.session.userId) && equalId(access.context.membershipId, w.access.membershipId)
+export function usableAccess(access: OperationalAccess | undefined, w: TenantWorkspace, branchId = w.branchId) {
+  return branchId !== null && access?.isAllowed === true && access.context != null && equalId(access.context.tenantId, w.tenantId) && access.context.branchId != null && equalId(access.context.branchId, branchId) && equalId(access.context.userId, w.session.userId) && equalId(access.context.membershipId, w.access.membershipId)
 }
-export function goodsPermissions(t: Transfer, w: Workspace, source?: OperationalAccess, destination?: OperationalAccess) {
+export function goodsPermissions(t: Transfer, w: TenantWorkspace, source?: OperationalAccess, destination?: OperationalAccess) {
   const src = usableAccess(source, w, t.sourceBranchId); const dst = usableAccess(destination, w, t.destinationBranchId)
   const sourceRole = source?.context?.role; const destRole = destination?.context?.role
   const requester = t.events.find(event => event.eventType === 'requested')?.actorId

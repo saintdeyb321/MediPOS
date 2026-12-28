@@ -1,5 +1,10 @@
 # RFA2 · Validación conductual y persistencia
 
+## Fase 04 · Transferencias
+
+- HEAD local `99f057e0` más diff. PASS compilación API Release, tipos y build frontend. DEV reiniciado desde el proyecto, readiness 200, API SHA-256 `6F4B12B7BA5102AD2DBAF8BFB1E69820E375958A8A3BBD522BFCF5C7EB33B2EE`. Los bundles `index-xPt2wMQ3.js` y `transfers-ywreM6X-.js` coinciden con `frontend/dist`.
+- Suites automáticas, Chrome, matrices responsive y capturas NOT_RUN por alcance. Aceptación visual y funcional Owner pendiente, incluida la nueva lectura del historial de efectivo. Sin migraciones ni operaciones comerciales de prueba. Excel de Compras conserva FAIL diferido según reporte Owner.
+
 ## Fase 03 · Cierre focal de Compras
 
 - **Aceptación reportada por Owner.** Personal 20/20 PASS y correcciones previas 14/14 PASS. El cierre de Compras abarca el detalle, los rótulos y Excel. La recepción general farmacéutica y crédito/pagos del flujo nuevo siguen pendientes.

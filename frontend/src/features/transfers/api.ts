@@ -1,6 +1,6 @@
 import { ApiError, HttpClient } from '../../shared/api/http'
 import { array, boolean, dateOnly, decimal, nullable, object, oneOf, text, utc, uuid } from '../../shared/api/contracts'
-import type { BranchScope } from '../../shared/api/contracts'
+import type { BranchScope, TenantScope } from '../../shared/api/contracts'
 import type { JsonNumber } from '../../shared/api/exactJson'
 import { compare } from '../../shared/api/decimal'
 import { recoverOperation } from '../../shared/api/operations'
@@ -9,7 +9,7 @@ import type { OperationIntention } from '../../shared/api/operations'
 // TransferEndpoints / TransferContracts / GetTransfersHandler. The initial request accepts an intention key.
 export const states = ['requested', 'approved', 'in_transit', 'received', 'cancelled'] as const
 export type TransferState = typeof states[number]
-export const stateLabel: Record<TransferState, string> = { requested: 'Solicitada', approved: 'Aprobada', in_transit: 'EN TRÁNSITO', received: 'RECIBIDA', cancelled: 'CANCELADA' }
+export const stateLabel: Record<TransferState, string> = { requested: 'Solicitada', approved: 'Aprobada', in_transit: 'En tránsito', received: 'Recibida', cancelled: 'Cancelada' }
 export type GoodsAction = 'create' | 'approve' | 'cancel' | 'dispatch' | 'receive'
 export interface TransferSummary { id: string; sourceBranchId: string; sourceBranchName: string; destinationBranchId: string; destinationBranchName: string; status: TransferState; requestedAt: string; updatedAt: string }
 export interface TransferLine { id: string; businessProductId: string; productUnitIdSnapshot: string; requestedQuantity: JsonNumber; requestedBaseQuantity: JsonNumber; unitNameSnapshot: string; conversionToBaseSnapshot: JsonNumber }
@@ -33,7 +33,7 @@ export function pageQuery(offset: number, limit: number) {
   if (!Number.isInteger(offset) || offset < 0 || offset > 10000 || !Number.isInteger(limit) || limit < 1 || limit > 100) throw new RangeError('Invalid transfer page')
   return new URLSearchParams({ offset: String(offset), limit: String(limit) })
 }
-function scoped(data: unknown, scope: BranchScope, id?: string) {
+function scoped(data: unknown, scope: TenantScope, id?: string) {
   const result = detail(data)
   if (!equalId(result.tenantId, scope.tenantId) || id && !equalId(result.id, id) || equalId(result.sourceBranchId, result.destinationBranchId) ||
     result.lines.length < 1 || result.lines.length > 200 || result.allocations.length > 1000 || new Set(result.lines.map(row => row.id.toLowerCase())).size !== result.lines.length ||
@@ -41,19 +41,19 @@ function scoped(data: unknown, scope: BranchScope, id?: string) {
   return result
 }
 export function transfersApi(http: HttpClient) {
-  const root = (scope: BranchScope) => `/api/tenants/${uuid(scope.tenantId)}/transfers`
-  async function post(scope: BranchScope, path: string, body: unknown, signal?: AbortSignal, id?: string, intention?: OperationIntention) {
+  const root = (scope: TenantScope) => `/api/tenants/${uuid(scope.tenantId)}/transfers`
+  async function post(scope: TenantScope, path: string, body: unknown, signal?: AbortSignal, id?: string, intention?: OperationIntention) {
     const data = await http.request(root(scope) + path, { method: 'POST', body, signal, exactNumbers: true, intention })
     try { return scoped(data, scope, id) } catch { throw new ApiError(0, 'client.outcome_unknown', undefined, true) }
   }
   return {
-    async list(scope: BranchScope, branchId: string | undefined, status: TransferState | undefined, offset = 0, signal?: AbortSignal) {
+    async list(scope: TenantScope, branchId: string | undefined, status: TransferState | undefined, offset = 0, signal?: AbortSignal) {
       const query = pageQuery(offset, 20); if (branchId) query.set('branchId', uuid(branchId)); if (status) query.set('status', oneOf(...states)(status))
       const result = array(summary)(await http.request(`${root(scope)}?${query}`, { signal, exactNumbers: true }))
       if (result.length > 20 || result.some(row => status && row.status !== status || branchId && !equalId(row.sourceBranchId, branchId) && !equalId(row.destinationBranchId, branchId))) throw new ApiError(0, 'client.unexpected_response')
       return result
     },
-    async read(scope: BranchScope, id: string, signal?: AbortSignal) { return scoped(await http.request(`${root(scope)}/${uuid(id)}`, { signal, exactNumbers: true }), scope, id) },
+    async read(scope: TenantScope, id: string, signal?: AbortSignal) { return scoped(await http.request(`${root(scope)}/${uuid(id)}`, { signal, exactNumbers: true }), scope, id) },
     async recoverCreation(scope: BranchScope, requestId: string, actorId: string, signal?: AbortSignal) {
       const result = scoped(await recoverOperation(http, scope, requestId, 'transfer-request', signal), scope)
       if (!equalId(result.destinationBranchId, scope.branchId) || result.status !== 'requested' || !result.events.some(event => event.eventType === 'requested' && equalId(event.actorId, actorId)))

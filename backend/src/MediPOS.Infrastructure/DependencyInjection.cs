@@ -201,6 +201,7 @@ public static class DependencyInjection
         services.AddScoped<ICashCloseTransaction, CashCloseTransaction>();
         services.AddScoped<ICashSessionReconciliationReader, CashSessionReconciliationReader>();
         services.AddScoped<ICashTransferReader, CashTransferReader>();
+        services.AddScoped<ICashTransferHistoryReader, CashTransferReader>();
         services.AddScoped<IOwnerBranchOverviewReader, OwnerBranchOverviewReader>();
         services.AddScoped<IOwnerCommissionsReportReader, OwnerCommissionsReportReader>();
         services.AddScoped<IReportExportReader, ReportExportReader>();
@@ -354,6 +355,7 @@ public static class DependencyInjection
         services.AddScoped<ReceiveCashTransferHandler>();
         services.AddScoped<GetCashTransferHandler>();
         services.AddScoped<GetPendingCashTransfersHandler>();
+        services.AddScoped<GetCashTransferHistoryHandler>();
         services.AddScoped<GetOwnerBranchOverviewHandler>();
         services.AddScoped<GetOwnerCommissionsReportHandler>();
         services.AddScoped<ExportOwnerReportHandler>();

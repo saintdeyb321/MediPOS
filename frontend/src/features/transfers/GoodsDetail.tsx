@@ -1,13 +1,17 @@
 import { useState } from 'react'
-import { DataTable } from '../../shared/ui/DataTable'
+import { Link } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
-import { ApiErrorState, useRuntime, useWorkspace } from '../access'
+import { ApiErrorState, useRuntime, useTenantWorkspace } from '../access'
 import { ProductLabel } from '../catalog'
 import { scopedKey } from '../../shared/api/contracts'
 import { decimalLabel } from '../../shared/api/decimal'
+import { Badge } from '../../shared/ui/Badge'
 import { Button } from '../../shared/ui/Button'
-import { TextField } from '../../shared/ui/TextField'
+import { DataTable } from '../../shared/ui/DataTable'
 import { DateText } from '../../shared/ui/DateText'
+import { FormGrid, ReadOnlyFields } from '../../shared/ui/FormLayout'
+import { InfoAccordion } from '../../shared/ui/InfoAccordion'
+import { TextField } from '../../shared/ui/TextField'
 import type { DispatchSelection, GoodsAction, ReceiptSelection, Transfer } from './api'
 import { equalId, stateLabel } from './api'
 import { goodsPermissions } from './model'
@@ -15,33 +19,89 @@ import { DispatchGoods } from './DispatchGoods'
 import { ReceiveGoods } from './ReceiveGoods'
 
 interface Props { transfer: Transfer; locked: boolean; transition: (action: Exclude<GoodsAction, 'create'>, input?: string | DispatchSelection[] | ReceiptSelection[]) => void }
+const eventLabel = { requested: 'Solicitud', approved: 'Aprobación', dispatched: 'Despacho', received: 'Recepción', cancelled: 'Cancelación' }
+
 export function GoodsDetail({ transfer: t, locked, transition }: Props) {
-  const w = useWorkspace(); const { service } = useRuntime()
+  const w = useTenantWorkspace()
+  const { service } = useRuntime()
   const [reason, setReason] = useState('')
   const [task, setTask] = useState<'approve' | 'cancel' | 'dispatch' | 'receive' | null>(null)
-  const source = useQuery({ queryKey: scopedKey({ ...w, branchId: t.sourceBranchId }, 'transfer-access', w.session.userId, w.access.membershipId), queryFn: ({ signal }) => service.access(w.tenantId, t.sourceBranchId, signal), retry: false, staleTime: 0, refetchOnWindowFocus: false })
-  const destination = useQuery({ queryKey: scopedKey({ ...w, branchId: t.destinationBranchId }, 'transfer-access', w.session.userId, w.access.membershipId), queryFn: ({ signal }) => service.access(w.tenantId, t.destinationBranchId, signal), retry: false, staleTime: 0, refetchOnWindowFocus: false })
-  const permissions = goodsPermissions(t, w, source.isError || source.isFetching ? undefined : source.data, destination.isError || destination.isFetching ? undefined : destination.data)
-  const labels = { requested: 'Solicitud', approved: 'Aprobación', dispatched: 'Despacho', received: 'Recepción', cancelled: 'Cancelación' }
-  return <section aria-label="Detalle de mercadería"><h2>Transferencia: {stateLabel[t.status]}</h2><p>{t.sourceBranchName} → {t.destinationBranchName}</p><p>Solicitada: <DateText value={t.requestedAt} /> · Último cambio: <DateText value={t.updatedAt} /></p>
-    <DataTable label="Productos solicitados" density="compact"><caption>Productos y presentaciones solicitados · snapshots persistidos</caption><thead><tr><th>Línea / producto</th><th>Presentación</th><th>Cantidad</th><th>Conversión</th><th>Base</th></tr></thead><tbody>{t.lines.map((line, index) => <tr key={line.id}><td>{index + 1} · <ProductLabel id={line.businessProductId} /></td><td>{line.unitNameSnapshot}</td><td>{decimalLabel(line.requestedQuantity)}</td><td>{decimalLabel(line.conversionToBaseSnapshot)}</td><td>{decimalLabel(line.requestedBaseQuantity)}</td></tr>)}</tbody></DataTable>
-    {!!t.allocations.length && <DataTable label="Lotes y recepción" density="compact"><caption>Lotes y recepción persistidos</caption><thead><tr><th>Línea / lote</th><th>Vencimiento</th><th>Despachado base</th><th>Recibido base</th><th>Diferencia base</th></tr></thead><tbody>{t.allocations.map(row => <tr key={row.id}><td>Línea {t.lines.findIndex(line => equalId(line.id, row.transferLineId)) + 1} · {row.batchNumber ?? 'Sin número'}</td><td>{(row.hasEffectiveExpiration ? row.effectiveExpirationDate : row.expirationDate) ?? 'No informado'}</td><td>{decimalLabel(row.dispatchedQuantityBase)}</td><td>{row.receivedQuantityBase === null ? 'Pendiente' : decimalLabel(row.receivedQuantityBase)}</td><td>{row.differenceBase === null ? 'Pendiente' : decimalLabel(row.differenceBase)}</td></tr>)}</tbody></DataTable>}
-    <h3>Seguimiento</h3><ol className="operation-timeline">{t.events.map(event => <li key={event.id}><strong>{labels[event.eventType]}</strong> · <DateText value={event.occurredAt} /> · {equalId(event.actorId, w.session.userId) ? 'Tu usuario' : 'Otro operador registrado'}{event.reason && <> · Motivo: {event.reason}</>}</li>)}</ol>
-    {(source.isFetching || destination.isFetching) && <p>Verificando acceso operacional en origen y destino…</p>}
-    {source.isError && <ApiErrorState error={source.error} title="No pudimos verificar acceso al origen" retry={() => void source.refetch()} />}
-    {destination.isError && <ApiErrorState error={destination.error} title="No pudimos verificar acceso al destino" retry={() => void destination.refetch()} />}
-    <p>El servidor autoriza cada transición: aprobar/despachar exige Owner o Pharmacist en origen; recibir exige Owner o Pharmacist en destino. Cancelar depende del estado, origen o solicitante. El acceso a la sucursal actual no concede acceso a la otra.</p>
-    <div className="operation-actions">
-      {t.status === 'requested' && <Button disabled={locked || !permissions.approve} onClick={() => setTask('approve')}>Aprobar solicitud</Button>}
-      {t.status === 'approved' && <Button disabled={locked || !permissions.dispatch} onClick={() => setTask('dispatch')}>Preparar despacho por lotes</Button>}
-      {t.status === 'in_transit' && <Button disabled={locked || !permissions.receive} onClick={() => setTask('receive')}>Revisar recepción por lotes</Button>}
-      {(t.status === 'requested' || t.status === 'approved') && <Button variant="secondary" disabled={locked || !permissions.cancel} onClick={() => setTask('cancel')}>Cancelar transferencia</Button>}
-      {task && <Button variant="quiet" disabled={locked} onClick={() => setTask(null)}>Ocultar tarea conservando sus campos</Button>}
-    </div>
-    {t.status === 'requested' && <fieldset hidden={task !== 'approve'} disabled={locked || !permissions.approve}><legend>Aprobar solicitud desde el origen</legend><p>Aprobar autoriza preparar el despacho de las líneas consultadas desde {t.sourceBranchName}.</p><Button onClick={() => transition('approve')}>Confirmar aprobación</Button>{!permissions.approve && <p>Aprobación no disponible sin acceso operacional vigente y rol autorizado en origen.</p>}</fieldset>}
-    {(t.status === 'requested' || t.status === 'approved') && <fieldset hidden={task !== 'cancel'} disabled={locked || !permissions.cancel}><legend>Cancelar antes del despacho</legend><TextField label="Motivo de cancelación" value={reason} maxLength={512} onChange={event => setReason(event.target.value)} /><p>Cancelar termina esta solicitud de {t.sourceBranchName} a {t.destinationBranchName} antes de mover stock.</p><Button variant="danger" disabled={!reason.trim() || reason.trim().length > 512} onClick={() => transition('cancel', reason.trim())}>Confirmar cancelación</Button>{!permissions.cancel && <p>Cancelación no disponible para el acceso y solicitante actuales.</p>}</fieldset>}
-    {t.status === 'approved' && (permissions.dispatch ? <div hidden={task !== 'dispatch'}><DispatchGoods transfer={t} disabled={locked} dispatch={rows => transition('dispatch', rows)} /></div> : <p>Despacho no disponible: requiere acceso operacional y rol autorizado en origen.</p>)}
-    {t.status === 'in_transit' && (permissions.receive ? <div hidden={task !== 'receive'}><ReceiveGoods transfer={t} disabled={locked} receive={rows => transition('receive', rows)} /></div> : <p>Recepción no disponible: requiere acceso operacional y rol autorizado en destino.</p>)}
-    {(t.status === 'received' || t.status === 'cancelled') && <p>Estado terminal consultado; no se ofrecen nuevas transiciones.</p>}
+  const [lotEditorOpened, setLotEditorOpened] = useState(false)
+  const actionNeeded = t.status !== 'received' && t.status !== 'cancelled'
+  const source = useQuery({
+    queryKey: scopedKey({ ...w, branchId: t.sourceBranchId }, 'transfer-access', w.session.userId, w.access.membershipId),
+    queryFn: ({ signal }) => service.access(w.tenantId, t.sourceBranchId, signal),
+    enabled: actionNeeded && w.viewReady !== false, retry: false, staleTime: 0,
+  })
+  const destination = useQuery({
+    queryKey: scopedKey({ ...w, branchId: t.destinationBranchId }, 'transfer-access', w.session.userId, w.access.membershipId),
+    queryFn: ({ signal }) => service.access(w.tenantId, t.destinationBranchId, signal),
+    enabled: actionNeeded && w.viewReady !== false, retry: false, staleTime: 0,
+  })
+  const sourceAccess = source.isError || source.isFetching ? undefined : source.data
+  const targetAccess = destination.isError || destination.isFetching ? undefined : destination.data
+  const allowed = goodsPermissions(t, w, sourceAccess, targetAccess)
+  const atSource = Boolean(w.branchId && equalId(w.branchId, t.sourceBranchId))
+  const atTarget = Boolean(w.branchId && equalId(w.branchId, t.destinationBranchId))
+  const permissions = goodsPermissions(t, w, atSource ? sourceAccess : undefined, atTarget ? targetAccess : undefined)
+  const nextBranch = allowed.approve || allowed.dispatch ? t.sourceBranchId : allowed.receive ? t.destinationBranchId : null
+  const showSwitch = nextBranch && !locked && nextBranch !== w.branchId
+  const label = (id: string) => <ProductLabel id={id} administrative={!w.branchId && w.access.role === 'owner'} />
+  return <section className="operation-body" aria-label="Detalle de productos">
+    <ReadOnlyFields columns={3} entries={[
+      ['Origen', t.sourceBranchName], ['Destino', t.destinationBranchName],
+      ['Estado', <Badge tone={t.status === 'received' ? 'success' : 'info'}>{stateLabel[t.status]}</Badge>],
+      ['Solicitada', <DateText value={t.requestedAt} />], ['Última actualización', <DateText value={t.updatedAt} />],
+    ]} />
+    <DataTable label="Productos solicitados" density="compact" contained>
+      <thead><tr><th scope="col">Producto</th><th scope="col">Presentación</th><th scope="col">Cantidad</th><th scope="col">Unidades base</th></tr></thead>
+      <tbody>{t.lines.map(line => <tr key={line.id}><th scope="row">{label(line.businessProductId)}</th><td>{line.unitNameSnapshot}</td>
+        <td>{decimalLabel(line.requestedQuantity)}</td><td>{decimalLabel(line.requestedBaseQuantity)}</td></tr>)}</tbody>
+    </DataTable>
+    {!!t.allocations.length && <InfoAccordion heading="Lotes y recepción" description={`${t.allocations.length} lotes asignados`}>
+      <DataTable label="Lotes y recepción" density="compact" contained>
+        <thead><tr><th scope="col">Producto</th><th scope="col">Lote</th><th scope="col">Vencimiento</th><th scope="col">Despachado</th><th scope="col">Recibido</th><th scope="col">Diferencia</th></tr></thead>
+        <tbody>{t.allocations.map(row => <tr key={row.id}><th scope="row">{label(row.businessProductId)}</th><td>{row.batchNumber ?? 'Sin número'}</td>
+          <td><DateText value={row.hasEffectiveExpiration ? row.effectiveExpirationDate : row.expirationDate} dateOnly /></td>
+          <td>{decimalLabel(row.dispatchedQuantityBase)} base</td>
+          <td>{row.receivedQuantityBase === null ? 'Pendiente' : decimalLabel(row.receivedQuantityBase) + ' base'}</td>
+          <td>{row.differenceBase === null ? '—' : decimalLabel(row.differenceBase) + ' base'}</td></tr>)}</tbody>
+      </DataTable>
+    </InfoAccordion>}
+    <InfoAccordion heading="Seguimiento" description={`Estado actual: ${stateLabel[t.status]}`}>
+      <DataTable label="Seguimiento de la transferencia" density="compact" contained>
+        <thead><tr><th scope="col">Acción</th><th scope="col">Fecha</th><th scope="col">Registrada por</th><th scope="col">Motivo</th></tr></thead>
+        <tbody>{t.events.map(event => <tr key={event.id}><th scope="row">{eventLabel[event.eventType]}</th>
+          <td><DateText value={event.occurredAt} /></td><td>{equalId(event.actorId, w.session.userId) ? 'Tú' : 'Otro operador'}</td><td>{event.reason ?? '—'}</td></tr>)}</tbody>
+      </DataTable>
+    </InfoAccordion>
+    {actionNeeded && !locked && (source.isFetching || destination.isFetching) && <p role="status">Comprobando acciones disponibles…</p>}
+    {actionNeeded && source.isError && <ApiErrorState error={source.error} title="No pudimos comprobar el acceso al origen" retry={() => void source.refetch()} />}
+    {actionNeeded && destination.isError && <ApiErrorState error={destination.error} title="No pudimos comprobar el acceso al destino" retry={() => void destination.refetch()} />}
+    {showSwitch && <div><Link className="button secondary" to={`/boticas/${w.tenantId}/sucursales/${nextBranch}/transferencias?goodsId=${t.id}`}>
+      Ir a {nextBranch === t.sourceBranchId ? t.sourceBranchName : t.destinationBranchName}
+    </Link></div>}
+    {!task && <div className="operation-actions">
+      {permissions.approve && <Button disabled={locked} onClick={() => setTask('approve')}>Aprobar solicitud</Button>}
+      {permissions.dispatch && <Button disabled={locked} onClick={() => { setLotEditorOpened(true); setTask('dispatch') }}>Preparar despacho</Button>}
+      {permissions.receive && <Button disabled={locked} onClick={() => { setLotEditorOpened(true); setTask('receive') }}>Registrar recepción</Button>}
+      {permissions.cancel && <Button variant="secondary" disabled={locked} onClick={() => setTask('cancel')}>Cancelar transferencia</Button>}
+    </div>}
+    {task === 'approve' && permissions.approve && <div className="transfer-line-picker operation-body">
+      <p>Confirma la aprobación para que {t.sourceBranchName} pueda despachar los productos.</p>
+      <Button disabled={locked} onClick={() => transition('approve')}>Confirmar aprobación</Button>
+    </div>}
+    {task === 'cancel' && permissions.cancel && <div className="transfer-line-picker operation-body">
+      <FormGrid columns={1}><TextField label="Motivo de cancelación" value={reason} disabled={locked} maxLength={512}
+        onChange={event => setReason(event.target.value)} /></FormGrid>
+      <Button variant="danger" disabled={locked || !reason.trim()} onClick={() => transition('cancel', reason.trim())}>Confirmar cancelación</Button>
+    </div>}
+    {lotEditorOpened && atSource && t.status === 'approved' && <div hidden={task !== 'dispatch' || !permissions.dispatch} className="transfer-line-picker">
+      <DispatchGoods transfer={t} active={task === 'dispatch' && permissions.dispatch} disabled={locked || !permissions.dispatch} dispatch={rows => transition('dispatch', rows)} />
+    </div>}
+    {lotEditorOpened && atTarget && t.status === 'in_transit' && <div hidden={task !== 'receive' || !permissions.receive} className="transfer-line-picker">
+      <ReceiveGoods transfer={t} disabled={locked || !permissions.receive} receive={rows => transition('receive', rows)} />
+    </div>}
+    {task && <div><Button variant="quiet" disabled={locked} onClick={() => setTask(null)}>Volver a las acciones</Button></div>}
   </section>
 }

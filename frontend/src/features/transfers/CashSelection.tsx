@@ -1,18 +1,22 @@
-import { Link } from 'react-router'
-import { ApiErrorState, useWorkspace } from '../access'
+import { ApiErrorState } from '../access'
 import { PageControls } from '../../shared/ui/PageControls'
+import { SelectField } from '../../shared/ui/TextField'
 import type { useTransferCash } from './useTransferCash'
 
-export function CashSelection({ cash, disabled }: { cash: ReturnType<typeof useTransferCash>; disabled: boolean }) {
-  const w = useWorkspace()
-  return <section aria-label="Elegir caja de sencillo"><h2>Caja abierta en {w.branch.name}</h2><p>Owner elige una caja consultada de esta sede; Cashier utiliza solamente la propia. Recibir requiere caja abierta en destino; no se abre ninguna automáticamente.</p>
-    {cash.choices.isFetching && <p>Consultando cajas…</p>}{cash.choices.isError && <ApiErrorState error={cash.choices.error} title="No pudimos consultar cajas" />}
-    <label htmlFor="transfer-cash-session">Caja para sencillo</label><select id="transfer-cash-session" value={cash.id} disabled={disabled || cash.choices.isError || cash.choices.isFetching} onChange={event => cash.setId(event.target.value)}><option value="">Seleccionar caja abierta consultada</option>{!cash.choices.isError && cash.choices.data?.map(row => <option key={row.id} value={row.id}>{row.label}</option>)}</select>
-    {cash.choices.data?.length === 0 && !cash.choices.isError && <p>No hay cajas en esta página. <Link to={w.base + '/caja'}>Ir a Caja para gestionar una apertura explícita</Link>.</p>}
-    <PageControls size={50} offset={cash.offset} count={cash.owner && !cash.choices.isError ? cash.choices.data?.length : 0} busy={disabled || cash.choices.isFetching} change={value => { cash.setId(''); cash.setOffset(value) }} />
-    {cash.status.isError && <ApiErrorState error={cash.status.error} title="No pudimos consultar estado de caja" />}
-    {cash.status.isFetching && <p>Consultando estado de caja…</p>}
-    {cash.session && <p>Caja abierta.</p>}
-    {cash.status.data?.status === 'closed' && <p>La caja consultada ya está cerrada; vuelve a consultar cajas abiertas.</p>}
+export function CashSelection({ cash, disabled, label }: { cash: ReturnType<typeof useTransferCash>; disabled: boolean; label: string }) {
+  return <section className="operation-body" aria-label={label}>
+    {cash.choices.isFetching && <p role="status">Consultando cajas abiertas…</p>}
+    {cash.choices.isError && <ApiErrorState error={cash.choices.error} title="No pudimos consultar las cajas" retry={() => void cash.choices.refetch()} />}
+    <SelectField label={label} value={cash.id} disabled={disabled || cash.choices.isError || cash.choices.isFetching}
+      onChange={event => cash.setId(event.target.value)}>
+      <option value="">Elige una caja abierta</option>
+      {!cash.choices.isError && cash.choices.data?.map(row => <option key={row.id} value={row.id}>{row.label}</option>)}
+    </SelectField>
+    {cash.choices.isSuccess && cash.choices.data.length === 0 && <p>No hay cajas abiertas disponibles en esta página.</p>}
+    <PageControls size={50} offset={cash.offset} count={cash.owner && cash.choices.isSuccess ? cash.choices.data.length : 0}
+      busy={disabled || cash.choices.isFetching} change={value => { cash.setId(''); cash.setOffset(value) }} />
+    {cash.status.isError && <ApiErrorState error={cash.status.error} title="No pudimos verificar la caja" retry={() => void cash.status.refetch()} />}
+    {cash.status.isFetching && <p role="status">Verificando caja…</p>}
+    {cash.status.data?.status === 'closed' && <p>La caja está cerrada. Elige otra caja abierta.</p>}
   </section>
 }

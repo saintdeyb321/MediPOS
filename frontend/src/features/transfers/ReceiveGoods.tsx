@@ -16,7 +16,7 @@ export function ReceiveGoods({ transfer, disabled, receive }: { transfer: Transf
       {transfer.allocations.map((allocation, index) => <FormGrid key={allocation.id}><ReadOnlyFields columns={2} entries={[
         [ 'Lote', allocation.batchNumber ?? 'Sin número' ], [ 'Vencimiento', (allocation.hasEffectiveExpiration ? allocation.effectiveExpirationDate : allocation.expirationDate) ?? 'No informado' ],
         [ 'Despachado (base)', decimalLabel(allocation.dispatchedQuantityBase) ]]} />
-        <QuantityField allowZero label={`Recibido base de asignación ${index + 1}`} maxLength={60} value={inputs[allocation.id] ?? ''} onChange={event => { setInputs(current => ({ ...current, [allocation.id]: event.target.value })) }} />
+        <QuantityField allowZero restrictCharacters label={`Cantidad recibida del lote ${index + 1} (unidades base)`} maxLength={60} value={inputs[allocation.id] ?? ''} onChange={event => { setInputs(current => ({ ...current, [allocation.id]: event.target.value })) }} />
       </FormGrid>)}
       {valid ? transfer.lines.map((line, index) => {
         const allocations = transfer.allocations.filter(row => equalId(row.transferLineId, line.id))
@@ -24,6 +24,6 @@ export function ReceiveGoods({ transfer, disabled, receive }: { transfer: Transf
         return <p key={line.id}>Línea {index + 1}: despachado {decimalLabel(sent)} · Recibido {decimalLabel(received)} · Diferencia {decimalLabel(difference(sent, received))} base.</p>
       }) : <p>Completa todas las asignaciones: cantidades entre cero y lo despachado, hasta doce decimales sin redondeo.</p>}
     </fieldset>
-    <FormFooter><Button disabled={disabled || !valid} onClick={() => receive(rows)}>Confirmar recepción de mercadería</Button></FormFooter>
+    <FormFooter><Button disabled={disabled || !valid} onClick={() => receive(rows)}>Confirmar recepción</Button></FormFooter>
   </section>
 }
