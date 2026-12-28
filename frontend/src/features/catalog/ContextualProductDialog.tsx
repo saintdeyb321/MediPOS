@@ -32,6 +32,7 @@ export function ContextualProductDialog({ open, close, onSelectProduct, onRegist
   const [search, setSearch] = useState(initialSearch.trim())
   const [offset, setOffset] = useState(0)
   const [recoveryCode, setRecoveryCode] = useState('')
+  const [checking, setChecking] = useState(false)
   const write = useCatalogWrite(() => undefined)
   const categories = useCategories()
   const capabilities = useQuery({ queryKey: tenantKey(w, 'catalog-capabilities', w.session.userId, w.access.membershipId),
@@ -40,7 +41,8 @@ export function ContextualProductDialog({ open, close, onSelectProduct, onRegist
   const results = useQuery({ queryKey: tenantKey(w, 'digemid-adoption', w.session.userId, w.access.membershipId, search, offset),
     queryFn: ({ signal }) => catalogApi(http!).global(w, offset, 20, signal, search, false, true),
     enabled: Boolean(http && open && source === 'digemid' && !reference && search.length >= 2), staleTime: 0 })
-  const saved = write.notice && !write.pending ? write.observed : null
+  const saved = write.confirmed && !write.pending ? write.observed : null
+  const recovering = write.pending && (!write.busy || checking)
 
   function reset() {
     write.clearFeedback(); setReference(null); setType('retail'); setChoice('manual'); setRecoveryCode('')
@@ -64,18 +66,20 @@ export function ContextualProductDialog({ open, close, onSelectProduct, onRegist
     </>}>
     <div className="catalog-body"><h3>{saved.product.name}</h3><p role="status">Producto guardado correctamente.</p><p>Sin existencias registradas.</p></div>
   </Modal>
-  return <Modal open={open || write.pending} title={guided ? 'Nuevo producto' : source === 'digemid' ? 'Producto desde DIGEMID' : 'Producto manual'} icon={PackagePlus}
-    size={source === 'manual' && type === 'retail' ? 'sm' : reference || source === 'manual' ? 'lg' : 'md'}
-    dockedActions onClose={reset} busy={write.busy} recovery={write.pending}>
+  return <Modal open={open || write.pending} title={recovering ? 'Resultado del registro' : guided ? 'Nuevo producto' : source === 'digemid' ? 'Producto desde DIGEMID' : 'Producto manual'} icon={PackagePlus}
+    size={recovering || source === 'manual' && type === 'retail' ? 'sm' : reference || source === 'manual' ? 'lg' : 'md'}
+    dockedActions compactFeedback onClose={reset} busy={write.busy} recovery={write.pending}
+    footer={recovering && <Button variant="secondary" disabled={write.busy} onClick={() => {
+      setChecking(true); void write.consult().finally(() => setChecking(false))
+    }}>Comprobar resultado</Button>}>
     <div className="catalog-body">
       {write.error != null && <ApiErrorState error={write.error} />}
-      {write.pending && !write.busy && <div className="operation-body">
-        <h3>Operación pendiente de conciliación</h3>
-        <Button variant="secondary" onClick={() => void write.consult()}>Consultar operación original</Button>
+      {recovering && <div className="operation-body">
+        <p>Comprueba el producto registrado antes de continuar.</p>
         {write.canAcknowledge && write.observed && <>
           <p>{write.observed.product.name} · {write.observed.product.internalCode}</p>
           <TextField label="Código interno verificado" value={recoveryCode} onChange={event => setRecoveryCode(event.target.value)} />
-          <Button disabled={recoveryCode.trim() !== write.observed.product.internalCode} onClick={() => write.acknowledge(recoveryCode)}>Confirmar conciliación del producto</Button>
+          <Button disabled={write.busy || recoveryCode.trim() !== write.observed.product.internalCode} onClick={() => write.acknowledge(recoveryCode)}>Confirmar registro</Button>
         </>}
       </div>}
       {saved ? <>

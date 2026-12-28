@@ -7,9 +7,10 @@ import { ApiError } from '../../shared/api/http'
 import { employeesApi, personnelKey, sameId } from './api'
 import type { Employee, WorkerProfile } from './api'
 import type { WorkWindow } from './schedule'
+import { windowKey } from './schedule'
 import { resetOwnWorkspace } from './accessReset'
 
-type Kind = 'branches' | 'schedule' | 'deactivate' | 'profile' | 'archive'
+type Kind = 'branch-schedules' | 'deactivate' | 'profile' | 'archive'
 export function useEmployeeWrite(offset: number) {
   const w = useTenantWorkspace(); const { http } = useRuntime(); const client = useQueryClient()
   const directory = personnelKey(w.tenantId, w.session.userId, w.access.membershipId)
@@ -17,7 +18,7 @@ export function useEmployeeWrite(offset: number) {
   useEffect(() => { latest.current = params }, [params])
   const pending = params.get('employeePending'); const targetId = params.get('employee') ?? ''
   const [busy, setBusy] = useState(false); const running = useRef(false); const [denied, setDenied] = useState(false)
-  const [error, setError] = useState<unknown>(null); const [notice, setNotice] = useState(''); const [observed, setObserved] = useState<Employee | null>(null)
+  const [error, setError] = useState<unknown>(null); const [observed, setObserved] = useState<Employee | null>(null)
   const controller = useRef<AbortController | null>(null); const mounted = useRef(true); const selfMutation = useRef(false)
   useEffect(() => {
     mounted.current = true
@@ -42,7 +43,7 @@ export function useEmployeeWrite(offset: number) {
     setObserved(result)
     const kind = latest.current.get('employeePending')
     if (reconcileTerminal && (kind === 'deactivate' && !result.isActive || kind === 'archive' && result.archivedAt)) {
-      mark(null, employeeId); setError(null); setNotice(kind === 'archive' ? 'Retiro del directorio verificado.' : 'Desactivación verificada al consultar la misma membresía inactiva. No se repitió el POST.')
+      mark(null, employeeId); setError(null)
       void client.invalidateQueries({ queryKey: directory })
     }
     return result
@@ -51,7 +52,7 @@ export function useEmployeeWrite(offset: number) {
     if (!http || running.current || latest.current.has('employeePending') || denied || w.access.role !== 'owner') return
     if (employee.archivedAt || employee.role === 'owner' || sameId(employee.userId, w.session.userId) ||
       kind !== 'profile' && kind !== 'archive' && !employee.isActive) return
-    running.current = true; setBusy(true); setError(null); setNotice(''); setObserved(null); mark(kind, employee.membershipId); controller.current = new AbortController()
+    running.current = true; setBusy(true); setError(null); setObserved(null); mark(kind, employee.membershipId); controller.current = new AbortController()
     let acknowledged = false; let reevaluate = sameId(employee.userId, w.session.userId) || sameId(employee.membershipId, w.access.membershipId)
     selfMutation.current = reevaluate
     try {
@@ -61,11 +62,10 @@ export function useEmployeeWrite(offset: number) {
       const current = await read(employee.membershipId, controller.current.signal, false)
       if (!mounted.current) return
       if (current && matches(current)) {
-        mark(null, employee.membershipId); setNotice('Cambio guardado y empleado consultado nuevamente en el servidor. No se repitió la operación.')
+        mark(null, employee.membershipId)
         void client.invalidateQueries({ queryKey: directory })
         return true
       }
-      setNotice('El servidor respondió, pero la lectura no coincide con lo enviado. Compara el estado actual antes de otra escritura.')
     } catch (failure) {
       if (!mounted.current) return
       setError(failure)
@@ -89,17 +89,17 @@ export function useEmployeeWrite(offset: number) {
   }
   function acknowledge() {
     if (running.current || !observed || !pending || pending === 'deactivate' || pending === 'archive' || !sameId(observed.membershipId, targetId)) return
-    mark(null); setError(null); setNotice('El operador verificó el registro original y concilió la finalización. La escritura no se volvió a enviar.')
+    mark(null); setError(null)
     if (sameId(observed.userId, w.session.userId)) resetOwnWorkspace(client, w.tenantId)
   }
   const idsKey = (ids: readonly string[]) => [...ids].map(id => id.toLowerCase()).sort().join('/')
-  const scheduleKey = (windows: readonly WorkWindow[]) => windows.map(row => `${row.dayOfWeek}/${row.startTime}/${row.endTime}/${Boolean(row.endsNextDay)}`).sort().join('|')
   useNavigationProtection({ busy, pending: Boolean(pending) })
-  return { busy, pending, targetId, error, notice, observed, consult, acknowledge, locked: busy || Boolean(pending) || denied || !http,
+  return { busy, pending, targetId, error, observed, consult, acknowledge, locked: busy || Boolean(pending) || denied || !http,
     profile: (employee: Employee, profile: WorkerProfile) => run('profile', employee, signal => employeesApi(http!).profile(w, employee, profile, signal),
       row => row.givenNames === profile.givenNames && row.familyNames === profile.familyNames && row.role === profile.role && row.isActive === (employee.isActive || profile.reactivate)),
-    branches: (employee: Employee, ids: string[], available: readonly string[]) => run('branches', employee, signal => employeesApi(http!).branches(w, employee, ids, available, signal), row => idsKey(row.branchIds) === idsKey(ids)),
-    schedule: (employee: Employee, windows: WorkWindow[]) => run('schedule', employee, signal => employeesApi(http!).schedule(w, employee, windows, signal), row => scheduleKey(row.schedule) === scheduleKey(windows)),
+    branchSchedules: (employee: Employee, ids: string[], windows: WorkWindow[]) =>
+      run('branch-schedules', employee, signal => employeesApi(http!).branchSchedules(w, employee, ids, windows, signal),
+        row => idsKey(row.branchIds) === idsKey(ids) && windowKey(row.schedule) === windowKey(windows)),
     deactivate: (employee: Employee) => run('deactivate', employee, signal => employeesApi(http!).deactivate(w, employee, signal), row => !row.isActive),
     archive: (employee: Employee) => run('archive', employee, signal => employeesApi(http!).archive(w, employee, signal), row => Boolean(row.archivedAt) && !row.isActive),
   }

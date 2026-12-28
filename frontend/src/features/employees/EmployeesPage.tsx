@@ -9,7 +9,6 @@ import { Button } from '../../shared/ui/Button'
 import { Notice } from '../../shared/ui/Notice'
 import { PageHeader } from '../../shared/ui/PageHeader'
 import { PageControls } from '../../shared/ui/PageControls'
-import { Panel } from '../../shared/ui/Panel'
 import { Drawer, Modal } from '../../shared/ui/Modal'
 import { FormFooter } from '../../shared/ui/FormLayout'
 import { DataSection } from '../../shared/ui/DataSection'
@@ -22,7 +21,7 @@ import { employeesApi, personnelKey, sameId } from './api'
 import type { Employee } from './api'
 import { windowLabel } from './schedule'
 import { useEmployeeWrite } from './useEmployeeWrite'
-import { EmployeeArchive, EmployeeBranchesForm, EmployeeDeactivation, EmployeeProfileForm, EmployeeScheduleForm } from './EmployeeForms'
+import { EmployeeArchive, EmployeeBranchSchedulesForm, EmployeeDeactivation, EmployeeProfileForm } from './EmployeeForms'
 import { GmailDesignationsPanel } from './GmailDesignationsPanel'
 import type { DesignationAction } from './GmailDesignationsPanel'
 import '../../shared/styles/operations.css'
@@ -39,9 +38,11 @@ function EmployeesWorkspace() {
   const selected = params.get('employee') ?? ''; const write = useEmployeeWrite(offset)
   const [reviewed, setReviewed] = useState(false)
   const [invitation, setInvitation] = useState<DesignationAction | null>(null)
+  const [invitationPending, setInvitationPending] = useState(false)
   const selectionKey = offset + '/' + selected
   const [detailSurface, setDetailSurface] = useState({ selectionKey, open: Boolean(selected) && !write.pending })
-  const [tab, setTab] = useState<'profile' | 'branches' | 'schedule' | 'status'>('profile')
+  const [tab, setTab] = useState<'profile' | 'branch-schedules' | 'status'>('profile')
+  const [recoveryOpen, setRecoveryOpen] = useState(false)
   if (detailSurface.selectionKey !== selectionKey) {
     setDetailSurface({ selectionKey, open: Boolean(selected) && !write.pending })
     setTab('profile')
@@ -103,7 +104,7 @@ function EmployeesWorkspace() {
       role: roleLabels[row.role], state: <Badge tone={row.status === 'expired' ? 'neutral' : 'warning'}>{row.status === 'expired' ? 'Invitación vencida' : 'Pendiente de primer ingreso'}</Badge>,
       branches: branchNames(row.branches), schedule: scheduleText(row.windows.length),
       action: allowedInvitations && <ActionMenu label="Acciones" inline><Button variant="quiet" disabled={write.locked || !complete}
-        onClick={() => setInvitation({ kind: 'edit', row })}>Editar invitación</Button><Button variant="quiet" disabled={write.locked}
+        onClick={() => setInvitation({ kind: 'edit', row })}>Editar invitación</Button><Button variant="quiet" disabled={write.locked || invitationPending}
         onClick={() => setInvitation({ kind: 'revoke', row })}>Cancelar invitación</Button></ActionMenu>,
     })),
     ...employees.data.employees.map(row => ({
@@ -115,21 +116,15 @@ function EmployeesWorkspace() {
         aria-label={`Ver ${row.displayName}`} onClick={() => select(row.membershipId)}>Ver ficha</Button>,
     })),
   ] : []
-  return <div className="operations"><PageHeader icon={UsersRound} eyebrow="" title="Personal" action={allowedInvitations && <Button disabled={!http || write.locked} onClick={() => setInvitation({ kind: 'add' })}>Añadir empleado</Button>} />
+  const openRecovery = () => { setReviewed(false); setRecoveryOpen(true); void write.consult() }
+  return <div className="operations"><PageHeader icon={UsersRound} eyebrow="" title="Personal" action={write.pending
+    ? <Button data-recovery-focus onClick={openRecovery} disabled={write.busy}>Comprobar resultado</Button>
+    : allowedInvitations && (invitationPending
+      ? <Button data-recovery-focus onClick={() => setInvitation({ kind: 'recover' })}>Comprobar resultado</Button>
+      : <Button disabled={!http || write.locked} onClick={() => setInvitation({ kind: 'add' })}>Añadir empleado</Button>)} />
     {!http && <Notice tone="warning">Esta pantalla requiere conexión HTTPS real.</Notice>}
-    {write.error != null && <ApiErrorState error={write.error} title="No pudimos completar el cambio de acceso" />}
-    {write.notice && <p role="status">{write.notice}</p>}
-    {write.pending && <Panel><div className="operation-body"><h2>Cambio pendiente de conciliación</h2><p>Consulta el cambio original antes de intentar otro. Que los datos coincidan no basta para confirmar que terminó.</p>
-      <Button variant="secondary" disabled={write.busy} onClick={() => { setReviewed(false); void write.consult() }}>Consultar empleado de la operación</Button>
-      {task && !taskOpen && <Button data-recovery-focus variant="secondary" disabled={write.busy} onClick={() => setTaskOpen(true)}>Revisar solicitud pendiente sin reenviar</Button>}
-      {write.observed && <><p>Estado consultado: {write.observed.displayName} · {roleLabels[write.observed.role]} · {write.observed.isActive ? 'Activo' : 'Inactivo'}. Revisa sucursales y ventanas completas en el detalle.</p>
-        {write.pending !== 'deactivate' && write.pending !== 'archive' && sameId(write.observed.membershipId, write.targetId) && <><label><input type="checkbox" checked={reviewed} onChange={event => setReviewed(event.target.checked)} /> Verifiqué el empleado y el conjunto original solicitado, y concilié la finalización; no queda otra escritura en curso.</label>
-          <Button variant="secondary" disabled={!reviewed || write.busy} onClick={() => { write.acknowledge(); setReviewed(false) }}>Continuar tras conciliación verificada</Button></>}
-      </>}
-      {write.pending === 'deactivate' && <p>Mientras la membresía siga activa no se repite la desactivación. Solo observarla inactiva permite verificar ese resultado terminal.</p>}
-    </div></Panel>}
     {branches.isError && <ApiErrorState error={branches.error} retry={() => void branches.refetch()} title="No pudimos consultar las sucursales" />}
-    {allowedInvitations && <GmailDesignationsPanel action={invitation} onClose={() => setInvitation(null)} branches={complete ? branches.data : []} />}
+    {allowedInvitations && <GmailDesignationsPanel action={invitation} onClose={() => setInvitation(null)} onPendingChange={setInvitationPending} branches={complete ? branches.data : []} />}
     <DataSection className="team-directory"
       toolbar={<PageToolbar actions={<div className="segmented-control" role="group" aria-label="Vista de personal"><Button variant="quiet" aria-pressed={viewMode === 'cards'} onClick={() => setViewMode('cards')}><LayoutGrid size={18} aria-hidden="true" />Tarjetas</Button><Button variant="quiet" aria-pressed={viewMode === 'list'} onClick={() => setViewMode('list')}><List size={18} aria-hidden="true" />Lista</Button></div>}>
         <SmartSearch label="Buscar personal" placeholder="Nombre, apellido o Gmail" maxLength={120} disabled={write.locked}
@@ -155,40 +150,28 @@ function EmployeesWorkspace() {
       </tr>)}</tbody></DataTable>}
     </DataSection>
     <Drawer open={drawerOpen && Boolean(employee)} title={employee ? employee.displayName : 'Detalle del integrante'} onClose={closeDrawer}
-      dockedActions busy={write.busy} recovery={Boolean(write.pending)} onRecoveryClose={closeDrawer}>
+      dockedActions compactFeedback busy={write.busy} recovery={Boolean(write.pending)} onRecoveryClose={closeDrawer}
+      headingActions={write.pending && <Button onClick={openRecovery} disabled={write.busy}>Comprobar resultado</Button>}>
     {employee && <div className="operation-body employee-editor">
-      {write.error != null && <ApiErrorState error={write.error} />}
-      {write.notice && <p role="status">{write.notice}</p>}
-      {write.pending && <Notice tone="warning"><p>Consulta el cambio original antes de intentar otro.</p>
-        <Button disabled={write.busy} onClick={() => { closeDrawer(); void write.consult() }}>Ir a conciliación</Button>
-      </Notice>}
-      <nav className="task-tabs" aria-label="Ficha del integrante">{([['profile', 'Perfil'], ['branches', 'Sucursales'], ['schedule', 'Horarios'], ['status', 'Estado']] as const).map(([id, label]) => <Button key={id} variant="quiet" aria-pressed={tab === id} disabled={write.locked} onClick={() => setTab(id)}>{label}</Button>)}</nav>
+      {!write.pending && write.error != null && <ApiErrorState error={write.error} title="No pudimos completar el cambio de acceso" />}
+      <nav className="task-tabs" aria-label="Ficha del integrante">{([['profile', 'Perfil'], ['branch-schedules', 'Sucursales y horarios'], ['status', 'Estado']] as const).map(([id, label]) => <Button key={id} variant="quiet" aria-pressed={tab === id} disabled={write.locked} onClick={() => setTab(id)}>{label}</Button>)}</nav>
       <div hidden={tab !== 'profile'}>{employee.role === 'owner' ? <p>{roleLabels[employee.role]} · {employee.email}</p>
         : <EmployeeProfileForm key={JSON.stringify([employee.membershipId, employee.givenNames, employee.familyNames, employee.role])}
           employee={employee} write={write} docked={tab === 'profile'} />}</div>
-      <div hidden={tab !== 'branches'}>{employee.role === 'owner' ? <p>Todas las sucursales de la botica.</p>
-        : <EmployeeBranchesForm key={JSON.stringify([employee.membershipId, employee.branchIds])} employee={employee}
-          branches={branches.data ?? []} complete={complete} write={write} docked={tab === 'branches'} />}</div>
-      <div hidden={tab !== 'schedule'}>{employee.role === 'owner' ? <p>Acceso administrativo.</p>
-        : <EmployeeScheduleForm key={JSON.stringify([employee.membershipId, employee.schedule])} employee={employee}
-          write={write} docked={tab === 'schedule'} />}</div>
+      <div hidden={tab !== 'branch-schedules'}>{employee.role === 'owner' ? <p>Todas las sucursales de la botica · Acceso administrativo.</p>
+        : <EmployeeBranchSchedulesForm key={JSON.stringify([employee.membershipId, employee.branchIds, employee.schedule])} employee={employee}
+          branches={branches.data ?? []} complete={complete} write={write} docked={tab === 'branch-schedules'} />}</div>
       {tab === 'status' && (employee.role === 'owner' ? <p>El estado de un Owner se gestiona fuera de Personal.</p> : <>
         <EmployeeStatus key={employee.membershipId + '/' + employee.isActive} employee={employee} locked={write.locked}
           review={() => edit(employee.isActive ? 'status' : 'reactivate')} />
         <Button variant="quiet" disabled={write.locked} onClick={() => edit('archive')}>Retirar del directorio</Button></>)}
     </div>}
     </Drawer>
-    <Modal dockedActions open={taskOpen && task !== null && !deactivationVerified} title={task === 'reactivate' ? 'Reactivar empleado' : task === 'archive' ? 'Retirar del directorio' : 'Estado del integrante'} onClose={closeTask} onRecoveryClose={() => setTaskOpen(false)} busy={write.busy} recovery={Boolean(write.pending)}>
+    <Modal dockedActions compactFeedback open={taskOpen && task !== null && !deactivationVerified} title={task === 'reactivate' ? 'Reactivar empleado' : task === 'archive' ? 'Retirar del directorio' : 'Estado del integrante'} onClose={closeTask} onRecoveryClose={() => setTaskOpen(false)} busy={write.busy} recovery={Boolean(write.pending)}
+      headingActions={write.pending && <Button onClick={openRecovery} disabled={write.busy}>Comprobar resultado</Button>}>
       <div className="operation-body">
-        {write.error != null && <ApiErrorState error={write.error} />}{write.notice && <p role="status">{write.notice}</p>}
+        {!write.pending && write.error != null && <ApiErrorState error={write.error} />}
         {!taskEmployee && <Notice tone="warning">El integrante no está disponible en esta consulta. Conserva la operación original y vuelve a consultarlo antes de editar.</Notice>}
-        {write.pending && <Notice tone="warning"><p>No repitas el cambio. Consulta la misma membresía y compara todas las asignaciones y ventanas.</p><Button disabled={write.busy} onClick={() => { setReviewed(false); void write.consult() }}>Consultar integrante original</Button>
-          {write.observed && <><p>{write.observed.displayName} · {roleLabels[write.observed.role]} · {write.observed.isActive ? 'Activo' : 'Inactivo'}</p>
-            <ul>{write.observed.branchIds.map(id => <li key={id}>{branches.data?.find(branch => sameId(branch.id, id))?.name ?? 'Sucursal no disponible en la consulta'}</li>)}</ul>
-            <ul>{write.observed.schedule.map(window => <li key={windowLabel(window)}>{windowLabel(window)}</li>)}</ul>
-            {write.pending !== 'deactivate' && write.pending !== 'archive' && sameId(write.observed.membershipId, write.targetId) && <><label><input type="checkbox" checked={reviewed} onChange={event => setReviewed(event.target.checked)} /> Verifiqué el conjunto solicitado y la finalización, sin otra escritura en curso.</label><Button disabled={!reviewed || write.busy} onClick={() => { write.acknowledge(); setReviewed(false); closeTask() }}>Continuar tras conciliación verificada</Button></>}
-          </>}
-        </Notice>}
         {taskEmployee && <div key={JSON.stringify(taskEmployee)}>
           {sameId(taskEmployee.userId, w.session.userId) && <Notice>Modificar tu propia membresía obliga a volver a verificar el acceso.</Notice>}
           {task === 'archive' && <EmployeeArchive employee={taskEmployee} write={write} onSaved={closeTask} />}
@@ -196,6 +179,18 @@ function EmployeesWorkspace() {
           {task === 'reactivate' && <EmployeeProfileForm employee={taskEmployee} write={write} reactivate onSaved={closeTask} />}
         </div>}
       </div>
+    </Modal>
+    <Modal open={recoveryOpen} title="Resultado del cambio" size="sm" onClose={() => setRecoveryOpen(false)} busy={write.busy}>
+      {write.error != null && <ApiErrorState error={write.error} />}
+      {write.pending && <><p>Compara el estado actual con el cambio solicitado antes de realizar otra operación.</p>
+        <Button variant="secondary" onClick={openRecovery} disabled={write.busy}>Comprobar resultado</Button></>}
+      {write.observed && <><p>{write.observed.displayName} · {roleLabels[write.observed.role]} · {write.observed.isActive ? 'Activo' : 'Inactivo'}</p>
+        <p>{branchNames(write.observed.branchIds)}</p>
+        <ul>{write.observed.schedule.map(window => <li key={windowLabel(window) + window.branchId}>{window.branchId && branchNames([window.branchId]) + ' · '}{windowLabel(window)}</li>)}</ul>
+        {write.pending && write.pending !== 'deactivate' && write.pending !== 'archive' && sameId(write.observed.membershipId, write.targetId) &&
+          <><label><input type="checkbox" checked={reviewed} onChange={event => setReviewed(event.target.checked)} /> Verifiqué el cambio solicitado y su finalización.</label>
+            <Button disabled={!reviewed || write.busy} onClick={() => { write.acknowledge(); setRecoveryOpen(false) }}>Continuar</Button></>}
+      </>}
     </Modal>
     {drawerOpen && !write.pending && detail.isSuccess && !employee && <Notice>El integrante ya no está disponible en el directorio.</Notice>}
   </div>

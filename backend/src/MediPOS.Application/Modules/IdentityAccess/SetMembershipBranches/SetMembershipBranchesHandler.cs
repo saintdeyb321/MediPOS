@@ -45,6 +45,9 @@ public sealed class SetMembershipBranchesHandler(
         var after = AuditTrail.BranchAssignments(requested);
         if (!string.Equals(before, after, StringComparison.Ordinal))
         {
+            var schedule = await store.FindWorkScheduleAsync(command.TenantId, membership.Id, cancellationToken).ConfigureAwait(false);
+            if (schedule.Any(window => window.BranchId is { } branch && !requested.Contains(branch)))
+                throw new ApplicationErrorException(ApplicationErrors.WorkScheduleConflict);
             var audit = AuditTrail.Record(command.TenantId, command.ActorId, AuditAction.MembershipBranchesReplaced, membership.Id,
                 timeProvider.GetUtcNow(), before, after);
             await store.ReplaceBranchesAsync(command.TenantId, membership.Id, assignments, audit, cancellationToken).ConfigureAwait(false);

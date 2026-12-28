@@ -192,6 +192,8 @@ public sealed class PostgreSqlFixture : IAsyncLifetime
             ON public.gmail_employee_designations TO medipos_test_runtime;
             GRANT EXECUTE ON FUNCTION public.medipos_weekly_schedule_conflict(uuid, uuid, text, jsonb, timestamptz)
             TO medipos_test_runtime;
+            GRANT EXECUTE ON FUNCTION public.medipos_owner_designation_schedule_conflict(uuid, text, jsonb, timestamptz)
+            TO medipos_test_runtime;
             """;
         await command.ExecuteNonQueryAsync(token);
         command.CommandText = EmployeeInvitationRuntimeGrant;

@@ -21,4 +21,6 @@ it('requires exactly one base, exact conversion and names unique under the backe
   expect(stringifyExactJson(unitInputs([base, box]))).toContain('"conversionToBase":10')
   for (const rows of [[], [box], [base, base], [{ ...base, conversion: '2' }], [base, { ...box, name: ' Unidad ' }], [base, { ...box, conversion: '0' }], [base, { ...box, conversion: '0.0000000000001' }]]) expect(unitInputs(rows)).toBeNull()
   expect(unitInputs([base, { ...box, name: 'unidad' }])).not.toBeNull()
+  expect(unitInputs([base, { ...box, name: '0.5' }])).toBeNull()
+  expect(unitInputs([base, { ...box, id: 'presentación histórica', name: '0.5' }])).not.toBeNull()
 })

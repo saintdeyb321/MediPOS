@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using MediPOS.Api.Errors;
 using MediPOS.Application.Modules.IdentityAccess;
 using MediPOS.Application.Modules.IdentityAccess.CreateMembership;
 using MediPOS.Application.Modules.IdentityAccess.DeactivateMembership;
@@ -56,12 +57,22 @@ public static partial class TenantEndpoints
             await handler.HandleAsync(new(TenantHttp.Tenant(c), TenantHttp.Id(c, "membershipId"), input.Windows, TenantHttp.Actor(c)), c.RequestAborted);
             return Results.NoContent();
         }).Accepts<EmployeeScheduleRequest>("application/json").Produces(204).WithName("tenant.employees.schedule");
+        tenants.MapPut("/employees/{membershipId}/branch-schedules", async (HttpContext c, ReplaceWorkScheduleHandler handler) =>
+        {
+            var input = await TenantHttp.Read<EmployeeBranchScheduleRequest>(c);
+            if (input.BranchIds is null || input.Windows is null) throw new HttpBoundaryException(400, "api.invalid_json");
+            await handler.HandleAsync(new(TenantHttp.Tenant(c), TenantHttp.Id(c, "membershipId"), input.Windows,
+                TenantHttp.Actor(c), input.BranchIds), c.RequestAborted);
+            return Results.NoContent();
+        }).Accepts<EmployeeBranchScheduleRequest>("application/json").Produces(204).WithName("tenant.employees.branch_schedules");
     }
     public sealed class EmployeeLookup : TenantOpenApi.Page { public Guid? MembershipId { get; init; } }
     public sealed class PersonnelFilter : TenantOpenApi.Page { public string? Q { get; init; } }
     public sealed record EmployeeRequest([property: JsonRequired] Guid UserId, [property: JsonRequired] TenantRole Role);
     public sealed record EmployeeBranchesRequest([property: JsonRequired] IReadOnlyList<Guid> BranchIds);
     public sealed record EmployeeScheduleRequest([property: JsonRequired] IReadOnlyList<WorkWindow> Windows);
+    public sealed record EmployeeBranchScheduleRequest([property: JsonRequired] IReadOnlyList<Guid> BranchIds,
+        [property: JsonRequired] IReadOnlyList<WorkWindow> Windows);
     public sealed record WorkerRequest([property: JsonRequired] string GivenNames, [property: JsonRequired] string FamilyNames,
         [property: JsonRequired] TenantRole Role, [property: JsonRequired] bool Reactivate);
 }

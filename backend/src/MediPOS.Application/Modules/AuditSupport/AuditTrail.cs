@@ -77,7 +77,7 @@ public static class AuditTrail
     public static string WorkSchedule(IEnumerable<WorkSchedule> windows) => JsonSerializer.Serialize(new
     {
         windows = windows.OrderBy(value => WorkDayCodes.ToCode(value.DayOfWeek), StringComparer.Ordinal)
-            .ThenBy(value => value.StartTime).ThenBy(value => value.EndTime)
-            .Select(value => new { day = WorkDayCodes.ToCode(value.DayOfWeek), startTime = value.StartTime, endTime = value.EndTime, endsNextDay = value.EndsNextDay }).ToArray(),
+            .ThenBy(value => value.StartTime).ThenBy(value => value.EndTime).ThenBy(value => value.BranchId)
+            .Select(value => new { day = WorkDayCodes.ToCode(value.DayOfWeek), startTime = value.StartTime, endTime = value.EndTime, endsNextDay = value.EndsNextDay, branchId = value.BranchId }).ToArray(),
     }, JsonOptions);
 }

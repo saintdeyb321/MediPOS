@@ -90,7 +90,9 @@ public sealed class GmailDesignation(IGmailDesignationStore store, IIdentityAcce
             return Details(original);
         }
 
-        if (WorkSchedule.HasOverlap(schedule)) Invalid();
+        windows = windows.Select(window => window.Bind(branchIds)).ToArray();
+        schedule = Schedule(tenant, input.IntentionId, windows);
+        if (WorkSchedule.HasOverlap(schedule) || branchIds.Any(id => !windows.Any(window => window.BranchId == id))) Invalid();
 
         foreach (var id in branchIds)
             if (await branches.FindBranchAsync(tenant, id, token).ConfigureAwait(false) is not { IsActive: true })
@@ -170,7 +172,9 @@ public sealed class GmailDesignation(IGmailDesignationStore store, IIdentityAcce
             if (branch is not { IsActive: true } || branch.TenantId != tenant) return null;
         }
 
-        var windows = ReadWindows(row);
+        WorkWindow[] windows;
+        try { windows = ReadWindows(row).Select(window => window.Bind(row.Branches)).ToArray(); }
+        catch (ApplicationErrorException exception) when (exception.Error == ApplicationErrors.InvalidRequest) { return null; }
         if (WorkSchedule.HasOverlap(Schedule(tenant, row.Id, windows))) return null;
         var now = clock.GetUtcNow();
         var membership = await MembershipProvisioning.CreateAsync(identities,
@@ -215,7 +219,7 @@ public sealed class GmailDesignation(IGmailDesignationStore store, IIdentityAcce
         authorization.RequireAsync(tenant, null, actor, TenantOperation.Administration, token);
 
     private static WorkSchedule[] Schedule(Guid tenant, Guid member, WorkWindow[] windows) => windows
-        .Select(w => WorkSchedule.Create(tenant, member, tenant, w.DayOfWeek, w.StartTime, w.EndTime, w.EndsNextDay)).ToArray();
+        .Select(w => WorkSchedule.Create(tenant, member, tenant, w.DayOfWeek, w.StartTime, w.EndTime, w.EndsNextDay, w.BranchId)).ToArray();
     private static WorkWindow[] ReadWindows(GmailDesignationRow row) =>
         JsonSerializer.Deserialize<WorkWindow[]>(row.Windows) ?? throw new InvalidOperationException("Missing employee work windows.");
     private GmailDesignationDetails Details(GmailDesignationRow row) => Details(row, clock.GetUtcNow());

@@ -9,23 +9,15 @@ import { FormFooter, FormSection, ReadOnlyFields } from '../../shared/ui/FormLay
 import { ApiErrorState, useRuntime, useTenantWorkspace } from '../access'
 import { tenantKey } from '../../shared/api/contracts'
 import { ApiError } from '../../shared/api/http'
-import { commercialMoneyInput, decimalLabel, isCommercialMoney, multiply, roundEven2 } from '../../shared/api/decimal'
+import { commercialMoneyInput, decimalLabel, isCommercialMoney } from '../../shared/api/decimal'
 import { catalogApi } from './api'
-import type { ProductDetail, ProductUnit, UnitConfiguration, UnitPriceChange } from './api'
-import { medicinePackages, prices, unitInputs } from './forms'
-import { priceFor } from '../../shared/api/presentationPricing'
+import type { ProductDetail, UnitConfiguration, UnitPriceChange } from './api'
+import { displayUnitPrice, medicinePackages, prices, unitInputs } from './forms'
 import type { JsonNumber } from '../../shared/api/exactJson'
 import type { WholesalePriceMode } from '../../shared/api/presentationPricing'
 import type { UnitFields } from './forms'
 import { PriceInputs } from './ProductFields'
 import type { CatalogWrite } from './useCatalogWrite'
-
-function displayUnitPrice(kind: 'retail' | 'wholesale', unit: ProductUnit, legacy: JsonNumber | null) {
-  const price = priceFor(kind, unit.presentationPrice, unit.conversionToBase, legacy)
-  if (!price) return 'No disponible'
-  if (!isCommercialMoney(price.amount)) return 'Precio por revisar'
-  return 'S/ ' + decimalLabel(price.review ? price.amount : roundEven2(multiply(price.amount, unit.conversionToBase)), 2)
-}
 
 export function EditPrices({ detail, write, docked = true, verifiedRevision, showAction = true }: { detail: ProductDetail; write: CatalogWrite; docked?: boolean; verifiedRevision?: string; showAction?: boolean }) {
   const form = useId()
@@ -56,7 +48,7 @@ export function EditStatus({ detail, write, docked = true }: { detail: ProductDe
       onChange={event => setActive(event.target.value === 'active')}>
       <option value="active">Activo</option><option value="inactive">Inactivo</option>
     </SelectField>
-    <FormFooter docked={docked}><Button form={form} type="submit" variant="secondary" disabled={!canSave}>Guardar estado</Button></FormFooter>
+    <FormFooter docked={docked}><Button form={form} type="submit" disabled={!canSave} pending={write.busy}>Guardar cambios</Button></FormFooter>
   </form>
 }
 export function UnitEditor({ detail, write, active = true, docked = active }: { detail: ProductDetail; write: CatalogWrite; active?: boolean; docked?: boolean }) {
@@ -87,7 +79,7 @@ function UnitConfigurationForm({ productId, configuration, basePrice, medicine, 
     wholesale: unit.presentationPrice?.wholesale ? decimalLabel(unit.presentationPrice.wholesale) : '',
   } satisfies PriceFields])))
   const [unitPrices, setUnitPrices] = useState(originalPrices)
-  const input = rows.some(row => (!row.id && /^\d+$/u.test(row.name.trim())) || (medicine && !row.id && !/^\d+$/u.test(row.conversion))) ? null : unitInputs(rows)
+  const input = rows.some(row => medicine && !row.id && !/^\d+$/u.test(row.conversion)) ? null : unitInputs(rows)
   const presentationPrices: UnitPriceChange[] = []
   let pricesValid = !rows.some(row => row.newPrice?.trim() && !commercialMoneyInput(row.newPrice, true))
   if (configuration.presentationPricingEnabled) for (const row of rows) {

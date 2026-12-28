@@ -33,7 +33,7 @@ internal static class IdentityAccessTestSetup
     }
 
     internal static async Task<Setup> CreateAsync(IServiceProvider services, TenantRole role = TenantRole.Cashier, DateTimeOffset? at = null,
-        int maxBranches = 3)
+        int maxBranches = 3, string branchName = "Centro")
     {
         var actor = await CreateUserAsync(services);
         var timestamp = at ?? Now;
@@ -42,7 +42,7 @@ internal static class IdentityAccessTestSetup
         var legal = await services.GetRequiredService<CreateLegalEntityHandler>().HandleAsync(
             new(tenant.TenantId, "Botica SAC", "123", actor.Id), TestContext.Current.CancellationToken);
         var branch = await services.GetRequiredService<CreateBranchHandler>().HandleAsync(
-            new(tenant.TenantId, legal.Id, "Centro", actor.Id), TestContext.Current.CancellationToken);
+            new(tenant.TenantId, legal.Id, branchName, actor.Id), TestContext.Current.CancellationToken);
         var user = await CreateUserAsync(services);
         var membership = await services.GetRequiredService<CreateMembershipHandler>().HandleAsync(
             new(tenant.TenantId, user.Id, role, actor.Id), TestContext.Current.CancellationToken);

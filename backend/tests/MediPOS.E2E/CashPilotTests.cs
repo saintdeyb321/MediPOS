@@ -75,7 +75,9 @@ public sealed partial class CashPilotTests(ITestOutputHelper output)
                 return;
             }
             trace.Enter("SETUP_SEED");
-            var (origin, destination, other) = await SeedAsync(database, maxBranches: mode == "b06" ? 5 : 3);
+            var (origin, destination, other) = await SeedAsync(database, maxBranches: mode == "b06" ? 5 : 3,
+                primaryBranch: mode == "personal" ? "Huancayo" : "Centro",
+                secondaryBranch: mode == "personal" ? "Concepción" : "Destino B02");
             if (mode is "b06" or "b06-expiration")
             {
                 await RunB06IntakeAsync(host, database, origin, other, includeBaselineVisuals: mode == "b06");
@@ -192,17 +194,17 @@ public sealed partial class CashPilotTests(ITestOutputHelper output)
     }
 
     private static async Task<(IdentityAccessTestSetup.Setup Origin, IdentityAccessTestSetup.Setup Destination, IdentityAccessTestSetup.Setup Other)> SeedAsync(
-        PostgreSqlFixture database, int maxBranches = 3)
+        PostgreSqlFixture database, int maxBranches = 3, string primaryBranch = "Centro", string secondaryBranch = "Destino B02")
     {
         // Seed structure only through the existing fixture handlers. All pilot operations use the actual host.
         await using var services = IdentityAccessTestSetup.CreateServices(database, TimeProvider.System);
         await using var source = services.CreateAsyncScope();
         var now = DateTimeOffset.UtcNow;
-        var first = await IdentityAccessTestSetup.CreateAsync(source.ServiceProvider, TenantRole.Owner, now, maxBranches);
+        var first = await IdentityAccessTestSetup.CreateAsync(source.ServiceProvider, TenantRole.Owner, now, maxBranches, primaryBranch);
         var db = source.ServiceProvider.GetRequiredService<MediPosDbContext>();
         var legal = await db.Branches.Where(row => row.Id == first.BranchId).Select(row => row.LegalEntityId).SingleAsync(Token);
         var destination = await source.ServiceProvider.GetRequiredService<CreateBranchHandler>().HandleAsync(
-            new(first.TenantId, legal, "Destino B02", first.ActorId), Token);
+            new(first.TenantId, legal, secondaryBranch, first.ActorId), Token);
         var receiver = await CashSessionTestData.AddOwnerAsync(source.ServiceProvider, first);
         var membership = await db.Memberships.Where(row => row.UserId == receiver).Select(row => row.Id).SingleAsync(Token);
         await using var separate = services.CreateAsyncScope();

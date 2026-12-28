@@ -26,13 +26,14 @@ export interface ModalProps {
   size?: 'sm' | 'md' | 'lg' | 'editor'
   icon?: LucideIcon
   trackNavigation?: boolean
+  compactFeedback?: boolean
 }
 
 // Children remain mounted: closing a surface must not discard an operation's hook,
 // identity or reconciliation state. The feature owns those states and resets them.
 export function Modal({ open, title, description, children, footer, headingActions, progress, dockedActions = false, cancelLabel = dockedActions ? 'Cancelar' : undefined,
   onClose, onRecoveryClose, busy = false, recovery = false, wide = false, size = wide ? 'lg' : 'md', icon: Icon = PanelTop,
-  trackNavigation = true, side = false }: ModalProps & { side?: boolean }) {
+  trackNavigation = true, compactFeedback = false, side = false }: ModalProps & { side?: boolean }) {
   useNavigationProtection({ busy: trackNavigation && open && busy, pending: trackNavigation && open && recovery })
   const dialog = useRef<HTMLDialogElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
@@ -92,7 +93,7 @@ export function Modal({ open, title, description, children, footer, headingActio
       </DialogActions.Provider>
     </div>
     {(footer || dockedActions || cancelLabel || busy || recovery) && <footer className="task-dialog-footer">
-      {(busy || recovery) && <p className="task-dialog-lock" role="status">{busy ? 'Petición en curso. Espera a que termine antes de salir.' : onRecoveryClose ? 'Resultado pendiente de conciliación. Volver a la página conserva la operación y no permite repetirla.' : 'Resultado pendiente de conciliación. Consulta la operación original antes de continuar.'}</p>}
+      {(busy || recovery) && <p className={compactFeedback ? 'sr-only' : 'task-dialog-lock'} role="status">{busy ? 'Petición en curso. Espera a que termine antes de salir.' : onRecoveryClose ? 'Resultado pendiente de conciliación. Volver a la página conserva la operación y no permite repetirla.' : 'Resultado pendiente de conciliación. Consulta la operación original antes de continuar.'}</p>}
       <div className="form-actions">
         {footer}
         {dockedActions && <div className="task-dialog-actions" ref={setActions} />}

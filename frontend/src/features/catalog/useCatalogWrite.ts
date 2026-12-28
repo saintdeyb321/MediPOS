@@ -9,6 +9,7 @@ import { catalogApi } from './api'
 import type { ProductDetail } from './api'
 
 type Kind = 'create' | 'global' | 'prices' | 'status' | 'units' | 'metadata'
+type FollowUp = { write: (signal: AbortSignal) => Promise<string> }
 export function useCatalogWrite(select: (id: string) => void, onConfirmed?: (detail: ProductDetail, section: string | null) => void) {
   const w = useTenantWorkspace(); const { http } = useRuntime(); const client = useQueryClient()
   const [parameters, setParameters] = useSearchParams(); const latest = useRef(parameters)
@@ -26,7 +27,7 @@ export function useCatalogWrite(select: (id: string) => void, onConfirmed?: (det
   const receiptBranch = isUuid(receipt[2]) ? receipt[2] : legacy?.branchId
   useEffect(() => { latest.current = parameters }, [parameters])
   const [busy, setBusy] = useState(false); const running = useRef(false); const [denied, setDenied] = useState(false)
-  const [error, setError] = useState<unknown>(null); const [notice, setNotice] = useState('')
+  const [error, setError] = useState<unknown>(null); const [confirmed, setConfirmed] = useState(false)
   const [observed, setObserved] = useState<ProductDetail | null>(null)
   const controller = useRef<AbortController | null>(null); const mounted = useRef(true)
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; controller.current?.abort() } }, [])
@@ -67,7 +68,7 @@ export function useCatalogWrite(select: (id: string) => void, onConfirmed?: (det
       query.queryKey[2] !== 'administration' })
     return observed
   }
-  async function run(kind: Kind, id: string | undefined, write: (signal: AbortSignal) => Promise<string>, code?: string) {
+  async function run(kind: Kind, id: string | undefined, write: (signal: AbortSignal) => Promise<string>, code?: string, status?: FollowUp) {
     if (running.current || pending || denied || !http || w.access.role !== 'owner') return
     const creating = kind === 'create' || kind === 'global'
     if (creating) {
@@ -79,7 +80,7 @@ export function useCatalogWrite(select: (id: string) => void, onConfirmed?: (det
         setOriginalCode(code)
       } catch { setError(new ApiError(0, 'client.catalog_recovery_storage_unavailable')); return }
     }
-    running.current = true; setBusy(true); setError(null); setNotice(''); setObserved(null)
+    running.current = true; setBusy(true); setError(null); setConfirmed(false); setObserved(null)
     controller.current = new AbortController(); mark(kind, id)
     setExpectedId(id ?? null)
     let acknowledged = false; let affected = id
@@ -89,9 +90,21 @@ export function useCatalogWrite(select: (id: string) => void, onConfirmed?: (det
       setExpectedId(affected)
       mark(kind, affected)
       const verified = await refresh(affected, controller.current.signal)
-      if (!mounted.current) return
+      if (!mounted.current || !verified) return
       if (creating && !clearCreation()) return
-      mark(null); if (verified) onConfirmed?.(verified, kind); setNotice(creating ? 'Operación guardada y producto consultado nuevamente en el servidor. No se crearon existencias.' : 'Operación guardada y producto consultado nuevamente en el servidor.')
+      onConfirmed?.(verified, kind)
+      if (status) {
+        // The first write has been observed. The independent state change gets its own recovery marker.
+        mark('status', affected)
+        acknowledged = false
+        affected = await status.write(controller.current.signal)
+        acknowledged = true
+        if (!mounted.current) return
+        const final = await refresh(affected, controller.current.signal)
+        if (!mounted.current || !final) return
+        onConfirmed?.(final, 'status')
+      }
+      mark(null); setConfirmed(true)
     } catch (failure) {
       if (!mounted.current) return
       setError(failure)
@@ -129,13 +142,13 @@ export function useCatalogWrite(select: (id: string) => void, onConfirmed?: (det
     if (!observed || running.current || !pending || !canAcknowledge || code.trim() !== observed.product.internalCode) return
     if (originalCode !== null && !clearCreation()) return
     const section = latest.current.get('catalogPending')
-    mark(null); onConfirmed?.(observed, section); setError(null); setNotice('El operador revisó el estado consultado y concilió la operación. No se repitió la escritura.')
+    mark(null); onConfirmed?.(observed, section); setError(null); setConfirmed(true)
   }
   useNavigationProtection({ busy, pending })
   function clearFeedback() {
     if (running.current || pending) return
-    setError(null); setNotice(''); setObserved(null)
+    setError(null); setConfirmed(false); setObserved(null)
   }
-  return { busy, pending, denied, error, notice, observed, run, consult, acknowledge, clearFeedback, canAcknowledge, originalIdentified, locked: busy || pending || denied || !http }
+  return { busy, pending, denied, error, confirmed, observed, run, consult, acknowledge, clearFeedback, canAcknowledge, originalIdentified, locked: busy || pending || denied || !http }
 }
 export type CatalogWrite = ReturnType<typeof useCatalogWrite>

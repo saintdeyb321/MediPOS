@@ -99,9 +99,10 @@ public sealed partial class CashPilotTests
         await Expect(drawer).ToHaveCountAsync(0);
         await pencil.ClickAsync();
         await Expect(drawer).ToHaveClassAsync(new System.Text.RegularExpressions.Regex("task-drawer"));
-        await Expect(drawer.GetByRole(AriaRole.Navigation, new() { Name = "Secciones del producto" })).ToHaveCountAsync(0);
         await Expect(drawer.GetByRole(AriaRole.Textbox, new() { Name = "Nombre del producto" })).ToHaveValueAsync("Agua mineral 1 L");
-        await Expect(drawer.GetByRole(AriaRole.Heading, new() { Name = "Estado", Exact = true })).ToBeAttachedAsync();
+        await Expect(drawer.GetByRole(AriaRole.Navigation, new() { Name = "Secciones del producto" })).ToBeVisibleAsync();
+        await Expect(drawer.GetByRole(AriaRole.Combobox, new() { Name = "Estado del producto" })).ToHaveValueAsync("active");
+        await Expect(drawer.GetByRole(AriaRole.Button, new() { Name = "Guardar cambios", Exact = true })).ToBeDisabledAsync();
         await CatalogCaptureAsync(page, evidence, "catalog-drawer-general.png");
         await page.SetViewportSizeAsync(320, 760);
         Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= document.documentElement.clientWidth"));
@@ -539,7 +540,7 @@ public sealed partial class CashPilotTests
         var edit = page.GetByRole(AriaRole.Form, new() { Name = "Corregir producto local" });
         await edit.GetByLabel("Nombre del producto").FillAsync("Corrección P5");
         await edit.GetByRole(AriaRole.Checkbox, new() { NameRegex = new("^Verifiqué los atributos") }).CheckAsync();
-        await edit.GetByRole(AriaRole.Button, new() { Name = "Guardar corrección documentada" }).ClickAsync();
+        await edit.GetByRole(AriaRole.Button, new() { Name = "Guardar cambios", Exact = true }).ClickAsync();
         await Expect(edit.GetByLabel("Nombre del producto")).ToHaveValueAsync("Corrección P5");
         await Expect(page.GetByRole(AriaRole.Dialog, new() { Name = "Editar producto" })
             .GetByText("Operación guardada y producto consultado nuevamente en el servidor.", new() { Exact = false })).ToBeVisibleAsync();

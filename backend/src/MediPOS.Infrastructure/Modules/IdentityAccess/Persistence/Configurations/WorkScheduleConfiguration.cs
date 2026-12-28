@@ -17,6 +17,7 @@ internal sealed class WorkScheduleConfiguration : IEntityTypeConfiguration<WorkS
         builder.Property(value => value.Id).HasColumnName("id").ValueGeneratedNever();
         builder.Property(value => value.TenantId).HasColumnName("tenant_id");
         builder.Property(value => value.MembershipId).HasColumnName("membership_id");
+        builder.Property(value => value.BranchId).HasColumnName("branch_id");
         builder.Property(value => value.DayOfWeek).HasColumnName("day_of_week").HasConversion(
             day => WorkDayCodes.ToCode(day), code => WorkDayCodes.FromCode(code)).IsRequired();
         builder.Property(value => value.StartTime).HasColumnName("start_time").HasColumnType("time without time zone");

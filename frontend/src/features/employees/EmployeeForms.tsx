@@ -5,12 +5,10 @@ import { SelectField, TextField } from '../../shared/ui/TextField'
 import { FormFooter, FormSection, ReadOnlyFields } from '../../shared/ui/FormLayout'
 import { Notice } from '../../shared/ui/Notice'
 import type { Employee, WorkerProfile } from './api'
-import { canDeactivate, sameId } from './api'
-import { groupWindows, readSchedule } from './schedule'
-import { ScheduleEditor } from './ScheduleEditor'
-import type { WorkWindow } from './schedule'
+import { canDeactivate } from './api'
+import { branchScheduleDraft, readBranchSchedules, windowKey } from './schedule'
+import { BranchSchedulesEditor } from './BranchSchedulesEditor'
 import type { EmployeeWrite } from './useEmployeeWrite'
-import { BranchMultiSelect } from './BranchMultiSelect'
 
 export function EmployeeProfileForm({ employee, write, reactivate = false, docked = true, onSaved }: {
   employee: Employee; write: EmployeeWrite; reactivate?: boolean; docked?: boolean; onSaved?: () => void
@@ -38,37 +36,25 @@ export function EmployeeProfileForm({ employee, write, reactivate = false, docke
   </form>
 }
 
-export function EmployeeBranchesForm({ employee, branches, complete, write, docked = true }: {
+export function EmployeeBranchSchedulesForm({ employee, branches, complete, write, docked = true }: {
   employee: Employee; branches: readonly Branch[]; complete: boolean; write: EmployeeWrite; docked?: boolean
 }) {
   const form = useId()
-  const [ids, setIds] = useState([...employee.branchIds])
-  const unresolved = employee.branchIds.some(id => !branches.some(branch => sameId(branch.id, id)))
-  const changed = ids.length !== employee.branchIds.length || ids.some(id => !employee.branchIds.some(previous => sameId(id, previous)))
-  const disabled = write.locked || !employee.isActive || !complete || unresolved
-  return <form id={form} className="task-form" aria-label="Asignar sucursales" onSubmit={event => { event.preventDefault(); if (!disabled && changed) void write.branches(employee, ids, branches.map(row => row.id)) }}>
-    {(!complete || unresolved) && <p role="alert">No se pudo cargar la lista completa de sucursales. Reintenta antes de guardar.</p>}
-    <BranchMultiSelect label="Sucursales autorizadas" branches={branches} selected={ids} onChange={setIds} disabled={disabled} />
-      {!ids.length && <p>Sin asignación, el trabajador perderá el acceso a estas sucursales.</p>}
-      <FormFooter docked={docked}><Button form={form} type="submit" disabled={disabled || !changed} pending={write.busy}>Guardar sucursales</Button></FormFooter>
-  </form>
-}
-export function EmployeeScheduleForm({ employee, write, docked = true }: { employee: Employee; write: EmployeeWrite; docked?: boolean }) {
-  const formId = useId()
-  const [shifts, setShifts] = useState(() => groupWindows(employee.schedule))
-  const schedule = readSchedule(shifts)
-  const key = (rows: readonly WorkWindow[]) => rows.map(row => `${row.dayOfWeek}/${row.startTime}/${row.endTime}`).sort().join('|')
-  const disabled = write.locked || !employee.isActive
-  const changed = key(schedule.windows) !== key(employee.schedule)
-  return <form id={formId} className="employee-onboarding" aria-label="Configurar horario" noValidate onSubmit={event => {
+  const [draft, setDraft] = useState(() => branchScheduleDraft(employee.branchIds, employee.schedule, false))
+  const schedule = readBranchSchedules(draft, branches.map(branch => branch.id), false)
+  const disabled = write.locked || !employee.isActive || !complete
+  const changed = schedule.branchIds.length !== employee.branchIds.length ||
+    schedule.branchIds.some(id => !employee.branchIds.includes(id)) || windowKey(schedule.windows) !== windowKey(employee.schedule)
+  return <form id={form} className="employee-onboarding" aria-label="Configurar sucursales y horarios" noValidate onSubmit={event => {
     event.preventDefault()
     if (disabled || !schedule.valid || !changed) return
-    void write.schedule(employee, schedule.windows)
+    void write.branchSchedules(employee, schedule.branchIds, schedule.windows)
   }}>
     <fieldset className="employee-onboarding-fields task-fieldset" disabled={disabled}>
-      <ScheduleEditor shifts={shifts} onChange={setShifts} showErrors allowEmpty />
+      {!complete && <p role="alert">No se pudo cargar la lista completa de sucursales. Reintenta antes de guardar.</p>}
+      <BranchSchedulesEditor branches={branches} value={draft} onChange={setDraft} showErrors />
     </fieldset>
-    <FormFooter docked={docked}><Button form={formId} type="submit" disabled={disabled || !schedule.valid || !changed} pending={write.busy}>Guardar horario</Button></FormFooter>
+    <FormFooter docked={docked}><Button form={form} type="submit" disabled={disabled || !schedule.valid || !changed} pending={write.busy}>Guardar cambios</Button></FormFooter>
   </form>
 }
 export function EmployeeDeactivation({ employee, write, onSaved }: { employee: Employee; write: EmployeeWrite; onSaved?: () => void }) {

@@ -1,7 +1,7 @@
 import { ApiError, HttpClient } from '../../shared/api/http'
 import { array, boolean, nullable, object, oneOf, text, utc, uuid } from '../../shared/api/contracts'
 import type { TenantScope } from '../../shared/api/contracts'
-import { weekday, wireTime } from './schedule'
+import { weekday, windowKey, wireTime } from './schedule'
 import type { WorkWindow } from './schedule'
 
 const role = oneOf('cashier', 'pharmacist')
@@ -9,6 +9,7 @@ const status = oneOf('pending', 'expired', 'claimed', 'revoked')
 const window = object<WorkWindow>({
   dayOfWeek: weekday, startTime: wireTime, endTime: wireTime,
   endsNextDay: value => value === undefined ? undefined : boolean(value),
+  branchId: value => value === undefined ? undefined : uuid(value),
 })
 export const designation = object({
   id: uuid, tenantId: uuid, intentionId: uuid, email: text, role, branches: array(uuid),
@@ -22,8 +23,6 @@ export interface DesignationInput { intentionId: string; email: string; role: De
 export interface DesignationTarget { kind: 'issue' | 'revoke'; id: string }
 
 const branchKey = (ids: string[]) => ids.map(id => id.toLowerCase()).sort().join('/')
-const windowKey = (windows: WorkWindow[]) => windows.map(row =>
-  [row.dayOfWeek, row.startTime.replace(/\.0+$/, ''), row.endTime.replace(/\.0+$/, ''), Boolean(row.endsNextDay)].join('/')).sort().join('|')
 
 export function gmailApi(http: HttpClient, scope: TenantScope) {
   const tenant = uuid(scope.tenantId)

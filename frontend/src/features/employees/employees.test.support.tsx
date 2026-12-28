@@ -17,7 +17,7 @@ export const branch: Branch = { id: id(5), tenantId: id(2), legalEntityId: id(4)
 export const workspace: Workspace = { tenantId: id(2), branchId: id(5), tenantName: 'Negocio unitario', base: `/boticas/${id(2)}/sucursales/${id(5)}`, session: { userId: id(1) }, branch,
   access: { userId: id(1), tenantId: id(2), branchId: id(5), membershipId: id(3), role: 'owner', membershipIsActive: true, branchAssigned: false, withinSchedule: false, licenseStatus: 'trial', licenseStartsAt: null, licenseExpiresAt: null, evaluatedAtUtc: time } }
 export const owner: Employee = { membershipId: id(3), userId: id(1), displayName: 'Owner unitario', role: 'owner', isActive: true, createdAt: time, branchIds: [], schedule: [] }
-export const worker: Employee = { membershipId: id(20), userId: id(21), displayName: 'Trabajador unitario', role: 'pharmacist', isActive: true, createdAt: time, branchIds: [id(5)], schedule: [{ dayOfWeek: 'monday', startTime: '09:00:00', endTime: '18:00:00' }] }
+export const worker: Employee = { membershipId: id(20), userId: id(21), displayName: 'Trabajador unitario', role: 'pharmacist', isActive: true, createdAt: time, branchIds: [id(5)], schedule: [{ dayOfWeek: 'monday', startTime: '09:00:00', endTime: '18:00:00', branchId: id(5) }] }
 export const json = (data: unknown, status = 200) => new Response(stringifyExactJson(data), { status, headers: { 'Content-Type': 'application/json' } })
 export const member = (employee: Employee): Membership => ({ id: employee.membershipId, tenantId: id(2), userId: employee.userId, role: employee.role, isActive: employee.isActive, createdAt: employee.createdAt, deactivatedAt: employee.isActive ? null : time })
 export function employeeServer() {
@@ -47,10 +47,17 @@ export function employeeServer() {
         const value = JSON.parse(String(init?.body)) as CreateEmployeeInput
         return json({ id: id(30), tenantId: id(2), ...value, isActive: true, createdAt: time, deactivatedAt: null }, 201)
       }
-      const match = /\/employees\/([^/]+)\/(branches|schedule|deactivate)$/.exec(path)
+      const match = /\/employees\/([^/]+)\/(branches|schedule|branch-schedules|deactivate)$/.exec(path)
       if (match) {
         const employee = state.employees.find(row => row.membershipId === match[1])
         if (!employee) return json({ code: 'access.membership_not_found' }, 404)
+        if (match[2] === 'branch-schedules') {
+          const request = JSON.parse(String(init?.body)) as { branchIds: string[]; windows: WorkWindow[] }
+          employee.branchIds = request.branchIds
+          employee.schedule = request.windows
+          if (state.loseBranches || state.loseSchedule) throw new TypeError('Unit response loss')
+          return new Response(null, { status: 204 })
+        }
         if (match[2] === 'branches') {
           employee.branchIds = (JSON.parse(String(init?.body)) as { branchIds: string[] }).branchIds
           if (state.loseBranches) throw new TypeError('Unit response loss')

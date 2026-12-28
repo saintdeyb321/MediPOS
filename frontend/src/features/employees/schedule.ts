@@ -6,7 +6,7 @@ export const days = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'fr
 export type Weekday = typeof days[number]
 export const weekday = oneOf(...days)
 export const dayLabels: Record<Weekday, string> = { sunday: 'Domingo', monday: 'Lunes', tuesday: 'Martes', wednesday: 'Miércoles', thursday: 'Jueves', friday: 'Viernes', saturday: 'Sábado' }
-export interface WorkWindow { dayOfWeek: Weekday; startTime: string; endTime: string; endsNextDay?: boolean }
+export interface WorkWindow { dayOfWeek: Weekday; startTime: string; endTime: string; endsNextDay?: boolean; branchId?: string }
 
 // PostgreSQL time and WorkSchedule permit microseconds. A seventh zero emitted by TimeOnly is lossless.
 export function timeInput(value: string): string | null {
@@ -89,7 +89,7 @@ export function readSchedule(shifts: readonly Shift[], maximumWindows?: number) 
   return { rows, windows, error, valid: !error && !rows.some(row => row.daysError || row.startError || row.endError) }
 }
 
-function overlaps(windows: WorkWindow[]) {
+export function overlaps(windows: readonly WorkWindow[]) {
   const dayLength = 86_400_000_000
   const instant = (value: string) => {
     const [hour, minute, second] = timeKey(value).split(':')
@@ -105,4 +105,34 @@ function overlaps(windows: WorkWindow[]) {
       : [[origin + start, origin + end]]
   }).filter(([start, end]) => start! < end!).sort((a, b) => a[0]! - b[0]!)
   return intervals.some(([start], index) => index > 0 && start! < intervals[index - 1]![1]!)
+}
+
+export const windowKey = (windows: readonly WorkWindow[]) => windows.map(row =>
+  [row.branchId?.toLowerCase(), row.dayOfWeek, timeInput(row.startTime), timeInput(row.endTime), Boolean(row.endsNextDay)].join('/')).sort().join('|')
+
+export type BranchSchedule = { id: number; branchId: string; shifts: Shift[] }
+
+export function branchScheduleDraft(branchIds: readonly string[], windows: readonly WorkWindow[], requireShifts: boolean): BranchSchedule[] {
+  const legacy = windows.filter(window => !window.branchId)
+  const draft = branchIds.map((branchId, id) => {
+    const current = windows.filter(window => window.branchId === branchId || !window.branchId && branchIds.length === 1)
+    return { id, branchId, shifts: current.length || !requireShifts ? groupWindows(current) : [newShift()] }
+  })
+  if (legacy.length && branchIds.length !== 1)
+    draft.push({ id: draft.length, branchId: '', shifts: groupWindows(legacy) })
+  if (!draft.length && requireShifts) draft.push({ id: 0, branchId: '', shifts: [newShift()] })
+  return draft
+}
+
+export function readBranchSchedules(draft: readonly BranchSchedule[], available: readonly string[], requireShifts: boolean) {
+  const branchIds = draft.map(row => row.branchId)
+  const schedules = draft.map(row => readSchedule(row.shifts))
+  const windows = schedules.flatMap((schedule, index) => schedule.windows.map(window => ({ ...window, branchId: branchIds[index]! })))
+  const conflict = overlaps(windows)
+  const error = conflict ? 'Hay horarios que se superponen, incluso entre sucursales.'
+    : windows.length > 50 ? 'El conjunto admite hasta 50 ventanas.' : undefined
+  const valid = !error && branchIds.length <= 5 && new Set(branchIds).size === branchIds.length &&
+    branchIds.every(id => available.includes(id)) && schedules.every(schedule => schedule.valid) &&
+    (!requireShifts || schedules.length > 0 && schedules.every(schedule => schedule.windows.length > 0))
+  return { branchIds, windows, error, valid }
 }

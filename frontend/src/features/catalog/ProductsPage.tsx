@@ -32,6 +32,7 @@ import type { BusinessProduct, CatalogProductFilters, ProductDetail } from './ap
 import { useCatalogWrite } from './useCatalogWrite'
 import { MedicineView } from './ProductFields'
 import { EditPrices, EditStatus, UnitEditor } from './ProductDetailPanel'
+import { displayUnitPrice } from './forms'
 import { ReadOnlyFields } from '../../shared/ui/FormLayout'
 
 type ProductTab = 'data' | 'prices' | 'stock' | 'costs'
@@ -82,6 +83,8 @@ function OperationalProducts({ branchId }: { branchId: string }) {
   const [category, setCategory] = useState('')
   const [offset, setOffset] = useState(0)
   const [selected, setSelected] = useState<BusinessProduct | null>(null)
+  const [tab, setTab] = useState<Exclude<ProductTab, 'costs'>>('data')
+  const [lotOffset, setLotOffset] = useState(0)
   const searching = draft.trim() !== search
   useDebouncedCommit(draft.trim(), search, () => { setSearch(draft.trim()); setOffset(0) }, Boolean(http))
   const categories = useQuery({ queryKey: key('operational-categories'), queryFn: async ({ signal }) => {
@@ -100,13 +103,18 @@ function OperationalProducts({ branchId }: { branchId: string }) {
   const availability = useAvailability({ ids: rows?.map(row => row.id) ?? [], activeOnly: true })
   const detail = useQuery({ queryKey: [...key('operational-product'), selected?.id],
     queryFn: ({ signal }) => catalogApi(http!).posProduct(scope, selected!.id, signal),
-    enabled: Boolean(http && selected), retry: false, staleTime: 15_000 })
-  const units = detail.data?.units.filter(unit => unit.isActive) ?? []
+    enabled: Boolean(http && selected && tab === 'prices'), retry: false, staleTime: 15_000 })
+  const lots = useQuery({ queryKey: [...key('operational-product-lots'), selected?.id, lotOffset],
+    queryFn: ({ signal }) => inventoryApi(http!).lots(scope, selected!.id, lotOffset, 20, signal),
+    enabled: Boolean(http && selected && tab === 'stock'), retry: false })
+  const pricedProduct = detail.data
+  const units = pricedProduct?.units.filter(unit => unit.isActive) ?? []
   const categoryName = (id: string) => categories.data?.find(row => row.id === id)?.name ?? '—'
   function stock(id: string) {
     const item = !availability.isError && availability.data?.find(row => row.businessProductId === id)
     return item ? decimalLabel(item.sellableStockBase) : availability.isFetching ? 'Consultando…' : 'Sin verificar'
   }
+  const selectedStock = !availability.isError && availability.data?.find(row => row.businessProductId === selected?.id)
   return <div className="catalog-page">
     <PageHeader icon={Package} title="Productos" action={<Link className="button secondary" to={w.base + '/inventario'}>Lotes y vencimientos</Link>} />
     {!http && <Notice tone="warning">Esta pantalla requiere conexión HTTPS real con MediPOS.</Notice>}
@@ -122,28 +130,55 @@ function OperationalProducts({ branchId }: { branchId: string }) {
       {availability.isError && <ApiErrorState error={availability.error} title="No pudimos verificar las existencias" retry={() => void availability.refetch()} />}
       {http && (searching || products.isPending) && <p role="status">Consultando productos…</p>}
       {rows?.length ? <ProductTable products={rows} categoryName={categoryName} stock={stock} actions={item =>
-        <IconButton label={`Ver ${item.name}`} onClick={() => setSelected(item)}><Eye size={17} aria-hidden="true" /></IconButton>}
+        <IconButton label={`Ver ${item.name}`} onClick={() => { setSelected(item); setTab('data'); setLotOffset(0) }}><Eye size={17} aria-hidden="true" /></IconButton>}
       /> : rows && <EmptyState title="Sin productos en esta página" description="Ajusta los filtros o vuelve a la página anterior." />}
     </DataSection>
     <Drawer open={Boolean(selected)} title={selected?.name ?? 'Producto'} description={w.branch?.name} onClose={() => setSelected(null)}>
       {selected && <div className="operation-body">
-        <ReadOnlyFields columns={2} entries={[
-          ['Categoría', categoryName(selected.categoryId)], ['Marca o laboratorio', selected.brandOrLaboratory || 'No indicado'],
-          ['Minorista', 'S/ ' + decimalLabel(selected.retailPrice, 2)],
-          ['Mayorista', selected.wholesalePrice ? 'S/ ' + decimalLabel(selected.wholesalePrice, 2) : 'Sin configurar'],
-          ['Vendible en la sucursal', stock(selected.id)],
-        ]} />
-        <MedicineView value={selected.medicine} />
-        {detail.isPending && <p role="status">Consultando presentaciones…</p>}
-        {detail.isError && <ApiErrorState error={detail.error} retry={() => void detail.refetch()} />}
-        {detail.data === null && <p>El producto ya no está disponible en el catálogo activo.</p>}
-        {detail.data && !units.length && <p>Sin presentaciones activas.</p>}
-        {units.length > 0 && <DataTable label="Presentaciones activas" density="compact">
-          <thead><tr><th scope="col">Presentación</th><th scope="col">Unidades base</th></tr></thead>
-          <tbody>{units.map(unit => <tr key={unit.id}>
-            <th scope="row">{unit.name}</th><td>{decimalLabel(unit.conversionToBase)}</td>
-          </tr>)}</tbody>
-        </DataTable>}
+        <nav className="task-tabs" aria-label="Secciones del producto">
+          {([['data', 'Datos'], ['prices', 'Presentaciones y precios'], ['stock', 'Existencias']] as const).map(([id, label]) =>
+            <Button key={id} variant="quiet" aria-pressed={tab === id} onClick={() => setTab(id)}>{label}</Button>)}
+        </nav>
+        {tab === 'data' && <>
+          <ReadOnlyFields columns={2} entries={[
+            ['Nombre', selected.name], ['Categoría', categoryName(selected.categoryId)],
+            ['Marca o laboratorio', selected.brandOrLaboratory || 'No indicado'], ['Código de barras', selected.barcode ?? 'No indicado'],
+          ]} />
+          <MedicineView value={selected.medicine} />
+        </>}
+        {tab === 'prices' && <>
+          {detail.isPending && <p role="status">Consultando presentaciones…</p>}
+          {detail.isError && <ApiErrorState error={detail.error} retry={() => void detail.refetch()} />}
+          {detail.data === null && <p>El producto ya no está disponible en el catálogo activo.</p>}
+          {detail.data && !units.length && <p>Sin presentaciones activas.</p>}
+          {pricedProduct && units.length > 0 && <section aria-label="Presentaciones activas" className="operation-body">
+            {units.map(unit => <section className="catalog-editor-section" key={unit.id}>
+              <h3>{unit.name}</h3>
+              <ReadOnlyFields columns={3} entries={[
+                ['Unidades base', decimalLabel(unit.conversionToBase)],
+                ['Minorista', displayUnitPrice('retail', unit, pricedProduct.retailPrice)],
+                ['Mayorista', displayUnitPrice('wholesale', unit, pricedProduct.wholesalePrice)],
+              ]} />
+            </section>)}
+          </section>}
+        </>}
+        {tab === 'stock' && <>
+          {availability.isError && <ApiErrorState error={availability.error} retry={() => void availability.refetch()} />}
+          {selectedStock && <ReadOnlyFields columns={2} entries={[
+            ['Existencia física', decimalLabel(selectedStock.physicalStockBase)],
+            ['Existencia vendible', decimalLabel(selectedStock.sellableStockBase)],
+          ]} />}
+          {lots.isPending && <p role="status">Consultando lotes…</p>}
+          {lots.isError && <ApiErrorState error={lots.error} retry={() => void lots.refetch()} />}
+          {lots.data?.length ? <DataTable label="Lotes del producto en la sucursal" density="compact">
+            <thead><tr><th scope="col">Lote</th><th scope="col">Vencimiento</th><th scope="col">Físico</th><th scope="col">Vendible</th></tr></thead>
+            <tbody>{lots.data.map(lot => <tr key={lot.inventoryLotId}>
+              <th scope="row">{lot.batchNumber ?? '—'}</th><td><DateText value={lot.expirationDate} dateOnly /></td>
+              <td>{decimalLabel(lot.quantityAvailableBase)}</td><td>{lot.sellableQuantityBase === undefined ? '—' : decimalLabel(lot.sellableQuantityBase)}</td>
+            </tr>)}</tbody>
+          </DataTable> : lots.isSuccess && <p>No hay lotes en esta página.</p>}
+          <PageControls offset={lotOffset} count={lots.data?.length} busy={lots.isFetching} change={setLotOffset} />
+        </>}
       </div>}
     </Drawer>
   </div>
@@ -209,6 +244,7 @@ function CatalogWorkspace() {
   const [selected, setSelected] = useState(() => isUuid(inventoryProduct) ? inventoryProduct : '')
   const [reviewed, setReviewed] = useState(false)
   const [recoveryCode, setRecoveryCode] = useState('')
+  const [recoveryOpen, setRecoveryOpen] = useState(false)
   const write = useCatalogWrite(id => { setSelected(id) }, (verified, section) => {
     setEditSnapshot(verified)
     if (section) setSavedSections(current => ({ ...current, [section]: (current[section] ?? 0) + 1 }))
@@ -216,7 +252,6 @@ function CatalogWorkspace() {
   useEffect(() => {
     if (write.error && !write.pending) toast('error', errorMessage(write.error) ?? 'No pudimos guardar el producto.')
   }, [toast, write.error, write.pending])
-  useEffect(() => { if (write.notice) toast('success', write.notice) }, [toast, write.notice])
   const key = (resource: string, ...values: unknown[]) => tenantKey(w, resource, w.session.userId, w.access.membershipId, ...values)
   const api = () => { if (!http) throw new ApiError(0, 'client.https_required'); return catalogApi(http) }
   const products = useQuery({ queryKey: key('catalog-products', offset, filters), queryFn: ({ signal }) => api().list(w, offset, pageSize, signal, filters), enabled: Boolean(http && !categoriesOpen), retry: false, staleTime: 30_000, gcTime: 180_000 })
@@ -266,10 +301,11 @@ function CatalogWorkspace() {
         aria-label={`Registrar existencias de ${item.name}`} onClick={() => startIntake(item.id)}>Registrar existencias</Button>}
     </div>
   }
-  const recoveryInEditor = detailOpen && selected
-  const recovery = write.pending && <Panel><div className="catalog-body"><h2>Operación pendiente de conciliación</h2><p>No reenvíes la solicitud. Conserva el código original; una consulta sin cambios no demuestra que la escritura falló.</p>
+  const openRecovery = () => { setReviewed(false); setRecoveryOpen(true); void write.consult(selected || undefined) }
+  const recovery = write.pending && <div className="catalog-body"><p>Compara el producto con el cambio solicitado antes de realizar otra operación.</p>
+    {write.error != null && <ApiErrorState error={write.error} />}
     {!write.originalIdentified && <Notice tone="warning">Esta solicitud anterior no conservó su identificador original. Solicita a soporte que la verifique antes de continuar.</Notice>}
-    <Button variant="secondary" disabled={write.busy} onClick={() => { setReviewed(false); void write.consult(selected || undefined) }}>Consultar producto de la operación</Button>
+    <Button variant="secondary" disabled={write.busy} onClick={openRecovery}>Comprobar resultado</Button>
     {write.observed && <><p>Producto consultado: {write.observed.product.name} · Código {write.observed.product.internalCode}. Revisa sus atributos contra la solicitud original.</p>
       <p>{write.observed.product.brandOrLaboratory} · {categoryName(write.observed.product.categoryId)} · {write.observed.product.isActive ? 'Activo' : 'Inactivo'} · Barras: {write.observed.product.barcode ?? 'No indicado'}</p>
       <p>Minorista base: S/ {decimalLabel(write.observed.product.retailPrice, 2)} · Mayorista: {write.observed.product.wholesalePrice ? `S/ ${decimalLabel(write.observed.product.wholesalePrice, 2)}` : 'Sin configurar'}</p>
@@ -277,22 +313,20 @@ function CatalogWorkspace() {
       <ul>{write.observed.units.map(unit => <li key={unit.id}>{unit.name} · factor {decimalLabel(unit.conversionToBase)} · {unit.isBaseUnit ? 'Base' : 'Presentación'} · {unit.isActive ? 'Activa' : 'Inactiva'}</li>)}</ul>
       <TextField label="Código interno de la solicitud original" value={recoveryCode} maxLength={64} onChange={event => { setRecoveryCode(event.target.value); setReviewed(false) }} />
       <label><input type="checkbox" checked={reviewed} onChange={event => setReviewed(event.target.checked)} /> Verifiqué el código y los atributos; la operación quedó conciliada, sin otra solicitud en curso.</label>
-      <Button variant="secondary" disabled={!reviewed || write.busy || !write.canAcknowledge || recoveryCode.trim() !== write.observed.product.internalCode} onClick={() => { write.acknowledge(recoveryCode); setReviewed(false); setRecoveryCode('') }}>Continuar tras conciliación verificada</Button></>}
-  </div></Panel>
+      <Button variant="secondary" disabled={!reviewed || write.busy || !write.canAcknowledge || recoveryCode.trim() !== write.observed.product.internalCode} onClick={() => { write.acknowledge(recoveryCode); setReviewed(false); setRecoveryCode(''); setRecoveryOpen(false) }}>Continuar</Button></>}
+  </div>
   if (categoriesOpen) return <CategoriesPage onBack={toggleCategories} />
   return <div className="catalog-page">
     <PageHeader icon={Package} eyebrow="" title="Productos" action={
       <div className="operation-actions">
-        <Button disabled={!http || write.locked} onClick={() => setCreating(true)}>Nuevo producto</Button>
+        {write.pending ? <Button data-recovery-focus disabled={write.busy} onClick={openRecovery}>Comprobar resultado</Button>
+          : <Button disabled={!http || write.locked} onClick={() => setCreating(true)}>Nuevo producto</Button>}
         <Button variant="secondary" disabled={!http || write.locked} onClick={() => startIntake()}>Registrar existencias</Button>
         <Button variant="secondary" disabled={write.locked} onClick={toggleCategories}>Categorías</Button>
       </div>} />
     {creating && <ContextualProductDialog open source="guided" close={() => setCreating(false)}
       onSelectProduct={value => setSelected(value.product.id)} onRegisterStock={value => startIntake(value.product.id)} />}
     {!http && <Notice tone="warning">Esta pantalla requiere conexión HTTPS real con MediPOS.</Notice>}
-    {!creating && !recoveryInEditor && recovery}
-    {write.pending && !recoveryInEditor && selected && <Button data-recovery-focus variant="secondary"
-      disabled={write.busy} onClick={() => setDetailOpen(true)}>Revisar solicitud pendiente sin reenviar</Button>}
     {categories.isError && <ApiErrorState error={categories.error} title="No pudimos consultar las categorías" retry={() => void categories.refetch()} />}
     <DataSection className="catalog-directory"
       toolbar={
@@ -335,15 +369,14 @@ function CatalogWorkspace() {
           {actions(item)}
         </li>)}</ul>}</>}
     </DataSection>
-    <Drawer open={detailOpen} title="Editar producto" size="lg" dockedActions
+    <Drawer open={detailOpen} title="Editar producto" size="lg" dockedActions compactFeedback
       description={observed && `${observed.product.name} · ${observed.product.productType === 'medicine' ? 'Medicamento' : 'Venta general'} · ${observed.product.isActive ? 'Activo' : 'Inactivo'}`}
       busy={write.busy} recovery={write.pending || params.has('inventoryPending')} onClose={() => setDetailOpen(false)}
       onRecoveryClose={write.pending ? () => setDetailOpen(false) : undefined}
-      cancelLabel={tab === 'prices' || tab === 'data' && observed && !observed.product.globalProductId ? 'Cancelar' : 'Cerrar'}>
+      headingActions={write.pending && <Button disabled={write.busy} onClick={openRecovery}>Comprobar resultado</Button>}
+      cancelLabel={tab === 'prices' || tab === 'data' ? 'Cancelar' : 'Cerrar'}>
       <div className="catalog-product-editor">
-      {recoveryInEditor && recovery}
-      {write.error != null && !write.pending && <ApiErrorState error={write.error} />}
-      {write.notice && <p role="status">{write.notice}</p>}
+      {write.error != null && !write.pending && <ApiErrorState error={write.error} title="No pudimos guardar el producto" />}
       {detail.isPending && <p role="status">Consultando detalle…</p>}
       {detail.isError && <ApiErrorState error={detail.error} title="No pudimos consultar este producto" retry={() => void detail.refetch()} />}
       {(detailOpen || write.pending) && observed && <>
@@ -360,10 +393,10 @@ function CatalogWorkspace() {
               ['Laboratorio', observed.product.brandOrLaboratory], ['Código de barras', observed.product.barcode ?? 'No indicado'], ['Origen', 'DIGEMID'],
             ]} />
             <MedicineView value={observed.product.medicine} />
-          </> : <EditLocalProduct key={`${selected}/${savedSections.metadata ?? 0}`} detail={observed} categories={categories.data ?? []} write={write}
+            <EditStatus key={`${selected}/${observed.product.isActive}/${savedSections.status ?? 0}`}
+              detail={observed} write={write} docked={tab === 'data'} />
+          </> : <EditLocalProduct key={`${selected}/${savedSections.metadata ?? 0}/${savedSections.status ?? 0}`} detail={observed} categories={categories.data ?? []} write={write}
             verifiedRevision={verifiedRevision} docked={tab === 'data'} />}
-          <EditStatus key={`${selected}/${observed.product.isActive}/${savedSections.status ?? 0}`}
-            detail={observed} write={write} docked={tab === 'data'} />
         </section>
         <section className="catalog-editor-section" hidden={tab !== 'prices'}>
           {general ? <p className="data-caption">Unidad base: {observed.units.find(unit => unit.isBaseUnit)?.name ?? 'Sin configurar'}</p>
@@ -422,6 +455,8 @@ function CatalogWorkspace() {
       </div>}
       </div>
     </Drawer>
+    <Modal open={recoveryOpen && write.pending} title="Resultado del cambio de producto" size="sm"
+      onClose={() => setRecoveryOpen(false)} busy={write.busy}>{recovery}</Modal>
   </div>
 }
 

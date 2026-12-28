@@ -133,7 +133,7 @@ public sealed class IdentityPersistenceTests(PostgreSqlFixture fixture)
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task MembershipBranchForeignKeysProtectBothTenantRelations(bool foreignMembership)
+    public async Task MembershipBranchRejectsForeignMembershipOrBranch(bool foreignMembership)
     {
         await using var services = IdentityAccessTestSetup.CreateServices(fixture);
         await using var scope = services.CreateAsyncScope();
@@ -147,7 +147,12 @@ public sealed class IdentityPersistenceTests(PostgreSqlFixture fixture)
             INSERT INTO membership_branches (tenant_id, membership_id, branch_id)
             VALUES ({first.TenantId}, {membershipId}, {branchId})
             """, TestContext.Current.CancellationToken));
-        Assert.Equal(PostgresErrorCodes.ForeignKeyViolation, error.SqlState);
+        Assert.Equal(foreignMembership ? PostgresErrorCodes.ForeignKeyViolation : PostgresErrorCodes.CheckViolation, error.SqlState);
+        Assert.Equal(foreignMembership ? "FK_membership_branches_memberships_tenant_id_membership_id"
+            : "ck_operational_branch_active", error.ConstraintName);
+        await using var verification = fixture.CreateContext(first.TenantId);
+        Assert.Empty(await verification.MembershipBranches.Where(value => value.TenantId == first.TenantId)
+            .ToListAsync(TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -257,30 +262,37 @@ public sealed class IdentityPersistenceTests(PostgreSqlFixture fixture)
     [Fact]
     public async Task FailedReplacementRollsBackDeletionAndPreservesExistingAssignments()
     {
+        var token = TestContext.Current.CancellationToken;
         await using var services = IdentityAccessTestSetup.CreateServices(fixture);
         IdentityAccessTestSetup.Setup setup;
         await using (var setupScope = services.CreateAsyncScope())
         {
             setup = await IdentityAccessTestSetup.CreateAsync(setupScope.ServiceProvider);
             await setupScope.ServiceProvider.GetRequiredService<SetMembershipBranchesHandler>().HandleAsync(
-                new(setup.TenantId, setup.MembershipId, [setup.BranchId], Guid.NewGuid()), TestContext.Current.CancellationToken);
+                new(setup.TenantId, setup.MembershipId, [setup.BranchId], Guid.NewGuid()), token);
         }
+        await using var verification = fixture.CreateContext(setup.TenantId);
+        var auditId = await verification.AuditLogs.Where(row => row.EntityId == setup.MembershipId &&
+            row.Action == AuditAction.MembershipBranchesReplaced).Select(row => row.Id).SingleAsync(token);
         await using (var scope = services.CreateAsyncScope())
         {
             await using var transaction = await scope.ServiceProvider.GetRequiredService<ITenantLicenseProvisioning>()
-                .BeginAsync(setup.TenantId, TestContext.Current.CancellationToken);
+                .BeginAsync(setup.TenantId, token);
             Assert.NotNull(transaction);
             var invalid = MembershipBranch.Create(setup.TenantId, setup.MembershipId, setup.TenantId, Guid.NewGuid(), setup.TenantId);
             var error = await Assert.ThrowsAsync<DbUpdateException>(() =>
                 scope.ServiceProvider.GetRequiredService<IIdentityAccessStore>().ReplaceBranchesAsync(
                     setup.TenantId, setup.MembershipId, [invalid],
                     AuditTrail.Record(setup.TenantId, Guid.NewGuid(), AuditAction.MembershipBranchesReplaced, setup.MembershipId, Now,
-                        AuditTrail.BranchAssignments([setup.BranchId]), AuditTrail.BranchAssignments([invalid.BranchId])), TestContext.Current.CancellationToken));
-            Assert.Equal(PostgresErrorCodes.ForeignKeyViolation, Assert.IsType<PostgresException>(error.InnerException).SqlState);
+                        AuditTrail.BranchAssignments([setup.BranchId]), AuditTrail.BranchAssignments([invalid.BranchId])), token));
+            var rejection = Assert.IsType<PostgresException>(error.InnerException);
+            Assert.Equal(PostgresErrorCodes.CheckViolation, rejection.SqlState);
+            Assert.Equal("ck_operational_branch_active", rejection.ConstraintName);
             // No CompleteAsync: the entire transaction, including deletion, must roll back.
         }
-        await using var verification = fixture.CreateContext(setup.TenantId);
         Assert.Equal(setup.BranchId, Assert.Single(await verification.MembershipBranches.Where(value =>
-            value.TenantId == setup.TenantId && value.MembershipId == setup.MembershipId).ToListAsync(TestContext.Current.CancellationToken)).BranchId);
+            value.TenantId == setup.TenantId && value.MembershipId == setup.MembershipId).ToListAsync(token)).BranchId);
+        Assert.Equal(auditId, await verification.AuditLogs.Where(row => row.EntityId == setup.MembershipId &&
+            row.Action == AuditAction.MembershipBranchesReplaced).Select(row => row.Id).SingleAsync(token));
     }
 }

@@ -62,7 +62,7 @@ it('recovers the original designation by GET after losing the POST response and 
   fireEvent.click(open)
   const dialog = within(screen.getByRole('dialog', { name: 'Añadir empleado' }))
   expect(screen.getByLabelText('Gmail del integrante')).toHaveValue('empleado@gmail.com')
-  expect(dialog.getByText('Sede unitaria', { selector: 'summary span' })).toBeVisible()
+  expect(dialog.getByRole('combobox', { name: 'Sucursal 1' })).toHaveValue(id(5))
   fireEvent.change(dialog.getByLabelText('Nombres'), { target: { value: 'Ana' } })
   fireEvent.change(dialog.getByLabelText('Apellidos'), { target: { value: 'Simulada' } })
   fireEvent.click(dialog.getByRole('checkbox', { name: 'Lunes' }))
@@ -70,21 +70,21 @@ it('recovers the original designation by GET after losing the POST response and 
   fireEvent.change(screen.getByLabelText('Hora de fin'), { target: { value: '02:00' } })
   expect(dialog.getByText('El turno termina al día siguiente.')).toBeVisible()
   fireEvent.click(dialog.getByRole('button', { name: 'Añadir empleado' }))
-  await screen.findByText('No pudimos completar la operación')
+  const recovery = within(await screen.findByRole('dialog', { name: 'Resultado de la invitación' }))
+  await recovery.findByText('No pudimos completar la operación')
   expect(fake.writes()).toHaveLength(1)
-  expect(issued?.windows).toEqual([{ dayOfWeek: 'monday', startTime: '22:00:00', endTime: '02:00:00', endsNextDay: true }])
+  expect(issued?.windows).toEqual([{ dayOfWeek: 'monday', startTime: '22:00:00', endTime: '02:00:00', endsNextDay: true, branchId: id(5) }])
   fireEvent.click(screen.getByRole('button', { name: 'Volver a la página' }))
-  expect(screen.getByRole('button', { name: 'Consultar operación original' })).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Comprobar resultado' })).toBeVisible()
   expect(fake.writes()).toHaveLength(1)
   page.unmount()
 
   mountEmployees(fake, <EmployeesPage />, '', context)
-  const query = await screen.findByRole('button', { name: 'Consultar operación original' })
+  const query = await within(await screen.findByRole('dialog', { name: 'Resultado de la invitación' })).findByRole('button', { name: 'Comprobar resultado' })
   fireEvent.click(query)
-  await screen.findByText(/Empleado añadido/)
   await screen.findByText('Ana Simulada')
   expect(fake.writes()).toHaveLength(1)
-  await waitFor(() => expect(screen.queryByRole('button', { name: 'Consultar operación original' })).not.toBeInTheDocument())
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Comprobar resultado' })).not.toBeInTheDocument())
 })
 
 it('explains incomplete fields and saves a same-day schedule in one submit from the native clock', async () => {
@@ -110,10 +110,7 @@ it('explains incomplete fields and saves a same-day schedule in one submit from 
   const dialog = within(modal)
   const submit = dialog.getByRole('button', { name: 'Añadir empleado' })
   expect(submit.closest('footer')).not.toBeNull()
-  fireEvent.click(submit)
-  expect(dialog.getByText('Escribe los nombres.')).toBeVisible()
-  expect(dialog.getByText('Selecciona al menos un día.')).toBeVisible()
-  expect(dialog.getByLabelText('Nombres')).toHaveFocus()
+  expect(submit).toBeDisabled()
   expect(fake.writes()).toHaveLength(0)
   fireEvent.change(dialog.getByLabelText('Nombres'), { target: { value: 'Ana' } })
   fireEvent.change(dialog.getByLabelText('Apellidos'), { target: { value: 'Simulada' } })
@@ -126,5 +123,29 @@ it('explains incomplete fields and saves a same-day schedule in one submit from 
   await screen.findByText('Ana Simulada')
   expect(fake.writes()).toHaveLength(1)
   expect(issued?.windows).toHaveLength(7)
-  expect(issued?.windows).toEqual(expect.arrayContaining([{ dayOfWeek: 'monday', startTime: '08:00:00', endTime: '23:59:00', endsNextDay: false }]))
+  expect(issued?.windows).toEqual(expect.arrayContaining([{ dayOfWeek: 'monday', startTime: '08:00:00', endTime: '23:59:00', endsNextDay: false, branchId: id(5) }]))
+})
+
+it('revokes a pending designation with one request from its confirmation dialog', async () => {
+  const fake = employeeServer()
+  const base = fake.fetcher.getMockImplementation()!
+  const row = { id: id(30), tenantId: workspace.tenantId, intentionId: id(31), email: 'pendiente@gmail.com',
+    givenNames: 'Ana', familyNames: 'Simulada', role: 'cashier', status: 'pending', expiresAt: null, branches: [], windows: [] }
+  fake.fetcher.mockImplementation(async (input, init) => {
+    const url = new URL(String(input), 'https://unit.test')
+    if (url.pathname.endsWith('/personnel')) return json({ employees: [], hasMore: false, designations: row.status === 'pending' ? [row] : [] })
+    if (url.pathname.endsWith(`/employee-gmail-designations/${row.id}/revoke`) && init?.method === 'POST') {
+      row.status = 'revoked'
+      return json(row)
+    }
+    return base(input, init)
+  })
+  mountEmployees(fake, <EmployeesPage />, '', { ...workspace, session: { ...workspace.session, preauthorizedEmployeeInvitations: true } })
+  const pending = within(await screen.findByRole('row', { name: /pendiente@gmail.com/ }))
+  fireEvent.click(pending.getByText('Acciones'))
+  fireEvent.click(pending.getByRole('button', { name: 'Cancelar invitación' }))
+  const dialog = within(await screen.findByRole('dialog', { name: 'Cancelar invitación' }))
+  fireEvent.click(dialog.getByRole('button', { name: 'Confirmar cancelación' }))
+  await waitFor(() => expect(screen.queryByRole('row', { name: /pendiente@gmail.com/ })).not.toBeInTheDocument())
+  expect(fake.writes()).toHaveLength(1)
 })

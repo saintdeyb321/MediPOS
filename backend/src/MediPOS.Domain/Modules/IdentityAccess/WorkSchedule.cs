@@ -7,6 +7,7 @@ public sealed class WorkSchedule
     public Guid Id { get; private set; }
     public Guid TenantId { get; private set; }
     public Guid MembershipId { get; private set; }
+    public Guid? BranchId { get; private set; }
     public DayOfWeek DayOfWeek { get; private set; }
     public TimeOnly StartTime { get; private set; }
     public TimeOnly EndTime { get; private set; }
@@ -14,9 +15,9 @@ public sealed class WorkSchedule
 
     public static WorkSchedule Create(
         Guid tenantId, Guid membershipId, Guid membershipTenantId,
-        DayOfWeek dayOfWeek, TimeOnly startTime, TimeOnly endTime, bool endsNextDay = false)
+        DayOfWeek dayOfWeek, TimeOnly startTime, TimeOnly endTime, bool endsNextDay = false, Guid? branchId = null)
     {
-        if (tenantId == Guid.Empty || membershipId == Guid.Empty)
+        if (tenantId == Guid.Empty || membershipId == Guid.Empty || branchId == Guid.Empty)
             throw new ArgumentException("Tenant and membership identifiers are required.");
         if (membershipTenantId != tenantId)
             throw new ArgumentException("The membership must belong to the schedule tenant.");
@@ -33,6 +34,7 @@ public sealed class WorkSchedule
             Id = Guid.CreateVersion7(),
             TenantId = tenantId,
             MembershipId = membershipId,
+            BranchId = branchId,
             DayOfWeek = dayOfWeek,
             StartTime = startTime,
             EndTime = endTime,

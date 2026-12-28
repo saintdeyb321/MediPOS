@@ -6,37 +6,35 @@ import { SelectField, TextField } from '../../shared/ui/TextField'
 import { EmailField } from '../../shared/ui/IdentityFields'
 import { FormSection } from '../../shared/ui/FormLayout'
 import { isGmail } from '../../shared/ui/identityInput'
-import { groupWindows, newShift, readSchedule } from './schedule'
-import { BranchMultiSelect } from './BranchMultiSelect'
-import { ScheduleEditor } from './ScheduleEditor'
+import { branchScheduleDraft, readBranchSchedules } from './schedule'
+import { BranchSchedulesEditor } from './BranchSchedulesEditor'
 import type { Designation, DesignationInput } from './gmail.api'
 import './employee-onboarding.css'
 
 export type EmployeeOnboardingInput = Omit<DesignationInput, 'intentionId'>
 
-export function EmployeeOnboardingForm({ id, branches, branchId, disabled, initial, onSubmit }: {
+export function EmployeeOnboardingForm({ id, branches, branchId, disabled, initial, onSubmit, onValidityChange }: {
   id: string
   branches: readonly Branch[]
   branchId: string | null
   disabled: boolean
   initial?: Designation
   onSubmit: (input: EmployeeOnboardingInput) => void
+  onValidityChange?: (valid: boolean) => void
 }) {
   const [name, setName] = useState(initial?.givenNames ?? '')
   const [surname, setSurname] = useState(initial?.familyNames ?? '')
   const [email, setEmail] = useState(initial?.email ?? '')
   const [role, setRole] = useState<EmployeeOnboardingInput['role']>(initial?.role ?? 'cashier')
-  const [selected, setSelected] = useState(initial?.branches ?? (branchId ? [branchId] : []))
-  const [shifts, setShifts] = useState(() => initial?.windows.length ? groupWindows(initial.windows) : [newShift()])
+  const [assignments, setAssignments] = useState(() => branchScheduleDraft(initial?.branches ?? (branchId ? [branchId] : []), initial?.windows ?? [], true))
   const [attempt, setAttempt] = useState(0)
   const form = useRef<HTMLFormElement>(null)
-  const schedule = readSchedule(shifts, 50)
-  const branchIds = branches.filter(branch => selected.includes(branch.id)).map(branch => branch.id)
+  const schedule = readBranchSchedules(assignments, branches.map(branch => branch.id), true)
   const nameError = name.trim() ? undefined : 'Escribe los nombres.'
   const surnameError = surname.trim() ? undefined : 'Escribe los apellidos.'
   const emailError = isGmail(email) ? undefined : 'Ingresa un correo @gmail.com.'
-  const branchError = !branchIds.length ? 'Selecciona al menos una sucursal.'
-    : branchIds.length > 5 ? 'Selecciona hasta cinco sucursales.' : undefined
+  const valid = !nameError && !surnameError && !emailError && schedule.valid
+  useLayoutEffect(() => { onValidityChange?.(valid) }, [onValidityChange, valid])
   const showErrors = attempt > 0
   const errorText = (message?: string) => showErrors ? message : undefined
 
@@ -47,11 +45,11 @@ export function EmployeeOnboardingForm({ id, branches, branchId, disabled, initi
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (disabled) return
-    if (nameError || surnameError || emailError || branchError || !schedule.valid) {
+    if (!valid) {
       setAttempt(current => current + 1)
       return
     }
-    onSubmit({ givenNames: name.trim(), familyNames: surname.trim(), email: email.trim(), role, branches: branchIds, windows: schedule.windows })
+    onSubmit({ givenNames: name.trim(), familyNames: surname.trim(), email: email.trim(), role, branches: schedule.branchIds, windows: schedule.windows })
   }
 
   return <form id={id} ref={form} className="employee-onboarding" noValidate onSubmit={submit}>
@@ -66,10 +64,8 @@ export function EmployeeOnboardingForm({ id, branches, branchId, disabled, initi
           <option value="cashier">{roleLabels.cashier}</option>
           <option value="pharmacist">{roleLabels.pharmacist}</option>
         </SelectField>
-        <BranchMultiSelect label="Sucursales autorizadas" branches={branches} selected={selected}
-          onChange={setSelected} error={errorText(branchError)} disabled={disabled} />
       </FormSection>
-      <ScheduleEditor shifts={shifts} onChange={setShifts} showErrors={showErrors} maximumWindows={50} />
+      <BranchSchedulesEditor branches={branches} value={assignments} onChange={setAssignments} showErrors={showErrors} requireShifts />
     </fieldset>
   </form>
 }

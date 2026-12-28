@@ -21,7 +21,8 @@ internal sealed class OperationalAccessReader(MediPosDbContext context) : IOpera
                 .Take(1).DefaultIfEmpty()
             from license in context.Licenses.Where(value => value.TenantId == tenantId).DefaultIfEmpty()
             from schedule in context.WorkSchedules.Where(value =>
-                membership != null && value.TenantId == tenantId && value.MembershipId == membership.Id).DefaultIfEmpty()
+                membership != null && value.TenantId == tenantId && value.MembershipId == membership.Id
+                && (branchId == null || value.BranchId == branchId)).DefaultIfEmpty()
             select new
             {
                 Membership = membership,

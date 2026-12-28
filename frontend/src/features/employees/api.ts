@@ -12,7 +12,8 @@ export interface WorkerProfile { givenNames: string; familyNames: string; role: 
 export interface Membership { id: string; tenantId: string; userId: string; role: TenantRole; isActive: boolean; createdAt: string; deactivatedAt: string | null }
 export interface CreateEmployeeInput { userId: string; role: TenantRole }
 const role = oneOf('owner', 'pharmacist', 'cashier')
-const window = object<WorkWindow>({ dayOfWeek: weekday, startTime: wireTime, endTime: wireTime, endsNextDay: value => value === undefined ? undefined : boolean(value) })
+const window = object<WorkWindow>({ dayOfWeek: weekday, startTime: wireTime, endTime: wireTime, endsNextDay: value => value === undefined ? undefined : boolean(value),
+  branchId: value => value === undefined ? undefined : uuid(value) })
 const optionalText = (value: unknown) => value === undefined ? undefined : nullable(text)(value)
 const summary = object<Employee>({ membershipId: uuid, userId: uuid, displayName: text, role, isActive: boolean, createdAt: utc, branchIds: array(uuid), schedule: array(window), givenNames: optionalText, familyNames: optionalText, email: optionalText, archivedAt: value => value === undefined ? null : nullable(utc)(value),
   googleEmailVerified: value => value === undefined ? false : boolean(value) })
@@ -68,6 +69,14 @@ export function employeesApi(http: HttpClient) {
     async schedule(scope: TenantScope, employee: Employee, windows: WorkWindow[], signal?: AbortSignal) {
       if (!employee.isActive || !validSchedule(windows)) throw new ApiError(400, 'employees.invalid_schedule')
       const data = await http.request(`${root(scope)}/${uuid(employee.membershipId)}/schedule`, { method: 'PUT', body: { windows: windows.map(row => ({ dayOfWeek: row.dayOfWeek, startTime: timeInput(row.startTime)!, endTime: timeInput(row.endTime)!, ...(row.endsNextDay ? { endsNextDay: true } : {}) })) }, signal })
+      if (data !== undefined) throw new ApiError(0, 'client.outcome_unknown', undefined, true)
+    },
+    async branchSchedules(scope: TenantScope, employee: Employee, branchIds: string[], windows: WorkWindow[], signal?: AbortSignal) {
+      if (!employee.isActive || !uniqueIds(branchIds) || !validSchedule(windows) ||
+        windows.some(row => !row.branchId || !branchIds.includes(row.branchId))) throw new ApiError(400, 'employees.invalid_schedule')
+      const data = await http.request(`${root(scope)}/${uuid(employee.membershipId)}/branch-schedules`, {
+        method: 'PUT', body: { branchIds, windows }, signal,
+      })
       if (data !== undefined) throw new ApiError(0, 'client.outcome_unknown', undefined, true)
     },
     async deactivate(scope: TenantScope, employee: Employee, signal?: AbortSignal) {

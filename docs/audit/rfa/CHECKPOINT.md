@@ -1,11 +1,11 @@
 ## Ejecución activa · Fase 02 · Personal y permisos
 
-- HEAD publicado conocido `64d41aa3e628494649288043bc46d2dda734085f`, rama `ci/postgres-diagnostics-8bc6b4c`. Fase 02 instalada con diff `22EC4A70…`, API `D3CDEA53…` y bundle `index-D-8qqF6J.js`.
-- Owner aceptó Catalog y reportó alta Gmail, primer ingreso y control horario del corte anterior. Chrome DEV confirmó la ficha y horarios con sesión Owner existente. Aceptación del candidato pendiente.
-- Ficha por pestañas, selector de sedes, horarios de Lima, menú por rol y catálogo activo farmacéutico. Guard SQL semanal serializado por identidad interna o por Owner y correo pendiente.
-- DEV HTTPS 7243, PostgreSQL 5434 TLS VerifyFull, esquema 63, readiness 200. 35 recursos y SW verificados. RLS entre 2 boticas y función de conflicto ejecutada en modo lectura. Ingreso `22-12-2026-CP0001` intacto.
-- Owner autorizó 62→63 exclusivamente en DEV. Respaldo de 1.833 archivos y ensayo 62→63→62 sobre copia verificados. Pruebas focales PASS. Precios por presentación y SUNAT/CPE apagados. Producción NO-GO.
-- Siguiente acción: aceptación Owner del candidato por rol y sede. Recepción general para farmacéutico pendiente de un flujo autorizado. B07 y Fase 03 siguen pendientes. [Personal y permisos](VALIDATION.md#fase-02--personal-y-permisos)
+- HEAD revisado `4e99a0912c1509f802ffef8f0d0c5134ebee618a` más diff local. DEV observado sirve API `B12683C7…` y bundle `index-Ck-Ukccs.js`. El corte anterior de Personal reportó API `D3CDEA53…` y bundle `index-D-8qqF6J.js`.
+- Owner verificó incorporación, acceso por rol, catálogo farmacéutico y pantalla fuera de horario del corte anterior. La aceptación del ajuste final sigue pendiente.
+- El candidato incorpora turnos por sede, guardado conjunto, conflicto temprano limitado al mismo Owner y pestañas de consulta farmacéutica. Productos guarda datos y estado desde una sola acción con recuperación por escritura.
+- DEV sigue en PostgreSQL 5434 TLS VerifyFull y esquema 63. Lectura en dos boticas con cero ambigüedades visibles y una presentación activa `0.5` persistida para ABUFENE. Ingreso `22-12-2026-CP0001` pendiente.
+- PostgreSQL aislado PASS 11/11 y Chrome focal PASS 1/1 en desktop y 320 px. Acreditados trigger, rollback poblado, ACL, acceso por sede, guardado incierto y revocación. Precios por presentación y SUNAT/CPE apagados. Producción NO-GO.
+- Siguiente acción: autorización específica 63→64 y controles del corte exacto antes de instalar. Después corresponde acceso real y aceptación Owner. Recepción general farmacéutica queda para Fase 03. [Cierre definitivo](VALIDATION.md#fase-02--cierre-definitivo)
 
 ## Histórico · B06-UX revisión 1
 

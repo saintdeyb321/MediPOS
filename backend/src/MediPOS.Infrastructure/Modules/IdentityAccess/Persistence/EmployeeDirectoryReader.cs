@@ -34,7 +34,7 @@ internal sealed class EmployeeDirectoryReader(MediPosDbContext context) : IEmplo
             value.GivenNames is null ? profiles[value.UserId].DisplayName : $"{value.GivenNames} {value.FamilyNames}", value.Role, value.IsActive, value.CreatedAt,
             branches.Where(branch => branch.MembershipId == value.Id).Select(branch => branch.BranchId).Order().ToArray(),
             schedules.Where(window => window.MembershipId == value.Id).OrderBy(window => window.DayOfWeek).ThenBy(window => window.StartTime)
-                .Select(window => new WorkWindow(window.DayOfWeek, window.StartTime, window.EndTime, window.StartTime > window.EndTime)).ToArray(),
+                .Select(window => new WorkWindow(window.DayOfWeek, window.StartTime, window.EndTime, window.EndsNextDay, window.BranchId)).ToArray(),
             value.GivenNames, value.FamilyNames, profiles[value.UserId].Email, value.ArchivedAt, profiles[value.UserId].GoogleEmailVerified)).ToArray();
     }
 }

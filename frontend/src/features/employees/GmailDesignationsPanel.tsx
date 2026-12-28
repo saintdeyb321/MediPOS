@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { UserRoundPlus } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { ApiErrorState, isUuid, useRuntime, useTenantWorkspace } from '../access'
@@ -14,14 +14,19 @@ import { personnelKey } from './api'
 import { EmployeeOnboardingForm } from './EmployeeOnboardingForm'
 import type { EmployeeOnboardingInput } from './EmployeeOnboardingForm'
 
-export type DesignationAction = { kind: 'add' } | { kind: 'edit' | 'revoke'; row: Designation }
+export type DesignationAction = { kind: 'add' | 'recover' } | { kind: 'edit' | 'revoke'; row: Designation }
 
-export function GmailDesignationsPanel({ branches, action, onClose }: { branches: Branch[]; action: DesignationAction | null; onClose: () => void }) {
+export function GmailDesignationsPanel({ branches, action, onClose, onPendingChange }: {
+  branches: Branch[]; action: DesignationAction | null; onClose: () => void; onPendingChange: (pending: boolean) => void
+}) {
   const w = useTenantWorkspace(); const { http } = useRuntime(); const client = useQueryClient()
   const storageKey = `medipos.gmail-designation/${w.session.userId}/${w.tenantId}/${w.access.membershipId}`
   const [target, setTarget] = useState<DesignationTarget | null | false>(() => readPending(storageKey))
+  const [recovering, setRecovering] = useState(Boolean(target))
   const formId = useId()
   const [draftVersion, setDraftVersion] = useState(0)
+  const [newValid, setNewValid] = useState(false)
+  const [editValid, setEditValid] = useState(false)
   const [message, setMessage] = useState(''); const [error, setError] = useState<unknown>(null)
   const [busy, setBusy] = useState(false)
   const controller = useRef<AbortController | null>(null)
@@ -35,6 +40,9 @@ export function GmailDesignationsPanel({ branches, action, onClose }: { branches
   const revoke = action?.kind === 'revoke' ? action.row : null
   const edit = action?.kind === 'edit' ? action.row : undefined
   const unavailable = locked || !branches.length
+  const pending = Boolean(target)
+  const recoveryOpen = pending && (recovering || action?.kind === 'recover')
+  useLayoutEffect(() => { onPendingChange(pending) }, [onPendingChange, pending])
   useNavigationProtection({ busy, pending: Boolean(target) })
   function remember(value: DesignationTarget | null) {
     if (value) sessionStorage.setItem(storageKey, JSON.stringify(value))
@@ -54,16 +62,18 @@ export function GmailDesignationsPanel({ branches, action, onClose }: { branches
       if (!mounted.current) return
       if (!result || command.kind === 'revoke' && result.status !== 'revoked' && result.status !== 'claimed') {
         setMessage('La consulta todavía no confirma el resultado. Vuelve a consultar la misma operación.')
+        setRecovering(true)
         return
       }
       remember(null)
+      setRecovering(false)
       if (command.kind === 'issue') setDraftVersion(current => current + 1)
       onClose()
       setMessage({
-        pending: result.replacesId ? 'Invitación corregida. Pendiente de primer ingreso con Google.' : 'Empleado añadido. Pendiente de primer ingreso con Google.',
+        pending: '',
         expired: 'La designación original venció. Revócala antes de emitir una nueva.',
         claimed: 'La cuenta ya ingresó. Para retirar acceso, abre su ficha en Personal.',
-        revoked: 'Designación revocada.',
+        revoked: '',
       }[result.status])
       void client.invalidateQueries({ queryKey: personnelKey(w.tenantId, w.session.userId, w.access.membershipId) })
     } catch (failure) {
@@ -72,7 +82,7 @@ export function GmailDesignationsPanel({ branches, action, onClose }: { branches
       if (write && failure instanceof ApiError && !failure.outcomeUnknown) {
         remember(null)
         void client.invalidateQueries({ queryKey: personnelKey(w.tenantId, w.session.userId, w.access.membershipId) })
-      }
+      } else setRecovering(true)
     } finally {
       controller.current = null
       if (mounted.current) setBusy(false)
@@ -82,28 +92,32 @@ export function GmailDesignationsPanel({ branches, action, onClose }: { branches
     {error != null && <ApiErrorState error={error} title="No pudimos completar la operación" />}
     {message && <p role="status">{message}</p>}
     {target === false && <Notice tone="warning">No se pudo leer el registro local de la operación. La lista sigue disponible para verificar designaciones.</Notice>}
-    {target && <Notice tone="warning"><p>Hay una operación pendiente de verificar.</p>
-      <Button variant="secondary" pending={busy} onClick={() => void run(target)}>Consultar operación original</Button></Notice>}
   </>
   return <>
-    {!action && feedback}
-    <Modal open={Boolean(action)} icon={UserRoundPlus}
+    {!action && !target && feedback}
+    <Modal open={Boolean(action) && action?.kind !== 'recover' && !recoveryOpen} icon={UserRoundPlus} compactFeedback
       title={revoke ? 'Cancelar invitación' : edit ? 'Editar invitación' : 'Añadir empleado'}
       description={revoke ? 'Se retirará la autorización de primer ingreso para este Gmail.' : undefined}
       onClose={onClose} onRecoveryClose={onClose} busy={busy} recovery={Boolean(target)} wide
       cancelLabel="Cancelar"
       footer={revoke ? <Button variant="danger" disabled={locked} pending={busy}
         onClick={() => void run({ kind: 'revoke', id: revoke.id }, 'revoke')}>Confirmar cancelación</Button>
-        : <Button type="submit" form={formId} disabled={unavailable} pending={busy}>{edit ? 'Guardar invitación' : 'Añadir empleado'}</Button>}>
-      {action && feedback}
+        : <Button type="submit" form={formId} disabled={unavailable || !(edit ? editValid : newValid)} pending={busy}>{edit ? 'Guardar invitación' : 'Añadir empleado'}</Button>}>
+      {action && !recoveryOpen && feedback}
       {revoke && <p>{revoke.email}</p>}
       {!revoke && !branches.length && <Notice tone="warning">No hay sucursales disponibles para asignar.</Notice>}
       <div hidden={Boolean(edit || revoke)}>
         <EmployeeOnboardingForm key={draftVersion} id={action?.kind === 'add' ? formId : formId + '-draft'} branches={branches} branchId={w.branchId}
-          disabled={unavailable || action?.kind !== 'add'} onSubmit={input => void run({ kind: 'issue', id: crypto.randomUUID() }, input)} />
+          disabled={unavailable || action?.kind !== 'add'} onValidityChange={setNewValid} onSubmit={input => void run({ kind: 'issue', id: crypto.randomUUID() }, input)} />
       </div>
       {edit && <EmployeeOnboardingForm key={edit.id} id={formId} branches={branches} branchId={w.branchId}
-        disabled={unavailable} initial={edit} onSubmit={input => void run({ kind: 'issue', id: crypto.randomUUID() }, input, edit.id)} />}
+        disabled={unavailable} initial={edit} onValidityChange={setEditValid} onSubmit={input => void run({ kind: 'issue', id: crypto.randomUUID() }, input, edit.id)} />}
+    </Modal>
+    <Modal open={recoveryOpen} title="Resultado de la invitación" size="sm" compactFeedback onClose={() => { setRecovering(false); onClose() }}
+      recovery={Boolean(target)} onRecoveryClose={() => { setRecovering(false); onClose() }} busy={busy}
+      footer={target && <Button pending={busy} onClick={() => void run(target)}>Comprobar resultado</Button>}>
+      <p>Comprueba el resultado de la invitación pendiente.</p>
+      {feedback}
     </Modal>
   </>
 }

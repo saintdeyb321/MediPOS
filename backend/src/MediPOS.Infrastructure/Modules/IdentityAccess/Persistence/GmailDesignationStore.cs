@@ -63,6 +63,11 @@ internal sealed class GmailDesignationStore(MediPosDbContext context) : IGmailDe
     {
         RequireTransaction();
         await WeeklyScheduleGuard.CheckAsync(context, null, row.Email, row.Windows, audit, token).ConfigureAwait(false);
+        var conflict = await context.Database.SqlQuery<bool>($"""
+            SELECT public.medipos_owner_designation_schedule_conflict({audit.ActorId}, {row.Email},
+                CAST({row.Windows} AS jsonb), {audit.OccurredAt}) AS "Value"
+            """).SingleAsync(token).ConfigureAwait(false);
+        if (conflict) throw new ApplicationErrorException(ApplicationErrors.WorkScheduleConflict);
         await context.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT INTO public.gmail_employee_designations
                 (id, tenant_id, issuer_id, intention_id, email, role, branches, windows, created_at, expires_at, given_names, family_names, replaces_id)

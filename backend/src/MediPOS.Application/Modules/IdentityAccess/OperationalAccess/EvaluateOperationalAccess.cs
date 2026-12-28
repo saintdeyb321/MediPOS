@@ -76,7 +76,7 @@ public static class EvaluateOperationalAccess
             {
                 BranchName = snapshot.BranchName,
                 WorkSchedule = schedule.OrderBy(row => ((int)row.DayOfWeek + 6) % 7).ThenBy(row => row.StartTime)
-                    .Select(row => new WorkWindow(row.DayOfWeek, row.StartTime, row.EndTime, row.EndsNextDay)).ToArray(),
+                    .Select(row => new WorkWindow(row.DayOfWeek, row.StartTime, row.EndTime, row.EndsNextDay, row.BranchId)).ToArray(),
                 NextScheduleStartsAtUtc = nextUtc is { } nextShift && license.AllowsOperation(nextShift) ? nextShift : null,
             });
         }
