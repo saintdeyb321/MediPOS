@@ -1,11 +1,11 @@
 ## Ejecución activa · Fase 02 · Personal y permisos
 
-- HEAD revisado `4e99a0912c1509f802ffef8f0d0c5134ebee618a` más diff local. DEV observado sirve API `B12683C7…` y bundle `index-Ck-Ukccs.js`. El corte anterior de Personal reportó API `D3CDEA53…` y bundle `index-D-8qqF6J.js`.
-- Owner verificó incorporación, acceso por rol, catálogo farmacéutico y pantalla fuera de horario del corte anterior. La aceptación del ajuste final sigue pendiente.
-- El candidato incorpora turnos por sede, guardado conjunto, conflicto temprano limitado al mismo Owner y pestañas de consulta farmacéutica. Productos guarda datos y estado desde una sola acción con recuperación por escritura.
-- DEV sigue en PostgreSQL 5434 TLS VerifyFull y esquema 63. Lectura en dos boticas con cero ambigüedades visibles y una presentación activa `0.5` persistida para ABUFENE. Ingreso `22-12-2026-CP0001` pendiente.
-- PostgreSQL aislado PASS 11/11 y Chrome focal PASS 1/1 en desktop y 320 px. Acreditados trigger, rollback poblado, ACL, acceso por sede, guardado incierto y revocación. Precios por presentación y SUNAT/CPE apagados. Producción NO-GO.
-- Siguiente acción: autorización específica 63→64 y controles del corte exacto antes de instalar. Después corresponde acceso real y aceptación Owner. Recepción general farmacéutica queda para Fase 03. [Cierre definitivo](VALIDATION.md#fase-02--cierre-definitivo)
+- HEAD funcional `88d8b5ba44c98fe6319017d717aef9c582dc9f9a` más diff operativo. DEV ejecuta el proyecto en Development, API `E943602C…` y bundle `index-DUyE0bN7.js`.
+- La publicación anterior de Catalog apuntaba a `backend/obj`. El arranque común usa `backend/tools/start-dev.ps1`, `https-local` y `frontend/dist`.
+- Personal conserva turnos por sede, alta progresiva, consulta farmacéutica y guardado único de Productos. La aceptación final sigue pendiente.
+- PostgreSQL 5434 TLS VerifyFull y esquema 64. Doce turnos asociados, RLS y ACL verificadas, huellas conservadas. Ingreso `22-12-2026-CP0001` pendiente.
+- Respaldo de 1.834 archivos, restauración y rollback 63 con API/SPA verificados. Readiness, 35 recursos, Service Worker, CSRF y desafío Google PASS. SUNAT/CPE y precios por presentación apagados. Producción NO-GO.
+- Acceso Owner real y recorrido de Personal/Productos comprobados en Boticas SAS. Siguiente acción: aceptación final de Personal. Recepción general farmacéutica queda para Fase 03. [Corte DEV](VALIDATION.md#fase-02--migración-64-y-arranque-desde-fuente)
 
 ## Histórico · B06-UX revisión 1
 

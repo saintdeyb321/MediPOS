@@ -19,7 +19,9 @@ Modelo único GPT-6.2 Sol Medio Standard. ChatGPT dirige investigación, arquite
 
 ## Instalación de desarrollo
 
-DEV no equivale a release. Solo si el operador autoriza en el paquete activo: una instalación consolidada, después de build y garantías críticas afectadas verificadas. Verificar respaldo vigente, destino aislado, recuperación, readiness y correspondencia de recursos. Si cambia esquema, ensayo de migración en clon y comprobación de permisos/RLS/triggers/saldos antes de migrar DEV. No exigir CI integral para revisión DEV si no hay fallo crítico relevante ni evidencia crítica faltante. Si los hay, conservar el candidato anterior o aislar la capacidad de forma segura y autorizada; no instalar código crítico no comprobado. Sin escrituras comerciales de prueba en DEV, LAB/QA/prod, reset, reimportación, Git mutante ni CI iniciado por Codex. Las excepciones operativas requieren autorización expresa.
+Cada tarea funcional deja el árbol actualizado disponible en DEV cuando pasan los controles aplicables y el paquete activo permite la operación. Usar el [arranque desde el proyecto](../backend/README.md#arrancar-dev) con `https-local`. Actualizar `frontend/dist` para cambios React y recompilar o reiniciar la API para cambios de backend. Verificar que proceso, binarios y SPA servida correspondan al árbol local. Un artefacto aislado sirve como evidencia de prueba o certificación.
+
+Cada cambio de esquema requiere autorización específica, respaldo recuperable, ensayo en clon y comprobación de los permisos, RLS e invariantes afectados. Conservar los datos y trabajar sin escrituras comerciales de prueba en DEV. Reservar CI integral para su hito. Owner controla commit y push. Los bloqueos críticos detienen la exposición dependiente.
 
 ## Checkpoint y cuota
 

@@ -4,14 +4,16 @@ La solución `MediPOS.sln` usa .NET 10, ASP.NET Core, EF Core, Npgsql y PostgreS
 
 ## Arrancar DEV
 
-Desde `backend/`, con `frontend/dist` compilado:
+Desde la terminal PowerShell de VS Code, con PostgreSQL DEV en ejecución:
 
 ```powershell
-dotnet build MediPOS.sln
-dotnet run --project src/MediPOS.Api --launch-profile https-local
+Set-Location C:\Proyectos\MediPOS
+& .\backend\tools\start-dev.ps1
 ```
 
-Usa el PostgreSQL DEV existente en loopback 5432, `medipos_dev` y el rol restringido `medipos_runtime`. Mantén la conexión, Google OIDC, Data Protection y la allowlist en configuración privada. El perfil sirve la SPA y la API en [HTTPS localhost:7243](https://localhost:7243/) con el certificado local confiable. Verifica que el puerto esté libre antes de iniciar otra instancia. `/health/ready` comprueba conectividad del runtime. Si Plataforma está habilitada, `/platform/session` anónimo devuelve 401.
+El script compila `frontend/dist` y ejecuta el proyecto con el perfil `https-local`, ASP.NET Core Development y `LocalFrontend`. Abre [HTTPS localhost:7243](https://localhost:7243/) con el certificado local confiable. PostgreSQL DEV persiste en `127.0.0.1:5434`, base `medipos_dev`, rol `medipos_runtime` y TLS VerifyFull. Los ajustes de ejecución local de Plataforma conservan su acceso existente dentro de HTTPS loopback. La conexión, Google OIDC, cookies, Data Protection y la allowlist siguen en la configuración privada.
+
+Usa Ctrl+C en esa terminal para detener la API. Para retomar desde VS Code una instancia iniciada en segundo plano, ejecuta `& .\backend\tools\start-dev.ps1 -Stop` y luego el arranque normal. Para iterar sobre C#, el modo `& .\backend\tools\start-dev.ps1 -Watch` usa Hot Reload cuando es compatible y reinicia en los demás casos. Si el cambio requiere esquema, coordina la migración específica antes de iniciar el código que lo consume. Para React, sigue el [README del frontend](../frontend/README.md). Comprueba `/health/ready`, la SPA y el flujo afectado al terminar. Las publicaciones separadas quedan para ensayos o certificación.
 
 ## Validar cambios
 

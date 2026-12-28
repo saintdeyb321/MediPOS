@@ -7,4 +7,4 @@ SaaS para boticas independientes del Perú. Monolito modular .NET 10 y PostgreSQ
 - [Requisitos](docs/SPEC.md) · [Arquitectura](docs/ARCHITECTURE.md) · [Decisiones](docs/ADR.md)
 - [Instrucciones para colaboradores](AGENTS.md)
 
-Para usar el DEV existente, compila el frontend y abre [localhost:7243](https://localhost:7243/) después de arrancar `https-local`. Los README operativos indican los comandos y los requisitos de configuración privada.
+Desde la terminal PowerShell de VS Code abierta en la raíz, ejecuta `& .\backend\tools\start-dev.ps1` y abre [localhost:7243](https://localhost:7243/). El arranque usa el proyecto local y genera `frontend/dist`. El [README del backend](backend/README.md#arrancar-dev) describe el modo watch y la configuración privada.
