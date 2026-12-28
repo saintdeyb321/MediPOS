@@ -44,11 +44,6 @@
 .advanced-fields summary { cursor: pointer; }
 .advanced-fields[open] > :not(summary) { margin-block-start: var(--related-gap); }
 .transfer-tabs [aria-current='page'] { display: inline-flex; align-items: center; min-block-size: 44px; padding-inline: var(--space-3); border-radius: var(--radius-md); color: var(--primary); background: var(--primary-soft); font-weight: 650; }
-@media (min-width: 1120px) {
-  .transfer-directory { display: grid; grid-template-columns: max-content minmax(0, 1fr); }
-  .transfer-directory .data-section-tabs { display: flex; align-items: center; border-block-end: 0; }
-  .transfer-directory :is(.data-section-content, .data-section-footer) { grid-column: 1 / -1; }
-}
 .notification-inbox .data-section-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
 .notification-inbox .notification-list .notification-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--space-3); align-items: start; padding: var(--space-3); margin: 0; }
 .notification-inbox .notification-row + .notification-row { border-block-start: 1px solid var(--border); }

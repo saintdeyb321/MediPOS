@@ -88,7 +88,7 @@ export function WorkspaceShell({ workspace, branches, ready, children }: {
         {!desktop && <WorkspaceHeader workspace={workspace} ready={ready} openMenu={() => mobile.current?.showModal()} />}
         <main ref={content} id="contenido" tabIndex={-1} className="workspace-main" aria-busy={!ready}>
           {ready && <LicenseExpiryNotice license={workspace.access.license} />}
-          {ready && submodule && <Breadcrumbs items={crumbs.slice(1)} />}{children}
+          {ready && submodule && relative !== 'transferencias/sencillo' && <Breadcrumbs items={crumbs.slice(1)} />}{children}
         </main>
         {relative !== 'ventas' && <footer className="workspace-footer"><span>MediPOS · Perú</span></footer>}
       </div>

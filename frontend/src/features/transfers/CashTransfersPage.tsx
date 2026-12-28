@@ -10,7 +10,6 @@ import { commercialMoneyInput, decimalLabel } from '../../shared/api/decimal'
 import { invalidateTenantResources, invalidateWorkspaceReads } from '../../shared/api/workspaceFreshness'
 import { Badge } from '../../shared/ui/Badge'
 import { Button, IconButton } from '../../shared/ui/Button'
-import { DataSection } from '../../shared/ui/DataSection'
 import { DataTable } from '../../shared/ui/DataTable'
 import { DateText } from '../../shared/ui/DateText'
 import { FormGrid, ReadOnlyFields } from '../../shared/ui/FormLayout'
@@ -20,7 +19,6 @@ import { useNavigationProtection } from '../../shared/ui/NavigationProtection'
 import { Notice } from '../../shared/ui/Notice'
 import { MoneyField } from '../../shared/ui/NumericFields'
 import { PageControls } from '../../shared/ui/PageControls'
-import { PageHeader } from '../../shared/ui/PageHeader'
 import { EmptyState } from '../../shared/ui/States'
 import { SelectField } from '../../shared/ui/TextField'
 import { equalId } from './api'
@@ -29,7 +27,7 @@ import type { CashTransfer } from './cashApi'
 import { CashSelection } from './CashSelection'
 import { TransferProgress } from './TransferProgress'
 import { TransferRecovery } from './TransferRecovery'
-import { TransferTabs } from './TransferTabs'
+import { TransferDirectory } from './TransferDirectory'
 import { useTrackedTransfer } from './useTrackedTransfer'
 import { useTransferCash } from './useTransferCash'
 import '../../shared/styles/operations.css'
@@ -77,7 +75,7 @@ function CashTransfersWorkspace() {
   const canOperate = w.viewReady !== false && w.access.membershipIsActive &&
     Boolean(scope && (w.access.role === 'owner' || w.access.branchAssigned && w.access.withinSchedule))
   const receiveHere = Boolean(canOperate && t?.status === 'in_transit' && w.branchId && equalId(t.destinationBranchId, w.branchId))
-  const showWizard = dispatchOpen && !t && Boolean(scope)
+  const showWizard = dispatchOpen && !t && Boolean(scope && w.branch && w.viewReady !== false)
   const showDetail = !showWizard && Boolean(t || tracked.id || tracked.keyedCreation)
   const cash = useTransferCash(canOperate && (showWizard || receiveHere))
   const branches = useBranchDirectory(w.tenantId, w.session)
@@ -116,13 +114,11 @@ function CashTransfersWorkspace() {
   </>
 
   return <section className="operations">
-    <PageHeader icon={Banknote} title="Transferencias" action={<Button disabled={!api || w.viewReady === false || tracked.locked || Boolean(scope && !canOperate)}
-      onClick={() => { if (scope) { tracked.startNew(); resetDraft(); setDispatchOpen(true) } else setChoosingBranch(true) }}>Nueva transferencia</Button>} />
-    {!showWizard && !showDetail && feedback}
-    <DataSection className="transfer-directory" tabs={<TransferTabs cash />}
-      toolbar={<SelectField label="Estado" value={status} onChange={event => { setStatus(event.target.value as typeof status); setOffset(0) }}>
-        <option value="">Todos</option><option value="in_transit">En tránsito</option><option value="received">Recibidas</option>
-      </SelectField>}
+    <TransferDirectory cash disabled={!api || w.viewReady === false || tracked.locked || Boolean(scope && !canOperate)}
+      start={() => { if (scope) { tracked.startNew(); resetDraft(); setDispatchOpen(true) } else setChoosingBranch(true) }}
+      feedback={!showWizard && !showDetail && feedback}
+      status={status} changeStatus={value => { setStatus(value as typeof status); setOffset(0) }}
+      options={<><option value="in_transit">En tránsito</option><option value="received">Recibidas</option></>}
       footer={<PageControls offset={offset} count={history.isSuccess && history.data.hasMore ? 20 : undefined}
         busy={history.isFetching} change={setOffset} />}>
       {history.isPending && <p role="status">{api ? 'Consultando transferencias…' : 'Conéctate a MediPOS para consultar transferencias.'}</p>}
@@ -141,9 +137,10 @@ function CashTransfersWorkspace() {
               onClick={() => { setDispatchOpen(false); resetDraft(); void tracked.consult(row.id) }}><Eye size={17} /></IconButton></td>
           </tr>)}</tbody>
         </DataTable>)}
-    </DataSection>
+    </TransferDirectory>
     {choosingBranch && <Modal open size="sm" title="Sucursal de origen" onClose={() => setChoosingBranch(false)} cancelLabel="Cerrar" dismissOnEscape>
-      <ChooseOperationBranch path="transferencias/sencillo?nueva=1" action="Continuar" />
+      {branches.isError ? <ApiErrorState error={branches.error} title="No pudimos consultar las sucursales" retry={() => void branches.refetch()} />
+        : <ChooseOperationBranch path="transferencias/sencillo?nueva=1" action="Continuar" />}
     </Modal>}
     {showWizard && <Modal open size="lg" icon={Banknote} title="Nueva transferencia de efectivo" onClose={close}
       busy={tracked.busy} recovery={Boolean(tracked.pending)} compactFeedback cancelLabel="Cancelar" dismissOnEscape
@@ -184,7 +181,8 @@ function CashTransfersWorkspace() {
       busy={tracked.busy} recovery={Boolean(tracked.pending && !tracked.unidentified)} compactFeedback cancelLabel="Cerrar" dismissOnEscape>
       <div className="transfer-detail operation-body">
         {feedback}
-        {!t && tracked.error == null && !tracked.pending && <p role="status">Consultando transferencia…</p>}
+        {tracked.invalidLink && <Notice tone="warning">Este enlace no identifica una transferencia. Cierra el detalle y vuelve a elegirla en el listado.</Notice>}
+        {!tracked.invalidLink && !t && tracked.error == null && !tracked.pending && <p role="status">Consultando transferencia…</p>}
         {t && <>
           <ReadOnlyFields columns={3} entries={[
             ['Origen', sourceName], ['Destino', targetName], ['Importe', amountLabel(t.amount)],

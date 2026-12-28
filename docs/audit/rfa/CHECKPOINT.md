@@ -1,11 +1,11 @@
 ## Ejecución activa · Fase 04 · Transferencias
 
-- HEAD local `99f057e0` más diff de Transferencias. Personal y flujo principal de Compras aceptados por Owner. Excel FAIL diferido.
-- Directorios de Productos y Efectivo, detalle modal y asistentes por pasos implementados.
-- `TransfersPage`, `CashTransfersPage`, `useTrackedTransfer` y `GetCashTransferHistoryHandler`. El backend nuevo se limita a lectura histórica.
-- PASS API Release, tipos y build frontend. DEV readiness 200 y bundle `transfers-ywreM6X-.js` cotejado con `frontend/dist`.
-- Suite automática, Chrome, matrices responsive y capturas NOT_RUN. Aceptación visual y funcional pendiente. Corte sin migraciones.
-- Siguiente acción: revisar Productos y Efectivo en `https://localhost:7243` con la sesión Owner y las sedes operativas.
+- HEAD local `4ee1dc1c` más diff focal. Owner rechazó el candidato anterior de Transferencias. Excel de Compras sigue diferido.
+- `RequestGoods` y `useTransferCash` usan claves neutrales hasta tener sucursal válida. Se mantienen los validadores UUID.
+- Productos y Efectivo comparten cabecera, pestañas y filtro Estado compacto. Sidebar activo en la ruta de Efectivo.
+- PASS tipos y build frontend. DEV readiness 200 y bundle `transfers-Bbg8QdQS.js` cotejado con `frontend/dist`.
+- Suites y Chrome NOT_RUN. Validación funcional y visual pendiente de Owner. Ajuste exclusivo de frontend.
+- Siguiente acción: comprobar apertura, cierre, reapertura y cambio de pestañas en vista global y sucursal en `https://localhost:7243`.
 
 ## Histórico · B06-UX revisión 1
 

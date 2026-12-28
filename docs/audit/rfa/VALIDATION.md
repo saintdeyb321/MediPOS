@@ -1,5 +1,11 @@
 # RFA2 · Validación conductual y persistencia
 
+## Fase 04 · Corrección urgente de Transferencias
+
+- HEAD `4ee1dc1c` más diff focal. Las consultas de origen y caja esperan un contexto válido; ambos modos comparten cabecera, pestañas y filtro compacto. Se quitó el breadcrumb de Efectivo.
+- PASS tipos y build frontend. DEV readiness 200. `index-BEN0jB3k.js` y `transfers-Bbg8QdQS.js` coinciden con los archivos servidos. Backend sin modificaciones en este corte.
+- Suites, Chrome y recorrido funcional NOT_RUN por alcance. Owner realizará la comprobación manual en vista global y operativa.
+
 ## Fase 04 · Transferencias
 
 - HEAD local `99f057e0` más diff. PASS compilación API Release, tipos y build frontend. DEV reiniciado desde el proyecto, readiness 200, API SHA-256 `6F4B12B7BA5102AD2DBAF8BFB1E69820E375958A8A3BBD522BFCF5C7EB33B2EE`. Los bundles `index-xPt2wMQ3.js` y `transfers-ywreM6X-.js` coinciden con `frontend/dist`.

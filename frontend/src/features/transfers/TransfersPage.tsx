@@ -8,23 +8,21 @@ import { ApiError } from '../../shared/api/http'
 import { consolidatedKey, scopedKey } from '../../shared/api/contracts'
 import { invalidateTenantResources, invalidateWorkspaceReads } from '../../shared/api/workspaceFreshness'
 import { Badge } from '../../shared/ui/Badge'
-import { Button, IconButton } from '../../shared/ui/Button'
-import { DataSection } from '../../shared/ui/DataSection'
+import { IconButton } from '../../shared/ui/Button'
 import { DataTable } from '../../shared/ui/DataTable'
 import { DateText } from '../../shared/ui/DateText'
 import { Modal } from '../../shared/ui/Modal'
+import { Notice } from '../../shared/ui/Notice'
 import { useNavigationProtection } from '../../shared/ui/NavigationProtection'
 import { PageControls } from '../../shared/ui/PageControls'
-import { PageHeader } from '../../shared/ui/PageHeader'
 import { EmptyState } from '../../shared/ui/States'
-import { SelectField } from '../../shared/ui/TextField'
 import { equalId, states, stateLabel, transfersApi } from './api'
 import type { DispatchSelection, GoodsAction, ReceiptSelection, Transfer, TransferState } from './api'
 import { GoodsDetail } from './GoodsDetail'
 import { goodsSettled, goodsSuperseded } from './model'
 import { RequestGoods } from './RequestGoods'
 import { TransferRecovery } from './TransferRecovery'
-import { TransferTabs } from './TransferTabs'
+import { TransferDirectory } from './TransferDirectory'
 import { useTrackedTransfer } from './useTrackedTransfer'
 import '../../shared/styles/operations.css'
 import './transfers.css'
@@ -89,7 +87,7 @@ function TransfersWorkspace() {
   }
   const createHere = w.viewReady !== false && w.access.membershipIsActive &&
     Boolean(scope && (w.access.role === 'owner' || w.access.branchAssigned && w.access.withinSchedule))
-  const showWizard = requesting && !tracked.record && Boolean(scope)
+  const showWizard = requesting && !tracked.record && Boolean(scope && w.branch && w.viewReady !== false)
   const showDetail = !showWizard && Boolean(tracked.id || tracked.keyedCreation || tracked.record)
   const feedback = <>
     {tracked.pending && <TransferRecovery {...tracked} observed={Boolean(tracked.record)} />}
@@ -99,13 +97,11 @@ function TransfersWorkspace() {
   </>
 
   return <section className="operations">
-    <PageHeader icon={Truck} title="Transferencias" action={<Button disabled={!api || w.viewReady === false || tracked.locked || Boolean(scope && !createHere)}
-      onClick={() => { if (scope) { tracked.startNew(); setRequesting(true) } else setChoosingBranch(true) }}>Nueva transferencia</Button>} />
-    {!showWizard && !showDetail && feedback}
-    <DataSection className="transfer-directory" tabs={<TransferTabs />}
-      toolbar={<SelectField label="Estado" value={status} onChange={event => { setStatus(event.target.value as TransferState | ''); setOffset(0) }}>
-        <option value="">Todos</option>{states.map(state => <option key={state} value={state}>{stateLabel[state]}</option>)}
-      </SelectField>}
+    <TransferDirectory disabled={!api || w.viewReady === false || tracked.locked || Boolean(scope && !createHere)}
+      start={() => { if (scope) { tracked.startNew(); setRequesting(true) } else setChoosingBranch(true) }}
+      feedback={!showWizard && !showDetail && feedback}
+      status={status} changeStatus={value => { setStatus(value as TransferState | ''); setOffset(0) }}
+      options={states.map(state => <option key={state} value={state}>{stateLabel[state]}</option>)}
       footer={<PageControls offset={offset} count={!list.isError ? list.data?.length : undefined} busy={list.isFetching} change={setOffset} />}>
       {list.isPending && <p role="status">{api ? 'Consultando transferencias…' : 'Conéctate a MediPOS para consultar transferencias.'}</p>}
       {list.isError && <ApiErrorState error={list.error} title="No pudimos consultar transferencias" retry={() => void list.refetch()} />}
@@ -120,10 +116,11 @@ function TransfersWorkspace() {
               onClick={() => { setRequesting(false); void tracked.consult(row.id) }}><Eye size={17} /></IconButton></td>
           </tr>)}</tbody>
         </DataTable>)}
-    </DataSection>
+    </TransferDirectory>
 
     {choosingBranch && <Modal open size="sm" title="Sucursal de destino" onClose={() => setChoosingBranch(false)} cancelLabel="Cerrar" dismissOnEscape>
-      <ChooseOperationBranch path="transferencias?nueva=1" action="Continuar" />
+      {branches.isError ? <ApiErrorState error={branches.error} title="No pudimos consultar las sucursales" retry={() => void branches.refetch()} />
+        : <ChooseOperationBranch path="transferencias?nueva=1" action="Continuar" />}
     </Modal>}
     {showWizard && scope && <RequestGoods branches={branches.isSuccess ? branches.data : []}
       disabled={!api || !createHere || tracked.locked || !branches.isSuccess} busy={tracked.busy} pending={Boolean(tracked.pending)} cancel={close}
@@ -133,7 +130,8 @@ function TransfersWorkspace() {
       busy={tracked.busy} recovery={Boolean(tracked.pending && !tracked.unidentified)} dismissOnEscape compactFeedback>
       <div className="transfer-detail operation-body">
         {feedback}
-        {!tracked.record && tracked.error == null && !tracked.pending && <p role="status">Consultando transferencia…</p>}
+        {tracked.invalidLink && <Notice tone="warning">Este enlace no identifica una transferencia. Cierra el detalle y vuelve a elegirla en el listado.</Notice>}
+        {!tracked.invalidLink && !tracked.record && tracked.error == null && !tracked.pending && <p role="status">Consultando transferencia…</p>}
         {tracked.record && <GoodsDetail key={tracked.record.id + '/' + tracked.record.updatedAt} transfer={tracked.record} locked={tracked.locked} transition={transition} />}
       </div>
     </Modal>}

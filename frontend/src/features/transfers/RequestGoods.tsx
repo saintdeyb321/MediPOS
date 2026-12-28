@@ -1,11 +1,11 @@
 import { useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { skipToken, useQuery } from '@tanstack/react-query'
 import { Pencil, Trash2, Truck } from 'lucide-react'
-import { ApiErrorState, useRuntime, useWorkspace } from '../access'
+import { ApiErrorState, isUuid, useRuntime, useWorkspace } from '../access'
 import type { Branch } from '../access'
 import { catalogApi, InlineProductLookup } from '../catalog'
 import { readAvailability } from '../../shared/api/availability'
-import { scopedKey } from '../../shared/api/contracts'
+import { scopedKey, tenantKey } from '../../shared/api/contracts'
 import { compare, decimalLabel, zero } from '../../shared/api/decimal'
 import { Button, IconButton } from '../../shared/ui/Button'
 import { DataTable } from '../../shared/ui/DataTable'
@@ -35,35 +35,41 @@ export function RequestGoods({ branches, disabled, busy, pending, create, cancel
   const [quantity, setQuantity] = useState('')
   const [editing, setEditing] = useState('')
   const [lines, setLines] = useState<RequestLine[]>([])
-  const scope = { tenantId: w.tenantId, branchId: sourceId }
   const sources = branches.filter(branch => !equalId(branch.id, w.branchId) && equalId(branch.legalEntityId, w.branch.legalEntityId))
   const source = sources.find(branch => equalId(branch.id, sourceId))
+  const scope = source && isUuid(source.id) ? { tenantId: w.tenantId, branchId: source.id } : null
+  const audience = [w.session.userId, w.access.membershipId]
   const product = useQuery({
-    queryKey: scopedKey(w, 'catalog-detail', w.session.userId, w.access.membershipId, productId),
-    queryFn: ({ signal }) => catalogApi(http!).detail(w, productId, signal),
-    enabled: Boolean(http && productId && step === 1), retry: false,
+    queryKey: scopedKey(w, 'catalog-detail', ...audience, productId),
+    queryFn: http && isUuid(productId) && step === 1
+      ? ({ signal }) => catalogApi(http).detail(w, productId, signal) : skipToken,
+    retry: false,
   })
   const sourceAccess = useQuery({
-    queryKey: scopedKey(scope, 'transfer-access', w.session.userId, w.access.membershipId),
-    queryFn: ({ signal }) => service.access(w.tenantId, sourceId, signal),
-    enabled: Boolean(source && step > 0), retry: false, staleTime: 0,
+    queryKey: scope ? scopedKey(scope, 'transfer-access', ...audience) : tenantKey(w, 'transfer-unselected-source-access', ...audience),
+    queryFn: scope && step > 0 ? ({ signal }) => service.access(scope.tenantId, scope.branchId, signal) : skipToken,
+    retry: false, staleTime: 0,
   })
   const sourceRole = sourceAccess.data?.context?.role
-  const canSeeStock = !sourceAccess.isError && !sourceAccess.isFetching && usableAccess(sourceAccess.data, w, sourceId) &&
+  const canSeeStock = scope !== null && !sourceAccess.isError && !sourceAccess.isFetching && usableAccess(sourceAccess.data, w, scope.branchId) &&
     (sourceRole === 'owner' || sourceRole === 'pharmacist')
   const ids = [...new Set([...lines.map(line => line.input.businessProductId), ...(productId ? [productId] : [])])].sort()
   const stock = useQuery({
-    queryKey: scopedKey(scope, 'stock-availability', w.session.userId, w.access.membershipId, 'transfer-request', ids),
-    queryFn: async ({ signal }) => (await Promise.all(Array.from({ length: Math.ceil(ids.length / 50) }, (_, index) =>
-      readAvailability(http!, scope, sourceId, { ids: ids.slice(index * 50, index * 50 + 50), activeOnly: true }, signal)))).flat(),
-    enabled: Boolean(http && canSeeStock && ids.length && step > 0), retry: false, staleTime: 0,
+    queryKey: scope ? scopedKey(scope, 'stock-availability', ...audience, 'transfer-request', ids)
+      : tenantKey(w, 'transfer-unselected-source-stock', ...audience),
+    queryFn: http && scope && canSeeStock && ids.length && step > 0
+      ? async ({ signal }) => (await Promise.all(Array.from({ length: Math.ceil(ids.length / 50) }, (_, index) =>
+        readAvailability(http, scope, scope.branchId, { ids: ids.slice(index * 50, index * 50 + 50), activeOnly: true }, signal)))).flat()
+      : skipToken,
+    retry: false, staleTime: 0,
   })
   const visibleUnits = !product.isError ? product.data?.units.filter(unit => unit.isActive) ?? [] : []
   const selection = unitId || (visibleUnits.length === 1 ? visibleUnits[0]!.id : '')
   const candidate = product.data && requestLine(product.data, visibleUnits.find(unit => equalId(unit.id, selection)), quantity)
   const candidates = candidate ? (editing ? lines.map(line => lineKey(line) === editing ? candidate : line) : [...lines, candidate]) : []
   function sufficient(rows: readonly RequestLine[]) {
-    if (!canSeeStock) return !sourceAccess.isFetching && !sourceAccess.isError
+    if (!scope || !sourceAccess.isSuccess || sourceAccess.isFetching) return false
+    if (!canSeeStock) return true
     if (!stock.isSuccess || stock.isFetching) return false
     return rows.every(row => {
       const id = row.input.businessProductId
@@ -78,7 +84,7 @@ export function RequestGoods({ branches, disabled, busy, pending, create, cancel
     busy={busy} recovery={pending} compactFeedback cancelLabel="Cancelar" dismissOnEscape progress={<TransferProgress steps={steps} active={step} />}
     footer={<>
       {step > 0 && <Button variant="secondary" disabled={disabled} onClick={() => setStep(step - 1)}>Anterior</Button>}
-      {step === 0 && <Button disabled={disabled || !source} onClick={() => setStep(1)}>Siguiente</Button>}
+      {step === 0 && <Button disabled={disabled || !scope} onClick={() => setStep(1)}>Siguiente</Button>}
       {step === 1 && <Button disabled={!canReview} onClick={() => setStep(2)}>Revisar transferencia</Button>}
       {step === 2 && <Button disabled={!canReview || !source} onClick={() => { if (source && canReview) create(source.id, lines.map(row => row.input)) }}>Enviar solicitud</Button>}
     </>}>
@@ -96,7 +102,7 @@ export function RequestGoods({ branches, disabled, busy, pending, create, cancel
         {sourceAccess.isError && <ApiErrorState error={sourceAccess.error} title="No pudimos verificar el acceso al origen" retry={() => void sourceAccess.refetch()} />}
         {canSeeStock && stock.isError && <ApiErrorState error={stock.error} title="No pudimos consultar las existencias del origen" retry={() => void stock.refetch()} />}
         {(sourceAccess.isFetching || canSeeStock && stock.isFetching) && <p role="status">Consultando disponibilidad…</p>}
-        {!sourceAccess.isFetching && !sourceAccess.isError && !canSeeStock && <p>El equipo de origen verificará las existencias al despachar.</p>}
+        {sourceAccess.isSuccess && !sourceAccess.isFetching && !canSeeStock && <p>El equipo de origen verificará las existencias al despachar.</p>}
         {step === 1 && <>
           <InlineProductLookup disabled={disabled || Boolean(productId) || lines.length >= 200} onSelect={({ id }) => selectProduct(id)} />
           {productId && <div className="transfer-line-picker operation-body">

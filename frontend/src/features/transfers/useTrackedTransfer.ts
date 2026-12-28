@@ -16,6 +16,7 @@ export function useTrackedTransfer<T extends { id: string }>(prefix: 'goods' | '
   const requestId = creation ? storedRequest ?? params.get(requestKey) : null
   const keyedCreation = requestId !== null
   const id = params.get(idKey) ?? ''; const pending = keyedCreation ? 'create' : params.get(pendingKey); const unidentified = params.has(unknownKey) && !keyedCreation
+  const invalidLink = id !== '' && !isUuid(id) && !pending
   const [initialId] = useState(keyedCreation ? '' : id); const [record, setRecord] = useState<T | null>(null)
   const [busy, setBusy] = useState(false); const running = useRef(false); const [denied, setDenied] = useState(false)
   const [error, setError] = useState<unknown>(null); const [notice, setNotice] = useState('')
@@ -140,5 +141,5 @@ export function useTrackedTransfer<T extends { id: string }>(prefix: 'goods' | '
     mark(pending, '', true)
   }
   function startNew() { if (running.current || pending) return; initial.current?.abort(); setRecord(null); setError(null); setNotice(''); mark(null, '', false) }
-  return { id, pending, unidentified, keyedCreation, recoverCreation, record, busy, error, notice, run, consult, acknowledge, returnToDirectory, startNew, locked: busy || Boolean(pending) || denied }
+  return { id, invalidLink, pending, unidentified, keyedCreation, recoverCreation, record, busy, error, notice, run, consult, acknowledge, returnToDirectory, startNew, locked: busy || Boolean(pending) || denied }
 }

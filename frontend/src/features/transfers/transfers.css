@@ -1,3 +1,8 @@
+.transfer-directory .filter-bar > .form-field {
+  flex: 0 1 11rem;
+  inline-size: min(100%, 11rem);
+}
+
 .transfer-progress {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
