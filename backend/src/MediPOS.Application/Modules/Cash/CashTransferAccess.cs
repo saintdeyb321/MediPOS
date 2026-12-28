@@ -10,7 +10,10 @@ namespace MediPOS.Application.Modules.Cash;
 
 internal static class CashTransferAccess
 {
-    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
+    {
+        DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
+    };
     // MVP policy supplied by this sprint: only Owner and Cashier; all actors come from the server session.
     public static async Task<AccessContext> ResolveAsync(ResolveAccessContextHandler resolver, Guid tenantId, Guid? branchId,
         DateTimeOffset now, ApplicationError forbidden, CancellationToken token)
@@ -42,7 +45,7 @@ internal static class CashTransferAccess
         catch (Exception error) when (error is ArgumentException or ArithmeticException or InvalidOperationException)
         { throw new ApplicationErrorException(CashTransferErrors.CorruptedHistory); }
     }
-    public static AuditLog Audit(CashTransfer transfer, bool receipt) => AuditTrail.Record(transfer.TenantId,
+    public static AuditLog Audit(CashTransfer transfer, bool receipt, string? resolution = null) => AuditTrail.Record(transfer.TenantId,
         receipt ? transfer.ReceivedByActorId!.Value : transfer.DispatchedByActorId,
         receipt ? AuditAction.CashTransferReceived : AuditAction.CashTransferDispatched, transfer.Id,
         receipt ? transfer.ReceivedAt!.Value : transfer.DispatchedAt, receipt ? """{"status":"in_transit"}""" : null,
@@ -51,6 +54,8 @@ internal static class CashTransferAccess
             status = "received",
             destinationCashSessionId = transfer.DestinationCashSessionId,
             amount = transfer.Amount,
+            creditedAmount = transfer.SettledAmount,
+            resolution,
             receivedAt = transfer.ReceivedAt
         }, JsonOptions)
             : JsonSerializer.Serialize(new
@@ -61,4 +66,14 @@ internal static class CashTransferAccess
                 amount = transfer.Amount,
                 dispatchedAt = transfer.DispatchedAt
             }, JsonOptions));
+
+    public static AuditLog DiscrepancyAudit(CashTransfer transfer) => AuditTrail.Record(transfer.TenantId,
+        transfer.DiscrepancyActorId!.Value, AuditAction.CashTransferDiscrepancyRecorded, transfer.Id,
+        transfer.DiscrepancyAt!.Value, null, JsonSerializer.Serialize(new
+        {
+            status = "in_transit",
+            expectedAmount = transfer.Amount,
+            countedAmount = transfer.DiscrepancyCount,
+            destinationCashSessionId = transfer.DiscrepancyCashSessionId,
+        }, JsonOptions));
 }

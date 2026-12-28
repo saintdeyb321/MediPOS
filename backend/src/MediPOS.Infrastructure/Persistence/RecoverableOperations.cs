@@ -12,6 +12,7 @@ using MediPOS.Application.Modules.Inventory;
 using MediPOS.Application.Modules.Purchasing;
 using MediPOS.Application.Modules.SalesPos.ConfirmSale;
 using MediPOS.Application.Modules.TenancyLicensing;
+using MediPOS.Application.Modules.Transfers.DispatchTransfer;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 
@@ -30,7 +31,7 @@ internal sealed class RecoverableOperations(MediPosDbContext db, ITenantOperatio
             TenantStructureExport.ReceiptKind or TenantCommercialExport.ReceiptKind or
             StockIntakeHandler.ReceiptKind or StockIntakeHandler.DistributionReceiptKind or StockIntakeHandler.ExpirationReceiptKind => TenantOperation.Administration,
         TenantExportParts.ReceiptKind => TenantOperation.ExportParts,
-        "adjustment" => TenantOperation.Inventory,
+        "adjustment" or DispatchDirectTransferHandler.ReceiptKind => TenantOperation.Inventory,
         "sale-draft" or "transfer-request" or DirectCheckoutHandler.ReceiptKind => TenantOperation.ProductSearch,
         "purchase-draft" or "supplier-context" or DirectPurchaseHandler.ReceiptKind => TenantOperation.Purchasing,
         DispatchCashTransferHandler.ReceiptKind => TenantOperation.CashTransferDispatch,
@@ -87,7 +88,7 @@ internal sealed class RecoverableOperations(MediPosDbContext db, ITenantOperatio
         await db.Database.OpenConnectionAsync(token);
         var branchLock = LockId($"{tenantId:D}/{branchId:D}/{access.UserId:D}/{requestId:D}");
         var cashDispatch = kind == DispatchCashTransferHandler.ReceiptKind;
-        var bindToFirstBranch = cashDispatch || kind is "transfer-request" or CreateBusinessProductFromGlobalHandler.ReceiptKind or
+        var bindToFirstBranch = cashDispatch || kind is "transfer-request" or DispatchDirectTransferHandler.ReceiptKind or CreateBusinessProductFromGlobalHandler.ReceiptKind or
             CreateLocalBusinessProductHandler.ReceiptKind or DirectPurchaseHandler.ReceiptKind or DirectCheckoutHandler.ReceiptKind or
             InventoryOpeningHandler.ReceiptKind or TenantStructureExport.ReceiptKind or TenantCommercialExport.ReceiptKind or TenantExportParts.ReceiptKind;
         // A transfer intention binds to its first branch, even when its actor is authorized elsewhere.

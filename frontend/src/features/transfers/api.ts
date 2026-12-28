@@ -1,5 +1,5 @@
 import { ApiError, HttpClient } from '../../shared/api/http'
-import { array, boolean, dateOnly, decimal, nullable, object, oneOf, text, utc, uuid } from '../../shared/api/contracts'
+import { array, boolean, branchPath, dateOnly, decimal, nullable, object, oneOf, text, utc, uuid } from '../../shared/api/contracts'
 import type { BranchScope, TenantScope } from '../../shared/api/contracts'
 import type { JsonNumber } from '../../shared/api/exactJson'
 import { compare } from '../../shared/api/decimal'
@@ -11,15 +11,17 @@ export const states = ['requested', 'approved', 'in_transit', 'received', 'cance
 export type TransferState = typeof states[number]
 export const stateLabel: Record<TransferState, string> = { requested: 'Solicitada', approved: 'Aprobada', in_transit: 'En tránsito', received: 'Recibida', cancelled: 'Cancelada' }
 export type GoodsAction = 'create' | 'approve' | 'cancel' | 'dispatch' | 'receive'
-export interface TransferSummary { id: string; sourceBranchId: string; sourceBranchName: string; destinationBranchId: string; destinationBranchName: string; status: TransferState; requestedAt: string; updatedAt: string }
+export interface TransferSummary { id: string; sourceBranchId: string; sourceBranchName: string; destinationBranchId: string; destinationBranchName: string; status: TransferState; requestedAt: string; updatedAt: string; hasDifferences?: boolean }
 export interface TransferLine { id: string; businessProductId: string; productUnitIdSnapshot: string; requestedQuantity: JsonNumber; requestedBaseQuantity: JsonNumber; unitNameSnapshot: string; conversionToBaseSnapshot: JsonNumber }
 export interface TransferEvent { id: string; eventType: 'requested' | 'approved' | 'dispatched' | 'received' | 'cancelled'; actorId: string; occurredAt: string; reason: string | null }
 export interface TransferAllocation { id: string; transferLineId: string; sourceInventoryLotId: string; sourcePurchaseLineId: string | null; sourceOpeningLineId?: string | null; businessProductId: string; batchNumber: string | null; expirationDate: string | null; effectiveExpirationDate?: string | null; hasEffectiveExpiration?: boolean; dispatchedQuantityBase: JsonNumber; receivedQuantityBase: JsonNumber | null; differenceBase: JsonNumber | null }
 export interface Transfer extends TransferSummary { tenantId: string; lines: TransferLine[]; events: TransferEvent[]; allocations: TransferAllocation[]; reservedAllocations?: DispatchSelection[] }
 export interface TransferLineInput { businessProductId: string; productUnitId: string; quantity: JsonNumber }
+export interface DirectTransferLine extends TransferLineInput { lots: { inventoryLotId: string; quantityBase: JsonNumber }[] }
 export interface DispatchSelection { transferLineId: string; inventoryLotId: string; quantityBase: JsonNumber }
 export interface ReceiptSelection { allocationId: string; quantityBase: JsonNumber }
-const summaryShape = { id: uuid, sourceBranchId: uuid, sourceBranchName: text, destinationBranchId: uuid, destinationBranchName: text, status: oneOf(...states), requestedAt: utc, updatedAt: utc }
+const summaryShape = { id: uuid, sourceBranchId: uuid, sourceBranchName: text, destinationBranchId: uuid, destinationBranchName: text, status: oneOf(...states), requestedAt: utc, updatedAt: utc,
+  hasDifferences: (value: unknown) => value === undefined ? undefined : boolean(value) }
 const summary = object<TransferSummary>(summaryShape)
 const dispatchSelections = array(object<DispatchSelection>({ transferLineId: uuid, inventoryLotId: uuid, quantityBase: decimal }))
 const detail = object<Transfer>({ ...summaryShape, tenantId: uuid,
@@ -47,18 +49,41 @@ export function transfersApi(http: HttpClient) {
     try { return scoped(data, scope, id) } catch { throw new ApiError(0, 'client.outcome_unknown', undefined, true) }
   }
   return {
-    async list(scope: TenantScope, branchId: string | undefined, status: TransferState | undefined, offset = 0, signal?: AbortSignal) {
+    async fefo(scope: BranchScope, productId: string, quantity: JsonNumber, signal?: AbortSignal) {
+      const query = new URLSearchParams({ productId: uuid(productId), quantityBase: quantity.literal })
+      return array(object({ inventoryLotId: uuid, quantityBase: decimal }))(await http.request(
+        `${branchPath(scope)}/transfers/fefo?${query}`, { signal, exactNumbers: true }))
+    },
+    async list(scope: TenantScope, branchId: string | undefined, status: TransferState | undefined, offset = 0, signal?: AbortSignal,
+      filter?: { direction?: 'source' | 'destination'; differences?: boolean }) {
       const query = pageQuery(offset, 20); if (branchId) query.set('branchId', uuid(branchId)); if (status) query.set('status', oneOf(...states)(status))
+      if (filter?.direction && branchId) query.set('direction', filter.direction)
+      if (filter?.differences) query.set('differences', 'true')
       const result = array(summary)(await http.request(`${root(scope)}?${query}`, { signal, exactNumbers: true }))
       if (result.length > 20 || result.some(row => status && row.status !== status || branchId && !equalId(row.sourceBranchId, branchId) && !equalId(row.destinationBranchId, branchId))) throw new ApiError(0, 'client.unexpected_response')
       return result
     },
     async read(scope: TenantScope, id: string, signal?: AbortSignal) { return scoped(await http.request(`${root(scope)}/${uuid(id)}`, { signal, exactNumbers: true }), scope, id) },
     async recoverCreation(scope: BranchScope, requestId: string, actorId: string, signal?: AbortSignal) {
-      const result = scoped(await recoverOperation(http, scope, requestId, 'transfer-request', signal), scope)
-      if (!equalId(result.destinationBranchId, scope.branchId) || result.status !== 'requested' || !result.events.some(event => event.eventType === 'requested' && equalId(event.actorId, actorId)))
+      const result = scoped(await recoverOperation(http, scope, requestId, ['transfer-request', 'transfer-direct-v1'], signal), scope)
+      const event = result.events[0]
+      const requested = result.status === 'requested' && event?.eventType === 'requested' && equalId(result.destinationBranchId, scope.branchId)
+      const sent = result.status === 'in_transit' && result.events.length === 1 && event?.eventType === 'dispatched' && equalId(result.sourceBranchId, scope.branchId)
+      if ((!requested && !sent) || !event || !equalId(event.actorId, actorId))
         throw new ApiError(0, 'client.unexpected_response')
       return result
+    },
+    async send(scope: BranchScope, destination: string, lines: DirectTransferLine[], requestId: string, signal?: AbortSignal) {
+      const data = await http.request(`${branchPath(scope)}/transfers/direct`, {
+        method: 'POST', body: { destinationBranchId: uuid(destination), lines }, exactNumbers: true, signal,
+        intention: { id: uuid(requestId), branchId: uuid(scope.branchId) },
+      })
+      try {
+        const result = scoped(data, scope)
+        if (result.status !== 'in_transit' || !equalId(result.sourceBranchId, scope.branchId) || !equalId(result.destinationBranchId, destination) ||
+          result.events.length !== 1 || result.events[0]!.eventType !== 'dispatched') throw new Error()
+        return result
+      } catch { throw new ApiError(0, 'client.outcome_unknown', undefined, true) }
     },
     async create(scope: BranchScope, sourceBranchId: string, destinationBranchId: string, lines: TransferLineInput[], requestId: string, signal?: AbortSignal) {
       const result = await post(scope, '', { sourceBranchId: uuid(sourceBranchId), destinationBranchId: uuid(destinationBranchId), lines }, signal, undefined, { id: uuid(requestId), branchId: uuid(destinationBranchId) })
@@ -68,6 +93,7 @@ export function transfersApi(http: HttpClient) {
     approve: (scope: BranchScope, id: string, signal?: AbortSignal) => post(scope, `/${uuid(id)}/approve`, {}, signal, id),
     cancel: (scope: BranchScope, id: string, reason: string, signal?: AbortSignal) => post(scope, `/${uuid(id)}/cancel`, { reason }, signal, id),
     dispatch: (scope: BranchScope, id: string, allocations: DispatchSelection[], signal?: AbortSignal) => post(scope, `/${uuid(id)}/dispatch`, { allocations }, signal, id),
-    receive: (scope: BranchScope, id: string, quantities: ReceiptSelection[], signal?: AbortSignal) => post(scope, `/${uuid(id)}/receive`, { quantities }, signal, id),
+    receive: (scope: BranchScope, id: string, quantities: ReceiptSelection[], signal?: AbortSignal, observation?: string) =>
+      post(scope, `/${uuid(id)}/receive`, { quantities, ...(observation && { observation }) }, signal, id),
   }
 }

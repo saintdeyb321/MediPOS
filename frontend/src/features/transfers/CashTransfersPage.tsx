@@ -1,12 +1,12 @@
 import { useCallback, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { Banknote, Eye } from 'lucide-react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { skipToken, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ApiErrorState, useBranchDirectory, useRuntime, useTenantWorkspace } from '../access'
 import { ChooseOperationBranch } from '../branches'
 import { ApiError } from '../../shared/api/http'
 import { consolidatedKey, scopedKey } from '../../shared/api/contracts'
-import { commercialMoneyInput, decimalLabel } from '../../shared/api/decimal'
+import { commercialMoneyInput, compare, decimalLabel } from '../../shared/api/decimal'
 import { invalidateTenantResources, invalidateWorkspaceReads } from '../../shared/api/workspaceFreshness'
 import { Badge } from '../../shared/ui/Badge'
 import { Button, IconButton } from '../../shared/ui/Button'
@@ -20,7 +20,7 @@ import { Notice } from '../../shared/ui/Notice'
 import { MoneyField } from '../../shared/ui/NumericFields'
 import { PageControls } from '../../shared/ui/PageControls'
 import { EmptyState } from '../../shared/ui/States'
-import { SelectField } from '../../shared/ui/TextField'
+import { SelectField, TextField } from '../../shared/ui/TextField'
 import { equalId } from './api'
 import { cashSettled, cashTransfersApi } from './cashApi'
 import type { CashTransfer } from './cashApi'
@@ -50,6 +50,9 @@ function CashTransfersWorkspace() {
   const [destination, setDestination] = useState('')
   const [amountText, setAmountText] = useState('')
   const [status, setStatus] = useState<CashTransfer['status'] | ''>('')
+  const [queue, setQueue] = useState<'' | 'incoming' | 'differences'>('')
+  const [countText, setCountText] = useState('')
+  const [resolution, setResolution] = useState('')
   const [offset, setOffset] = useState(0)
   const [step, setStep] = useState(0)
   const [dispatchOpen, setDispatchOpen] = useState(() => Boolean(w.branchId && params.has('nueva')))
@@ -78,11 +81,18 @@ function CashTransfersWorkspace() {
   const showWizard = dispatchOpen && !t && Boolean(scope && w.branch && w.viewReady !== false)
   const showDetail = !showWizard && Boolean(t || tracked.id || tracked.keyedCreation)
   const cash = useTransferCash(canOperate && (showWizard || receiveHere))
+  const cashSessionId = cash.session?.cashSessionId
+  const balance = useQuery({
+    queryKey: scope && cashSessionId ? scopedKey(scope, 'transfer-cash-balance', w.session.userId, w.access.membershipId, cashSessionId)
+      : ['transfer-cash-balance-unselected'],
+    queryFn: api && scope && cashSessionId && showWizard && step === 2 ? ({ signal }) => api.balance(scope, cashSessionId, signal) : skipToken,
+    retry: false,
+  })
   const branches = useBranchDirectory(w.tenantId, w.session)
-  const audience = [w.session.userId, w.access.membershipId, status, offset]
+  const audience = [w.session.userId, w.access.membershipId, status, queue, offset]
   const history = useQuery({
     queryKey: scope ? scopedKey(scope, 'cash-transfers', ...audience) : consolidatedKey(w, 'cash-transfers', ...audience),
-    queryFn: ({ signal }) => api!.history(w, scope?.branchId ?? null, status, offset, signal),
+    queryFn: ({ signal }) => api!.history(w, scope?.branchId ?? null, queue || status, offset, signal),
     enabled: Boolean(api && w.viewReady !== false && (scope || w.access.role === 'owner')), retry: false,
   })
   const destinations = branches.isSuccess ? branches.data.filter(row => w.branch && !equalId(row.id, w.branch.id) &&
@@ -94,12 +104,20 @@ function CashTransfersWorkspace() {
   const targetName = t && (selectedRow?.destinationBranchName ?? branchName(t.destinationBranchId))
   const cashLabel = cash.choices.data?.find(row => equalId(row.id, cash.session?.cashSessionId ?? ''))?.label
   const amount = commercialMoneyInput(amountText)
-  const canDispatch = Boolean(canOperate && !tracked.locked && api && destinationName && cash.session && amount)
+  const canDispatch = Boolean(canOperate && !tracked.locked && api && destinationName && cash.session && amount && balance.data && !balance.isError && compare(amount, balance.data.expectedCash) <= 0)
   const canReceive = Boolean(receiveHere && !tracked.locked && cash.session && t && !equalId(cash.session.cashSessionId, t.sourceCashSessionId))
-  const stateLabel = (row: CashTransfer) => row.status === 'received' ? 'Recibida' : w.branchId && equalId(row.destinationBranchId, w.branchId)
+  const counted = commercialMoneyInput(countText, true)
+  const hasIncident = t?.discrepancyCount != null
+  const resolving = hasIncident && w.access.role === 'owner'
+  const comparison = t && counted ? compare(counted, t.amount) : null
+  const canRecord = canReceive && comparison !== null && (!hasIncident ||
+    resolving && comparison <= 0 && resolution.trim().length > 0)
+  const stateLabel = (row: CashTransfer) => row.discrepancyCount != null
+    ? row.status === 'received' ? 'Recibida con diferencia resuelta' : 'Diferencia pendiente'
+    : row.status === 'received' ? 'Recibida' : w.branchId && equalId(row.destinationBranchId, w.branchId)
     ? 'Pendiente de recepción' : 'Enviada · en tránsito'
 
-  function resetDraft() { setStep(0); setDestination(''); setAmountText(''); cash.setId(''); cash.setOffset(0) }
+  function resetDraft() { setCountText(''); setResolution(''); setStep(0); setDestination(''); setAmountText(''); cash.setId(''); cash.setOffset(0) }
   function close() {
     setDispatchOpen(false)
     resetDraft()
@@ -114,10 +132,13 @@ function CashTransfersWorkspace() {
   </>
 
   return <section className="operations">
-    <TransferDirectory cash disabled={!api || w.viewReady === false || tracked.locked || Boolean(scope && !canOperate)}
-      start={() => { if (scope) { tracked.startNew(); resetDraft(); setDispatchOpen(true) } else setChoosingBranch(true) }}
+    <TransferDirectory cash actions={<Button disabled={!api || w.viewReady === false || tracked.locked || Boolean(scope && !canOperate)}
+      onClick={() => { if (scope) { tracked.startNew(); resetDraft(); setDispatchOpen(true) } else setChoosingBranch(true) }}>Enviar efectivo</Button>}
+      queues={<SelectField label="Bandeja" value={queue} onChange={event => {
+        setQueue(event.target.value as typeof queue); setStatus(''); setOffset(0)
+      }}><option value="">Todas</option><option value="incoming">Por recibir</option><option value="differences">Con diferencias</option></SelectField>}
       feedback={!showWizard && !showDetail && feedback}
-      status={status} changeStatus={value => { setStatus(value as typeof status); setOffset(0) }}
+      status={status} changeStatus={value => { setQueue(''); setStatus(value as typeof status); setOffset(0) }}
       options={<><option value="in_transit">En tránsito</option><option value="received">Recibidas</option></>}
       footer={<PageControls offset={offset} count={history.isSuccess && history.data.hasMore ? 20 : undefined}
         busy={history.isFetching} change={setOffset} />}>
@@ -142,7 +163,7 @@ function CashTransfersWorkspace() {
       {branches.isError ? <ApiErrorState error={branches.error} title="No pudimos consultar las sucursales" retry={() => void branches.refetch()} />
         : <ChooseOperationBranch path="transferencias/sencillo?nueva=1" action="Continuar" />}
     </Modal>}
-    {showWizard && <Modal open size="lg" icon={Banknote} title="Nueva transferencia de efectivo" onClose={close}
+    {showWizard && <Modal open size="lg" icon={Banknote} title="Enviar efectivo" onClose={close}
       busy={tracked.busy} recovery={Boolean(tracked.pending)} compactFeedback cancelLabel="Cancelar" dismissOnEscape
       progress={<TransferProgress steps={steps} active={step} />}
       footer={<>
@@ -173,7 +194,11 @@ function CashTransfersWorkspace() {
           <ReadOnlyFields columns={3} entries={[[ 'Origen', w.branch?.name ?? '—' ], [ 'Caja', cashLabel ?? 'Por elegir' ], [ 'Destino', destinationName ?? 'Por elegir' ]]} />
           <FormGrid columns={1}><MoneyField label="Importe (S/)" fullWidth restrictCharacters disabled={tracked.locked}
             value={amountText} maxLength={60} onChange={event => setAmountText(event.target.value)} /></FormGrid>
-          <p>Confirma al entregar el efectivo. El saldo de la caja se verifica al enviar.</p>
+          {balance.data && !balance.isError && <ReadOnlyFields entries={[[ 'Saldo esperado', amountLabel(balance.data.expectedCash) ]]} />}
+          {balance.isFetching && <p role="status">Consultando el saldo de la caja…</p>}
+          {balance.isError && <ApiErrorState error={balance.error} title="No pudimos consultar el saldo" retry={() => void balance.refetch()} />}
+          {amount && balance.data && compare(amount, balance.data.expectedCash) > 0 && <p>El importe supera el saldo esperado.</p>}
+          <p>Confirma al entregar el efectivo. El saldo se verifica al enviar.</p>
         </>}
       </section>
     </Modal>}
@@ -186,6 +211,7 @@ function CashTransfersWorkspace() {
         {t && <>
           <ReadOnlyFields columns={3} entries={[
             ['Origen', sourceName], ['Destino', targetName], ['Importe', amountLabel(t.amount)],
+            ...(t.settledAmount != null ? [['Importe abonado', amountLabel(t.settledAmount)] as const] : []),
             ['Estado', <Badge tone={t.status === 'received' ? 'success' : 'info'}>{stateLabel(t)}</Badge>],
           ]} />
           <InfoAccordion heading="Seguimiento" description={stateLabel(t)}>
@@ -193,18 +219,33 @@ function CashTransfersWorkspace() {
               <thead><tr><th scope="col">Acción</th><th scope="col">Fecha</th><th scope="col">Registrada por</th></tr></thead>
               <tbody>
                 <tr><th scope="row">Envío</th><td><DateText value={t.dispatchedAt} /></td><td>{equalId(t.dispatchedByActorId, w.session.userId) ? 'Tú' : 'Otro operador'}</td></tr>
+                {t.discrepancyAt && t.discrepancyCount != null && <tr><th scope="row">Diferencia registrada</th>
+                  <td><DateText value={t.discrepancyAt} /></td><td>Conteo de {amountLabel(t.discrepancyCount)}</td></tr>}
                 <tr><th scope="row">Recepción</th><td>{t.receivedAt ? <DateText value={t.receivedAt} /> : 'Pendiente'}</td>
                   <td>{t.receivedByActorId ? equalId(t.receivedByActorId, w.session.userId) ? 'Tú' : 'Otro operador' : '—'}</td></tr>
               </tbody>
             </DataTable>
           </InfoAccordion>
-          {receiveHere && <section className="transfer-line-picker operation-body">
+          {hasIncident && t.status === 'in_transit' && <Notice tone="warning">
+            La transferencia sigue pendiente y la caja todavía no recibió un abono. El Owner debe revisar el conteo.
+          </Notice>}
+          {receiveHere && (!hasIncident || resolving) && <section className="transfer-line-picker operation-body">
             <CashSelection cash={cash} label="Caja de destino" disabled={tracked.locked} />
-            <p>Confirma cuando recibas físicamente {amountLabel(t.amount)} en la caja elegida.</p>
-            <div><Button disabled={!canReceive} onClick={() => {
-              if (api && scope && cash.session && canReceive)
-                void tracked.run('receive', signal => api.receive(scope, t.id, cash.session!.cashSessionId, signal))
-            }}>Confirmar recepción</Button></div>
+            <FormGrid>
+              <MoneyField label={resolving ? 'Efectivo verificado (S/)' : 'Efectivo contado (S/)'} restrictCharacters
+                value={countText} disabled={tracked.locked} onChange={event => setCountText(event.target.value)} />
+              {resolving && <TextField label="Motivo de la resolución" maxLength={512} value={resolution}
+                disabled={tracked.locked} onChange={event => setResolution(event.target.value)} />}
+            </FormGrid>
+            {resolving && <p>Abona solo el efectivo verificado de este envío, hasta el importe original. Separa cualquier excedente.</p>}
+            {!hasIncident && comparison !== null && comparison !== 0 && <p>El conteo difiere del envío. Registra la incidencia para mantener el efectivo pendiente.</p>}
+            <div><Button disabled={!canRecord} onClick={() => {
+              if (api && scope && cashSessionId && counted && canRecord) {
+                const report = !hasIncident && comparison !== 0
+                void tracked.run(report ? 'report' : 'receive',
+                  signal => api.receive(scope, t.id, cashSessionId, signal, counted, resolving ? resolution.trim() : undefined))
+              }
+            }}>{resolving ? 'Resolver y registrar recepción' : comparison !== null && comparison !== 0 ? 'Registrar diferencia' : 'Confirmar recepción'}</Button></div>
           </section>}
           {t.status === 'in_transit' && !receiveHere && !tracked.locked && branches.data?.some(branch => equalId(branch.id, t.destinationBranchId)) &&
             <div><Link className="button secondary" to={`/boticas/${w.tenantId}/sucursales/${t.destinationBranchId}/transferencias/sencillo?cashTransferId=${t.id}`}>Ir a {targetName}</Link></div>}

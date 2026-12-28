@@ -68,9 +68,9 @@ internal sealed class CashTransferTransaction(MediPosDbContext context) : ICashT
         catch (PostgresException error) when (IsConcurrent(error)) { throw new ApplicationErrorException(CashTransferErrors.Concurrent); }
     }
     private static bool IsConcurrent(PostgresException error) => error.SqlState is PostgresErrorCodes.DeadlockDetected or PostgresErrorCodes.SerializationFailure;
-    private static async Task PersistAsync(MediPosDbContext db, IDbContextTransaction? owned, CashTransfer transfer, AuditLog audit, bool receipt, CancellationToken token)
+    private static async Task PersistAsync(MediPosDbContext db, IDbContextTransaction? owned, CashTransfer transfer, AuditLog audit, AuditAction action, CancellationToken token)
     {
-        db.AddAudit(audit, transfer.TenantId, receipt ? AuditAction.CashTransferReceived : AuditAction.CashTransferDispatched, transfer.Id);
+        db.AddAudit(audit, transfer.TenantId, action, transfer.Id);
         try
         {
             await db.SaveAuditedChangesAsync(token).ConfigureAwait(false);
@@ -100,7 +100,7 @@ internal sealed class CashTransferTransaction(MediPosDbContext context) : ICashT
                 throw new InvalidOperationException("Dispatch must match its locked source and current expected cash.");
             db.CashTransfers.Add(transfer);
             // A keyed dispatch leaves the source lock held until the coordinator saves and commits the receipt.
-            await PersistAsync(db, owned, transfer, audit, receipt: false, cancellationToken).ConfigureAwait(false);
+            await PersistAsync(db, owned, transfer, audit, AuditAction.CashTransferDispatched, cancellationToken).ConfigureAwait(false);
             _completed = true;
         }
         public async ValueTask DisposeAsync()
@@ -122,10 +122,15 @@ internal sealed class CashTransferTransaction(MediPosDbContext context) : ICashT
         public async Task CompleteAsync(AuditLog audit, CancellationToken cancellationToken)
         {
             transfer.Validate();
-            if (_committed || _destination is null || _destination.Status != CashSessionStatus.Open || transfer.Status != CashTransferStatus.Received ||
-                transfer.DestinationCashSessionId != _destination.Id || transfer.ReceivedAt < _destination.OpenedAt)
+            var receipt = transfer.Status == CashTransferStatus.Received;
+            var sessionId = receipt ? transfer.DestinationCashSessionId : transfer.DiscrepancyCashSessionId;
+            var timestamp = receipt ? transfer.ReceivedAt : transfer.DiscrepancyAt;
+            if (_committed || _destination is null || _destination.Status != CashSessionStatus.Open ||
+                sessionId != _destination.Id || timestamp is null || timestamp < _destination.OpenedAt)
                 throw new InvalidOperationException("Receipt must match its locked open destination.");
-            await PersistAsync(db, transaction, transfer, audit, receipt: true, cancellationToken).ConfigureAwait(false); _committed = true;
+            await PersistAsync(db, transaction, transfer, audit, receipt ? AuditAction.CashTransferReceived : AuditAction.CashTransferDiscrepancyRecorded,
+                cancellationToken).ConfigureAwait(false);
+            _committed = true;
         }
         public async ValueTask DisposeAsync()
         {

@@ -23,13 +23,13 @@ internal sealed class CashTransferReader(MediPosDbContext context) : ICashTransf
     }
 
     public async Task<IReadOnlyList<CashTransferHistoryEntry>> HistoryAsync(Guid tenantId, Guid? branchId, CashTransferStatus? status,
-        int offset, int limit, CancellationToken token)
+        int offset, int limit, CancellationToken token, bool differences = false, bool incoming = false)
     {
         context.SelectTenant(tenantId);
         var branches = context.Branches.AsNoTracking().Where(branch => branch.TenantId == tenantId);
         var transfers = context.CashTransfers.AsNoTracking().Where(transfer => transfer.TenantId == tenantId &&
-            (!branchId.HasValue || transfer.SourceBranchId == branchId || transfer.DestinationBranchId == branchId) &&
-            (!status.HasValue || transfer.Status == status));
+            (!branchId.HasValue || transfer.DestinationBranchId == branchId || !incoming && transfer.SourceBranchId == branchId) &&
+            (!status.HasValue || transfer.Status == status) && (!differences || transfer.DiscrepancyCount.HasValue));
         var page = transfers.OrderByDescending(transfer => transfer.DispatchedAt).ThenByDescending(transfer => transfer.Id).Skip(offset).Take(limit);
         return await (from transfer in page
                       join source in branches on transfer.SourceBranchId equals source.Id into sources

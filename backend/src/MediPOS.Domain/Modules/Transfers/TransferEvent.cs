@@ -46,11 +46,17 @@ public sealed class TransferEvent
     public DateTimeOffset OccurredAt { get; private set; }
     public string? Reason { get; private set; }
     public static bool IsValidReason(string? reason) => !string.IsNullOrWhiteSpace(reason) && reason.Trim().Length <= MaximumReasonLength;
+    public static bool HasValidReason(TransferEventType type, string? reason) => type switch
+    {
+        TransferEventType.Cancelled => IsValidReason(reason),
+        TransferEventType.Received => reason is null || IsValidReason(reason),
+        _ => reason is null
+    };
     public static TransferEvent Create(Transfer transfer, TransferEventType type, Guid actor, string? reason = null)
     {
         ArgumentNullException.ThrowIfNull(transfer);
         if (actor == Guid.Empty || TransferEventCodes.Status(type) != transfer.Status ||
-            (type == TransferEventType.Cancelled ? !IsValidReason(reason) : reason is not null)) throw new ArgumentException("Event must match transition, actor and cancellation reason.");
+            !HasValidReason(type, reason)) throw new ArgumentException("Event must match transition, actor and permitted note.");
         return new()
         {
             Id = Guid.CreateVersion7(),

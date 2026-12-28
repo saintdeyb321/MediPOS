@@ -12,7 +12,7 @@ public sealed record CashTransferHistoryEntry(CashTransfer Transfer, string Sour
 public interface ICashTransferHistoryReader
 {
     Task<IReadOnlyList<CashTransferHistoryEntry>> HistoryAsync(Guid tenantId, Guid? branchId, CashTransferStatus? status,
-        int offset, int limit, CancellationToken token);
+        int offset, int limit, CancellationToken token, bool differences = false, bool incoming = false);
 }
 
 public sealed class GetCashTransferHistoryHandler(ResolveAccessContextHandler resolver, ICashTransferHistoryReader reader, TimeProvider clock)
@@ -22,17 +22,19 @@ public sealed class GetCashTransferHistoryHandler(ResolveAccessContextHandler re
         if (offset is < 0 or > 10000 || limit is < 1 or > 100) throw new ApplicationErrorException(ApplicationErrors.InvalidRequest);
         CashTransferStatus? selected = status switch
         {
-            null => null,
-            "in_transit" => CashTransferStatus.InTransit,
+            null or "differences" => null,
+            "in_transit" or "incoming" => CashTransferStatus.InTransit,
             "received" => CashTransferStatus.Received,
             _ => throw new ApplicationErrorException(ApplicationErrors.InvalidRequest)
         };
         var access = await CashTransferAccess.ResolveAsync(resolver, tenantId, branchId, clock.GetUtcNow(), CashTransferErrors.ForbiddenRead, token).ConfigureAwait(false);
         if (branchId is null && access.Role != TenantRole.Owner) throw new ApplicationErrorException(CashTransferErrors.ForbiddenRead);
-        var rows = await reader.HistoryAsync(tenantId, branchId, selected, offset, limit + 1, token).ConfigureAwait(false);
+        var rows = await reader.HistoryAsync(tenantId, branchId, selected, offset, limit + 1, token, status == "differences", status == "incoming").ConfigureAwait(false);
         if (rows.Count > limit + 1 || rows.Any(row => row.Transfer.TenantId != tenantId ||
             branchId.HasValue && row.Transfer.SourceBranchId != branchId && row.Transfer.DestinationBranchId != branchId ||
-            selected.HasValue && row.Transfer.Status != selected))
+            selected.HasValue && row.Transfer.Status != selected ||
+            status == "differences" && row.Transfer.DiscrepancyCount is null ||
+            status == "incoming" && branchId.HasValue && row.Transfer.DestinationBranchId != branchId))
             throw new ApplicationErrorException(CashTransferErrors.CorruptedHistory);
         foreach (var row in rows) CashTransferAccess.Validate(row.Transfer);
         var verified = await CashTransferAccess.ResolveAsync(resolver, tenantId, branchId, clock.GetUtcNow(), CashTransferErrors.ForbiddenRead, token).ConfigureAwait(false);

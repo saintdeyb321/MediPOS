@@ -97,7 +97,7 @@ public static class CashReconciliation
                     (session.ClosedAt.HasValue && transfer.ReceivedAt > session.ClosedAt))))
                 throw new ArgumentException("Transfer ledger must belong to this session and its operational interval.");
             if (isSource) outgoing = Add(outgoing, transfer.Amount);
-            if (isDestination) incoming = Add(incoming, transfer.Amount);
+            if (isDestination) incoming = Add(incoming, transfer.SettledAmount ?? transfer.Amount);
         }
         return new(incoming, outgoing);
     }

@@ -4,7 +4,7 @@ import { JsonNumber } from '../../shared/api/exactJson'
 import type { ProductDetail, ProductUnit } from '../catalog'
 import type { LotStock } from '../inventory'
 import { equalId } from './api'
-import type { DispatchSelection, GoodsAction, ReceiptSelection, Transfer, TransferLineInput } from './api'
+import type { DispatchSelection, GoodsAction, ReceiptSelection, Transfer, TransferLine, TransferLineInput } from './api'
 
 export const difference = (sent: JsonNumber, received: JsonNumber) => add(sent, new JsonNumber('-' + received.literal))
 export const total = (values: readonly JsonNumber[]) => values.reduce(add, zero)
@@ -43,12 +43,15 @@ export function validRequest(lines: readonly RequestLine[]) {
 }
 export interface LotSelection { lot: LotStock; input: DispatchSelection }
 export function validDispatch(t: Transfer, rows: readonly LotSelection[]) {
-  if (t.status !== 'approved' || rows.length < 1 || rows.length > 1000 || new Set(rows.map(row => row.input.transferLineId.toLowerCase() + '/' + row.input.inventoryLotId.toLowerCase())).size !== rows.length) return false
+  return t.status === 'approved' && validLotSelections(t.lines, rows)
+}
+export function validLotSelections(lines: readonly Pick<TransferLine, 'id' | 'businessProductId' | 'requestedBaseQuantity'>[], rows: readonly LotSelection[]) {
+  if (rows.length < 1 || rows.length > 1000 || new Set(rows.map(row => row.input.transferLineId.toLowerCase() + '/' + row.input.inventoryLotId.toLowerCase())).size !== rows.length) return false
   for (const row of rows) {
-    const line = t.lines.find(line => equalId(line.id, row.input.transferLineId))
+    const line = lines.find(line => equalId(line.id, row.input.transferLineId))
     if (!line || !equalId(row.lot.inventoryLotId, row.input.inventoryLotId) || !equalId(row.lot.businessProductId, line.businessProductId) || !fits(row.input.quantityBase, maximumQuantity, 12)) return false
   }
-  return t.lines.every(line => compare(total(rows.filter(row => equalId(row.input.transferLineId, line.id)).map(row => row.input.quantityBase)), line.requestedBaseQuantity) === 0) &&
+  return lines.every(line => compare(total(rows.filter(row => equalId(row.input.transferLineId, line.id)).map(row => row.input.quantityBase)), line.requestedBaseQuantity) === 0) &&
     rows.every(row => compare(total(rows.filter(item => equalId(item.input.inventoryLotId, row.input.inventoryLotId)).map(item => item.input.quantityBase)), (row.lot.sellableQuantityBase ?? row.lot.quantityAvailableBase)) <= 0)
 }
 export function validReceipt(t: Transfer, rows: readonly ReceiptSelection[]) {

@@ -17,7 +17,7 @@ public enum AuditAction
     BusinessProductDataCorrected,
     InitialOwnerInvited, InitialOwnerClaimed, InitialOwnerRevoked,
     CatalogProductImportInterrupted, InventoryOpened, MembershipWorkerUpdated, CategoryMaintained, LegalEntityCorrected, BranchMaintained, SupplierMaintained,
-    StockIntakeReceived, StockIntakeDistributed, StockIntakeExpirationRevised,
+    StockIntakeReceived, StockIntakeDistributed, StockIntakeExpirationRevised, CashTransferDiscrepancyRecorded,
 }
 
 public enum AuditEntityType { ElectronicSeries, ElectronicDocument, Tenant, License, LegalEntity, Branch, Membership, BusinessProduct, Purchase, InventoryLot, ImportJob, CashSession, Sale, Transfer, CashTransfer, TenantCommissionSettings, CommissionRule, BranchStockThreshold, SyncDevice, OfflineSaleConflict, SupplierUblImport, EmployeeInvitation, InitialOwnerInvitation, InventoryOpening, Category, Supplier, StockIntake }
@@ -86,6 +86,7 @@ public static class AuditCodes
         AuditAction.TransferCancelled => "transfer.cancelled",
         AuditAction.CashTransferDispatched => "cash_transfer.dispatched",
         AuditAction.CashTransferReceived => "cash_transfer.received",
+        AuditAction.CashTransferDiscrepancyRecorded => "cash_transfer.discrepancy_recorded",
         AuditAction.CommissionSettingsChanged => "commissions.settings_changed",
         AuditAction.CommissionRuleCreated => "commission_rule.created",
         AuditAction.CommissionRuleDeactivated => "commission_rule.deactivated",
@@ -158,6 +159,7 @@ public static class AuditCodes
         "transfer.cancelled" => AuditAction.TransferCancelled,
         "cash_transfer.dispatched" => AuditAction.CashTransferDispatched,
         "cash_transfer.received" => AuditAction.CashTransferReceived,
+        "cash_transfer.discrepancy_recorded" => AuditAction.CashTransferDiscrepancyRecorded,
         "commissions.settings_changed" => AuditAction.CommissionSettingsChanged,
         "commission_rule.created" => AuditAction.CommissionRuleCreated,
         "commission_rule.deactivated" => AuditAction.CommissionRuleDeactivated,
@@ -194,7 +196,7 @@ public static class AuditCodes
         AuditAction.CashSessionOpened or AuditAction.CashSessionClosed => AuditEntityType.CashSession,
         AuditAction.SaleConfirmed or AuditAction.SaleVoided => AuditEntityType.Sale,
         AuditAction.TransferRequested or AuditAction.TransferApproved or AuditAction.TransferDispatched or AuditAction.TransferReceived or AuditAction.TransferCancelled => AuditEntityType.Transfer,
-        AuditAction.CashTransferDispatched or AuditAction.CashTransferReceived => AuditEntityType.CashTransfer,
+        AuditAction.CashTransferDispatched or AuditAction.CashTransferReceived or AuditAction.CashTransferDiscrepancyRecorded => AuditEntityType.CashTransfer,
         AuditAction.CommissionSettingsChanged => AuditEntityType.TenantCommissionSettings,
         AuditAction.CommissionRuleCreated or AuditAction.CommissionRuleDeactivated => AuditEntityType.CommissionRule,
         AuditAction.StockThresholdChanged => AuditEntityType.BranchStockThreshold,

@@ -9,7 +9,10 @@ namespace MediPOS.Application.Modules.Transfers;
 
 internal static class TransferOperation
 {
-    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
+    {
+        DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
+    };
     public static async Task<TransferSnapshot> FindAsync(ResolveAccessContextHandler resolver, ITransferReader reader,
         Guid tenantId, Guid id, TimeProvider clock, CancellationToken token)
     {

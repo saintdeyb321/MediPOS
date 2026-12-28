@@ -36,6 +36,11 @@ public sealed class CashTransfer
     public Guid DispatchedByActorId { get; private set; }
     public DateTimeOffset? ReceivedAt { get; private set; }
     public Guid? ReceivedByActorId { get; private set; }
+    public decimal? DiscrepancyCount { get; private set; }
+    public DateTimeOffset? DiscrepancyAt { get; private set; }
+    public Guid? DiscrepancyActorId { get; private set; }
+    public Guid? DiscrepancyCashSessionId { get; private set; }
+    public decimal? SettledAmount { get; private set; }
     public static bool IsValidAmount(decimal amount) => amount > 0 && CashSession.IsValidOpeningAmount(amount);
 
     public static CashTransfer Dispatch(CashSession source, Guid destinationBranchId, decimal amount, decimal expectedCash,
@@ -60,7 +65,28 @@ public sealed class CashTransfer
             DispatchedByActorId = actor
         };
     }
-    public void Receive(CashSession destination, Guid actor, DateTimeOffset now)
+    public void RecordDiscrepancy(CashSession destination, decimal countedAmount, Guid actor, DateTimeOffset now)
+    {
+        var at = RequireDestination(destination, actor, now);
+        if (DiscrepancyCount.HasValue || !CashSession.IsValidOpeningAmount(countedAmount) || countedAmount == Amount)
+            throw new ArgumentException("A discrepancy requires a different physical count and can be registered once.");
+        DiscrepancyCount = countedAmount;
+        DiscrepancyAt = at;
+        DiscrepancyActorId = actor;
+        DiscrepancyCashSessionId = destination.Id;
+    }
+
+    public void Receive(CashSession destination, Guid actor, DateTimeOffset now, decimal? resolutionCount = null)
+    {
+        var at = RequireDestination(destination, actor, now);
+        if (DiscrepancyCount.HasValue != resolutionCount.HasValue || at < DiscrepancyAt ||
+            resolutionCount is { } count && (!CashSession.IsValidOpeningAmount(count) || count > Amount))
+            throw new ArgumentException("An open discrepancy requires an authorized resolution.");
+        SettledAmount = resolutionCount;
+        DestinationCashSessionId = destination.Id; Status = CashTransferStatus.Received; ReceivedAt = at; ReceivedByActorId = actor;
+    }
+
+    private DateTimeOffset RequireDestination(CashSession destination, Guid actor, DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(destination);
         Validate();
@@ -69,7 +95,7 @@ public sealed class CashTransfer
         if (destination.TenantId != TenantId || destination.BranchId != DestinationBranchId || destination.Id == SourceCashSessionId ||
             destination.Status != CashSessionStatus.Open || actor == Guid.Empty || at < DispatchedAt || at < destination.OpenedAt)
             throw new ArgumentException("Receipt requires a different open destination session, actor and UTC time.");
-        DestinationCashSessionId = destination.Id; Status = CashTransferStatus.Received; ReceivedAt = at; ReceivedByActorId = actor;
+        return at;
     }
     public void Validate()
     {
@@ -81,5 +107,17 @@ public sealed class CashTransfer
                     !ReceivedAt.HasValue || ReceivedAt.Value.Offset != TimeSpan.Zero || ReceivedAt < DispatchedAt ||
                     !ReceivedByActorId.HasValue || ReceivedByActorId == Guid.Empty))
             throw new ArgumentException("Cash transfer history must be complete and immutable.");
+        if (DiscrepancyCount is { } counted)
+        {
+            if (!CashSession.IsValidOpeningAmount(counted) || counted == Amount || DiscrepancyActorId is null || DiscrepancyActorId == Guid.Empty ||
+                DiscrepancyCashSessionId is null || DiscrepancyCashSessionId == Guid.Empty || DiscrepancyCashSessionId == SourceCashSessionId ||
+                DiscrepancyAt is not { Offset: var offset } || offset != TimeSpan.Zero || DiscrepancyAt < DispatchedAt || ReceivedAt < DiscrepancyAt)
+                throw new ArgumentException("Cash transfer discrepancy is incomplete or inconsistent.");
+        }
+        else if (DiscrepancyAt.HasValue || DiscrepancyActorId.HasValue || DiscrepancyCashSessionId.HasValue)
+            throw new ArgumentException("Cash transfer discrepancy details require a physical count.");
+        if (SettledAmount.HasValue != (Status == CashTransferStatus.Received && DiscrepancyCount.HasValue) ||
+            SettledAmount is { } settled && (!CashSession.IsValidOpeningAmount(settled) || settled > Amount))
+            throw new ArgumentException("Cash settlement must match the authorized physical receipt.");
     }
 }

@@ -71,7 +71,7 @@ internal sealed class TransferEventConfiguration : IEntityTypeConfiguration<Tran
         b.ToTable("transfer_events", table =>
         {
             table.HasCheckConstraint("ck_transfer_events_type", "event_type IN ('requested','approved','dispatched','received','cancelled')");
-            table.HasCheckConstraint("ck_transfer_events_reason", "(event_type = 'cancelled' AND reason IS NOT NULL AND reason ~ '[^[:space:]]' AND reason = btrim(reason) AND length(reason) <= 512) OR (event_type <> 'cancelled' AND reason IS NULL)");
+            table.HasCheckConstraint("ck_transfer_events_reason", "(event_type IN ('cancelled','received') AND reason IS NOT NULL AND reason ~ '[^[:space:]]' AND reason = btrim(reason) AND length(reason) <= 512) OR (event_type <> 'cancelled' AND reason IS NULL)");
             table.HasCheckConstraint("ck_transfer_events_ids", "id <> '00000000-0000-0000-0000-000000000000'::uuid AND actor_id <> '00000000-0000-0000-0000-000000000000'::uuid");
         });
         b.HasKey(t => t.Id);

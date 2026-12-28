@@ -58,7 +58,7 @@ public sealed partial class MediPosDbContext
                 audit.Action != action || audit.ActorId != transition.ActorId || audit.OccurredAt != transition.OccurredAt ||
                 (root.State == EntityState.Added && t.UpdatedAt != t.RequestedAt) ||
                 (root.State == EntityState.Modified && t.UpdatedAt < root.Property(r => r.UpdatedAt).OriginalValue) ||
-                (transition.EventType == TransferEventType.Cancelled ? !TransferEvent.IsValidReason(transition.Reason) || transition.Reason != transition.Reason!.Trim() : transition.Reason is not null))
+                !TransferEvent.HasValidReason(transition.EventType, transition.Reason) || transition.Reason != transition.Reason?.Trim())
                 throw new InvalidOperationException("Event/audit must match the exact permitted state transition and authenticated actor/time.");
             var own = allAllocations.Where(a => a.TransferId == t.Id && a.TenantId == t.TenantId).ToArray();
             var ownMovements = movements.Where(m => own.Any(a => a.Id == m.SourceTransferLotAllocationId)).ToArray();

@@ -37,10 +37,10 @@ internal static class CashTransferTestData
         CashSessionTestData.Authenticate(source, rows.Source.UserId);
         return source.GetRequiredService<DispatchCashTransferHandler>().HandleAsync(Command(rows, amount), TestContext.Current.CancellationToken);
     }
-    internal static Task<CashTransferDetails> ReceiveAsync(IServiceProvider source, Rows rows, Guid transfer, Guid? destinationSession = null)
+    internal static Task<CashTransferDetails> ReceiveAsync(IServiceProvider source, Rows rows, Guid transfer, Guid? destinationSession = null, decimal counted = 50m)
     {
         CashSessionTestData.Authenticate(source, rows.Destination.UserId);
-        return source.GetRequiredService<ReceiveCashTransferHandler>().HandleAsync(new(rows.Source.TenantId, transfer, destinationSession ?? rows.DestinationSessionId), TestContext.Current.CancellationToken);
+        return source.GetRequiredService<ReceiveCashTransferHandler>().HandleAsync(new(rows.Source.TenantId, transfer, destinationSession ?? rows.DestinationSessionId, counted), TestContext.Current.CancellationToken);
     }
     internal sealed record Rows(IdentityAccessTestSetup.Setup Source, IdentityAccessTestSetup.Setup Destination, Guid SourceSessionId, Guid DestinationSessionId, Guid OwnerId);
 }

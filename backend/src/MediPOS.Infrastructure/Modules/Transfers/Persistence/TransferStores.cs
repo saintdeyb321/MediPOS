@@ -33,22 +33,23 @@ internal sealed class TransferRequestStore(MediPosDbContext context) : ITransfer
         await using var transaction = ownsTransaction ? await context.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false) : null;
         try
         {
-            // Maintenance locks the same branch before looking for pending transfers.
-            var branches = await context.Branches.FromSql($"""
-                SELECT * FROM branches WHERE tenant_id = {transfer.TenantId}
-                    AND id IN ({transfer.SourceBranchId}, {transfer.DestinationBranchId})
-                ORDER BY id FOR SHARE
-                """).AsNoTracking().ToArrayAsync(cancellationToken).ConfigureAwait(false);
-            if (branches.Length != 2 || branches.Any(branch => !branch.IsActive))
-                throw new ApplicationErrorException(TransferErrors.InvalidLines);
-            if (branches[0].LegalEntityId != branches[1].LegalEntityId)
-                throw new ApplicationErrorException(TransferErrors.FiscalIdentityMismatch);
+            await LockBranchesAsync(context, transfer.TenantId, transfer.SourceBranchId, transfer.DestinationBranchId, cancellationToken).ConfigureAwait(false);
             context.Transfers.Add(transfer); context.TransferEvents.Add(requested);
             context.AddAudit(audit, transfer.TenantId, AuditAction.TransferRequested, transfer.Id);
             await context.SaveAuditedChangesAsync(cancellationToken).ConfigureAwait(false);
             if (transaction is not null) await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
         }
         catch { context.ChangeTracker.Clear(); throw; }
+    }
+
+    internal static async Task LockBranchesAsync(MediPosDbContext context, Guid tenant, Guid source, Guid destination, CancellationToken token)
+    {
+        var branches = await context.Branches.FromSql($"""
+            SELECT * FROM branches WHERE tenant_id = {tenant} AND id IN ({source}, {destination})
+            ORDER BY id FOR SHARE
+            """).AsNoTracking().ToArrayAsync(token).ConfigureAwait(false);
+        if (branches.Length != 2 || branches.Any(branch => !branch.IsActive)) throw new ApplicationErrorException(TransferErrors.InvalidLines);
+        if (branches[0].LegalEntityId != branches[1].LegalEntityId) throw new ApplicationErrorException(TransferErrors.FiscalIdentityMismatch);
     }
 }
 internal sealed class TransferReader(MediPosDbContext context) : ITransferReader

@@ -1,8 +1,10 @@
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Globalization;
 using MediPOS.Api.Errors;
 using MediPOS.Application.Modules.IdentityAccess.OperationalAccess;
+using MediPOS.Application.Modules.Inventory.PlanFefoAllocation;
 using MediPOS.Application.Modules.Transfers;
 using MediPOS.Application.Modules.Transfers.ApproveTransfer;
 using MediPOS.Application.Modules.Transfers.CancelTransfer;
@@ -19,10 +21,21 @@ public static partial class TenantEndpoints
     private static void MapTransfers(RouteGroupBuilder tenants)
     {
         tenants.MapGet("/transfers", async (HttpContext c, GetTransfersHandler handler) =>
-            TenantHttp.Response(await handler.HandleAsync(new(TenantHttp.Tenant(c), TenantHttp.OptionalId(c, "branchId"), TenantHttp.Query(c, "status") is null ? null : TenantHttp.Choice(c, "status", TransferStatus.Requested), TenantHttp.Offset(c), TenantHttp.Limit(c)), c.RequestAborted)))
+            TenantHttp.Response(await handler.HandleAsync(new(TenantHttp.Tenant(c), TenantHttp.OptionalId(c, "branchId"), TenantHttp.Query(c, "status") is null ? null : TenantHttp.Choice(c, "status", TransferStatus.Requested), TenantHttp.Offset(c), TenantHttp.Limit(c),
+                TenantHttp.Query(c, "direction"), TenantHttp.Query(c, "differences") == "true"), c.RequestAborted)))
             .Produces<IReadOnlyList<TransferSummary>>().WithName("tenant.transfers.list").WithQuery<TenantOpenApi.Transfers>();
         tenants.MapPost("/transfers", RequestGoods)
             .Accepts<TransferRequest>("application/json").Produces<TransferDetails>(201).WithName("tenant.transfers.request");
+        tenants.MapPost("/branches/{branchId}/transfers/direct", DispatchDirect)
+            .Accepts<DirectTransferRequest>("application/json").Produces<TransferDetails>(201)
+            .WithMetadata(new TenantRequestPolicy(256 * 1024, false)).WithName("tenant.transfers.direct");
+        tenants.MapGet("/branches/{branchId}/transfers/fefo", async (HttpContext c, PlanFefoAllocationHandler handler) =>
+        {
+            if (!decimal.TryParse(TenantHttp.Query(c, "quantityBase"), NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var quantity) ||
+                !TransferQuantity.IsValid(quantity)) throw new HttpBoundaryException(400, "api.invalid_request");
+            return TenantHttp.Response(await handler.HandleAsync(new(TenantHttp.Tenant(c), TenantHttp.Branch(c),
+                TenantHttp.OptionalId(c, "productId") ?? throw new HttpBoundaryException(400, "api.invalid_identifier"), quantity, ForTransfer: true), c.RequestAborted));
+        }).WithName("tenant.transfers.fefo");
         tenants.MapGet("/transfers/{transferId}", async (HttpContext c, GetTransferHandler handler) =>
             TenantHttp.Response(await handler.HandleAsync(new(TenantHttp.Tenant(c), TenantHttp.Id(c, "transferId")), c.RequestAborted)))
             .Produces<TransferDetails>().WithName("tenant.transfers.read");
@@ -44,8 +57,23 @@ public static partial class TenantEndpoints
         tenants.MapPost("/transfers/{transferId}/receive", async (HttpContext c, ReceiveTransferHandler handler) =>
         {
             var input = await TenantHttp.Read<ReceiveTransferRequest>(c);
-            return TenantHttp.Response(await handler.HandleAsync(new(TenantHttp.Tenant(c), TenantHttp.Id(c, "transferId"), input.Quantities), c.RequestAborted));
+            return TenantHttp.Response(await handler.HandleAsync(new(TenantHttp.Tenant(c), TenantHttp.Id(c, "transferId"), input.Quantities, input.Observation), c.RequestAborted));
         }).Accepts<ReceiveTransferRequest>("application/json").Produces<TransferDetails>().WithMetadata(new TenantRequestPolicy(256 * 1024, false)).WithName("tenant.transfers.receive");
+    }
+    private static async Task<IResult> DispatchDirect(HttpContext context, DispatchDirectTransferHandler handler, IRecoverableOperations operations)
+    {
+        var input = await TenantHttp.Read<DirectTransferRequest>(context);
+        var command = new DirectTransferCommand(TenantHttp.Tenant(context), TenantHttp.Branch(context), input.DestinationBranchId, input.Lines);
+        if (!context.Request.Headers.TryGetValue("Idempotency-Key", out var keys) || keys.Count != 1)
+            throw new HttpBoundaryException(400, "api.invalid_identifier");
+        if (context.Request.Headers.TryGetValue("X-MediPOS-Branch", out var branch) &&
+            (branch.Count != 1 || TenantHttp.ParseId(branch[0]) != command.SourceBranchId))
+            throw new HttpBoundaryException(403, "access.branch_denied");
+        var hash = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(input, TenantHttp.Json)));
+        var receipt = await operations.ExecuteAsync(command.TenantId, command.SourceBranchId, TenantHttp.ParseId(keys[0]),
+            DispatchDirectTransferHandler.ReceiptKind, hash,
+            async token => JsonSerializer.Serialize(await handler.HandleAsync(command, token), TenantHttp.Json), context.RequestAborted);
+        return Results.Text(receipt.ResultJson, "application/json", statusCode: 201);
     }
     private static async Task<IResult> RequestGoods(HttpContext context, RequestTransferHandler handler)
     {
@@ -67,7 +95,8 @@ public static partial class TenantEndpoints
         return Results.Text(receipt.ResultJson, "application/json", statusCode: 201);
     }
     public sealed record TransferRequest([property: JsonRequired] Guid SourceBranchId, [property: JsonRequired] Guid DestinationBranchId, [property: JsonRequired] IReadOnlyList<TransferLineInput> Lines);
+    public sealed record DirectTransferRequest([property: JsonRequired] Guid DestinationBranchId, [property: JsonRequired] IReadOnlyList<DirectTransferLine> Lines);
     public sealed record CancelTransferRequest([property: JsonRequired] string Reason);
     public sealed record DispatchTransferRequest([property: JsonRequired] IReadOnlyList<TransferDispatchSelection> Allocations);
-    public sealed record ReceiveTransferRequest([property: JsonRequired] IReadOnlyList<TransferReceiptSelection> Quantities);
+    public sealed record ReceiveTransferRequest([property: JsonRequired] IReadOnlyList<TransferReceiptSelection> Quantities, string? Observation = null);
 }

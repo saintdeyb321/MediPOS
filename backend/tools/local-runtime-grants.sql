@@ -68,4 +68,12 @@ BEGIN
   END IF;
 END $grants$;
 -- No official-catalog capabilities, ownership, blanket/default privileges or RLS changes.
+DO $cash_discrepancy$
+BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public'
+    AND table_name = 'cash_transfers' AND column_name = 'discrepancy_count') THEN
+    GRANT UPDATE (discrepancy_count, discrepancy_at, discrepancy_actor_id, discrepancy_cash_session_id, settled_amount)
+      ON public.cash_transfers TO medipos_runtime;
+  END IF;
+END $cash_discrepancy$;
 COMMIT;

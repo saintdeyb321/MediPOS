@@ -15,9 +15,17 @@ public static class TransferStockFlow
 {
     public static TransferDispatchEffects Dispatch(Transfer transfer, IReadOnlyList<TransferDispatchSelection> selections,
         IReadOnlyList<InventoryLot> lots, Guid actor, DateTimeOffset now)
+        => BuildDispatch(transfer, selections, lots, actor, now, TransferStatus.Approved);
+
+    public static TransferDispatchEffects DispatchDirect(Transfer transfer, IReadOnlyList<TransferDispatchSelection> selections,
+        IReadOnlyList<InventoryLot> lots, Guid actor, DateTimeOffset now)
+        => BuildDispatch(transfer, selections, lots, actor, now, TransferStatus.InTransit);
+
+    private static TransferDispatchEffects BuildDispatch(Transfer transfer, IReadOnlyList<TransferDispatchSelection> selections,
+        IReadOnlyList<InventoryLot> lots, Guid actor, DateTimeOffset now, TransferStatus required)
     {
         transfer.Validate();
-        if (transfer.Status != TransferStatus.Approved) throw new InvalidOperationException("Dispatch requires Approved.");
+        if (transfer.Status != required) throw new InvalidOperationException("Invalid dispatch state.");
         if (selections.Count is 0 or > Transfer.MaximumAllocations || selections.Select(s => (s.TransferLineId, s.InventoryLotId)).Distinct().Count() != selections.Count ||
             selections.Any(s => s.InventoryLotId == Guid.Empty || !transfer.Lines.Any(l => l.Id == s.TransferLineId)))
             throw new ArgumentException("Invalid dispatch selections.");
@@ -32,7 +40,7 @@ public static class TransferStockFlow
             lot.PreviewAdjustment(-Sum(group.Select(s => s.QuantityBase)));
         }
         var allocations = selections.OrderBy(s => s.InventoryLotId).ThenBy(s => s.TransferLineId).Select(s =>
-            TransferLotAllocation.Create(transfer, transfer.Lines.Single(l => l.Id == s.TransferLineId), byLot[s.InventoryLotId], s.QuantityBase, now)).ToArray();
+            TransferLotAllocation.Create(transfer, transfer.Lines.Single(l => l.Id == s.TransferLineId), byLot[s.InventoryLotId], s.QuantityBase, now, required)).ToArray();
         var movements = allocations.Select(a => StockMovement.DispatchTransfer(byLot[a.SourceInventoryLotId], a, actor, now)).ToArray();
         return new(allocations, movements);
     }

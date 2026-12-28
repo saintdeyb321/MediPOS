@@ -17,7 +17,7 @@ public sealed class TransferLine
     public static TransferLine Create(Transfer transfer, BusinessProduct product, ProductUnit unit, decimal quantity)
     {
         ArgumentNullException.ThrowIfNull(transfer); ArgumentNullException.ThrowIfNull(product); ArgumentNullException.ThrowIfNull(unit);
-        if (transfer.Status != TransferStatus.Requested || product.TenantId != transfer.TenantId || unit.TenantId != transfer.TenantId ||
+        if (transfer.Status is not (TransferStatus.Requested or TransferStatus.InTransit) || product.TenantId != transfer.TenantId || unit.TenantId != transfer.TenantId ||
             unit.BusinessProductId != product.Id || !product.IsActive || !unit.IsActive) throw new ArgumentException("Active product/presentation must belong to this tenant.");
         TransferQuantity.Require(quantity);
         var converted = unit.ToBaseQuantity(quantity);

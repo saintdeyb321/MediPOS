@@ -5,8 +5,12 @@ using MediPOS.Domain.Modules.Transfers;
 
 namespace MediPOS.Application.Modules.Transfers;
 
-public sealed record TransferSummary(Guid Id, Guid SourceBranchId, string SourceBranchName, Guid DestinationBranchId, string DestinationBranchName, TransferStatus Status, DateTimeOffset RequestedAt, DateTimeOffset UpdatedAt);
-public sealed record GetTransfersQuery(Guid TenantId, Guid? BranchId = null, TransferStatus? Status = null, int Offset = 0, int Limit = 50);
+public sealed record TransferSummary(Guid Id, Guid SourceBranchId, string SourceBranchName, Guid DestinationBranchId, string DestinationBranchName, TransferStatus Status, DateTimeOffset RequestedAt, DateTimeOffset UpdatedAt)
+{
+    public bool HasDifferences { get; init; }
+}
+public sealed record GetTransfersQuery(Guid TenantId, Guid? BranchId = null, TransferStatus? Status = null, int Offset = 0, int Limit = 50,
+    string? Direction = null, bool Differences = false);
 public interface ITransferDirectoryReader
 {
     Task<IReadOnlyList<TransferSummary>> ReadAsync(GetTransfersQuery query, CancellationToken token);
@@ -17,7 +21,8 @@ public sealed class GetTransfersHandler(ResolveAccessContextHandler resolver, IT
     public async Task<IReadOnlyList<TransferSummary>> HandleAsync(GetTransfersQuery query, CancellationToken token)
     {
         ArgumentNullException.ThrowIfNull(query);
-        if (query.BranchId == Guid.Empty || query.Offset is < 0 or > 10000 || query.Limit is < 1 or > 100 || query.Status.HasValue && !Enum.IsDefined(query.Status.Value))
+        if (query.BranchId == Guid.Empty || query.Offset is < 0 or > 10000 || query.Limit is < 1 or > 100 ||
+            query.Status.HasValue && !Enum.IsDefined(query.Status.Value) || query.Direction is not (null or "source" or "destination"))
             throw new ApplicationErrorException(ApplicationErrors.InvalidRequest);
         await AuthorizeAsync(query, token).ConfigureAwait(false);
         var rows = await reader.ReadAsync(query, token).ConfigureAwait(false);

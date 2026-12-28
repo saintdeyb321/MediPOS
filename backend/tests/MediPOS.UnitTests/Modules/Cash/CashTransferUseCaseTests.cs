@@ -166,7 +166,7 @@ public sealed class CashTransferUseCaseTests
         public GetCashTransferHandler Get { get; }
         public GetPendingCashTransfersHandler Pending { get; }
         public DispatchCashTransferCommand Command() => new(Member.TenantId, Port.Session.BranchId, Port.Session.Id, Port.Destination.BranchId, 10m);
-        public ReceiveCashTransferCommand Receipt() => new(Member.TenantId, Port.Transfer.Id, Port.Destination.Id);
+        public ReceiveCashTransferCommand Receipt() => new(Member.TenantId, Port.Transfer.Id, Port.Destination.Id, Port.Transfer.Amount);
     }
     private sealed class Clock : TimeProvider { public static DateTimeOffset Now => CashReconciliationDomainTests.Now; public override DateTimeOffset GetUtcNow() => Now; }
     private sealed class Identity : IAuthenticatedMediPosUser { public Guid? UserId { get; set; } }

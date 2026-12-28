@@ -16,7 +16,7 @@ public static class TransferHistory
         {
             if (e.Id == Guid.Empty || e.TenantId != transfer.TenantId || e.TransferId != transfer.Id || e.ActorId == Guid.Empty ||
                 e.OccurredAt.Offset != TimeSpan.Zero || e.OccurredAt < at ||
-                (e.EventType == TransferEventType.Cancelled ? !TransferEvent.IsValidReason(e.Reason) || e.Reason != e.Reason!.Trim() : e.Reason is not null) ||
+                !TransferEvent.HasValidReason(e.EventType, e.Reason) || e.Reason != e.Reason?.Trim() ||
                 !IsTransition(before, e.EventType) || (before is null && e.OccurredAt != transfer.RequestedAt))
                 throw new ArgumentException("Transfer events must preserve a complete transition path.");
             before = TransferEventCodes.Status(e.EventType); at = e.OccurredAt;
@@ -37,7 +37,7 @@ public static class TransferHistory
     }
     public static bool IsTransition(TransferStatus? before, TransferEventType type) => (before, type) switch
     {
-        (null, TransferEventType.Requested) => true,
+        (null, TransferEventType.Requested or TransferEventType.Dispatched) => true,
         (TransferStatus.Requested, TransferEventType.Approved or TransferEventType.Cancelled) => true,
         (TransferStatus.Approved, TransferEventType.Dispatched or TransferEventType.Cancelled) => true,
         (TransferStatus.InTransit, TransferEventType.Received) => true,

@@ -1,7 +1,10 @@
+using System.Text.Json;
 using MediPOS.Application.Errors;
+using MediPOS.Application.Modules.IdentityAccess.OperationalAccess;
 using MediPOS.Application.Modules.Transfers;
 using MediPOS.Application.Modules.Transfers.CancelTransfer;
 using MediPOS.Application.Modules.Transfers.GetTransfer;
+using MediPOS.Application.Modules.Transfers.DispatchTransfer;
 using MediPOS.Application.Modules.Transfers.ReceiveTransfer;
 using MediPOS.Domain.Modules.AuditSupport;
 using MediPOS.Domain.Modules.Inventory;
@@ -105,6 +108,47 @@ public sealed class TransferPersistenceTests(PostgreSqlFixture fixture)
             $"UPDATE transfer_lot_allocations SET received_quantity_base = 0 WHERE id = {received.Allocations[0].Id}", TestContext.Current.CancellationToken));
         Assert.Equal(PostgresErrorCodes.CheckViolation, overwrite.SqlState);
         Assert.Equal("ck_transfer_allocation_receipt_once", overwrite.ConstraintName);
+    }
+
+    [Fact]
+    public async Task DirectShipmentRejectsOverdrawThenRecordsOnlyDispatchAndPhysicalShortage()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var (tenant, _) = await TenantIsolationTestData.CreatePairAsync(fixture);
+        await using var services = IdentityAccessTestSetup.CreateServices(fixture);
+        await using var scope = services.CreateAsyncScope();
+        var source = scope.ServiceProvider;
+        var rows = await TransferTestData.CreateAsync(source, tenant);
+        await using var verify = fixture.CreateContext(tenant.TenantId);
+        var lot = await verify.InventoryLots.AsNoTracking().SingleAsync(x => x.QuantityAvailableBase == 2m, token);
+        var handler = source.GetRequiredService<DispatchDirectTransferHandler>();
+        var operations = source.GetRequiredService<IRecoverableOperations>();
+        var command = new DirectTransferCommand(tenant.TenantId, tenant.Identity.BranchId, tenant.SpareBranchId,
+            [new(tenant.BusinessProductId, rows.UnitId, 3m, [new(lot.Id, 3m)])]);
+        var id = Guid.NewGuid();
+        Task<OperationReceipt> Submit(DirectTransferCommand input) =>
+            operations.ExecuteAsync(input.TenantId, input.SourceBranchId, id, DispatchDirectTransferHandler.ReceiptKind, new string('1', 64),
+                async ct => JsonSerializer.Serialize(await handler.HandleAsync(input, ct)), token);
+        await Assert.ThrowsAsync<ApplicationErrorException>(() => Submit(command));
+        CashSessionTestData.Authenticate(source, rows.OwnerId);
+        await Assert.ThrowsAsync<ApplicationErrorException>(() => Submit(command));
+        Assert.Equal(2m, await verify.InventoryLots.Where(x => x.Id == lot.Id).Select(x => x.QuantityAvailableBase).SingleAsync(token));
+        Assert.Equal(1, await verify.Transfers.CountAsync(token));
+        var valid = command with { Lines = [new(tenant.BusinessProductId, rows.UnitId, 2m, [new(lot.Id, 2m)])] };
+        var result = await Submit(valid);
+        Assert.Equal(result.ResultJson, (await Submit(valid)).ResultJson);
+        var dispatched = JsonSerializer.Deserialize<TransferDetails>(result.ResultJson)!;
+        Assert.Equal("in_transit", dispatched.Status);
+        Assert.Equal("dispatched", Assert.Single(dispatched.Events).EventType);
+        Assert.Equal(0m, await verify.InventoryLots.Where(x => x.Id == lot.Id).Select(x => x.QuantityAvailableBase).SingleAsync(token));
+        Assert.False(await verify.InventoryLots.AnyAsync(x => x.BranchId == tenant.SpareBranchId, token));
+        var received = await source.GetRequiredService<ReceiveTransferHandler>().HandleAsync(new(tenant.TenantId, dispatched.Id,
+            [new(Assert.Single(dispatched.Allocations).Id, 1m)], "Faltó una unidad"), token);
+        Assert.Equal("Faltó una unidad", received.Events.Single(x => x.EventType == "received").Reason);
+        Assert.Equal(1m, Assert.Single(received.Allocations).DifferenceBase);
+        var destination = await verify.InventoryLots.AsNoTracking().SingleAsync(x => x.BranchId == tenant.SpareBranchId, token);
+        Assert.Equal((lot.SourcePurchaseLineId, lot.ExpirationDate, 1m),
+            (destination.SourcePurchaseLineId, destination.ExpirationDate, destination.QuantityAvailableBase));
     }
 
     [Fact]

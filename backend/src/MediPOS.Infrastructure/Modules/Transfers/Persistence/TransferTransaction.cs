@@ -5,6 +5,7 @@ using MediPOS.Application.Modules.Purchasing;
 using MediPOS.Application.Modules.Transfers;
 using MediPOS.Domain.Modules.AuditSupport;
 using MediPOS.Domain.Modules.Inventory;
+using MediPOS.Domain.Modules.Catalog;
 using MediPOS.Domain.Modules.Transfers;
 using MediPOS.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -13,7 +14,7 @@ using Npgsql;
 
 namespace MediPOS.Infrastructure.Modules.Transfers.Persistence;
 
-internal sealed class TransferTransaction(MediPosDbContext context) : ITransferTransaction
+internal sealed class TransferTransaction(MediPosDbContext context, TimeProvider clock) : ITransferTransaction
 {
     public async Task<ITransferScope> BeginAsync(Guid tenantId, Guid transferId, CancellationToken cancellationToken)
     {
@@ -32,13 +33,38 @@ internal sealed class TransferTransaction(MediPosDbContext context) : ITransferT
                 """).SingleOrDefaultAsync(cancellationToken).ConfigureAwait(false) ?? throw new ApplicationErrorException(TransferErrors.NotFound);
             await context.Entry(transfer).Collection(t => t.Lines).Query().OrderBy(l => l.Id).Take(Transfer.MaximumLines + 1).LoadAsync(cancellationToken).ConfigureAwait(false);
             var snapshot = await TransferReader.LoadChildrenAsync(context, transfer, trackedAllocations: true, cancellationToken).ConfigureAwait(false);
-            return new Scope(context, transaction, snapshot, ownsTransaction);
+            return new Scope(context, transaction, snapshot, ownsTransaction, clock);
         }
         catch (PostgresException error) when (error.SqlState is PostgresErrorCodes.DeadlockDetected or PostgresErrorCodes.SerializationFailure)
         { if (ownsTransaction) await transaction.DisposeAsync().ConfigureAwait(false); context.ChangeTracker.Clear(); throw new ApplicationErrorException(TransferErrors.ConcurrentOperation); }
         catch { if (ownsTransaction) await transaction.DisposeAsync().ConfigureAwait(false); context.ChangeTracker.Clear(); throw; }
     }
-    private sealed class Scope(MediPosDbContext context, IDbContextTransaction transaction, TransferSnapshot snapshot, bool ownsTransaction) : ITransferScope
+    internal static async Task<IReadOnlyList<InventoryLot>> LockLotsAsync(MediPosDbContext context, Guid tenant, Guid branch, IReadOnlyList<Guid> ids, CancellationToken cancellationToken)
+    {
+        var ordered = ids.Distinct().Order().ToArray();
+        foreach (var entry in context.ChangeTracker.Entries<InventoryLot>().Where(e => ordered.Contains(e.Entity.Id)).ToArray()) entry.State = EntityState.Detached;
+        try
+        {
+            // Globally ordered source lot locks, shared with every writer of these real balances.
+            return await context.InventoryLots.FromSqlInterpolated($"""
+                SELECT l.* FROM inventory_lots l WHERE l.tenant_id = {tenant}
+                AND l.branch_id = {branch} AND l.id = ANY({ordered}) ORDER BY l.id FOR UPDATE OF l
+                """).ToArrayAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (PostgresException error) when (error.SqlState is PostgresErrorCodes.DeadlockDetected or PostgresErrorCodes.SerializationFailure)
+        { throw new ApplicationErrorException(TransferErrors.ConcurrentOperation); }
+    }
+    internal static async Task RequireSellableLotsAsync(MediPosDbContext context, Guid tenant, IReadOnlyList<InventoryLot> lots,
+        DateOnly today, CancellationToken token)
+    {
+        var ids = lots.Select(lot => lot.BusinessProductId).Distinct().ToArray();
+        var products = await context.BusinessProducts.AsNoTracking().Where(p => p.TenantId == tenant && ids.Contains(p.Id) && p.IsActive)
+            .ToDictionaryAsync(p => p.Id, p => p.ProductType, token).ConfigureAwait(false);
+        if (lots.Any(lot => !products.TryGetValue(lot.BusinessProductId, out var type) ||
+            (lot.ExpirationDate is { } expiry ? expiry < today : type == ProductType.Medicine)))
+            throw new ApplicationErrorException(TransferErrors.InsufficientStock);
+    }
+    private sealed class Scope(MediPosDbContext context, IDbContextTransaction transaction, TransferSnapshot snapshot, bool ownsTransaction, TimeProvider clock) : ITransferScope
     {
         private bool _committed;
         private IReadOnlyList<InventoryLot>? _locked;
@@ -47,24 +73,10 @@ internal sealed class TransferTransaction(MediPosDbContext context) : ITransferT
         {
             if (_locked is not null || _committed || snapshot.Transfer.Status != TransferStatus.Approved || ids.Count is 0 or > Transfer.MaximumAllocations)
                 throw new InvalidOperationException("Source lots require a locked approved transfer.");
-            _locked = await LockLotsAsync(ids, cancellationToken).ConfigureAwait(false);
+            _locked = await LockLotsAsync(context, snapshot.Transfer.TenantId, snapshot.Transfer.SourceBranchId, ids, cancellationToken).ConfigureAwait(false);
+            await RequireSellableLotsAsync(context, snapshot.Transfer.TenantId, _locked, InventoryCalendar.Today(clock), cancellationToken).ConfigureAwait(false);
             ReleaseReservations(_locked);
             return _locked;
-        }
-        private async Task<IReadOnlyList<InventoryLot>> LockLotsAsync(IReadOnlyList<Guid> ids, CancellationToken cancellationToken)
-        {
-            var ordered = ids.Distinct().Order().ToArray();
-            foreach (var entry in context.ChangeTracker.Entries<InventoryLot>().Where(e => ordered.Contains(e.Entity.Id)).ToArray()) entry.State = EntityState.Detached;
-            try
-            {
-                // Globally ordered source lot locks, shared with every writer of these real balances.
-                return await context.InventoryLots.FromSqlInterpolated($"""
-                    SELECT l.* FROM inventory_lots l WHERE l.tenant_id = {snapshot.Transfer.TenantId}
-                    AND l.branch_id = {snapshot.Transfer.SourceBranchId} AND l.id = ANY({ordered}) ORDER BY l.id FOR UPDATE OF l
-                    """).ToArrayAsync(cancellationToken).ConfigureAwait(false);
-            }
-            catch (PostgresException error) when (error.SqlState is PostgresErrorCodes.DeadlockDetected or PostgresErrorCodes.SerializationFailure)
-            { throw new ApplicationErrorException(TransferErrors.ConcurrentOperation); }
         }
         private void ReleaseReservations(IReadOnlyList<InventoryLot> lots)
         {
@@ -85,7 +97,7 @@ internal sealed class TransferTransaction(MediPosDbContext context) : ITransferT
             if (changesReservations && transition.EventType == TransferEventType.Cancelled)
             {
                 var ids = snapshot.ReservedAllocations!.Select(row => row.InventoryLotId).Distinct().ToArray();
-                ReleaseReservations(await LockLotsAsync(ids, cancellationToken).ConfigureAwait(false));
+                ReleaseReservations(await LockLotsAsync(context, snapshot.Transfer.TenantId, snapshot.Transfer.SourceBranchId, ids, cancellationToken).ConfigureAwait(false));
             }
             foreach (var movement in movements.Where(m => m.MovementType == StockMovementType.TransferDispatch))
                 _locked!.Single(l => l.Id == movement.InventoryLotId).ApplyTransferDispatch(movement);

@@ -23,10 +23,13 @@ public sealed class TransferLotAllocation
     public DateTimeOffset CreatedAt { get; private set; }
     public decimal? DifferenceBase => ReceivedQuantityBase.HasValue ? StockQuantity.Add(DispatchedQuantityBase, -ReceivedQuantityBase.Value) : null;
     public static TransferLotAllocation Create(Transfer transfer, TransferLine line, InventoryLot lot, decimal quantity, DateTimeOffset now)
+        => Create(transfer, line, lot, quantity, now, TransferStatus.Approved);
+
+    internal static TransferLotAllocation Create(Transfer transfer, TransferLine line, InventoryLot lot, decimal quantity, DateTimeOffset now, TransferStatus required)
     {
         ArgumentNullException.ThrowIfNull(transfer); ArgumentNullException.ThrowIfNull(line); ArgumentNullException.ThrowIfNull(lot);
         line.ValidateFor(transfer); TransferQuantity.Require(quantity);
-        if (transfer.Status != TransferStatus.Approved || !transfer.Lines.Any(l => l.Id == line.Id) ||
+        if (transfer.Status != required || !transfer.Lines.Any(l => l.Id == line.Id) ||
             lot.TenantId != transfer.TenantId || lot.BranchId != transfer.SourceBranchId || lot.BusinessProductId != line.BusinessProductId ||
             !HasSingleOrigin(lot.SourcePurchaseLineId, lot.SourceOpeningLineId, lot.SourceIntakeLineId) ||
             quantity > line.RequestedBaseQuantity || now.ToUniversalTime() < transfer.UpdatedAt || now.ToUniversalTime() < lot.CreatedAt)

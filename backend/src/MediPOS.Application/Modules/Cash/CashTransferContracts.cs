@@ -7,12 +7,16 @@ public sealed record CashTransferDetails(Guid Id, Guid TenantId, Guid SourceBran
     Guid DestinationBranchId, Guid? DestinationCashSessionId, decimal Amount, string Status, DateTimeOffset DispatchedAt,
     Guid DispatchedByActorId, DateTimeOffset? ReceivedAt, Guid? ReceivedByActorId)
 {
+    public decimal? DiscrepancyCount { get; init; }
+    public DateTimeOffset? DiscrepancyAt { get; init; }
+    public decimal? SettledAmount { get; init; }
     public static CashTransferDetails From(CashTransfer transfer)
     {
         transfer.Validate();
         return new(transfer.Id, transfer.TenantId, transfer.SourceBranchId, transfer.SourceCashSessionId, transfer.DestinationBranchId,
             transfer.DestinationCashSessionId, transfer.Amount, CashTransferStatusCodes.ToCode(transfer.Status), transfer.DispatchedAt,
-            transfer.DispatchedByActorId, transfer.ReceivedAt, transfer.ReceivedByActorId);
+            transfer.DispatchedByActorId, transfer.ReceivedAt, transfer.ReceivedByActorId)
+        { DiscrepancyCount = transfer.DiscrepancyCount, DiscrepancyAt = transfer.DiscrepancyAt, SettledAmount = transfer.SettledAmount };
     }
 }
 public sealed record PendingCashTransfers(IReadOnlyList<CashTransferDetails> Items, bool HasMore);

@@ -3,12 +3,14 @@ import { decimalInput, decimalLabel, maximumQuantity } from '../../shared/api/de
 import { QuantityField } from '../../shared/ui/NumericFields'
 import { Button } from '../../shared/ui/Button'
 import { FormFooter, FormGrid, ReadOnlyFields } from '../../shared/ui/FormLayout'
+import { TextField } from '../../shared/ui/TextField'
 import type { ReceiptSelection, Transfer } from './api'
 import { difference, total, validReceipt } from './model'
 import { equalId } from './api'
 
-export function ReceiveGoods({ transfer, disabled, receive }: { transfer: Transfer; disabled: boolean; receive: (rows: ReceiptSelection[]) => void }) {
+export function ReceiveGoods({ transfer, disabled, receive }: { transfer: Transfer; disabled: boolean; receive: (rows: ReceiptSelection[], observation?: string) => void }) {
   const [inputs, setInputs] = useState<Record<string, string>>({})
+  const [observation, setObservation] = useState('')
   const rows = transfer.allocations.flatMap(row => { const quantityBase = decimalInput(inputs[row.id] ?? '', maximumQuantity, 12, true); return quantityBase ? [{ allocationId: row.id, quantityBase }] : [] })
   const valid = validReceipt(transfer, rows)
   return <section className="task-form" aria-label="Recibir mercadería"><h3>Recepción en {transfer.destinationBranchName}</h3><p>Registra la cantidad física, incluso si es cero. El faltante quedará registrado.</p>
@@ -23,7 +25,8 @@ export function ReceiveGoods({ transfer, disabled, receive }: { transfer: Transf
         const sent = total(allocations.map(row => row.dispatchedQuantityBase)); const received = total(rows.filter(row => allocations.some(allocation => equalId(allocation.id, row.allocationId))).map(row => row.quantityBase))
         return <p key={line.id}>Línea {index + 1}: despachado {decimalLabel(sent)} · Recibido {decimalLabel(received)} · Diferencia {decimalLabel(difference(sent, received))} base.</p>
       }) : <p>Completa todas las asignaciones: cantidades entre cero y lo despachado, hasta doce decimales sin redondeo.</p>}
+      <TextField label="Observación" value={observation} maxLength={512} onChange={event => setObservation(event.target.value)} />
     </fieldset>
-    <FormFooter><Button disabled={disabled || !valid} onClick={() => receive(rows)}>Confirmar recepción</Button></FormFooter>
+    <FormFooter><Button disabled={disabled || !valid} onClick={() => receive(rows, observation.trim() || undefined)}>Confirmar recepción</Button></FormFooter>
   </section>
 }

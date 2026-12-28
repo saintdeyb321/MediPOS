@@ -52,22 +52,22 @@ public sealed class CashTransferPersistenceTests(PostgreSqlFixture fixture)
         await source.GetRequiredService<ConfirmSaleHandler>().HandleAsync(new(tenant.TenantId, tenant.Identity.BranchId, draft.SaleId, draft.Version,
             [new(PaymentMethod.Cash, 1m), new(PaymentMethod.Yape, draft.TotalAmount - 1m)]), TestContext.Current.CancellationToken);
         var rows = await CashTransferTestData.CreateAsync(source, tenant, sameBranch, sale.Checkout.Cash.CashSessionId);
-        var sent = await CashTransferTestData.DispatchAsync(source, rows, 50.1234m);
+        var sent = await CashTransferTestData.DispatchAsync(source, rows, 50.12m);
         Assert.Null(sent.DestinationCashSessionId);
         var pending = await source.GetRequiredService<GetPendingCashTransfersHandler>().HandleAsync(new(tenant.TenantId, tenant.Identity.BranchId), TestContext.Current.CancellationToken);
         Assert.Equal(sameBranch ? 1 : 0, pending.Items.Count);
         CashSessionTestData.Authenticate(source, rows.Source.UserId);
         var closedSource = await source.GetRequiredService<CloseCashSessionHandler>().HandleAsync(new(tenant.TenantId, rows.Source.BranchId, rows.SourceSessionId, 50m), TestContext.Current.CancellationToken);
-        Assert.Equal(50.8766m, closedSource.ExpectedCashAmount);
-        Assert.Equal(-.8766m, closedSource.CashDifference);
-        Assert.Equal(new(0m, 50.1234m), closedSource.CashTransfers);
-        var received = await CashTransferTestData.ReceiveAsync(source, rows, sent.Id);
+        Assert.Equal(50.88m, closedSource.ExpectedCashAmount);
+        Assert.Equal(-.88m, closedSource.CashDifference);
+        Assert.Equal(new(0m, 50.12m), closedSource.CashTransfers);
+        var received = await CashTransferTestData.ReceiveAsync(source, rows, sent.Id, counted: sent.Amount);
         Assert.Equal(sent.Amount, received.Amount);
         Assert.Equal(rows.DestinationSessionId, received.DestinationCashSessionId);
         var closedDestination = await source.GetRequiredService<CloseCashSessionHandler>().HandleAsync(new(tenant.TenantId, rows.Destination.BranchId, rows.DestinationSessionId, 70m), TestContext.Current.CancellationToken);
-        Assert.Equal(70.1234m, closedDestination.ExpectedCashAmount);
-        Assert.Equal(-.1234m, closedDestination.CashDifference);
-        Assert.Equal(new(50.1234m, 0m), closedDestination.CashTransfers);
+        Assert.Equal(70.12m, closedDestination.ExpectedCashAmount);
+        Assert.Equal(-.12m, closedDestination.CashDifference);
+        Assert.Equal(new(50.12m, 0m), closedDestination.CashTransfers);
         CashSessionTestData.Authenticate(source, rows.OwnerId);
         var get = await source.GetRequiredService<GetCashSessionReconciliationHandler>().HandleAsync(new(tenant.TenantId, rows.Source.BranchId, rows.SourceSessionId), TestContext.Current.CancellationToken);
         Assert.Equal(closedSource, get); // Receiving later cannot rewrite the source's closed reconciliation.
@@ -82,6 +82,44 @@ public sealed class CashTransferPersistenceTests(PostgreSqlFixture fixture)
         using var after = System.Text.Json.JsonDocument.Parse(Assert.Single(audits, a => a.Action == AuditAction.CashTransferReceived).AfterJson!);
         Assert.Equal(4, after.RootElement.EnumerateObject().Count());
     }
+    [Fact]
+    public async Task CashDiscrepancyDoesNotCreditCashAndOnlyOwnerCanSettleActualCount()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var (tenant, other) = await TenantIsolationTestData.CreatePairAsync(fixture);
+        await using var services = IdentityAccessTestSetup.CreateServices(fixture);
+        await using var scope = services.CreateAsyncScope();
+        var source = scope.ServiceProvider;
+        var rows = await CashTransferTestData.CreateAsync(source, tenant);
+        var sent = await CashTransferTestData.DispatchAsync(source, rows);
+        var receive = source.GetRequiredService<ReceiveCashTransferHandler>();
+        var command = new ReceiveCashTransferCommand(tenant.TenantId, sent.Id, rows.DestinationSessionId, 46.75m);
+        await using var verify = fixture.CreateContext(tenant.TenantId);
+        CashSessionTestData.Authenticate(source, rows.Destination.UserId);
+        var incident = await receive.HandleAsync(command, token);
+        Assert.Equal("in_transit", incident.Status);
+        Assert.Equal(46.75m, incident.DiscrepancyCount);
+        Assert.Null(incident.DestinationCashSessionId);
+        Assert.Null(incident.SettledAmount);
+        Assert.Equal(incident, await receive.HandleAsync(command, token));
+        var denied = await Assert.ThrowsAsync<ApplicationErrorException>(() => receive.HandleAsync(command with { Resolution = "Recuento" }, token));
+        Assert.Equal("cash_transfer.discrepancy_pending", denied.Error.Code);
+        Assert.Single(await verify.AuditLogs.Where(x => x.Action == AuditAction.CashTransferDiscrepancyRecorded).ToArrayAsync(token));
+        CashSessionTestData.Authenticate(source, other.Identity.UserId);
+        await Assert.ThrowsAsync<ApplicationErrorException>(() => receive.HandleAsync(command with { Resolution = "Recuento" }, token));
+        CashSessionTestData.Authenticate(source, rows.OwnerId);
+        var completed = await receive.HandleAsync(command with { CountedAmount = 47.25m, Resolution = "Segundo conteo verificado" }, token);
+        Assert.Equal("received", completed.Status);
+        Assert.Equal(46.75m, completed.DiscrepancyCount);
+        Assert.Equal(47.25m, completed.SettledAmount);
+        Assert.Equal(rows.DestinationSessionId, completed.DestinationCashSessionId);
+        CashSessionTestData.Authenticate(source, rows.Destination.UserId);
+        var closed = await source.GetRequiredService<CloseCashSessionHandler>().HandleAsync(
+            new(tenant.TenantId, rows.Destination.BranchId, rows.DestinationSessionId, 67.25m), token);
+        Assert.Equal(new(47.25m, 0m), closed.CashTransfers);
+        Assert.Equal(67.25m, closed.ExpectedCashAmount);
+    }
+
     [Fact]
     public async Task ClosedSelectedDestinationLeavesTransferInTransitAndCanBeReplacedByAnotherOpenSession()
     {
@@ -112,12 +150,12 @@ public sealed class CashTransferPersistenceTests(PostgreSqlFixture fixture)
         Assert.Equal(CashTransferErrors.SameSession, (await Assert.ThrowsAsync<ApplicationErrorException>(() => CashTransferTestData.ReceiveAsync(source, rows, sent.Id, rows.SourceSessionId))).Error);
         CashSessionTestData.Authenticate(source, rows.Source.UserId);
         Assert.Equal(CashTransferErrors.ForbiddenReceipt, (await Assert.ThrowsAsync<ApplicationErrorException>(() => source.GetRequiredService<ReceiveCashTransferHandler>()
-            .HandleAsync(new(tenant.TenantId, sent.Id, rows.DestinationSessionId), TestContext.Current.CancellationToken))).Error);
+            .HandleAsync(new(tenant.TenantId, sent.Id, rows.DestinationSessionId, sent.Amount), TestContext.Current.CancellationToken))).Error);
         CashSessionTestData.Authenticate(source, rows.Destination.UserId);
         Assert.Equal(CashTransferErrors.ForbiddenSource, (await Assert.ThrowsAsync<ApplicationErrorException>(() => source.GetRequiredService<MediPOS.Application.Modules.Cash.DispatchCashTransfer.DispatchCashTransferHandler>()
             .HandleAsync(CashTransferTestData.Command(rows), TestContext.Current.CancellationToken))).Error);
         CashSessionTestData.Authenticate(source, rows.OwnerId);
-        Assert.Equal("received", (await source.GetRequiredService<ReceiveCashTransferHandler>().HandleAsync(new(tenant.TenantId, sent.Id, rows.DestinationSessionId), TestContext.Current.CancellationToken)).Status);
+        Assert.Equal("received", (await source.GetRequiredService<ReceiveCashTransferHandler>().HandleAsync(new(tenant.TenantId, sent.Id, rows.DestinationSessionId, sent.Amount), TestContext.Current.CancellationToken)).Status);
     }
     [Theory]
     [InlineData(false, false)]

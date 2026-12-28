@@ -14,19 +14,23 @@ import { Modal } from '../../shared/ui/Modal'
 import { QuantityField } from '../../shared/ui/NumericFields'
 import { SelectField } from '../../shared/ui/TextField'
 import { equalId } from './api'
-import type { TransferLineInput } from './api'
+import type { DirectTransferLine, TransferLineInput } from './api'
+import { TransferLotPicker } from './DispatchGoods'
 import { requestLine, total, usableAccess, validRequest } from './model'
 import type { RequestLine } from './model'
 import { TransferProgress } from './TransferProgress'
 
-const steps = ['Sucursales', 'Productos', 'Revisión'] as const
+const requestSteps = ['Sucursales', 'Productos', 'Revisión'] as const
+const sendSteps = ['Sucursales', 'Productos', 'Lotes y envío'] as const
 const lineKey = (line: RequestLine) => line.input.businessProductId + '/' + line.input.productUnitId
 
-export function RequestGoods({ branches, disabled, busy, pending, create, cancel, feedback }: {
-  branches: readonly Branch[]; disabled: boolean; busy: boolean; pending: boolean; cancel: () => void
-  create: (source: string, lines: TransferLineInput[]) => void; feedback: React.ReactNode
+export function RequestGoods({ branches, mode, disabled, busy, pending, create, send, cancel, feedback }: {
+  branches: readonly Branch[]; mode: 'request' | 'send'; disabled: boolean; busy: boolean; pending: boolean; cancel: () => void
+  create: (source: string, lines: TransferLineInput[]) => void; send: (destination: string, lines: DirectTransferLine[]) => void; feedback: React.ReactNode
 }) {
   const w = useWorkspace()
+  const direct = mode === 'send'
+  const steps = direct ? sendSteps : requestSteps
   const { http, service } = useRuntime()
   const [step, setStep] = useState(0)
   const [sourceId, setSource] = useState('')
@@ -36,7 +40,9 @@ export function RequestGoods({ branches, disabled, busy, pending, create, cancel
   const [editing, setEditing] = useState('')
   const [lines, setLines] = useState<RequestLine[]>([])
   const sources = branches.filter(branch => !equalId(branch.id, w.branchId) && equalId(branch.legalEntityId, w.branch.legalEntityId))
-  const source = sources.find(branch => equalId(branch.id, sourceId))
+  const otherBranch = sources.find(branch => equalId(branch.id, sourceId))
+  const source = direct ? w.branch : otherBranch
+  const destination = direct ? otherBranch : w.branch
   const scope = source && isUuid(source.id) ? { tenantId: w.tenantId, branchId: source.id } : null
   const audience = [w.session.userId, w.access.membershipId]
   const product = useQuery({
@@ -80,25 +86,25 @@ export function RequestGoods({ branches, disabled, busy, pending, create, cancel
   }
   function resetLine() { selectProduct(''); setUnitId(''); setQuantity(''); setEditing('') }
   const canReview = !disabled && !productId && validRequest(lines) && sufficient(lines)
-  return <Modal open size="lg" icon={Truck} title="Nueva transferencia de productos" onClose={cancel}
+  return <Modal open size="lg" icon={Truck} title={direct ? 'Enviar productos' : 'Solicitar productos'} onClose={cancel}
     busy={busy} recovery={pending} compactFeedback cancelLabel="Cancelar" dismissOnEscape progress={<TransferProgress steps={steps} active={step} />}
     footer={<>
       {step > 0 && <Button variant="secondary" disabled={disabled} onClick={() => setStep(step - 1)}>Anterior</Button>}
-      {step === 0 && <Button disabled={disabled || !scope} onClick={() => setStep(1)}>Siguiente</Button>}
-      {step === 1 && <Button disabled={!canReview} onClick={() => setStep(2)}>Revisar transferencia</Button>}
-      {step === 2 && <Button disabled={!canReview || !source} onClick={() => { if (source && canReview) create(source.id, lines.map(row => row.input)) }}>Enviar solicitud</Button>}
+      {step === 0 && <Button disabled={disabled || !scope || !destination} onClick={() => setStep(1)}>Siguiente</Button>}
+      {step === 1 && <Button disabled={!canReview} onClick={() => setStep(2)}>{direct ? 'Elegir lotes' : 'Revisar solicitud'}</Button>}
+      {step === 2 && !direct && <Button disabled={!canReview || !source} onClick={() => { if (source && canReview) create(source.id, lines.map(row => row.input)) }}>Enviar solicitud</Button>}
     </>}>
     <section className="transfer-lines operation-body" aria-label={steps[step]}>
       {feedback}
       {step === 0 ? <FormGrid>
-        <SelectField label="Sucursal de origen" value={sourceId} disabled={disabled} onChange={event => setSource(event.target.value)}>
-          <option value="">Elige el origen</option>
+        <SelectField label={direct ? 'Sucursal de destino' : 'Sucursal de origen'} value={sourceId} disabled={disabled} onChange={event => setSource(event.target.value)}>
+          <option value="">{direct ? 'Elige el destino' : 'Elige el origen'}</option>
           {sources.map(branch => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
         </SelectField>
-        <ReadOnlyFields columns={1} entries={[[ 'Sucursal de destino', w.branch.name ]]} />
+        <ReadOnlyFields columns={1} entries={[[ direct ? 'Sucursal de origen' : 'Sucursal de destino', w.branch.name ]]} />
         {!sources.length && <p>No hay otra sucursal con la misma razón social.</p>}
       </FormGrid> : <>
-        <ReadOnlyFields columns={2} entries={[[ 'Origen', source?.name ?? '—' ], [ 'Destino', w.branch.name ]]} />
+        <ReadOnlyFields columns={2} entries={[[ 'Origen', source?.name ?? '—' ], [ 'Destino', destination?.name ?? '—' ]]} />
         {sourceAccess.isError && <ApiErrorState error={sourceAccess.error} title="No pudimos verificar el acceso al origen" retry={() => void sourceAccess.refetch()} />}
         {canSeeStock && stock.isError && <ApiErrorState error={stock.error} title="No pudimos consultar las existencias del origen" retry={() => void stock.refetch()} />}
         {(sourceAccess.isFetching || canSeeStock && stock.isFetching) && <p role="status">Consultando disponibilidad…</p>}
@@ -149,7 +155,16 @@ export function RequestGoods({ branches, disabled, busy, pending, create, cancel
             </tr>)}
           </tbody>
         </DataTable>
-        {step === 2 && <p>La solicitud se enviará al origen para su aprobación y despacho.</p>}
+        {step === 2 && !direct && <p>La solicitud se enviará al origen para su aprobación y despacho.</p>}
+        {step === 2 && direct && destination && <TransferLotPicker
+          lines={lines.map(line => ({ id: lineKey(line), businessProductId: line.input.businessProductId,
+            unitNameSnapshot: line.unit, requestedBaseQuantity: line.base }))}
+          sourceId={w.branchId} sourceName={w.branch.name} destinationName={destination.name}
+          active={!pending} disabled={disabled || !canReview}
+          dispatch={allocations => send(destination.id, lines.map(line => ({
+            ...line.input, lots: allocations.filter(row => row.transferLineId === lineKey(line))
+              .map(({ inventoryLotId, quantityBase }) => ({ inventoryLotId, quantityBase })),
+          })))} />}
       </>}
     </section>
   </Modal>

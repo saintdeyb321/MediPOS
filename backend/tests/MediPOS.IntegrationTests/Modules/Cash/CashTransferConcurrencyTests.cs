@@ -98,7 +98,7 @@ public sealed class CashTransferConcurrencyTests(PostgreSqlFixture fixture)
             try
             {
                 var resolver = source.GetRequiredService<ResolveAccessContextHandler>(); var clock = source.GetRequiredService<TimeProvider>();
-                return (receipt ? await new ReceiveCashTransferHandler(resolver, port, clock).HandleAsync(new(tenant.TenantId, sent!.Id, rows.DestinationSessionId), TestContext.Current.CancellationToken)
+                return (receipt ? await new ReceiveCashTransferHandler(resolver, port, clock).HandleAsync(new(tenant.TenantId, sent!.Id, rows.DestinationSessionId, sent.Amount), TestContext.Current.CancellationToken)
                     : await new DispatchCashTransferHandler(resolver, port, clock).HandleAsync(CashTransferTestData.Command(rows, 80m), TestContext.Current.CancellationToken), null);
             }
             catch (ApplicationErrorException error) { return (null, error.Error); }
@@ -146,7 +146,7 @@ public sealed class CashTransferConcurrencyTests(PostgreSqlFixture fixture)
         var port = closeFirst ? transferPort : new TransferTransaction(transferPort, afterCashLock: held.HoldAsync);
         var resolver = transferSource.GetRequiredService<ResolveAccessContextHandler>(); var clock = transferSource.GetRequiredService<TimeProvider>();
         Task<CashTransferDetails> TransferAsync() => receipt
-            ? new ReceiveCashTransferHandler(resolver, port, clock).HandleAsync(new(tenant.TenantId, sent!.Id, rows.DestinationSessionId), TestContext.Current.CancellationToken)
+            ? new ReceiveCashTransferHandler(resolver, port, clock).HandleAsync(new(tenant.TenantId, sent!.Id, rows.DestinationSessionId, sent.Amount), TestContext.Current.CancellationToken)
             : new DispatchCashTransferHandler(resolver, port, clock).HandleAsync(CashTransferTestData.Command(rows), TestContext.Current.CancellationToken);
         var sessionId = receipt ? rows.DestinationSessionId : rows.SourceSessionId;
         Task<CashSessionReconciliationDetails> CloseAsync() => close.HandleAsync(new(tenant.TenantId, actor.BranchId, sessionId, 0m), TestContext.Current.CancellationToken);

@@ -10,14 +10,15 @@ export async function postDocument(http: HttpClient, scope: BranchScope, path: s
 }
 
 export interface OperationIntention { id: string; branchId?: string }
-export async function recoverOperation(http: HttpClient, scope: BranchScope, id: string, kind: string, signal?: AbortSignal): Promise<unknown> {
+export async function recoverOperation(http: HttpClient, scope: BranchScope, id: string, kind: string | readonly string[], signal?: AbortSignal): Promise<unknown> {
   return readReceipt(http, `${branchPath(scope)}/operations/${uuid(id)}`, id, kind, signal)
 }
 export async function recoverCatalogOperation(http: HttpClient, scope: TenantScope, id: string, kind: string, signal?: AbortSignal): Promise<unknown> {
   return readReceipt(http, `/api/tenants/${uuid(scope.tenantId)}/catalog/operations/${uuid(id)}`, id, kind, signal)
 }
-async function readReceipt(http: HttpClient, path: string, id: string, kind: string, signal?: AbortSignal) {
+async function readReceipt(http: HttpClient, path: string, id: string, kind: string | readonly string[], signal?: AbortSignal) {
   const receipt = object({ requestId: uuid, kind: text, resultJson: text })(await http.request(path, { signal }))
-  if (receipt.requestId.toLowerCase() !== id.toLowerCase() || receipt.kind !== kind) throw new ApiError(0, 'client.unexpected_response')
+  if (receipt.requestId.toLowerCase() !== id.toLowerCase() || !(typeof kind === 'string' ? receipt.kind === kind : kind.includes(receipt.kind)))
+    throw new ApiError(0, 'client.unexpected_response')
   return parseExactJson(receipt.resultJson)
 }

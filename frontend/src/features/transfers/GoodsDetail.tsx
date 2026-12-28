@@ -18,7 +18,7 @@ import { goodsPermissions } from './model'
 import { DispatchGoods } from './DispatchGoods'
 import { ReceiveGoods } from './ReceiveGoods'
 
-interface Props { transfer: Transfer; locked: boolean; transition: (action: Exclude<GoodsAction, 'create'>, input?: string | DispatchSelection[] | ReceiptSelection[]) => void }
+interface Props { transfer: Transfer; locked: boolean; transition: (action: Exclude<GoodsAction, 'create'>, input?: string | DispatchSelection[] | ReceiptSelection[], observation?: string) => void }
 const eventLabel = { requested: 'Solicitud', approved: 'Aprobación', dispatched: 'Despacho', received: 'Recepción', cancelled: 'Cancelación' }
 
 export function GoodsDetail({ transfer: t, locked, transition }: Props) {
@@ -47,10 +47,12 @@ export function GoodsDetail({ transfer: t, locked, transition }: Props) {
   const nextBranch = allowed.approve || allowed.dispatch ? t.sourceBranchId : allowed.receive ? t.destinationBranchId : null
   const showSwitch = nextBranch && !locked && nextBranch !== w.branchId
   const label = (id: string) => <ProductLabel id={id} administrative={!w.branchId && w.access.role === 'owner'} />
+  const hasDifferences = t.status === 'received' && t.allocations.some(row => row.differenceBase && decimalLabel(row.differenceBase) !== '0')
+  const status = hasDifferences ? 'Recibida con diferencias' : stateLabel[t.status]
   return <section className="operation-body" aria-label="Detalle de productos">
     <ReadOnlyFields columns={3} entries={[
       ['Origen', t.sourceBranchName], ['Destino', t.destinationBranchName],
-      ['Estado', <Badge tone={t.status === 'received' ? 'success' : 'info'}>{stateLabel[t.status]}</Badge>],
+      ['Estado', <Badge tone={hasDifferences ? 'warning' : t.status === 'received' ? 'success' : 'info'}>{status}</Badge>],
       ['Solicitada', <DateText value={t.requestedAt} />], ['Última actualización', <DateText value={t.updatedAt} />],
     ]} />
     <DataTable label="Productos solicitados" density="compact" contained>
@@ -68,7 +70,7 @@ export function GoodsDetail({ transfer: t, locked, transition }: Props) {
           <td>{row.differenceBase === null ? '—' : decimalLabel(row.differenceBase) + ' base'}</td></tr>)}</tbody>
       </DataTable>
     </InfoAccordion>}
-    <InfoAccordion heading="Seguimiento" description={`Estado actual: ${stateLabel[t.status]}`}>
+    <InfoAccordion heading="Seguimiento" description={`Estado actual: ${status}`}>
       <DataTable label="Seguimiento de la transferencia" density="compact" contained>
         <thead><tr><th scope="col">Acción</th><th scope="col">Fecha</th><th scope="col">Registrada por</th><th scope="col">Motivo</th></tr></thead>
         <tbody>{t.events.map(event => <tr key={event.id}><th scope="row">{eventLabel[event.eventType]}</th>
@@ -100,7 +102,7 @@ export function GoodsDetail({ transfer: t, locked, transition }: Props) {
       <DispatchGoods transfer={t} active={task === 'dispatch' && permissions.dispatch} disabled={locked || !permissions.dispatch} dispatch={rows => transition('dispatch', rows)} />
     </div>}
     {lotEditorOpened && atTarget && t.status === 'in_transit' && <div hidden={task !== 'receive' || !permissions.receive} className="transfer-line-picker">
-      <ReceiveGoods transfer={t} disabled={locked || !permissions.receive} receive={rows => transition('receive', rows)} />
+      <ReceiveGoods transfer={t} disabled={locked || !permissions.receive} receive={(rows, observation) => transition('receive', rows, observation)} />
     </div>}
     {task && <div><Button variant="quiet" disabled={locked} onClick={() => setTask(null)}>Volver a las acciones</Button></div>}
   </section>

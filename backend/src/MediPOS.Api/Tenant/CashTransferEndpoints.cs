@@ -18,6 +18,9 @@ public static partial class TenantEndpoints
     {
         tenants.MapPost("/branches/{branchId}/cash-transfers", DispatchCashTransfer)
             .Accepts<DispatchCashTransferRequest>("application/json").Produces<CashTransferDetails>(201).WithName("tenant.cash_transfers.dispatch");
+        tenants.MapGet("/branches/{branchId}/cash-transfers/balance/{cashSessionId}", async (HttpContext c, GetTransferCashBalanceHandler handler) =>
+            TenantHttp.Response(await handler.HandleAsync(TenantHttp.Tenant(c), TenantHttp.Branch(c), TenantHttp.Id(c, "cashSessionId"), c.RequestAborted)))
+            .Produces<TransferCashBalance>().WithName("tenant.cash_transfers.balance");
         tenants.MapGet("/cash-transfers/pending", async (HttpContext c, GetPendingCashTransfersHandler handler) =>
             TenantHttp.Response(await handler.HandleAsync(new(TenantHttp.Tenant(c), TenantHttp.OptionalId(c, "destinationBranchId"), TenantHttp.Offset(c), TenantHttp.Limit(c)), c.RequestAborted)))
             .Produces<PendingCashTransfers>().WithName("tenant.cash_transfers.pending").WithQuery<TenantOpenApi.CashTransfers>();
@@ -31,7 +34,7 @@ public static partial class TenantEndpoints
         tenants.MapPost("/cash-transfers/{cashTransferId}/receive", async (HttpContext c, ReceiveCashTransferHandler handler) =>
         {
             var input = await TenantHttp.Read<ReceiveCashTransferRequest>(c);
-            return TenantHttp.Response(await handler.HandleAsync(new(TenantHttp.Tenant(c), TenantHttp.Id(c, "cashTransferId"), input.DestinationCashSessionId), c.RequestAborted));
+            return TenantHttp.Response(await handler.HandleAsync(new(TenantHttp.Tenant(c), TenantHttp.Id(c, "cashTransferId"), input.DestinationCashSessionId, input.CountedAmount, input.Resolution), c.RequestAborted));
         }).Accepts<ReceiveCashTransferRequest>("application/json").Produces<CashTransferDetails>().WithName("tenant.cash_transfers.receive");
     }
 
@@ -60,6 +63,7 @@ public static partial class TenantEndpoints
     }
 
     public sealed record DispatchCashTransferRequest([property: JsonRequired] Guid SourceCashSessionId, [property: JsonRequired] Guid DestinationBranchId, [property: JsonRequired] decimal Amount);
-    public sealed record ReceiveCashTransferRequest([property: JsonRequired] Guid DestinationCashSessionId);
+    public sealed record ReceiveCashTransferRequest([property: JsonRequired] Guid DestinationCashSessionId,
+        [property: JsonRequired] decimal CountedAmount, string? Resolution = null);
     public sealed record CashTransferHistoryQuery(Guid? BranchId = null, string? Status = null, int Offset = 0, int Limit = 50);
 }

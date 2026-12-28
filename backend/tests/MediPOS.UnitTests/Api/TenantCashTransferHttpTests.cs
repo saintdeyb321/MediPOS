@@ -59,7 +59,7 @@ public sealed class TenantCashTransferHttpTests
         var id = dispatched.RootElement.GetProperty("id").GetGuid();
         using var pending = await Json(host, "GET", tenant + "/cash-transfers/pending?limit=1"); Assert.Single(pending.RootElement.GetProperty("items").EnumerateArray());
         using var read = await Json(host, "GET", tenant + $"/cash-transfers/{id:D}"); Assert.Equal("in_transit", read.RootElement.GetProperty("status").GetString());
-        var input = new { destinationCashSessionId = state.Cash[1].Id };
+        var input = new { destinationCashSessionId = state.Cash[1].Id, countedAmount = 20m };
         using var received = await Json(host, "POST", tenant + $"/cash-transfers/{id:D}/receive", input, csrf); Assert.Equal("received", received.RootElement.GetProperty("status").GetString());
         using (var retry = await Send(host, "POST", tenant + $"/cash-transfers/{id:D}/receive", input, csrf)) await Problem(retry, 409, "cash_transfer.already_received");
         foreach (var (index, expected) in new[] { (0, 80m), (1, 20m) })

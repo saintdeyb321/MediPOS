@@ -47,6 +47,12 @@ public sealed class Transfer
     public DateTimeOffset UpdatedAt { get; private set; }
     public IReadOnlyList<TransferLine> Lines => _lines.AsReadOnly();
     public static Transfer Request(Guid tenantId, Guid source, Guid destination, DateTimeOffset now)
+        => Start(tenantId, source, destination, now, TransferStatus.Requested);
+
+    public static Transfer DirectShipment(Guid tenantId, Guid source, Guid destination, DateTimeOffset now)
+        => Start(tenantId, source, destination, now, TransferStatus.InTransit);
+
+    private static Transfer Start(Guid tenantId, Guid source, Guid destination, DateTimeOffset now, TransferStatus status)
     {
         if (tenantId == Guid.Empty || source == Guid.Empty || destination == Guid.Empty || source == destination)
             throw new ArgumentException("Distinct valid branches in one tenant are required.");
@@ -56,15 +62,21 @@ public sealed class Transfer
             TenantId = tenantId,
             SourceBranchId = source,
             DestinationBranchId = destination,
-            Status = TransferStatus.Requested,
+            Status = status,
             RequestedAt = now.ToUniversalTime(),
             UpdatedAt = now.ToUniversalTime()
         };
     }
     public void SetRequestedLines(IReadOnlyList<TransferLine> lines)
+        => SetInitialLines(lines, TransferStatus.Requested);
+
+    public void SetDirectShipmentLines(IReadOnlyList<TransferLine> lines)
+        => SetInitialLines(lines, TransferStatus.InTransit);
+
+    private void SetInitialLines(IReadOnlyList<TransferLine> lines, TransferStatus status)
     {
         ArgumentNullException.ThrowIfNull(lines);
-        if (Status != TransferStatus.Requested || _lines.Count != 0 || lines.Count is 0 or > MaximumLines ||
+        if (Status != status || _lines.Count != 0 || lines.Count is 0 or > MaximumLines ||
             lines.Select(l => (l.BusinessProductId, l.ProductUnitIdSnapshot)).Distinct().Count() != lines.Count || lines.Select(l => l.Id).Distinct().Count() != lines.Count)
             throw new ArgumentException("A request requires bounded, distinct product/presentation lines.");
         foreach (var line in lines) line.ValidateFor(this);

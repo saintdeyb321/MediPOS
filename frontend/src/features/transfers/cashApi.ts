@@ -8,15 +8,16 @@ import type { OperationIntention } from '../../shared/api/operations'
 import { equalId, pageQuery } from './api'
 
 // CashTransferEndpoints and CashTransferContracts. Cash is separate from goods transfers.
-export interface CashTransfer { id: string; tenantId: string; sourceBranchId: string; sourceCashSessionId: string; destinationBranchId: string; destinationCashSessionId: string | null; amount: JsonNumber; status: 'in_transit' | 'received'; dispatchedAt: string; dispatchedByActorId: string; receivedAt: string | null; receivedByActorId: string | null }
-const detail = object<CashTransfer>({ id: uuid, tenantId: uuid, sourceBranchId: uuid, sourceCashSessionId: uuid, destinationBranchId: uuid, destinationCashSessionId: nullable(uuid), amount: decimal, status: oneOf('in_transit', 'received'), dispatchedAt: utc, dispatchedByActorId: uuid, receivedAt: nullable(utc), receivedByActorId: nullable(uuid) })
+export interface CashTransfer { id: string; tenantId: string; sourceBranchId: string; sourceCashSessionId: string; destinationBranchId: string; destinationCashSessionId: string | null; amount: JsonNumber; status: 'in_transit' | 'received'; dispatchedAt: string; dispatchedByActorId: string; receivedAt: string | null; receivedByActorId: string | null; discrepancyCount?: JsonNumber | null; discrepancyAt?: string | null; settledAmount?: JsonNumber | null }
+const optionalNullable = <T,>(decode: (value: unknown) => T) => (value: unknown) => value === undefined ? undefined : nullable(decode)(value)
+const detail = object<CashTransfer>({ id: uuid, tenantId: uuid, sourceBranchId: uuid, sourceCashSessionId: uuid, destinationBranchId: uuid, destinationCashSessionId: nullable(uuid), amount: decimal, status: oneOf('in_transit', 'received'), dispatchedAt: utc, dispatchedByActorId: uuid, receivedAt: nullable(utc), receivedByActorId: nullable(uuid), discrepancyCount: optionalNullable(decimal), discrepancyAt: optionalNullable(utc), settledAmount: optionalNullable(decimal) })
 function scoped(data: unknown, scope: TenantScope, id?: string) {
   const result = detail(data)
   if (!equalId(result.tenantId, scope.tenantId) || id && !equalId(result.id, id) || !fits(result.amount, maximumMoney, 4) ||
     (result.status === 'received' ? !result.destinationCashSessionId || !result.receivedAt || !result.receivedByActorId || equalId(result.sourceCashSessionId, result.destinationCashSessionId) : result.destinationCashSessionId !== null || result.receivedAt !== null || result.receivedByActorId !== null)) throw new ApiError(0, 'client.unexpected_response')
   return result
 }
-export const cashSettled = (value: CashTransfer, action: string) => action === 'create' || action === 'receive' && value.status === 'received'
+export const cashSettled = (value: CashTransfer, action: string) => action === 'create' || action === 'receive' && value.status === 'received' || action === 'report' && value.discrepancyCount != null
 export function cashTransfersApi(http: HttpClient) {
   const root = (scope: TenantScope) => `/api/tenants/${uuid(scope.tenantId)}/cash-transfers`
   async function post(scope: BranchScope, path: string, body: unknown, signal?: AbortSignal, id?: string, intention?: OperationIntention) {
@@ -24,17 +25,21 @@ export function cashTransfersApi(http: HttpClient) {
     try { return scoped(data, scope, id) } catch { throw new ApiError(0, 'client.outcome_unknown', undefined, true) }
   }
   return {
-    async history(scope: TenantScope, branchId: string | null, status: CashTransfer['status'] | '', offset: number, signal?: AbortSignal) {
+    async history(scope: TenantScope, branchId: string | null, status: CashTransfer['status'] | '' | 'differences' | 'incoming', offset: number, signal?: AbortSignal) {
       const query = pageQuery(offset, 20)
       if (branchId) query.set('branchId', uuid(branchId))
-      if (status) query.set('status', oneOf('in_transit', 'received')(status))
+      if (status) query.set('status', oneOf('in_transit', 'received', 'differences', 'incoming')(status))
       const row = object({ transfer: detail, sourceBranchName: text, destinationBranchName: text })
       const result = object({ items: array(row), hasMore: boolean })(await http.request(`${root(scope)}?${query}`, { signal, exactNumbers: true }))
       if (result.items.length > 20 || result.items.some(({ transfer }) => {
         scoped(transfer, scope)
-        return (status && transfer.status !== status) || (branchId && !equalId(transfer.sourceBranchId, branchId) && !equalId(transfer.destinationBranchId, branchId))
+        return (status === 'differences' ? transfer.discrepancyCount == null : status === 'incoming' ? transfer.status !== 'in_transit' || Boolean(branchId && !equalId(transfer.destinationBranchId, branchId)) : status && transfer.status !== status) || (branchId && !equalId(transfer.sourceBranchId, branchId) && !equalId(transfer.destinationBranchId, branchId))
       })) throw new ApiError(0, 'client.unexpected_response')
       return result
+    },
+    async balance(scope: BranchScope, cashSessionId: string, signal?: AbortSignal) {
+      return object({ expectedCash: decimal })(await http.request(
+        `${branchPath(scope)}/cash-transfers/balance/${uuid(cashSessionId)}`, { signal, exactNumbers: true }))
     },
     async pending(scope: BranchScope, destination: string | undefined, offset = 0, signal?: AbortSignal) {
       const query = pageQuery(offset, 20); if (destination) query.set('destinationBranchId', uuid(destination))
@@ -54,8 +59,8 @@ export function cashTransfersApi(http: HttpClient) {
       if (!equalId(result.sourceBranchId, scope.branchId) || !equalId(result.sourceCashSessionId, sourceCashSessionId) || !equalId(result.destinationBranchId, destinationBranchId) || compare(result.amount, amount) !== 0) throw new ApiError(0, 'client.outcome_unknown', undefined, true)
       return result
     },
-    async receive(scope: BranchScope, id: string, destinationCashSessionId: string, signal?: AbortSignal) {
-      const result = await post(scope, `${root(scope)}/${uuid(id)}/receive`, { destinationCashSessionId: uuid(destinationCashSessionId) }, signal, id)
+    async receive(scope: BranchScope, id: string, destinationCashSessionId: string, signal?: AbortSignal, countedAmount?: JsonNumber, resolution?: string) {
+      const result = await post(scope, `${root(scope)}/${uuid(id)}/receive`, { destinationCashSessionId: uuid(destinationCashSessionId), countedAmount, resolution }, signal, id)
       if (result.destinationCashSessionId && !equalId(result.destinationCashSessionId, destinationCashSessionId)) throw new ApiError(0, 'client.outcome_unknown', undefined, true)
       return result
     },

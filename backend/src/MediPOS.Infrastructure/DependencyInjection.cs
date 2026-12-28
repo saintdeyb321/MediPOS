@@ -223,6 +223,7 @@ public static class DependencyInjection
         services.AddScoped<ISaleVoidTransaction, SaleVoidTransaction>();
         services.AddScoped<IInternalTicketReader, InternalTicketReader>();
         services.AddScoped<ITransferRequestStore, TransferRequestStore>();
+        services.AddScoped<ITransferDirectStore, DirectTransferStore>();
         services.AddScoped<ITransferReader, TransferReader>();
         services.AddScoped<ITransferDirectoryReader, TransferDirectoryReader>();
         services.AddScoped<ITransferTransaction, TransferTransaction>();
@@ -352,6 +353,7 @@ public static class DependencyInjection
         services.AddScoped<GetCashSessionReconciliationHandler>();
         services.AddScoped<CashSessionStatusQueries>();
         services.AddScoped<DispatchCashTransferHandler>();
+        services.AddScoped<GetTransferCashBalanceHandler>();
         services.AddScoped<ReceiveCashTransferHandler>();
         services.AddScoped<GetCashTransferHandler>();
         services.AddScoped<GetPendingCashTransfersHandler>();
@@ -386,6 +388,7 @@ public static class DependencyInjection
         services.AddScoped<ApproveTransferHandler>();
         services.AddScoped<CancelTransferHandler>();
         services.AddScoped<DispatchTransferHandler>();
+        services.AddScoped<DispatchDirectTransferHandler>();
         services.AddScoped<ReceiveTransferHandler>();
         services.AddScoped<GetTransferHandler>();
         return services;
