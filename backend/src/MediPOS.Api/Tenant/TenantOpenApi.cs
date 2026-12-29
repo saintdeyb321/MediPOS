@@ -116,7 +116,15 @@ public static class TenantOpenApi
     public sealed class BranchPage : Page { public Guid? BranchId { get; init; } }
     public sealed class CashTransfers : Page { public Guid? DestinationBranchId { get; init; } }
     public sealed class CashClosures : Page { public DateOnly? From { get; init; } public DateOnly? To { get; init; } }
-    public sealed class Transfers : Page { public Guid? BranchId { get; init; } public MediPOS.Domain.Modules.Transfers.TransferStatus? Status { get; init; } }
+    public sealed class Transfers : Page
+    {
+        public Guid? BranchId { get; init; }
+        public MediPOS.Domain.Modules.Transfers.TransferStatus? Status { get; init; }
+        public string? Direction { get; init; }
+        public bool? Differences { get; init; }
+        public string? Group { get; init; }
+    }
+    public sealed record TransferFefo(Guid ProductId, decimal QuantityBase);
     public sealed class Notifications : Page { public Guid? BranchId { get; init; } public bool? OnlyUnread { get; init; } }
     public sealed class AuditHistory : Page { public Guid? EntityId { get; init; } public DateTimeOffset? FromUtc { get; init; } public DateTimeOffset? ToUtc { get; init; } }
     public sealed class CommissionRules : Page { public Guid? ProductId { get; init; } public bool? IncludeInactive { get; init; } }

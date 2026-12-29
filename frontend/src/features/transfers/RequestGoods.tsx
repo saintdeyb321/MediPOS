@@ -2,7 +2,6 @@ import { useState } from 'react'
 import { skipToken, useQuery } from '@tanstack/react-query'
 import { Pencil, Trash2, Truck } from 'lucide-react'
 import { ApiErrorState, isUuid, useRuntime, useWorkspace } from '../access'
-import type { Branch } from '../access'
 import { catalogApi, InlineProductLookup } from '../catalog'
 import { readAvailability } from '../../shared/api/availability'
 import { scopedKey, tenantKey } from '../../shared/api/contracts'
@@ -14,9 +13,9 @@ import { Modal } from '../../shared/ui/Modal'
 import { QuantityField } from '../../shared/ui/NumericFields'
 import { SelectField } from '../../shared/ui/TextField'
 import { equalId } from './api'
-import type { DirectTransferLine, TransferLineInput } from './api'
+import type { DirectTransferLine, TransferCounterpart, TransferLineInput } from './api'
 import { TransferLotPicker } from './DispatchGoods'
-import { requestLine, total, usableAccess, validRequest } from './model'
+import { requestLine, total, validRequest } from './model'
 import type { RequestLine } from './model'
 import { TransferProgress } from './TransferProgress'
 
@@ -24,12 +23,12 @@ const sendSteps = ['Sucursales y productos', 'Lotes y envío'] as const
 const lineKey = (line: RequestLine) => line.input.businessProductId + '/' + line.input.productUnitId
 
 export function RequestGoods({ branches, mode, disabled, busy, pending, create, send, cancel, feedback }: {
-  branches: readonly Branch[]; mode: 'request' | 'send'; disabled: boolean; busy: boolean; pending: boolean; cancel: () => void
+  branches: readonly TransferCounterpart[]; mode: 'request' | 'send'; disabled: boolean; busy: boolean; pending: boolean; cancel: () => void
   create: (source: string, lines: TransferLineInput[]) => void; send: (destination: string, lines: DirectTransferLine[]) => void; feedback: React.ReactNode
 }) {
   const w = useWorkspace()
   const direct = mode === 'send'
-  const { http, service } = useRuntime()
+  const { http } = useRuntime()
   const [step, setStep] = useState(0)
   const [sourceId, setSource] = useState('')
   const [productId, selectProduct] = useState('')
@@ -37,11 +36,10 @@ export function RequestGoods({ branches, mode, disabled, busy, pending, create, 
   const [quantity, setQuantity] = useState('')
   const [editing, setEditing] = useState('')
   const [lines, setLines] = useState<RequestLine[]>([])
-  const sources = branches.filter(branch => !equalId(branch.id, w.branchId) && equalId(branch.legalEntityId, w.branch.legalEntityId))
-  const otherBranch = sources.find(branch => equalId(branch.id, sourceId))
+  const otherBranch = branches.find(branch => equalId(branch.id, sourceId))
   const source = direct ? w.branch : otherBranch
   const destination = direct ? otherBranch : w.branch
-  const scope = source && isUuid(source.id) ? { tenantId: w.tenantId, branchId: source.id } : null
+  const scope = direct ? { tenantId: w.tenantId, branchId: w.branchId } : null
   const audience = [w.session.userId, w.access.membershipId]
   const product = useQuery({
     queryKey: scopedKey(w, 'catalog-detail', ...audience, productId),
@@ -49,19 +47,11 @@ export function RequestGoods({ branches, mode, disabled, busy, pending, create, 
       ? ({ signal }) => catalogApi(http).detail(w, productId, signal) : skipToken,
     retry: false,
   })
-  const sourceAccess = useQuery({
-    queryKey: scope ? scopedKey(scope, 'transfer-access', ...audience) : tenantKey(w, 'transfer-unselected-source-access', ...audience),
-    queryFn: scope ? ({ signal }) => service.access(scope.tenantId, scope.branchId, signal) : skipToken,
-    retry: false, staleTime: 0,
-  })
-  const sourceRole = sourceAccess.data?.context?.role
-  const canSeeStock = scope !== null && !sourceAccess.isError && !sourceAccess.isFetching && usableAccess(sourceAccess.data, w, scope.branchId) &&
-    (sourceRole === 'owner' || sourceRole === 'pharmacist')
   const ids = [...new Set([...lines.map(line => line.input.businessProductId), ...(productId ? [productId] : [])])].sort()
   const stock = useQuery({
-    queryKey: scope ? scopedKey(scope, 'stock-availability', ...audience, 'transfer-request', ids)
+    queryKey: scope ? scopedKey(scope, 'stock-availability', ...audience, 'transfer-direct', ids)
       : tenantKey(w, 'transfer-unselected-source-stock', ...audience),
-    queryFn: http && scope && canSeeStock && ids.length
+    queryFn: http && scope && ids.length
       ? async ({ signal }) => (await Promise.all(Array.from({ length: Math.ceil(ids.length / 50) }, (_, index) =>
         readAvailability(http, scope, scope.branchId, { ids: ids.slice(index * 50, index * 50 + 50), activeOnly: true }, signal)))).flat()
       : skipToken,
@@ -72,8 +62,8 @@ export function RequestGoods({ branches, mode, disabled, busy, pending, create, 
   const candidate = product.data && requestLine(product.data, visibleUnits.find(unit => equalId(unit.id, selection)), quantity)
   const candidates = candidate ? (editing ? lines.map(line => lineKey(line) === editing ? candidate : line) : [...lines, candidate]) : []
   function sufficient(rows: readonly RequestLine[]) {
-    if (!scope || !sourceAccess.isSuccess || sourceAccess.isFetching) return false
-    if (!canSeeStock) return true
+    if (!source || !destination) return false
+    if (!direct) return true
     if (!stock.isSuccess || stock.isFetching) return false
     return rows.every(row => {
       const id = row.input.businessProductId
@@ -84,7 +74,7 @@ export function RequestGoods({ branches, mode, disabled, busy, pending, create, 
   }
   function resetLine() { selectProduct(''); setUnitId(''); setQuantity(''); setEditing('') }
   const canReview = !disabled && !productId && validRequest(lines) && sufficient(lines)
-  return <Modal open size="lg" icon={Truck} title={direct ? 'Enviar productos' : 'Solicitar productos'} onClose={cancel}
+  return <Modal open size={otherBranch ? 'lg' : 'sm'} icon={Truck} title={direct ? 'Enviar productos' : 'Solicitar productos'} onClose={cancel}
     busy={busy} recovery={pending} compactFeedback cancelLabel="Cancelar" dismissOnEscape dockedActions={direct && step === 1}
     progress={direct ? <TransferProgress steps={sendSteps} active={step} /> : undefined}
     footer={<>
@@ -94,7 +84,7 @@ export function RequestGoods({ branches, mode, disabled, busy, pending, create, 
         if (source && canReview) create(source.id, lines.map(row => row.input))
       }}>Enviar solicitud</Button>}
     </>}>
-    <section className="goods-transfer-form operation-body" aria-label={step === 0 ? 'Sucursales y partidas' : 'Lotes y envío'}>
+    <section className={otherBranch ? 'goods-transfer-form operation-body' : 'operation-body'} aria-label={step === 0 ? 'Sucursales y partidas' : 'Lotes y envío'}>
       {feedback}
       {step === 0 && <>
         <FormGrid>
@@ -102,17 +92,16 @@ export function RequestGoods({ branches, mode, disabled, busy, pending, create, 
           <SelectField label={direct ? 'Sucursal de destino' : 'Sucursal de origen'} value={sourceId} disabled={disabled}
             onChange={event => setSource(event.target.value)}>
             <option value="">{direct ? 'Elige el destino' : 'Elige el origen'}</option>
-            {sources.map(branch => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
+            {branches.map(branch => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
           </SelectField>
         </FormGrid>
-        {!sources.length && <p>No hay otra sucursal con la misma razón social.</p>}
+        {!branches.length && <p>No hay otra sucursal con la misma razón social.</p>}
       </>}
-      {scope && destination && <>
+      {source && destination && <>
         {step === 1 && <ReadOnlyFields columns={2} entries={[[ 'Origen', source?.name ?? '—' ], [ 'Destino', destination.name ]]} />}
-        {sourceAccess.isError && <ApiErrorState error={sourceAccess.error} title="No pudimos verificar el acceso al origen" retry={() => void sourceAccess.refetch()} />}
-        {canSeeStock && stock.isError && <ApiErrorState error={stock.error} title="No pudimos consultar las existencias del origen" retry={() => void stock.refetch()} />}
-        {(sourceAccess.isFetching || canSeeStock && stock.isFetching) && <p role="status">Consultando disponibilidad…</p>}
-        {sourceAccess.isSuccess && !sourceAccess.isFetching && !canSeeStock && <p>El equipo de origen verificará las existencias al despachar.</p>}
+        {!direct && <p>La sucursal de origen verificará el stock al enviar.</p>}
+        {direct && stock.isError && <ApiErrorState error={stock.error} title="No pudimos consultar las existencias del origen" retry={() => void stock.refetch()} />}
+        {(direct && stock.isFetching) && <p role="status">Consultando disponibilidad…</p>}
         {step === 0 && <>
           <InlineProductLookup disabled={disabled || Boolean(productId) || lines.length >= 200} onSelect={({ id }) => selectProduct(id)} />
           {productId && <div className="transfer-line-picker operation-body">
@@ -130,7 +119,7 @@ export function RequestGoods({ branches, mode, disabled, busy, pending, create, 
               </FormGrid>
               {candidate && <p>Equivale a {decimalLabel(candidate.base)} unidades base.</p>}
               {candidate && !validRequest(candidates) && <p className="field-error">Esta presentación ya figura en la solicitud.</p>}
-              {candidate && canSeeStock && stock.isSuccess && !stock.isFetching && !sufficient(candidates) &&
+              {candidate && direct && stock.isSuccess && !stock.isFetching && !sufficient(candidates) &&
                 <p className="field-error">La cantidad supera el stock vendible del origen.</p>}
             </>}
             <div className="operation-actions">
@@ -142,12 +131,12 @@ export function RequestGoods({ branches, mode, disabled, busy, pending, create, 
         </>}
         <DataTable label="Partidas de la transferencia" density="compact" contained>
           <thead><tr><th scope="col">Producto</th><th scope="col">Presentación</th><th scope="col" className="table-number">Cantidad</th>
-            {canSeeStock && <th scope="col" className="table-number">Disponible en origen (base)</th>}
+            {direct && <th scope="col" className="table-number">Disponible en origen (base)</th>}
             {step === 0 && <th scope="col" className="table-action">Acciones</th>}</tr></thead>
           <tbody>
             {!lines.length && <tr><td colSpan={5}>Busca un producto para agregar la primera partida.</td></tr>}
             {lines.map(line => <tr key={lineKey(line)}><th scope="row">{line.name}</th><td>{line.unit}</td><td className="table-number">{decimalLabel(line.input.quantity)}</td>
-              {canSeeStock && <td className="table-number">{stock.isSuccess && !stock.isFetching
+              {direct && <td className="table-number">{stock.isSuccess && !stock.isFetching
                 ? decimalLabel(stock.data.find(row => equalId(row.businessProductId, line.input.businessProductId))?.sellableStockBase ?? zero)
                 : '—'}</td>}
               {step === 0 && <td className="table-action"><div className="operation-actions">

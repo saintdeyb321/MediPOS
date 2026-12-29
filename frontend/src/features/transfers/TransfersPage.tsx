@@ -17,12 +17,13 @@ import { useNavigationProtection } from '../../shared/ui/NavigationProtection'
 import { PageControls } from '../../shared/ui/PageControls'
 import { EmptyState } from '../../shared/ui/States'
 import { equalId, stateLabel, transfersApi } from './api'
-import type { DispatchSelection, GoodsAction, ReceiptSelection, Transfer, TransferState } from './api'
+import type { DispatchSelection, GoodsAction, ReceiptSelection, Transfer, TransferGroup } from './api'
 import { GoodsDetail } from './GoodsDetail'
 import { goodsSettled, goodsSuperseded } from './model'
 import { RequestGoods } from './RequestGoods'
 import { TransferRecovery } from './TransferRecovery'
-import { TransferDirectory } from './TransferDirectory'
+import { TransferDirectory, nextTransferAction } from './TransferDirectory'
+import { useTransferCounterparts } from './useTransferCounterparts'
 import { useTrackedTransfer } from './useTrackedTransfer'
 import '../../shared/styles/operations.css'
 import './transfers.css'
@@ -37,13 +38,14 @@ function TransfersWorkspace() {
   const { http } = useRuntime()
   const client = useQueryClient()
   const [params] = useSearchParams()
+  const canSend = w.access.role === 'owner' || w.access.role === 'pharmacist'
   const [offset, setOffset] = useState(0)
-  const [mode, setMode] = useState<'request' | 'send' | null>(() =>
-    w.branchId && params.has('nueva') ? params.get('nueva') === 'send' ? 'send' : 'request' : null)
+  const [mode, setMode] = useState<'request' | 'send' | null>(() => {
+    if (!w.branchId || !params.has('nueva')) return null
+    return params.get('nueva') === 'send' ? canSend ? 'send' : null : 'request'
+  })
   const [choosingBranch, setChoosingBranch] = useState<'request' | 'send' | null>(null)
-  const [queue, setQueue] = useState('')
-  const status: TransferState | undefined = queue === 'approve' ? 'requested' : queue === 'dispatch' ? 'approved' : queue === 'receive' || queue === 'transit' ? 'in_transit' : queue === 'received' || queue === 'cancelled' ? queue : undefined
-  const direction = (queue === 'approve' || queue === 'dispatch') && w.access.role !== 'cashier' ? 'source' : queue === 'receive' ? 'destination' : undefined
+  const [queue, setQueue] = useState<TransferGroup>('pending')
   const api = useMemo(() => http ? transfersApi(http) : null, [http])
   const scope = w.branchId ? { tenantId: w.tenantId, branchId: w.branchId } : null
   const tenantId = w.tenantId
@@ -67,7 +69,7 @@ function TransfersWorkspace() {
   const audience = [w.session.userId, w.access.membershipId, queue, offset]
   const list = useQuery({
     queryKey: scope ? scopedKey(scope, 'transfers', ...audience) : consolidatedKey(w, 'transfers', ...audience),
-    queryFn: ({ signal }) => api!.list(w, scope?.branchId, status, offset, signal, { direction, differences: queue === 'differences' }),
+    queryFn: ({ signal }) => api!.list(w, scope?.branchId, undefined, offset, signal, { group: queue }),
     enabled: Boolean(api && w.viewReady !== false && (scope || w.access.role === 'owner')), retry: false,
   })
 
@@ -91,6 +93,7 @@ function TransfersWorkspace() {
   const createHere = w.viewReady !== false && w.access.membershipIsActive &&
     Boolean(scope && (w.access.role === 'owner' || w.access.branchAssigned && w.access.withinSchedule))
   const showWizard = mode !== null && !tracked.record && Boolean(scope && w.branch && w.viewReady !== false)
+  const counterparts = useTransferCounterparts(showWizard && createHere)
   const showDetail = !showWizard && Boolean(tracked.id || tracked.keyedCreation || tracked.record)
   const feedback = <>
     {tracked.pending && <TransferRecovery {...tracked} observed={Boolean(tracked.record)} />}
@@ -99,7 +102,6 @@ function TransfersWorkspace() {
     {tracked.notice && <p role="status">{tracked.notice}</p>}
   </>
 
-  const canSend = w.access.role === 'owner' || w.access.role === 'pharmacist'
   const disabled = !api || w.viewReady === false || tracked.locked || Boolean(scope && !createHere)
   function start(value: 'request' | 'send') {
     if (scope) { tracked.startNew(); setMode(value) }
@@ -113,21 +115,16 @@ function TransfersWorkspace() {
     </>}
       feedback={!showWizard && !showDetail && feedback}
       status={queue} changeStatus={value => { setQueue(value); setOffset(0) }}
-      options={<>
-        <option value="approve">{canSend ? 'Por aprobar' : 'Solicitadas'}</option>
-        <option value="dispatch">{canSend ? 'Por despachar' : 'Aprobadas'}</option>
-        {canSend && scope && <option value="receive">Por recibir</option>}
-        <option value="transit">En tránsito</option><option value="differences">Con diferencias</option>
-        <option value="received">Recibidas</option><option value="cancelled">Canceladas</option>
-      </>}
       footer={<PageControls offset={offset} count={!list.isError ? list.data?.length : undefined} busy={list.isFetching} change={setOffset} />}>
       {list.isPending && <p role="status">{api ? 'Consultando transferencias…' : 'Conéctate a MediPOS para consultar transferencias.'}</p>}
       {list.isError && <ApiErrorState error={list.error} title="No pudimos consultar transferencias" retry={() => void list.refetch()} />}
       {list.isSuccess && (list.data.length === 0 ? <EmptyState title="Sin transferencias de productos" description="Cambia el estado o registra una transferencia." />
         : <DataTable label="Historial de productos" density="compact" contained>
-          <thead><tr><th scope="col">Fecha</th><th scope="col">Origen</th><th scope="col">Destino</th><th scope="col">Estado</th><th scope="col" className="table-action">Detalle</th></tr></thead>
+          <thead><tr><th scope="col">Fecha</th><th scope="col">Origen</th><th scope="col">Destino</th><th scope="col">Estado</th><th scope="col">Próxima acción</th><th scope="col" className="table-action">Detalle</th></tr></thead>
           <tbody>{list.data.map(row => <tr key={row.id}><td><DateText value={row.requestedAt} /></td><th scope="row">{row.sourceBranchName}</th><td>{row.destinationBranchName}</td>
             <td><Badge tone={row.status === 'received' ? 'success' : row.status === 'in_transit' ? 'info' : 'neutral'}>{row.hasDifferences ? 'Recibida con diferencias' : stateLabel[row.status]}</Badge></td>
+            <td>{nextTransferAction(row, w.branchId, canSend && (createHere || !scope),
+              w.access.role === 'owner' || row.dispatchedBy !== w.session.userId)}</td>
             <td className="table-action"><IconButton size="sm"
               label={`Ver transferencia de ${row.sourceBranchName} a ${row.destinationBranchName}`}
               disabled={tracked.busy || tracked.keyedCreation || Boolean(tracked.pending && !tracked.unidentified && !equalId(tracked.id, row.id))}
@@ -140,9 +137,11 @@ function TransfersWorkspace() {
       {branches.isError ? <ApiErrorState error={branches.error} title="No pudimos consultar las sucursales" retry={() => void branches.refetch()} />
         : <ChooseOperationBranch path={`transferencias?nueva=${choosingBranch}`} action="Continuar" />}
     </Modal>}
-    {showWizard && scope && mode && <RequestGoods mode={mode} branches={branches.isSuccess ? branches.data : []}
-      disabled={!api || !createHere || tracked.locked || !branches.isSuccess} busy={tracked.busy} pending={Boolean(tracked.pending)} cancel={close}
-      feedback={<>{feedback}{branches.isError && <ApiErrorState error={branches.error} retry={() => void branches.refetch()} />}</>}
+    {showWizard && scope && mode && <RequestGoods mode={mode} branches={counterparts.data ?? []}
+      disabled={!api || !createHere || tracked.locked || !counterparts.isSuccess} busy={tracked.busy} pending={Boolean(tracked.pending)} cancel={close}
+      feedback={<>{feedback}{counterparts.isFetching && <p role="status">Consultando sucursales…</p>}
+        {counterparts.isError && <ApiErrorState error={counterparts.error} title="No pudimos consultar las contrapartes"
+          retry={() => void counterparts.refetch()} />}</>}
       create={(source, rows) => { if (api && createHere) void tracked.run('create', (signal, request) => api.create(scope, source, scope.branchId, rows, request, signal)) }}
       send={(destination, rows) => { if (api && createHere && canSend) void tracked.run('create', (signal, request) =>
         api.send(scope, destination, rows, request, signal)) }} />}

@@ -228,6 +228,8 @@ public static class DependencyInjection
         services.AddScoped<ITransferDirectStore, DirectTransferStore>();
         services.AddScoped<ITransferReader, TransferReader>();
         services.AddScoped<ITransferDirectoryReader, TransferDirectoryReader>();
+        services.AddScoped<ITransferCounterpartReader, TransferDirectoryReader>();
+        services.AddScoped<GetTransferCounterpartsHandler>();
         services.AddScoped<ITransferTransaction, TransferTransaction>();
         services.AddScoped<CreateMembershipHandler>();
         services.AddScoped<IEmployeeInvitationStore, EmployeeInvitationStore>();

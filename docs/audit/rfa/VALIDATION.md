@@ -1,5 +1,11 @@
 # RFA2 · Validación conductual y persistencia
 
+## Fase 04 · Transferencias por roles
+
+- HEAD `2162efd7` más diff. Trace `0e6b9fc81d37e0239d63f55811873b0f`: HTTP 400 antes de SQL porque el contrato omitía `differences` y `direction`. También se declararon los parámetros de FEFO. En DEV, runtime SELECT y RLS verificados sin ajustes.
+- PASS 1/1 HTTP del contrato y 1/1 PostgreSQL aislado con roles reales y sesión simulada. Contrapartes del mismo tenant y razón social, aislamiento del directorio operativo, solicitudes al origen sin asignación, Caja para farmacéutico/cajero, permisos monetarios y grupos/diferencias antes de paginar.
+- Pendientes y Completadas mantienen estados e historial. Aceptación Owner y Chrome automatizado NOT_RUN. Esquema 66, sin migración.
+
 ## Fase 04 · Transferencias · UX y solicitud de efectivo
 
 - HEAD `1e97df90` más diff. Blue Studio aplicado a Transferencias. PASS API, tipos y build de SPA. Se conserva la evidencia previa 8/8 sin repetirla.

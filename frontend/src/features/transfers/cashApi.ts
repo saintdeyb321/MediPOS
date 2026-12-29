@@ -6,6 +6,7 @@ import { compare, fits, maximumMoney } from '../../shared/api/decimal'
 import { recoverOperation } from '../../shared/api/operations'
 import type { OperationIntention } from '../../shared/api/operations'
 import { equalId, pageQuery } from './api'
+import type { TransferGroup } from './api'
 
 // CashTransferEndpoints and CashTransferContracts. Cash is separate from goods transfers.
 export interface CashTransfer { id: string; tenantId: string; sourceBranchId: string; sourceCashSessionId: string; destinationBranchId: string; destinationCashSessionId: string | null; amount: JsonNumber; status: 'in_transit' | 'received'; dispatchedAt: string; dispatchedByActorId: string; receivedAt: string | null; receivedByActorId: string | null; discrepancyCount?: JsonNumber | null; discrepancyAt?: string | null; settledAmount?: JsonNumber | null }
@@ -25,11 +26,11 @@ const requestDetail = object({
 const historyRow = object({
   id: uuid, sourceBranchId: uuid, destinationBranchId: uuid, amount: decimal, date: utc,
   status: oneOf('requested', 'approved', 'rejected', 'in_transit', 'received'), sourceBranchName: text, destinationBranchName: text,
-  requestId: nullable(uuid), transferId: nullable(uuid), hasDifference: boolean,
+  requestId: nullable(uuid), transferId: nullable(uuid), hasDifference: boolean, dispatchedBy: nullable(uuid),
 })
 export type CashRequest = ReturnType<typeof requestDetail>
 export type CashDirectoryRow = ReturnType<typeof historyRow>
-export type CashDirectoryFilter = CashDirectoryRow['status'] | '' | 'differences' | 'incoming'
+export type CashDirectoryFilter = CashDirectoryRow['status'] | TransferGroup | '' | 'differences' | 'incoming'
 export const cashRequestSettled = (value: CashRequest, action: string) => action === 'create' || value.status === action
 
 export const cashSettled = (value: CashTransfer, action: string) => action === 'create' || action === 'receive' && value.status === 'received' || action === 'report' && value.discrepancyCount != null
@@ -92,15 +93,16 @@ export function cashTransfersApi(http: HttpClient) {
         throw new ApiError(0, 'client.outcome_unknown', undefined, true)
       return result
     },
-    async history(scope: TenantScope, branchId: string | null, status: CashTransfer['status'] | '' | 'differences' | 'incoming', offset: number, signal?: AbortSignal) {
+    async history(scope: TenantScope, branchId: string | null, status: CashTransfer['status'] | TransferGroup | '' | 'differences' | 'incoming', offset: number, signal?: AbortSignal) {
       const query = pageQuery(offset, 20)
       if (branchId) query.set('branchId', uuid(branchId))
-      if (status) query.set('status', oneOf('in_transit', 'received', 'differences', 'incoming')(status))
+      if (status) query.set('status', oneOf('in_transit', 'received', 'differences', 'incoming', 'pending', 'completed')(status))
       const row = object({ transfer: detail, sourceBranchName: text, destinationBranchName: text })
       const result = object({ items: array(row), hasMore: boolean })(await http.request(`${root(scope)}?${query}`, { signal, exactNumbers: true }))
       if (result.items.length > 20 || result.items.some(({ transfer }) => {
         scoped(transfer, scope)
-        return (status === 'differences' ? transfer.discrepancyCount == null : status === 'incoming' ? transfer.status !== 'in_transit' || Boolean(branchId && !equalId(transfer.destinationBranchId, branchId)) : status && transfer.status !== status) || (branchId && !equalId(transfer.sourceBranchId, branchId) && !equalId(transfer.destinationBranchId, branchId))
+        const selectedStatus = status === 'pending' ? 'in_transit' : status === 'completed' ? 'received' : status
+        return (status === 'differences' ? transfer.discrepancyCount == null : status === 'incoming' ? transfer.status !== 'in_transit' || Boolean(branchId && !equalId(transfer.destinationBranchId, branchId)) : selectedStatus && transfer.status !== selectedStatus) || (branchId && !equalId(transfer.sourceBranchId, branchId) && !equalId(transfer.destinationBranchId, branchId))
       })) throw new ApiError(0, 'client.unexpected_response')
       return result
     },

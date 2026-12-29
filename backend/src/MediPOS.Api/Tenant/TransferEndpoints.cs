@@ -20,9 +20,13 @@ public static partial class TenantEndpoints
 {
     private static void MapTransfers(RouteGroupBuilder tenants)
     {
+        tenants.MapGet("/branches/{branchId}/transfer-counterparts", async (HttpContext c, GetTransferCounterpartsHandler handler) =>
+            TenantHttp.Response(await handler.HandleAsync(TenantHttp.Tenant(c), TenantHttp.Branch(c),
+                TenantHttp.Offset(c), TenantHttp.Limit(c), c.RequestAborted)))
+            .Produces<IReadOnlyList<TransferCounterpart>>().WithQuery<TenantOpenApi.Page>().WithName("tenant.transfers.counterparts");
         tenants.MapGet("/transfers", async (HttpContext c, GetTransfersHandler handler) =>
             TenantHttp.Response(await handler.HandleAsync(new(TenantHttp.Tenant(c), TenantHttp.OptionalId(c, "branchId"), TenantHttp.Query(c, "status") is null ? null : TenantHttp.Choice(c, "status", TransferStatus.Requested), TenantHttp.Offset(c), TenantHttp.Limit(c),
-                TenantHttp.Query(c, "direction"), TenantHttp.Query(c, "differences") == "true"), c.RequestAborted)))
+                TenantHttp.Query(c, "direction"), TenantHttp.Query(c, "differences") == "true", TenantHttp.Query(c, "group")), c.RequestAborted)))
             .Produces<IReadOnlyList<TransferSummary>>().WithName("tenant.transfers.list").WithQuery<TenantOpenApi.Transfers>();
         tenants.MapPost("/transfers", RequestGoods)
             .Accepts<TransferRequest>("application/json").Produces<TransferDetails>(201).WithName("tenant.transfers.request");
@@ -35,7 +39,7 @@ public static partial class TenantEndpoints
                 !TransferQuantity.IsValid(quantity)) throw new HttpBoundaryException(400, "api.invalid_request");
             return TenantHttp.Response(await handler.HandleAsync(new(TenantHttp.Tenant(c), TenantHttp.Branch(c),
                 TenantHttp.OptionalId(c, "productId") ?? throw new HttpBoundaryException(400, "api.invalid_identifier"), quantity, ForTransfer: true), c.RequestAborted));
-        }).WithName("tenant.transfers.fefo");
+        }).WithQuery<TenantOpenApi.TransferFefo>().WithName("tenant.transfers.fefo");
         tenants.MapGet("/transfers/{transferId}", async (HttpContext c, GetTransferHandler handler) =>
             TenantHttp.Response(await handler.HandleAsync(new(TenantHttp.Tenant(c), TenantHttp.Id(c, "transferId")), c.RequestAborted)))
             .Produces<TransferDetails>().WithName("tenant.transfers.read");

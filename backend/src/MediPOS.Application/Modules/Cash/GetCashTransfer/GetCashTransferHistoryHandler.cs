@@ -23,8 +23,8 @@ public sealed class GetCashTransferHistoryHandler(ResolveAccessContextHandler re
         CashTransferStatus? selected = status switch
         {
             null or "differences" => null,
-            "in_transit" or "incoming" => CashTransferStatus.InTransit,
-            "received" => CashTransferStatus.Received,
+            "in_transit" or "incoming" or "pending" => CashTransferStatus.InTransit,
+            "received" or "completed" => CashTransferStatus.Received,
             _ => throw new ApplicationErrorException(ApplicationErrors.InvalidRequest)
         };
         var access = await CashTransferAccess.ResolveAsync(resolver, tenantId, branchId, clock.GetUtcNow(), CashTransferErrors.ForbiddenRead, token).ConfigureAwait(false);

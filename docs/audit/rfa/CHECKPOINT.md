@@ -1,11 +1,11 @@
 ## Ejecución activa · Fase 04 · Transferencias
 
-- HEAD `1e97df90` más diff focal. Owner rechazó el diseño anterior. Se conserva la evidencia previa 8/8.
-- Productos y Efectivo comparten acciones, filtros y detalle. Una solicitud aprobada de efectivo se vincula a un solo envío.
-- Nueva migración 65→66 autorizada solo para DEV, con RLS e historial de solicitud inmutable.
-- PASS API, tipos/build y regresión nueva en PostgreSQL aislado, incluido rollback ante fallo del vínculo.
-- DEV 66 desde el proyecto. PASS TLS VerifyFull, grants mínimos, restauración, rollback en clon y huellas de 70 tablas. Chrome NOT_RUN.
-- Siguiente acción: aceptación Owner de Productos y Efectivo en https://localhost:7243, incluida solicitud, aprobación, envío y recepción.
+- HEAD `2162efd7` más diff focal. La aceptación Owner del corte anterior fue FAIL.
+- Contrapartes activas de la misma razón social desde la sede autorizada, solo nombre e ID. Solicitudes sin exigir acceso operativo al origen.
+- Trace `0e6b9fc81d37e0239d63f55811873b0f`, HTTP 400. El contrato omitía `differences` y `direction`. Filtros Pendientes y Completadas servidor.
+- Tipos y build ejecutados. Regresiones focales de lectura y roles en curso.
+- DEV 66, sin migraciones. Caja y transferencias de efectivo mantienen sus permisos distintos.
+- Siguiente acción: confirmar regresiones, arrancar DEV desde el proyecto y dejarlo para simulación Owner.
 
 ## Histórico · B06-UX revisión 1
 

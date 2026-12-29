@@ -12,7 +12,7 @@ public sealed record CashTransferRequestDetails(Guid Id, Guid SourceBranchId, Gu
     string? RejectionReason, Guid? TransferId);
 public sealed record CashTransferDirectoryRow(Guid Id, Guid SourceBranchId, Guid DestinationBranchId, decimal Amount,
     DateTimeOffset Date, string Status, string SourceBranchName, string DestinationBranchName, Guid? RequestId,
-    Guid? TransferId, bool HasDifference);
+    Guid? TransferId, bool HasDifference, Guid? DispatchedBy);
 public sealed record CashTransferDirectory(IReadOnlyList<CashTransferDirectoryRow> Items, bool HasMore, bool RequestsAvailable);
 
 public interface ICashTransferRequests
@@ -98,7 +98,7 @@ public sealed class CashTransferRequestsHandler(ResolveAccessContextHandler reso
     public async Task<CashTransferDirectory> HistoryAsync(Guid tenant, Guid? branch, string? filter, int offset, int limit, CancellationToken token)
     {
         if (offset is < 0 or > 10000 || limit is < 1 or > 100 || filter is not
-            (null or "requested" or "approved" or "rejected" or "in_transit" or "received" or "differences" or "incoming"))
+            (null or "requested" or "approved" or "rejected" or "in_transit" or "received" or "differences" or "incoming" or "pending" or "completed"))
             throw new ApplicationErrorException(ApplicationErrors.InvalidRequest);
         var access = await Access(tenant, branch, token).ConfigureAwait(false);
         if (branch is null && access.Role != TenantRole.Owner) throw new ApplicationErrorException(CashTransferErrors.ForbiddenRead);

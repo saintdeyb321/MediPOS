@@ -13,6 +13,21 @@ namespace MediPOS.UnitTests.Api;
 public sealed class TenantTransferHttpTests
 {
     [Fact]
+    public async Task TransferDirectoryAcceptsLegacyDifferenceParametersAndGroupedQueries()
+    {
+        var state = SeedTransfer();
+        await using var host = await Host(state);
+        await PlatformLicenseHttpTests.Login(host);
+        var path = $"/api/tenants/{state.TenantId:D}/transfers?branchId={state.Branches[0].Id:D}";
+        using var legacy = await Json(host, "GET", path + "&differences=true&direction=source&limit=1");
+        using var grouped = await Json(host, "GET", path + "&group=completed&limit=1");
+        Assert.Empty(legacy.RootElement.EnumerateArray());
+        Assert.Empty(grouped.RootElement.EnumerateArray());
+        using var invalid = await Send(host, "GET", path + "&group=unsupported");
+        await Problem(invalid, 400, "request.invalid");
+    }
+
+    [Fact]
     public async Task KeyedRequestBindsTheTypedDestinationAndReplaysTheOriginal201()
     {
         var state = SeedTransfer(); var receipts = new ReceiptDouble();

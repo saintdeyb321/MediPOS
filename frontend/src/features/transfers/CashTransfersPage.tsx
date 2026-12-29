@@ -22,12 +22,14 @@ import { PageControls } from '../../shared/ui/PageControls'
 import { EmptyState } from '../../shared/ui/States'
 import { SelectField, TextField } from '../../shared/ui/TextField'
 import { equalId } from './api'
+import type { TransferGroup } from './api'
 import { cashRequestSettled, cashSettled, cashTransfersApi } from './cashApi'
-import type { CashDirectoryFilter, CashDirectoryRow, CashRequest, CashTransfer } from './cashApi'
+import type { CashDirectoryRow, CashRequest, CashTransfer } from './cashApi'
 import { CashSelection } from './CashSelection'
 import { difference } from './model'
 import { TransferRecovery } from './TransferRecovery'
-import { TransferDirectory } from './TransferDirectory'
+import { TransferDirectory, nextTransferAction } from './TransferDirectory'
+import { useTransferCounterparts } from './useTransferCounterparts'
 import { useTrackedTransfer } from './useTrackedTransfer'
 import { useTransferCash } from './useTransferCash'
 import '../../shared/styles/operations.css'
@@ -49,7 +51,7 @@ function CashTransfersWorkspace() {
   const [params] = useSearchParams()
   const [destination, setDestination] = useState('')
   const [amountText, setAmountText] = useState('')
-  const [status, setStatus] = useState<CashDirectoryFilter>('')
+  const [status, setStatus] = useState<TransferGroup>('pending')
   const [ownerExceptionReason, setOwnerExceptionReason] = useState('')
   const [countText, setCountText] = useState('')
   const [resolution, setResolution] = useState('')
@@ -115,18 +117,17 @@ function CashTransfersWorkspace() {
     queryFn: async ({ signal }) => {
       const page = await api!.directory(w, scope?.branchId ?? null, status, offset, signal)
       if (page.requestsAvailable) return page
-      const filter = status === 'requested' || status === 'approved' || status === 'rejected' ? '' : status
-      const legacy = await api!.history(w, scope?.branchId ?? null, filter, offset, signal)
+      const legacy = await api!.history(w, scope?.branchId ?? null, status, offset, signal)
       return { ...legacy, requestsAvailable: false, items: legacy.items.map(({ transfer, sourceBranchName, destinationBranchName }): CashDirectoryRow => ({
         id: transfer.id, sourceBranchId: transfer.sourceBranchId, destinationBranchId: transfer.destinationBranchId,
         amount: transfer.amount, date: transfer.dispatchedAt, status: transfer.status, sourceBranchName, destinationBranchName,
-        requestId: null, transferId: transfer.id, hasDifference: transfer.discrepancyCount != null,
+        requestId: null, transferId: transfer.id, hasDifference: transfer.discrepancyCount != null, dispatchedBy: transfer.dispatchedByActorId,
       })) }
     },
     enabled: Boolean(api && w.viewReady !== false && (scope || w.access.role === 'owner')), retry: false,
   })
-  const destinations = branches.isSuccess ? branches.data.filter(row => w.branch && !equalId(row.id, w.branch.id) &&
-    equalId(row.legalEntityId, w.branch.legalEntityId)) : []
+  const counterparts = useTransferCounterparts(canOperate && (showForm || showDetail || showRequest))
+  const destinations = counterparts.data ?? []
   const destinationName = destinations.find(row => equalId(row.id, linked?.destinationBranchId ?? destination))?.name
   const selectedRow = history.data?.items.find(row => t && row.transferId && equalId(row.transferId, t.id))
   const trace = useQuery({
@@ -134,7 +135,11 @@ function CashTransfersWorkspace() {
     queryFn: api && t && history.data?.requestsAvailable ? ({ signal }) => api.linkedRequest(w, t.id, signal) : skipToken,
     retry: false,
   })
-  const branchName = (id: string) => branches.data?.find(row => equalId(row.id, id))?.name ?? 'Sucursal histórica'
+  const branchName = (id: string) => {
+    const row = history.data?.items.find(item => equalId(item.sourceBranchId, id) || equalId(item.destinationBranchId, id))
+    return row ? equalId(row.sourceBranchId, id) ? row.sourceBranchName : row.destinationBranchName
+      : destinations.find(item => equalId(item.id, id))?.name ?? branches.data?.find(item => equalId(item.id, id))?.name ?? 'Sucursal histórica'
+  }
   const sourceName = t && (selectedRow?.sourceBranchName ?? branchName(t.sourceBranchId))
   const targetName = t && (selectedRow?.destinationBranchName ?? branchName(t.destinationBranchId))
   const amount = linked?.amount ?? commercialMoneyInput(amountText)
@@ -200,10 +205,7 @@ function CashTransfersWorkspace() {
         onClick={() => start('send')}><ArrowUpFromLine size={17} />Enviar efectivo</Button>
     </>}
       feedback={!showForm && !showDetail && !showRequest && <>{feedback}{requestFeedback}</>}
-      status={status} changeStatus={value => { setStatus(value as CashDirectoryFilter); setOffset(0) }}
-      options={<>{history.data?.requestsAvailable && <><option value="requested">Por aprobar</option><option value="approved">Por enviar</option>
-        <option value="rejected">Rechazadas</option></>}{scope && <option value="incoming">Por recibir</option>}
-        <option value="in_transit">En tránsito</option><option value="received">Recibidas</option><option value="differences">Con diferencias</option></>}
+      status={status} changeStatus={value => { setStatus(value); setOffset(0) }}
       footer={<PageControls offset={offset} count={history.isSuccess && history.data.hasMore ? 20 : undefined}
         busy={history.isFetching} change={setOffset} />}>
       {history.isPending && <p role="status">{api ? 'Consultando transferencias…' : 'Conéctate a MediPOS para consultar transferencias.'}</p>}
@@ -212,7 +214,7 @@ function CashTransfersWorkspace() {
         ? <EmptyState title="Sin transferencias de efectivo" description="Elige otro estado o registra una transferencia." />
         : <DataTable label="Historial de efectivo" density="compact" contained>
           <thead><tr><th scope="col">Fecha</th><th scope="col">Origen</th><th scope="col">Destino</th><th scope="col" className="table-number">Importe</th>
-            <th scope="col">Estado</th><th scope="col" className="table-action">Detalle</th></tr></thead>
+            <th scope="col">Estado</th><th scope="col">Próxima acción</th><th scope="col" className="table-action">Detalle</th></tr></thead>
           <tbody>{history.data.items.map(row => {
             const label = row.status === 'requested' || row.status === 'approved' || row.status === 'rejected' ? requestLabels[row.status]
               : row.hasDifference ? row.status === 'received' ? 'Recibida con diferencia resuelta' : 'Diferencia pendiente'
@@ -221,6 +223,8 @@ function CashTransfersWorkspace() {
               <td><DateText value={row.date} /></td><th scope="row">{row.sourceBranchName}</th><td>{row.destinationBranchName}</td>
               <td className="table-number">{amountLabel(row.amount)}</td>
               <td><Badge tone={row.hasDifference || row.status === 'rejected' ? 'warning' : row.status === 'received' ? 'success' : 'info'}>{label}</Badge></td>
+              <td>{nextTransferAction(row, w.branchId, canOperate || !scope && w.access.role === 'owner',
+                w.access.role === 'owner' || !row.hasDifference && row.dispatchedBy !== w.session.userId)}</td>
               <td className="table-action"><IconButton size="sm" label={'Ver transferencia de ' + row.sourceBranchName + ' a ' + row.destinationBranchName}
                 disabled={tracked.busy || requests.busy || tracked.keyedCreation || requests.keyedCreation ||
                   Boolean(tracked.pending && !tracked.unidentified && row.transferId !== tracked.id) ||
@@ -248,12 +252,14 @@ function CashTransfersWorkspace() {
           <ReadOnlyFields columns={1} entries={[[mode === 'request' ? 'Sucursal que recibe' : 'Sucursal que envía', w.branch?.name ?? '—']]} />
           {linked ? <ReadOnlyFields columns={1} entries={[[ 'Sucursal que recibe', branchName(linked.destinationBranchId) ]]} />
             : <SelectField label={mode === 'request' ? 'Sucursal que envía' : 'Sucursal que recibe'} value={destination}
-              disabled={locked || !branches.isSuccess} onChange={event => setDestination(event.target.value)}>
+              disabled={locked || !counterparts.isSuccess} onChange={event => setDestination(event.target.value)}>
               <option value="">Elige una sucursal</option>{destinations.map(branch => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
             </SelectField>}
         </FormGrid>
-        {branches.isError && <ApiErrorState error={branches.error} retry={() => void branches.refetch()} />}
-        {branches.isSuccess && !destinations.length && <p>No hay otra sucursal con la misma razón social.</p>}
+        {counterparts.isFetching && <p role="status">Consultando sucursales…</p>}
+        {counterparts.isError && <ApiErrorState error={counterparts.error} title="No pudimos consultar las contrapartes"
+          retry={() => void counterparts.refetch()} />}
+        {counterparts.isSuccess && !destinations.length && <p>No hay otra sucursal con la misma razón social.</p>}
         {mode === 'send' && <CashSelection cash={cash} label="Caja de origen" disabled={locked} />}
         {linked ? <ReadOnlyFields columns={1} entries={[[ 'Importe aprobado', amountLabel(linked.amount) ]]} />
           : <MoneyField label="Importe (S/)" fullWidth restrictCharacters disabled={locked}
@@ -357,7 +363,7 @@ function CashTransfersWorkspace() {
               }
             }}>{resolving ? 'Resolver y registrar recepción' : comparison !== null && comparison !== 0 ? 'Registrar diferencia' : 'Confirmar recepción'}</Button></FormFooter>
           </section>}
-          {t.status === 'in_transit' && !receiveHere && canHandleReceipt && !tracked.locked && branches.data?.some(branch => equalId(branch.id, t.destinationBranchId)) &&
+          {t.status === 'in_transit' && !receiveHere && canHandleReceipt && !tracked.locked && (w.access.role === 'owner' || branches.data?.some(branch => equalId(branch.id, t.destinationBranchId))) &&
             <div><Link className="button secondary" to={`/boticas/${w.tenantId}/sucursales/${t.destinationBranchId}/transferencias/sencillo?cashTransferId=${t.id}`}>Ir a {targetName}</Link></div>}
         </>}
       </div>

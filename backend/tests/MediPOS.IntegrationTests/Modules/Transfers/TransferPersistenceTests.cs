@@ -1,5 +1,13 @@
 using System.Text.Json;
 using MediPOS.Application.Errors;
+using MediPOS.Application.Modules.Branches;
+using MediPOS.Application.Modules.Branches.CreateBranch;
+using MediPOS.Application.Modules.Branches.CreateLegalEntity;
+using MediPOS.Application.Modules.Cash;
+using MediPOS.Application.Modules.IdentityAccess.CreateMembership;
+using MediPOS.Application.Modules.IdentityAccess.ReplaceWorkSchedule;
+using MediPOS.Application.Modules.IdentityAccess.SetMembershipBranches;
+using MediPOS.Application.Modules.Transfers.RequestTransfer;
 using MediPOS.Application.Modules.IdentityAccess.OperationalAccess;
 using MediPOS.Application.Modules.Transfers;
 using MediPOS.Application.Modules.Transfers.CancelTransfer;
@@ -8,6 +16,7 @@ using MediPOS.Application.Modules.Transfers.DispatchTransfer;
 using MediPOS.Application.Modules.Transfers.ReceiveTransfer;
 using MediPOS.Domain.Modules.AuditSupport;
 using MediPOS.Domain.Modules.Inventory;
+using MediPOS.Domain.Modules.IdentityAccess;
 using MediPOS.Domain.Modules.Transfers;
 using MediPOS.Infrastructure.Persistence;
 using MediPOS.IntegrationTests.Modules.Cash;
@@ -108,6 +117,79 @@ public sealed class TransferPersistenceTests(PostgreSqlFixture fixture)
             $"UPDATE transfer_lot_allocations SET received_quantity_base = 0 WHERE id = {received.Allocations[0].Id}", TestContext.Current.CancellationToken));
         Assert.Equal(PostgresErrorCodes.CheckViolation, overwrite.SqlState);
         Assert.Equal("ck_transfer_allocation_receipt_once", overwrite.ConstraintName);
+    }
+
+    [Fact]
+    public async Task CounterpartsAndCompletedDifferencesFollowRealRoleScopeWithoutGrantingOtherBranchAccess()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var (tenant, foreign) = await TenantIsolationTestData.CreatePairAsync(fixture);
+        await using var setupServices = IdentityAccessTestSetup.CreateServices(fixture);
+        await using var setup = setupServices.CreateAsyncScope();
+        var seed = setup.ServiceProvider;
+        var rows = await TransferTestData.CreateAsync(seed, tenant);
+        await TransferTestData.ApproveAsync(seed, rows);
+        var sent = await TransferTestData.DispatchAsync(seed, rows);
+        var received = await TransferTestData.ReceiveAsync(seed, rows, sent, partial: true);
+        var legal = await seed.GetRequiredService<CreateLegalEntityHandler>().HandleAsync(
+            new(tenant.TenantId, "Otra razón social", "456", tenant.Identity.ActorId), token);
+        var differentFiscal = await seed.GetRequiredService<CreateBranchHandler>().HandleAsync(
+            new(tenant.TenantId, legal.Id, "Otra razón social", tenant.Identity.ActorId), token);
+        var user = await IdentityAccessTestSetup.CreateUserAsync(seed);
+        var pharmacist = await seed.GetRequiredService<CreateMembershipHandler>().HandleAsync(
+            new(tenant.TenantId, user.Id, TenantRole.Pharmacist, tenant.Identity.ActorId), token);
+        await seed.GetRequiredService<SetMembershipBranchesHandler>().HandleAsync(
+            new(tenant.TenantId, pharmacist.Id, [tenant.SpareBranchId], tenant.Identity.ActorId), token);
+        await seed.GetRequiredService<ReplaceWorkScheduleHandler>().HandleAsync(
+            new(tenant.TenantId, pharmacist.Id, [new(DayOfWeek.Tuesday, new(9, 0), new(18, 0))], tenant.Identity.ActorId), token);
+
+        await using var services = IdentityAccessTestSetup.CreateServices(fixture, fixtureAuthorization: false);
+        await using var scope = services.CreateAsyncScope();
+        var source = scope.ServiceProvider;
+        var directory = source.GetRequiredService<GetTransferCounterpartsHandler>();
+        var history = source.GetRequiredService<GetTransfersHandler>();
+        var cash = source.GetRequiredService<CashSessionStatusQueries>();
+        var cashRequests = source.GetRequiredService<CashTransferRequestsHandler>();
+        var productRequests = source.GetRequiredService<RequestTransferHandler>();
+        var current = tenant.Identity.BranchId;
+        Guid tenantId = tenant.TenantId;
+
+        CashSessionTestData.Authenticate(source, tenant.Identity.UserId);
+        Assert.Equal(tenant.SpareBranchId, Assert.Single(await directory.HandleAsync(tenantId, current, 0, 20, token)).Id);
+        var assigned = await source.GetRequiredService<BranchDirectoryQueries>().BranchesAsync(tenantId, 0, 20, token);
+        Assert.Equal(current, Assert.Single(assigned).Id);
+        var denied = await Assert.ThrowsAsync<ApplicationErrorException>(() => directory.HandleAsync(tenantId, tenant.SpareBranchId, 0, 20, token));
+        Assert.Equal("access.branch_unassigned", denied.Error.Code);
+        Assert.Null((await cash.CurrentAsync(tenantId, current, token)).Session);
+        var reverse = new RequestTransferCommand(tenantId, tenant.SpareBranchId, current, [new(tenant.BusinessProductId, rows.UnitId, 1m)]);
+        var requested = await productRequests.HandleAsync(reverse, token);
+        Assert.Equal("requested", requested.Status);
+        var forbidden = await Assert.ThrowsAsync<ApplicationErrorException>(() => productRequests.HandleAsync(
+            reverse with { SourceBranchId = current, DestinationBranchId = tenant.SpareBranchId }, token));
+        Assert.Equal("access.branch_unassigned", forbidden.Error.Code);
+        var operation = source.GetRequiredService<IRecoverableOperations>();
+        await operation.ExecuteAsync(tenantId, current, Guid.NewGuid(), CashTransferRequestsHandler.ReceiptKind, new string('2', 64),
+            async ct => JsonSerializer.Serialize(await cashRequests.CreateAsync(tenantId, current, tenant.SpareBranchId, 20m, ct)), token);
+        Assert.Single((await cashRequests.HistoryAsync(tenantId, current, "pending", 0, 1, token)).Items);
+        Assert.Empty((await cashRequests.HistoryAsync(tenantId, current, "completed", 0, 1, token)).Items);
+
+        CashSessionTestData.Authenticate(source, user.Id);
+        Assert.Equal(current, Assert.Single(await directory.HandleAsync(tenantId, tenant.SpareBranchId, 0, 20, token)).Id);
+        Assert.Null((await cash.CurrentAsync(tenantId, tenant.SpareBranchId, token)).Session);
+        var legacy = new GetTransfersQuery(tenantId, tenant.SpareBranchId, Direction: "destination", Differences: true, Limit: 1);
+        var difference = Assert.Single(await history.HandleAsync(legacy, token));
+        Assert.Equal(received.Id, difference.Id);
+        Assert.True(difference.HasDifferences);
+        Assert.Equal(received.Id, Assert.Single(await history.HandleAsync(legacy with { Direction = null, Differences = false, Group = "completed" }, token)).Id);
+        Assert.Equal(requested.Id, Assert.Single(await history.HandleAsync(legacy with { Direction = null, Differences = false, Group = "pending" }, token)).Id);
+        var monetary = await Assert.ThrowsAsync<ApplicationErrorException>(() => cashRequests.HistoryAsync(tenantId, tenant.SpareBranchId, "pending", 0, 20, token));
+        Assert.Equal(CashTransferErrors.ForbiddenRead, monetary.Error);
+
+        CashSessionTestData.Authenticate(source, rows.OwnerId);
+        Assert.Equal(tenant.SpareBranchId, Assert.Single(await directory.HandleAsync(tenantId, current, 0, 20, token)).Id);
+        Assert.Empty(await directory.HandleAsync(tenantId, differentFiscal.Id, 0, 20, token));
+        CashSessionTestData.Authenticate(source, foreign.Identity.UserId);
+        await Assert.ThrowsAsync<ApplicationErrorException>(() => directory.HandleAsync(tenantId, current, 0, 20, token));
     }
 
     [Fact]

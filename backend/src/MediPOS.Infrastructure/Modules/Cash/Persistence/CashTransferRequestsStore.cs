@@ -81,12 +81,12 @@ internal sealed class CashTransferRequestsStore(MediPosDbContext db) : ICashTran
         return await db.Database.SqlQuery<CashTransferDirectoryRow>($"""
             WITH directory AS (
                 SELECT id, source_branch_id, destination_branch_id, amount, dispatched_at AS occurred_at,
-                    status, NULL::uuid AS request_id, id AS transfer_id, discrepancy_count IS NOT NULL AS difference
+                    status, NULL::uuid AS request_id, id AS transfer_id, discrepancy_count IS NOT NULL AS difference, dispatched_by_actor_id
                 FROM public.cash_transfers t WHERE tenant_id={tenant} AND NOT EXISTS (
                     SELECT 1 FROM public.cash_transfer_requests r WHERE r.tenant_id=t.tenant_id AND r.transfer_id=t.id)
                 UNION ALL
                 SELECT r.id, r.source_branch_id, r.destination_branch_id, r.amount, coalesce(t.dispatched_at,r.requested_at),
-                    coalesce(t.status,r.status), r.id, t.id, t.discrepancy_count IS NOT NULL
+                    coalesce(t.status,r.status), r.id, t.id, t.discrepancy_count IS NOT NULL, t.dispatched_by_actor_id
                 FROM public.cash_transfer_requests r LEFT JOIN public.cash_transfers t
                     ON t.tenant_id=r.tenant_id AND t.id=r.transfer_id
                 WHERE r.tenant_id={tenant}
@@ -94,13 +94,15 @@ internal sealed class CashTransferRequestsStore(MediPosDbContext db) : ICashTran
             SELECT d.id AS "Id", d.source_branch_id AS "SourceBranchId", d.destination_branch_id AS "DestinationBranchId",
                 d.amount AS "Amount", d.occurred_at AS "Date", d.status AS "Status",
                 coalesce(s.name,'Sucursal histórica') AS "SourceBranchName", coalesce(b.name,'Sucursal histórica') AS "DestinationBranchName",
-                d.request_id AS "RequestId", d.transfer_id AS "TransferId", d.difference AS "HasDifference"
+                d.request_id AS "RequestId", d.transfer_id AS "TransferId", d.difference AS "HasDifference", d.dispatched_by_actor_id AS "DispatchedBy"
             FROM directory d
             LEFT JOIN public.branches s ON s.tenant_id={tenant} AND s.id=d.source_branch_id
             LEFT JOIN public.branches b ON b.tenant_id={tenant} AND b.id=d.destination_branch_id
             WHERE ({branch}::uuid IS NULL OR d.destination_branch_id={branch} OR ({filter}<>'incoming' AND d.source_branch_id={branch}))
                 AND ({filter}='' OR d.status={filter} OR ({filter}='incoming' AND d.status='in_transit')
-                    OR ({filter}='differences' AND d.difference))
+                    OR ({filter}='differences' AND d.difference)
+                    OR ({filter}='pending' AND d.status IN ('requested','approved','in_transit'))
+                    OR ({filter}='completed' AND d.status IN ('rejected','received')))
             ORDER BY d.occurred_at DESC, d.id DESC OFFSET {offset} LIMIT {limit}
             """).ToListAsync(token).ConfigureAwait(false);
     }

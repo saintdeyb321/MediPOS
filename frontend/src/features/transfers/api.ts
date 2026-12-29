@@ -9,9 +9,12 @@ import type { OperationIntention } from '../../shared/api/operations'
 // TransferEndpoints / TransferContracts / GetTransfersHandler. The initial request accepts an intention key.
 export const states = ['requested', 'approved', 'in_transit', 'received', 'cancelled'] as const
 export type TransferState = typeof states[number]
+export type TransferGroup = 'pending' | 'completed'
+const counterpart = object({ id: uuid, name: text })
+export type TransferCounterpart = ReturnType<typeof counterpart>
 export const stateLabel: Record<TransferState, string> = { requested: 'Solicitada', approved: 'Aprobada', in_transit: 'En tránsito', received: 'Recibida', cancelled: 'Cancelada' }
 export type GoodsAction = 'create' | 'approve' | 'cancel' | 'dispatch' | 'receive'
-export interface TransferSummary { id: string; sourceBranchId: string; sourceBranchName: string; destinationBranchId: string; destinationBranchName: string; status: TransferState; requestedAt: string; updatedAt: string; hasDifferences?: boolean }
+export interface TransferSummary { id: string; sourceBranchId: string; sourceBranchName: string; destinationBranchId: string; destinationBranchName: string; status: TransferState; requestedAt: string; updatedAt: string; hasDifferences?: boolean; dispatchedBy?: string | null }
 export interface TransferLine { id: string; businessProductId: string; productUnitIdSnapshot: string; requestedQuantity: JsonNumber; requestedBaseQuantity: JsonNumber; unitNameSnapshot: string; conversionToBaseSnapshot: JsonNumber }
 export interface TransferEvent { id: string; eventType: 'requested' | 'approved' | 'dispatched' | 'received' | 'cancelled'; actorId: string; occurredAt: string; reason: string | null }
 export interface TransferAllocation { id: string; transferLineId: string; sourceInventoryLotId: string; sourcePurchaseLineId: string | null; sourceOpeningLineId?: string | null; businessProductId: string; batchNumber: string | null; expirationDate: string | null; effectiveExpirationDate?: string | null; hasEffectiveExpiration?: boolean; dispatchedQuantityBase: JsonNumber; receivedQuantityBase: JsonNumber | null; differenceBase: JsonNumber | null }
@@ -21,7 +24,8 @@ export interface DirectTransferLine extends TransferLineInput { lots: { inventor
 export interface DispatchSelection { transferLineId: string; inventoryLotId: string; quantityBase: JsonNumber }
 export interface ReceiptSelection { allocationId: string; quantityBase: JsonNumber }
 const summaryShape = { id: uuid, sourceBranchId: uuid, sourceBranchName: text, destinationBranchId: uuid, destinationBranchName: text, status: oneOf(...states), requestedAt: utc, updatedAt: utc,
-  hasDifferences: (value: unknown) => value === undefined ? undefined : boolean(value) }
+  hasDifferences: (value: unknown) => value === undefined ? undefined : boolean(value),
+  dispatchedBy: (value: unknown) => value === undefined ? undefined : nullable(uuid)(value) }
 const summary = object<TransferSummary>(summaryShape)
 const dispatchSelections = array(object<DispatchSelection>({ transferLineId: uuid, inventoryLotId: uuid, quantityBase: decimal }))
 const detail = object<Transfer>({ ...summaryShape, tenantId: uuid,
@@ -49,16 +53,33 @@ export function transfersApi(http: HttpClient) {
     try { return scoped(data, scope, id) } catch { throw new ApiError(0, 'client.outcome_unknown', undefined, true) }
   }
   return {
+    async counterparts(scope: BranchScope, signal?: AbortSignal): Promise<TransferCounterpart[]> {
+      const results: TransferCounterpart[] = []
+      const seen = new Set([scope.branchId.toLowerCase()])
+      for (let offset = 0; offset <= 10000; offset += 100) {
+        const page = array(counterpart)(await http.request(branchPath(scope) + '/transfer-counterparts?' + pageQuery(offset, 100), { signal }))
+        if (page.length > 100) throw new ApiError(0, 'client.unexpected_response')
+        for (const row of page) {
+          const id = row.id.toLowerCase()
+          if (seen.has(id)) throw new ApiError(0, 'client.unexpected_response')
+          seen.add(id)
+          results.push(row)
+        }
+        if (page.length < 100) return results
+      }
+      throw new ApiError(0, 'client.unexpected_response')
+    },
     async fefo(scope: BranchScope, productId: string, quantity: JsonNumber, signal?: AbortSignal) {
       const query = new URLSearchParams({ productId: uuid(productId), quantityBase: quantity.literal })
       return array(object({ inventoryLotId: uuid, quantityBase: decimal }))(await http.request(
         `${branchPath(scope)}/transfers/fefo?${query}`, { signal, exactNumbers: true }))
     },
     async list(scope: TenantScope, branchId: string | undefined, status: TransferState | undefined, offset = 0, signal?: AbortSignal,
-      filter?: { direction?: 'source' | 'destination'; differences?: boolean }) {
+      filter?: { direction?: 'source' | 'destination'; differences?: boolean; group?: TransferGroup }) {
       const query = pageQuery(offset, 20); if (branchId) query.set('branchId', uuid(branchId)); if (status) query.set('status', oneOf(...states)(status))
       if (filter?.direction && branchId) query.set('direction', filter.direction)
       if (filter?.differences) query.set('differences', 'true')
+      if (filter?.group) query.set('group', filter.group)
       const result = array(summary)(await http.request(`${root(scope)}?${query}`, { signal, exactNumbers: true }))
       if (result.length > 20 || result.some(row => status && row.status !== status || branchId && !equalId(row.sourceBranchId, branchId) && !equalId(row.destinationBranchId, branchId))) throw new ApiError(0, 'client.unexpected_response')
       return result
