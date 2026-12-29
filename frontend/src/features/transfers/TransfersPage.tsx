@@ -137,11 +137,13 @@ function TransfersWorkspace() {
       {branches.isError ? <ApiErrorState error={branches.error} title="No pudimos consultar las sucursales" retry={() => void branches.refetch()} />
         : <ChooseOperationBranch path={`transferencias?nueva=${choosingBranch}`} action="Continuar" />}
     </Modal>}
-    {showWizard && scope && mode && <RequestGoods mode={mode} branches={counterparts.data ?? []}
+    {showWizard && scope && mode && <RequestGoods mode={mode} branches={counterparts.isSuccess ? counterparts.data : []}
       disabled={!api || !createHere || tracked.locked || !counterparts.isSuccess} busy={tracked.busy} pending={Boolean(tracked.pending)} cancel={close}
       feedback={<>{feedback}{counterparts.isFetching && <p role="status">Consultando sucursales…</p>}
         {counterparts.isError && <ApiErrorState error={counterparts.error} title="No pudimos consultar las contrapartes"
-          retry={() => void counterparts.refetch()} />}</>}
+          retry={() => void counterparts.refetch()} />}
+        {counterparts.isSuccess && !counterparts.isFetching && counterparts.data.length === 0 &&
+          <p>No hay otra sucursal con la misma razón social.</p>}</>}
       create={(source, rows) => { if (api && createHere) void tracked.run('create', (signal, request) => api.create(scope, source, scope.branchId, rows, request, signal)) }}
       send={(destination, rows) => { if (api && createHere && canSend) void tracked.run('create', (signal, request) =>
         api.send(scope, destination, rows, request, signal)) }} />}

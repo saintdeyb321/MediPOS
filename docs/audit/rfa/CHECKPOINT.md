@@ -1,11 +1,11 @@
 ## Ejecución activa · Fase 04 · Transferencias
 
-- HEAD `2162efd7` más diff focal. La aceptación Owner del corte anterior fue FAIL.
-- Contrapartes activas de la misma razón social desde la sede autorizada, solo nombre e ID. Solicitudes sin exigir acceso operativo al origen.
-- Trace `0e6b9fc81d37e0239d63f55811873b0f`, HTTP 400. El contrato omitía `differences` y `direction`. Filtros Pendientes y Completadas servidor.
-- Tipos y build ejecutados. Regresiones focales de lectura y roles en curso.
-- DEV 66, sin migraciones. Caja y transferencias de efectivo mantienen sus permisos distintos.
-- Siguiente acción: confirmar regresiones, arrancar DEV desde el proyecto y dejarlo para simulación Owner.
+- HEAD `f0a309f6` más diff focal. La aceptación Owner del corte anterior fue FAIL.
+- Contrapartes activas de la misma razón social, solo nombre e ID. Productos y Efectivo distinguen carga, error y directorio vacío.
+- PASS 2/2 en `TransferPersistenceTests` y `TenantTransferHttpTests`. Solicitudes de productos con una sola sede, diferencias, permisos y agrupación antes de paginar.
+- Caja disponible para cajero y farmacéutico. Transferencias monetarias reservadas a Owner y cajero por la política actual.
+- DEV 66 desde `start-dev.ps1`. RLS, TLS VerifyFull, readiness, CSRF, contratos y SW PASS. API `2CB5E66E…`, SPA `index-CnAWfnpY.js` y módulo `transfers-ChXowZnU.js`.
+- Siguiente acción: simulaciones y aceptación manual Owner en https://localhost:7243. Chrome y aceptación NOT_RUN.
 
 ## Histórico · B06-UX revisión 1
 

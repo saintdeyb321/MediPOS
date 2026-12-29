@@ -127,7 +127,7 @@ function CashTransfersWorkspace() {
     enabled: Boolean(api && w.viewReady !== false && (scope || w.access.role === 'owner')), retry: false,
   })
   const counterparts = useTransferCounterparts(canOperate && (showForm || showDetail || showRequest))
-  const destinations = counterparts.data ?? []
+  const destinations = counterparts.isSuccess ? counterparts.data : []
   const destinationName = destinations.find(row => equalId(row.id, linked?.destinationBranchId ?? destination))?.name
   const selectedRow = history.data?.items.find(row => t && row.transferId && equalId(row.transferId, t.id))
   const trace = useQuery({
@@ -259,7 +259,7 @@ function CashTransfersWorkspace() {
         {counterparts.isFetching && <p role="status">Consultando sucursales…</p>}
         {counterparts.isError && <ApiErrorState error={counterparts.error} title="No pudimos consultar las contrapartes"
           retry={() => void counterparts.refetch()} />}
-        {counterparts.isSuccess && !destinations.length && <p>No hay otra sucursal con la misma razón social.</p>}
+        {!linked && counterparts.isSuccess && !counterparts.isFetching && destinations.length === 0 && <p>No hay otra sucursal con la misma razón social.</p>}
         {mode === 'send' && <CashSelection cash={cash} label="Caja de origen" disabled={locked} />}
         {linked ? <ReadOnlyFields columns={1} entries={[[ 'Importe aprobado', amountLabel(linked.amount) ]]} />
           : <MoneyField label="Importe (S/)" fullWidth restrictCharacters disabled={locked}

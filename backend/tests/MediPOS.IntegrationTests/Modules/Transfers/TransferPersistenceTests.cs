@@ -168,9 +168,13 @@ public sealed class TransferPersistenceTests(PostgreSqlFixture fixture)
             reverse with { SourceBranchId = current, DestinationBranchId = tenant.SpareBranchId }, token));
         Assert.Equal("access.branch_unassigned", forbidden.Error.Code);
         var operation = source.GetRequiredService<IRecoverableOperations>();
-        await operation.ExecuteAsync(tenantId, current, Guid.NewGuid(), CashTransferRequestsHandler.ReceiptKind, new string('2', 64),
+        var requestReceipt = await operation.ExecuteAsync(tenantId, current, Guid.NewGuid(), CashTransferRequestsHandler.ReceiptKind, new string('2', 64),
             async ct => JsonSerializer.Serialize(await cashRequests.CreateAsync(tenantId, current, tenant.SpareBranchId, 20m, ct)), token);
-        Assert.Single((await cashRequests.HistoryAsync(tenantId, current, "pending", 0, 1, token)).Items);
+        var cashRequest = JsonSerializer.Deserialize<CashTransferRequestDetails>(requestReceipt.ResultJson)!;
+        var cashPending = Assert.Single((await cashRequests.HistoryAsync(tenantId, current, "pending", 0, 1, token)).Items);
+        Assert.Equal((cashRequest.Id, "requested"), (cashPending.Id, cashPending.Status));
+        Assert.Equal("access.branch_unassigned", (await Assert.ThrowsAsync<ApplicationErrorException>(() =>
+            cashRequests.DecideAsync(tenantId, tenant.SpareBranchId, cashRequest.Id, true, null, token))).Error.Code);
         Assert.Empty((await cashRequests.HistoryAsync(tenantId, current, "completed", 0, 1, token)).Items);
 
         CashSessionTestData.Authenticate(source, user.Id);
@@ -182,12 +186,28 @@ public sealed class TransferPersistenceTests(PostgreSqlFixture fixture)
         Assert.True(difference.HasDifferences);
         Assert.Equal(received.Id, Assert.Single(await history.HandleAsync(legacy with { Direction = null, Differences = false, Group = "completed" }, token)).Id);
         Assert.Equal(requested.Id, Assert.Single(await history.HandleAsync(legacy with { Direction = null, Differences = false, Group = "pending" }, token)).Id);
+        var approved = await source.GetRequiredService<MediPOS.Application.Modules.Transfers.ApproveTransfer.ApproveTransferHandler>()
+            .HandleAsync(new(tenantId, requested.Id), token);
+        Assert.Equal("approved", approved.Status);
+        var pharmacistRequest = await productRequests.HandleAsync(reverse with { SourceBranchId = current, DestinationBranchId = tenant.SpareBranchId }, token);
+        Assert.Equal("requested", pharmacistRequest.Status);
+        Assert.Equal("access.branch_unassigned", (await Assert.ThrowsAsync<ApplicationErrorException>(() =>
+            directory.HandleAsync(tenantId, current, 0, 20, token))).Error.Code);
+        var pendingQuery = legacy with { Direction = null, Differences = false, Group = "pending" };
+        var firstPending = Assert.Single(await history.HandleAsync(pendingQuery, token));
+        var nextPending = Assert.Single(await history.HandleAsync(pendingQuery with { Offset = 1 }, token));
+        Assert.Contains(requested.Id, new[] { firstPending.Id, nextPending.Id });
+        Assert.Contains(pharmacistRequest.Id, new[] { firstPending.Id, nextPending.Id });
         var monetary = await Assert.ThrowsAsync<ApplicationErrorException>(() => cashRequests.HistoryAsync(tenantId, tenant.SpareBranchId, "pending", 0, 20, token));
         Assert.Equal(CashTransferErrors.ForbiddenRead, monetary.Error);
 
         CashSessionTestData.Authenticate(source, rows.OwnerId);
         Assert.Equal(tenant.SpareBranchId, Assert.Single(await directory.HandleAsync(tenantId, current, 0, 20, token)).Id);
         Assert.Empty(await directory.HandleAsync(tenantId, differentFiscal.Id, 0, 20, token));
+        await cashRequests.DecideAsync(tenantId, tenant.SpareBranchId, cashRequest.Id, false, "Sin efectivo disponible", token);
+        var cashCompleted = Assert.Single((await cashRequests.HistoryAsync(tenantId, current, "completed", 0, 1, token)).Items);
+        Assert.Equal((cashRequest.Id, "rejected"), (cashCompleted.Id, cashCompleted.Status));
+        Assert.Empty((await cashRequests.HistoryAsync(tenantId, current, "pending", 0, 1, token)).Items);
         CashSessionTestData.Authenticate(source, foreign.Identity.UserId);
         await Assert.ThrowsAsync<ApplicationErrorException>(() => directory.HandleAsync(tenantId, current, 0, 20, token));
     }

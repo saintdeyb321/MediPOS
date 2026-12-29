@@ -95,7 +95,6 @@ export function RequestGoods({ branches, mode, disabled, busy, pending, create, 
             {branches.map(branch => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
           </SelectField>
         </FormGrid>
-        {!branches.length && <p>No hay otra sucursal con la misma razón social.</p>}
       </>}
       {source && destination && <>
         {step === 1 && <ReadOnlyFields columns={2} entries={[[ 'Origen', source?.name ?? '—' ], [ 'Destino', destination.name ]]} />}
