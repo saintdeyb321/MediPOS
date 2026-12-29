@@ -1,3 +1,6 @@
+using System.Text.Json;
+using MediPOS.Application.Modules.Cash.DispatchCashTransfer;
+using MediPOS.Application.Modules.IdentityAccess.OperationalAccess;
 using MediPOS.Application.Errors;
 using MediPOS.Application.Modules.Cash;
 using MediPOS.Application.Modules.Cash.CloseCashSession;
@@ -82,6 +85,84 @@ public sealed class CashTransferPersistenceTests(PostgreSqlFixture fixture)
         using var after = System.Text.Json.JsonDocument.Parse(Assert.Single(audits, a => a.Action == AuditAction.CashTransferReceived).AfterJson!);
         Assert.Equal(4, after.RootElement.EnumerateObject().Count());
     }
+    [Fact]
+    public async Task CashRequestDoesNotMoveFundsAndOnlyOneApprovedDispatchAppearsInHistory()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var (tenant, unrelated) = await TenantIsolationTestData.CreatePairAsync(fixture);
+        await using var setupServices = IdentityAccessTestSetup.CreateServices(fixture);
+        await using var setup = setupServices.CreateAsyncScope();
+        var destination = await CashTransferTestData.AddCashierAsync(setup.ServiceProvider, tenant.Identity, tenant.SpareBranchId);
+        await using var services = IdentityAccessTestSetup.CreateServices(fixture, fixtureAuthorization: false);
+        await using var scope = services.CreateAsyncScope();
+        var provider = scope.ServiceProvider;
+        var handler = provider.GetRequiredService<CashTransferRequestsHandler>();
+        var operations = provider.GetRequiredService<IRecoverableOperations>();
+        var requestKey = Guid.NewGuid();
+        Task<OperationReceipt> Request(Guid key) => operations.ExecuteAsync(tenant.TenantId, tenant.SpareBranchId, key,
+            CashTransferRequestsHandler.ReceiptKind, new string('0', 64), async ct =>
+                JsonSerializer.Serialize(await handler.CreateAsync(tenant.TenantId, tenant.SpareBranchId, tenant.Identity.BranchId, 35m, ct)), token);
+        CashSessionTestData.Authenticate(provider, destination.UserId);
+        var submitted = await Request(requestKey);
+        Assert.Equal(submitted, await Request(requestKey));
+        var request = JsonSerializer.Deserialize<CashTransferRequestDetails>(submitted.ResultJson)!;
+        Assert.Equal("requested", request.Status);
+        var rejected = JsonSerializer.Deserialize<CashTransferRequestDetails>((await Request(Guid.NewGuid())).ResultJson)!;
+        await using var verify = fixture.CreateContext(tenant.TenantId);
+        Assert.Empty(await verify.CashSessions.ToArrayAsync(token));
+        Assert.Empty(await verify.CashTransfers.ToArrayAsync(token));
+        var denied = await Assert.ThrowsAsync<ApplicationErrorException>(() =>
+            handler.DecideAsync(tenant.TenantId, tenant.Identity.BranchId, request.Id, true, null, token));
+        Assert.NotEqual("cash_request.invalid_state", denied.Error.Code);
+        CashSessionTestData.Authenticate(provider, unrelated.Identity.UserId);
+        await Assert.ThrowsAsync<ApplicationErrorException>(() => handler.ReadAsync(tenant.TenantId, request.Id, false, token));
+        CashSessionTestData.Authenticate(provider, tenant.Identity.UserId);
+        Assert.Equal("approved", (await handler.DecideAsync(tenant.TenantId, tenant.Identity.BranchId, request.Id, true, null, token)).Status);
+        Assert.Equal("No hay efectivo disponible", (await handler.DecideAsync(tenant.TenantId, tenant.Identity.BranchId,
+            rejected.Id, false, "No hay efectivo disponible", token)).RejectionReason);
+        Assert.Empty(await verify.CashTransfers.ToArrayAsync(token));
+        var cash = await CashSessionTestData.OpenAsync(provider, tenant.Identity);
+        var key = Guid.NewGuid();
+        Task<OperationReceipt> Dispatch(Guid requestId, Guid intention, Guid session) =>
+            operations.ExecuteAsync(tenant.TenantId, tenant.Identity.BranchId, intention, DispatchCashTransferHandler.ReceiptKind,
+                new string('1', 64), async ct => JsonSerializer.Serialize(
+                    await handler.DispatchAsync(tenant.TenantId, tenant.Identity.BranchId, requestId, session, ct)), token);
+        await Assert.ThrowsAsync<ApplicationErrorException>(() => Dispatch(request.Id, Guid.NewGuid(), Guid.NewGuid()));
+        Assert.Null((await handler.ReadAsync(tenant.TenantId, request.Id, false, token))!.TransferId);
+        Assert.Empty(await verify.CashTransfers.ToArrayAsync(token));
+        await Assert.ThrowsAsync<ApplicationErrorException>(() => Dispatch(rejected.Id, Guid.NewGuid(), cash.CashSessionId));
+        await using var admin = fixture.CreateConstraintContext();
+        await admin.Database.ExecuteSqlRawAsync("""
+            ALTER TABLE public.cash_transfer_requests ADD CONSTRAINT test_cash_request_link_failure CHECK (transfer_id IS NULL)
+            """, token);
+        try
+        {
+            var failed = await Assert.ThrowsAsync<PostgresException>(() => Dispatch(request.Id, Guid.NewGuid(), cash.CashSessionId));
+            Assert.Equal("test_cash_request_link_failure", failed.ConstraintName);
+            Assert.Empty(await verify.CashTransfers.ToArrayAsync(token));
+            Assert.Null((await handler.ReadAsync(tenant.TenantId, request.Id, false, token))!.TransferId);
+        }
+        finally
+        {
+            await admin.Database.ExecuteSqlRawAsync("""
+                ALTER TABLE public.cash_transfer_requests DROP CONSTRAINT test_cash_request_link_failure
+                """, token);
+        }
+        var sent = await Dispatch(request.Id, key, cash.CashSessionId);
+        Assert.Equal(sent, await Dispatch(request.Id, key, cash.CashSessionId));
+        await Assert.ThrowsAsync<ApplicationErrorException>(() => Dispatch(request.Id, Guid.NewGuid(), cash.CashSessionId));
+        var written = Assert.Single(await verify.CashTransfers.ToArrayAsync(token));
+        Assert.Equal(35m, written.Amount);
+        var history = await handler.HistoryAsync(tenant.TenantId, tenant.Identity.BranchId, null, 0, 20, token);
+        Assert.True(history.RequestsAvailable);
+        var row = Assert.Single(history.Items, item => item.Status == "in_transit");
+        Assert.Equal((request.Id, (Guid?)written.Id), (row.RequestId, row.TransferId));
+        Assert.Equal(request.Id, (await handler.ReadAsync(tenant.TenantId, written.Id, true, token))!.Id);
+        var balance = await provider.GetRequiredService<GetTransferCashBalanceHandler>()
+            .HandleAsync(tenant.TenantId, tenant.Identity.BranchId, cash.CashSessionId, token);
+        Assert.Equal(65m, balance.ExpectedCash);
+    }
+
     [Fact]
     public async Task CashDiscrepancyDoesNotCreditCashAndOnlyOwnerCanSettleActualCount()
     {

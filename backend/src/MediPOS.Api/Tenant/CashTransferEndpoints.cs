@@ -16,6 +16,7 @@ public static partial class TenantEndpoints
 {
     private static void MapCashTransfers(RouteGroupBuilder tenants)
     {
+        MapCashTransferRequests(tenants);
         tenants.MapPost("/branches/{branchId}/cash-transfers", DispatchCashTransfer)
             .Accepts<DispatchCashTransferRequest>("application/json").Produces<CashTransferDetails>(201).WithName("tenant.cash_transfers.dispatch");
         tenants.MapGet("/branches/{branchId}/cash-transfers/balance/{cashSessionId}", async (HttpContext c, GetTransferCashBalanceHandler handler) =>

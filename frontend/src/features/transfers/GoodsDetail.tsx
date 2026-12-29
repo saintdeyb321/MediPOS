@@ -9,7 +9,7 @@ import { Badge } from '../../shared/ui/Badge'
 import { Button } from '../../shared/ui/Button'
 import { DataTable } from '../../shared/ui/DataTable'
 import { DateText } from '../../shared/ui/DateText'
-import { FormGrid, ReadOnlyFields } from '../../shared/ui/FormLayout'
+import { FormFooter, FormGrid, ReadOnlyFields } from '../../shared/ui/FormLayout'
 import { InfoAccordion } from '../../shared/ui/InfoAccordion'
 import { TextField } from '../../shared/ui/TextField'
 import type { DispatchSelection, GoodsAction, ReceiptSelection, Transfer } from './api'
@@ -91,22 +91,22 @@ export function GoodsDetail({ transfer: t, locked, transition }: Props) {
       {permissions.approve && <Button disabled={locked} onClick={() => setTask('approve')}>Aprobar solicitud</Button>}
       {permissions.dispatch && <Button disabled={locked} onClick={() => { setLotEditorOpened(true); setTask('dispatch') }}>Preparar despacho</Button>}
       {permissions.receive && canReceive && <Button disabled={locked} onClick={() => { setLotEditorOpened(true); setTask('receive') }}>Registrar recepción</Button>}
-      {permissions.cancel && <Button variant="secondary" disabled={locked} onClick={() => setTask('cancel')}>Cancelar transferencia</Button>}
+      {permissions.cancel && <Button variant="secondary" disabled={locked} onClick={() => setTask('cancel')}>{t.status === 'requested' && atSource ? 'Rechazar solicitud' : 'Cancelar transferencia'}</Button>}
     </div>}
     {task === 'approve' && permissions.approve && <div className="transfer-line-picker operation-body">
       <p>Confirma la aprobación para que {t.sourceBranchName} pueda despachar los productos.</p>
-      <Button disabled={locked} onClick={() => transition('approve')}>Confirmar aprobación</Button>
+      <FormFooter docked><Button disabled={locked} onClick={() => transition('approve')}>Confirmar aprobación</Button></FormFooter>
     </div>}
     {task === 'cancel' && permissions.cancel && <div className="transfer-line-picker operation-body">
-      <FormGrid columns={1}><TextField label="Motivo de cancelación" value={reason} disabled={locked} maxLength={512}
+      <FormGrid columns={1}><TextField label={t.status === 'requested' && atSource ? 'Motivo de rechazo' : 'Motivo de cancelación'} value={reason} disabled={locked} maxLength={512}
         onChange={event => setReason(event.target.value)} /></FormGrid>
-      <Button variant="danger" disabled={locked || !reason.trim()} onClick={() => transition('cancel', reason.trim())}>Confirmar cancelación</Button>
+      <FormFooter docked><Button variant="danger" disabled={locked || !reason.trim()} onClick={() => transition('cancel', reason.trim())}>Confirmar {t.status === 'requested' && atSource ? 'rechazo' : 'cancelación'}</Button></FormFooter>
     </div>}
     {lotEditorOpened && atSource && t.status === 'approved' && <div hidden={task !== 'dispatch' || !permissions.dispatch} className="transfer-line-picker">
       <DispatchGoods transfer={t} active={task === 'dispatch' && permissions.dispatch} disabled={locked || !permissions.dispatch} dispatch={rows => transition('dispatch', rows)} />
     </div>}
     {lotEditorOpened && atTarget && t.status === 'in_transit' && <div hidden={task !== 'receive' || !permissions.receive} className="transfer-line-picker">
-      <ReceiveGoods transfer={t} disabled={locked || !permissions.receive || !canReceive} ownerException={ownDispatch}
+      <ReceiveGoods transfer={t} active={task === 'receive' && permissions.receive && canReceive} disabled={locked || !permissions.receive || !canReceive} ownerException={ownDispatch}
         receive={(rows, observation, exceptionReason) => transition('receive', rows, observation, exceptionReason)} />
     </div>}
     {task && <div><Button variant="quiet" disabled={locked} onClick={() => setTask(null)}>Volver a las acciones</Button></div>}

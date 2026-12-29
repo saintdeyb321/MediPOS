@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router'
-import { Eye, Truck } from 'lucide-react'
+import { ArrowDownToLine, ArrowUpFromLine, Eye, Truck } from 'lucide-react'
 import { ApiErrorState, useBranchDirectory, useRuntime, useTenantWorkspace } from '../access'
 import { ChooseOperationBranch } from '../branches'
 import { ApiError } from '../../shared/api/http'
@@ -108,8 +108,8 @@ function TransfersWorkspace() {
 
   return <section className="operations">
     <TransferDirectory actions={<>
-      <Button disabled={disabled} onClick={() => start('request')}>Solicitar productos</Button>
-      {canSend && <Button variant="secondary" disabled={disabled} onClick={() => start('send')}>Enviar productos</Button>}
+      <Button disabled={disabled} onClick={() => start('request')}><ArrowDownToLine size={17} />Solicitar productos</Button>
+      {canSend && <Button disabled={disabled} onClick={() => start('send')}><ArrowUpFromLine size={17} />Enviar productos</Button>}
     </>}
       feedback={!showWizard && !showDetail && feedback}
       status={queue} changeStatus={value => { setQueue(value); setOffset(0) }}
@@ -124,11 +124,11 @@ function TransfersWorkspace() {
       {list.isPending && <p role="status">{api ? 'Consultando transferencias…' : 'Conéctate a MediPOS para consultar transferencias.'}</p>}
       {list.isError && <ApiErrorState error={list.error} title="No pudimos consultar transferencias" retry={() => void list.refetch()} />}
       {list.isSuccess && (list.data.length === 0 ? <EmptyState title="Sin transferencias de productos" description="Cambia el estado o registra una transferencia." />
-        : <DataTable label="Transferencias de productos" density="compact" contained>
-          <thead><tr><th scope="col">Origen</th><th scope="col">Destino</th><th scope="col">Estado</th><th scope="col">Fecha</th><th scope="col" className="table-action">Acción</th></tr></thead>
-          <tbody>{list.data.map(row => <tr key={row.id}><th scope="row">{row.sourceBranchName}</th><td>{row.destinationBranchName}</td>
+        : <DataTable label="Historial de productos" density="compact" contained>
+          <thead><tr><th scope="col">Fecha</th><th scope="col">Origen</th><th scope="col">Destino</th><th scope="col">Estado</th><th scope="col" className="table-action">Detalle</th></tr></thead>
+          <tbody>{list.data.map(row => <tr key={row.id}><td><DateText value={row.requestedAt} /></td><th scope="row">{row.sourceBranchName}</th><td>{row.destinationBranchName}</td>
             <td><Badge tone={row.status === 'received' ? 'success' : row.status === 'in_transit' ? 'info' : 'neutral'}>{row.hasDifferences ? 'Recibida con diferencias' : stateLabel[row.status]}</Badge></td>
-            <td><DateText value={row.requestedAt} /></td><td className="table-action"><IconButton size="sm"
+            <td className="table-action"><IconButton size="sm"
               label={`Ver transferencia de ${row.sourceBranchName} a ${row.destinationBranchName}`}
               disabled={tracked.busy || tracked.keyedCreation || Boolean(tracked.pending && !tracked.unidentified && !equalId(tracked.id, row.id))}
               onClick={() => { setMode(null); void tracked.consult(row.id) }}><Eye size={17} /></IconButton></td>
@@ -146,9 +146,9 @@ function TransfersWorkspace() {
       create={(source, rows) => { if (api && createHere) void tracked.run('create', (signal, request) => api.create(scope, source, scope.branchId, rows, request, signal)) }}
       send={(destination, rows) => { if (api && createHere && canSend) void tracked.run('create', (signal, request) =>
         api.send(scope, destination, rows, request, signal)) }} />}
-    {showDetail && <Modal open size="lg" icon={Truck} title="Detalle de la transferencia" onClose={close} cancelLabel="Cerrar"
+    {showDetail && <Modal open size="lg" icon={Truck} title="Detalle de productos" onClose={close} cancelLabel="Cerrar" dockedActions
       busy={tracked.busy} recovery={Boolean(tracked.pending && !tracked.unidentified)} dismissOnEscape compactFeedback>
-      <div className="transfer-detail operation-body">
+      <div className="goods-transfer-form operation-body">
         {feedback}
         {tracked.invalidLink && <Notice tone="warning">Este enlace no identifica una transferencia. Cierra el detalle y vuelve a elegirla en el listado.</Notice>}
         {!tracked.invalidLink && !tracked.record && tracked.error == null && !tracked.pending && <p role="status">Consultando transferencia…</p>}

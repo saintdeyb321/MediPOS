@@ -1,11 +1,11 @@
 ## Ejecución activa · Fase 04 · Transferencias
 
-- Base auditada y HEAD local `a32bbd92` más diff focal. Excel de Compras sigue diferido.
-- Productos y Efectivo comparten un filtro. Recibir el propio envío exige Owner y motivo auditado.
-- La migración 65 ajusta el trigger de efectivo para conservar un único conteo discrepante y una única recepción.
-- PASS API, tipos y build SPA, y 8/8 comprobaciones focales. DEV esquema 65, salida del proyecto `index-BRCm8ORx.js` y `transfers-CG6HWF2K.js`.
-- PASS TLS VerifyFull, grants, respaldo restaurado, rollback en clon y huellas de 70 tablas. Chrome y aceptación Owner NOT_RUN.
-- Siguiente acción: aceptar manualmente Productos y Efectivo en https://localhost:7243, incluidos conteo discrepante y excepción Owner.
+- HEAD `1e97df90` más diff focal. Owner rechazó el diseño anterior. Se conserva la evidencia previa 8/8.
+- Productos y Efectivo comparten acciones, filtros y detalle. Una solicitud aprobada de efectivo se vincula a un solo envío.
+- Nueva migración 65→66 autorizada solo para DEV, con RLS e historial de solicitud inmutable.
+- PASS API, tipos/build y regresión nueva en PostgreSQL aislado, incluido rollback ante fallo del vínculo.
+- DEV 66 desde el proyecto. PASS TLS VerifyFull, grants mínimos, restauración, rollback en clon y huellas de 70 tablas. Chrome NOT_RUN.
+- Siguiente acción: aceptación Owner de Productos y Efectivo en https://localhost:7243, incluida solicitud, aprobación, envío y recepción.
 
 ## Histórico · B06-UX revisión 1
 

@@ -8,7 +8,7 @@ import type { ReceiptSelection, Transfer } from './api'
 import { difference, total, validReceipt } from './model'
 import { equalId } from './api'
 
-export function ReceiveGoods({ transfer, disabled, ownerException, receive }: { transfer: Transfer; disabled: boolean; ownerException: boolean; receive: (rows: ReceiptSelection[], observation?: string, ownerExceptionReason?: string) => void }) {
+export function ReceiveGoods({ transfer, disabled, active, ownerException, receive }: { transfer: Transfer; disabled: boolean; active: boolean; ownerException: boolean; receive: (rows: ReceiptSelection[], observation?: string, ownerExceptionReason?: string) => void }) {
   const [inputs, setInputs] = useState<Record<string, string>>({})
   const [observation, setObservation] = useState('')
   const [exceptionReason, setExceptionReason] = useState('')
@@ -30,7 +30,7 @@ export function ReceiveGoods({ transfer, disabled, ownerException, receive }: { 
       {ownerException && <TextField label="Motivo para recibir tu propio envío" value={exceptionReason} maxLength={512}
         onChange={event => setExceptionReason(event.target.value)} />}
     </fieldset>
-    <FormFooter><Button disabled={disabled || !valid || ownerException && !exceptionReason.trim()}
+    <FormFooter docked={active}><Button disabled={disabled || !valid || ownerException && !exceptionReason.trim()}
       onClick={() => receive(rows, observation.trim() || undefined, ownerException ? exceptionReason.trim() : undefined)}>Confirmar recepción</Button></FormFooter>
   </section>
 }

@@ -41,6 +41,7 @@ BEGIN
     ('transfers','SELECT, INSERT, UPDATE (status, updated_at)'), ('transfer_lines','SELECT, INSERT'), ('transfer_events','SELECT, INSERT'),
     ('transfer_lot_allocations','SELECT, INSERT, UPDATE (received_quantity_base)'),
     ('cash_transfers','SELECT, INSERT, UPDATE (status, destination_cash_session_id, received_at, received_by_actor_id)'),
+    ('cash_transfer_requests','SELECT, INSERT, UPDATE (status, decided_at, decided_by, rejection_reason, transfer_id)'),
     ('notifications','SELECT, INSERT'), ('notification_read_states','SELECT, INSERT'),
     ('sync_devices','SELECT, INSERT, UPDATE (status, revoked_at_utc, revoked_by_membership_id)'),
     ('sync_events','SELECT, INSERT, UPDATE (processing_status, processed_at_utc, result_code, result_reference_id)'),

@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using MediPOS.Application.Errors;
+using MediPOS.Application.Modules.Cash;
 using MediPOS.Application.Modules.Cash.DispatchCashTransfer;
 using MediPOS.Application.Modules.Catalog.CreateBusinessProductFromGlobal;
 using MediPOS.Application.Modules.Catalog.CreateLocalBusinessProduct;
@@ -34,7 +35,7 @@ internal sealed class RecoverableOperations(MediPosDbContext db, ITenantOperatio
         "adjustment" or DispatchDirectTransferHandler.ReceiptKind => TenantOperation.Inventory,
         "sale-draft" or "transfer-request" or DirectCheckoutHandler.ReceiptKind => TenantOperation.ProductSearch,
         "purchase-draft" or "supplier-context" or DirectPurchaseHandler.ReceiptKind => TenantOperation.Purchasing,
-        DispatchCashTransferHandler.ReceiptKind => TenantOperation.CashTransferDispatch,
+        DispatchCashTransferHandler.ReceiptKind or CashTransferRequestsHandler.ReceiptKind => TenantOperation.CashTransferDispatch,
         _ => throw new ApplicationErrorException(ApplicationErrors.InvalidRequest),
     };
     private static ApplicationErrorException Conflict() => new(new("operation.intention_conflict", ErrorCategory.Conflict, "The original intention is bound to another request."));
@@ -88,7 +89,7 @@ internal sealed class RecoverableOperations(MediPosDbContext db, ITenantOperatio
         await db.Database.OpenConnectionAsync(token);
         var branchLock = LockId($"{tenantId:D}/{branchId:D}/{access.UserId:D}/{requestId:D}");
         var cashDispatch = kind == DispatchCashTransferHandler.ReceiptKind;
-        var bindToFirstBranch = cashDispatch || kind is "transfer-request" or DispatchDirectTransferHandler.ReceiptKind or CreateBusinessProductFromGlobalHandler.ReceiptKind or
+        var bindToFirstBranch = cashDispatch || kind is CashTransferRequestsHandler.ReceiptKind or "transfer-request" or DispatchDirectTransferHandler.ReceiptKind or CreateBusinessProductFromGlobalHandler.ReceiptKind or
             CreateLocalBusinessProductHandler.ReceiptKind or DirectPurchaseHandler.ReceiptKind or DirectCheckoutHandler.ReceiptKind or
             InventoryOpeningHandler.ReceiptKind or TenantStructureExport.ReceiptKind or TenantCommercialExport.ReceiptKind or TenantExportParts.ReceiptKind;
         // A transfer intention binds to its first branch, even when its actor is authorized elsewhere.

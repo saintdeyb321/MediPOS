@@ -4,7 +4,7 @@ import { ApiError } from '../../shared/api/http'
 import { isUuid } from '../access'
 
 // The two real transfer flows share response-loss tracking, not stock/cash business rules.
-export function useTrackedTransfer<T extends { id: string }>(prefix: 'goods' | 'cashTransfer', read: (id: string, signal: AbortSignal) => Promise<T>, settled: (value: T, action: string) => boolean, verified: (value: T) => void, superseded?: (value: T, action: string) => boolean,
+export function useTrackedTransfer<T extends { id: string }>(prefix: 'goods' | 'cashTransfer' | 'cashRequest', read: (id: string, signal: AbortSignal) => Promise<T>, settled: (value: T, action: string) => boolean, verified: (value: T) => void, superseded?: (value: T, action: string) => boolean,
   creation?: { storageKey: string; recover: (requestId: string, signal: AbortSignal) => Promise<T> }) {
   const [params, setParams] = useSearchParams(); const latest = useRef(params)
   useEffect(() => { latest.current = params }, [params])

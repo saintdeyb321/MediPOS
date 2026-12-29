@@ -1,5 +1,12 @@
 # RFA2 · Validación conductual y persistencia
 
+## Fase 04 · Transferencias · UX y solicitud de efectivo
+
+- HEAD `1e97df90` más diff. Blue Studio aplicado a Transferencias. PASS API, tipos y build de SPA. Se conserva la evidencia previa 8/8 sin repetirla.
+- PostgreSQL aislado PASS 1/1. Solicitud y aprobación sin caja ni movimientos, rechazo, aislamiento entre boticas, reintento idempotente, un solo envío y rollback íntegro al forzar fallo de vínculo. El saldo de la caja incorpora solo el envío real.
+- SQL 65→66 revisado. PASS respaldo restaurado y reversión 66→65 en clon. Coincidieron las huellas de las 70 tablas existentes. El rollback impide retirar el esquema cuando ya hay solicitudes registradas.
+- DEV 66 desde `start-dev.ps1`, PostgreSQL 5434 VerifyFull y grants por columna. API SHA-256 `4C66E04E9E2F14BB9D781BD17923139B9F7D15AF1DCB84B6ED659610E5713570`. SPA `index-DxRXKAce.js`, módulo `transfers-nZ8uaWrR.js` y SW coinciden con `frontend/dist`. Readiness, CSRF y contrato nuevo PASS. Aceptación autenticada, Chrome automatizado y capturas NOT_RUN.
+
 ## Fase 04 · Continuación focal de Transferencias
 
 - Base `a32bbd92` más diff local. PASS compilación API Release y tipos/build de la SPA. PostgreSQL 18 aislado PASS 8/8 entre ejecuciones focales de `TransferPersistenceTests` y `CashTransferPersistenceTests`.

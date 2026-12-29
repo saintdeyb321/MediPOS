@@ -20,8 +20,7 @@ import { requestLine, total, usableAccess, validRequest } from './model'
 import type { RequestLine } from './model'
 import { TransferProgress } from './TransferProgress'
 
-const requestSteps = ['Sucursales', 'Productos', 'Revisión'] as const
-const sendSteps = ['Sucursales', 'Productos', 'Lotes y envío'] as const
+const sendSteps = ['Sucursales y productos', 'Lotes y envío'] as const
 const lineKey = (line: RequestLine) => line.input.businessProductId + '/' + line.input.productUnitId
 
 export function RequestGoods({ branches, mode, disabled, busy, pending, create, send, cancel, feedback }: {
@@ -30,7 +29,6 @@ export function RequestGoods({ branches, mode, disabled, busy, pending, create, 
 }) {
   const w = useWorkspace()
   const direct = mode === 'send'
-  const steps = direct ? sendSteps : requestSteps
   const { http, service } = useRuntime()
   const [step, setStep] = useState(0)
   const [sourceId, setSource] = useState('')
@@ -47,13 +45,13 @@ export function RequestGoods({ branches, mode, disabled, busy, pending, create, 
   const audience = [w.session.userId, w.access.membershipId]
   const product = useQuery({
     queryKey: scopedKey(w, 'catalog-detail', ...audience, productId),
-    queryFn: http && isUuid(productId) && step === 1
+    queryFn: http && isUuid(productId) && step === 0
       ? ({ signal }) => catalogApi(http).detail(w, productId, signal) : skipToken,
     retry: false,
   })
   const sourceAccess = useQuery({
     queryKey: scope ? scopedKey(scope, 'transfer-access', ...audience) : tenantKey(w, 'transfer-unselected-source-access', ...audience),
-    queryFn: scope && step > 0 ? ({ signal }) => service.access(scope.tenantId, scope.branchId, signal) : skipToken,
+    queryFn: scope ? ({ signal }) => service.access(scope.tenantId, scope.branchId, signal) : skipToken,
     retry: false, staleTime: 0,
   })
   const sourceRole = sourceAccess.data?.context?.role
@@ -63,7 +61,7 @@ export function RequestGoods({ branches, mode, disabled, busy, pending, create, 
   const stock = useQuery({
     queryKey: scope ? scopedKey(scope, 'stock-availability', ...audience, 'transfer-request', ids)
       : tenantKey(w, 'transfer-unselected-source-stock', ...audience),
-    queryFn: http && scope && canSeeStock && ids.length && step > 0
+    queryFn: http && scope && canSeeStock && ids.length
       ? async ({ signal }) => (await Promise.all(Array.from({ length: Math.ceil(ids.length / 50) }, (_, index) =>
         readAvailability(http, scope, scope.branchId, { ids: ids.slice(index * 50, index * 50 + 50), activeOnly: true }, signal)))).flat()
       : skipToken,
@@ -87,29 +85,35 @@ export function RequestGoods({ branches, mode, disabled, busy, pending, create, 
   function resetLine() { selectProduct(''); setUnitId(''); setQuantity(''); setEditing('') }
   const canReview = !disabled && !productId && validRequest(lines) && sufficient(lines)
   return <Modal open size="lg" icon={Truck} title={direct ? 'Enviar productos' : 'Solicitar productos'} onClose={cancel}
-    busy={busy} recovery={pending} compactFeedback cancelLabel="Cancelar" dismissOnEscape progress={<TransferProgress steps={steps} active={step} />}
+    busy={busy} recovery={pending} compactFeedback cancelLabel="Cancelar" dismissOnEscape dockedActions={direct && step === 1}
+    progress={direct ? <TransferProgress steps={sendSteps} active={step} /> : undefined}
     footer={<>
-      {step > 0 && <Button variant="secondary" disabled={disabled} onClick={() => setStep(step - 1)}>Anterior</Button>}
-      {step === 0 && <Button disabled={disabled || !scope || !destination} onClick={() => setStep(1)}>Siguiente</Button>}
-      {step === 1 && <Button disabled={!canReview} onClick={() => setStep(2)}>{direct ? 'Elegir lotes' : 'Revisar solicitud'}</Button>}
-      {step === 2 && !direct && <Button disabled={!canReview || !source} onClick={() => { if (source && canReview) create(source.id, lines.map(row => row.input)) }}>Enviar solicitud</Button>}
+      {step === 1 && <Button variant="secondary" disabled={disabled} onClick={() => setStep(0)}>Volver a productos</Button>}
+      {direct && step === 0 && <Button disabled={!canReview || !destination} onClick={() => setStep(1)}>Elegir lotes</Button>}
+      {!direct && <Button disabled={!canReview || !source} onClick={() => {
+        if (source && canReview) create(source.id, lines.map(row => row.input))
+      }}>Enviar solicitud</Button>}
     </>}>
-    <section className="transfer-lines operation-body" aria-label={steps[step]}>
+    <section className="goods-transfer-form operation-body" aria-label={step === 0 ? 'Sucursales y partidas' : 'Lotes y envío'}>
       {feedback}
-      {step === 0 ? <FormGrid>
-        <SelectField label={direct ? 'Sucursal de destino' : 'Sucursal de origen'} value={sourceId} disabled={disabled} onChange={event => setSource(event.target.value)}>
-          <option value="">{direct ? 'Elige el destino' : 'Elige el origen'}</option>
-          {sources.map(branch => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
-        </SelectField>
-        <ReadOnlyFields columns={1} entries={[[ direct ? 'Sucursal de origen' : 'Sucursal de destino', w.branch.name ]]} />
+      {step === 0 && <>
+        <FormGrid>
+          <ReadOnlyFields columns={1} entries={[[direct ? 'Sucursal de origen' : 'Sucursal de destino', w.branch.name]]} />
+          <SelectField label={direct ? 'Sucursal de destino' : 'Sucursal de origen'} value={sourceId} disabled={disabled}
+            onChange={event => setSource(event.target.value)}>
+            <option value="">{direct ? 'Elige el destino' : 'Elige el origen'}</option>
+            {sources.map(branch => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
+          </SelectField>
+        </FormGrid>
         {!sources.length && <p>No hay otra sucursal con la misma razón social.</p>}
-      </FormGrid> : <>
-        <ReadOnlyFields columns={2} entries={[[ 'Origen', source?.name ?? '—' ], [ 'Destino', destination?.name ?? '—' ]]} />
+      </>}
+      {scope && destination && <>
+        {step === 1 && <ReadOnlyFields columns={2} entries={[[ 'Origen', source?.name ?? '—' ], [ 'Destino', destination.name ]]} />}
         {sourceAccess.isError && <ApiErrorState error={sourceAccess.error} title="No pudimos verificar el acceso al origen" retry={() => void sourceAccess.refetch()} />}
         {canSeeStock && stock.isError && <ApiErrorState error={stock.error} title="No pudimos consultar las existencias del origen" retry={() => void stock.refetch()} />}
         {(sourceAccess.isFetching || canSeeStock && stock.isFetching) && <p role="status">Consultando disponibilidad…</p>}
         {sourceAccess.isSuccess && !sourceAccess.isFetching && !canSeeStock && <p>El equipo de origen verificará las existencias al despachar.</p>}
-        {step === 1 && <>
+        {step === 0 && <>
           <InlineProductLookup disabled={disabled || Boolean(productId) || lines.length >= 200} onSelect={({ id }) => selectProduct(id)} />
           {productId && <div className="transfer-line-picker operation-body">
             {product.isPending && <p role="status">Consultando producto…</p>}
@@ -139,14 +143,14 @@ export function RequestGoods({ branches, mode, disabled, busy, pending, create, 
         <DataTable label="Partidas de la transferencia" density="compact" contained>
           <thead><tr><th scope="col">Producto</th><th scope="col">Presentación</th><th scope="col" className="table-number">Cantidad</th>
             {canSeeStock && <th scope="col" className="table-number">Disponible en origen (base)</th>}
-            {step === 1 && <th scope="col" className="table-action">Acciones</th>}</tr></thead>
+            {step === 0 && <th scope="col" className="table-action">Acciones</th>}</tr></thead>
           <tbody>
             {!lines.length && <tr><td colSpan={5}>Busca un producto para agregar la primera partida.</td></tr>}
             {lines.map(line => <tr key={lineKey(line)}><th scope="row">{line.name}</th><td>{line.unit}</td><td className="table-number">{decimalLabel(line.input.quantity)}</td>
               {canSeeStock && <td className="table-number">{stock.isSuccess && !stock.isFetching
                 ? decimalLabel(stock.data.find(row => equalId(row.businessProductId, line.input.businessProductId))?.sellableStockBase ?? zero)
                 : '—'}</td>}
-              {step === 1 && <td className="table-action"><div className="operation-actions">
+              {step === 0 && <td className="table-action"><div className="operation-actions">
                 <IconButton label={'Editar ' + line.name} disabled={disabled || Boolean(productId)}
                   onClick={() => { setEditing(lineKey(line)); selectProduct(line.input.businessProductId); setUnitId(line.input.productUnitId); setQuantity(decimalLabel(line.input.quantity)) }}><Pencil size={16} /></IconButton>
                 <IconButton label={'Quitar ' + line.name} disabled={disabled || Boolean(productId)}
@@ -155,8 +159,7 @@ export function RequestGoods({ branches, mode, disabled, busy, pending, create, 
             </tr>)}
           </tbody>
         </DataTable>
-        {step === 2 && !direct && <p>La solicitud se enviará al origen para su aprobación y despacho.</p>}
-        {step === 2 && direct && destination && <TransferLotPicker
+        {step === 1 && direct && destination && <TransferLotPicker
           lines={lines.map(line => ({ id: lineKey(line), businessProductId: line.input.businessProductId,
             unitNameSnapshot: line.unit, requestedBaseQuantity: line.base }))}
           sourceId={w.branchId} sourceName={w.branch.name} destinationName={destination.name}

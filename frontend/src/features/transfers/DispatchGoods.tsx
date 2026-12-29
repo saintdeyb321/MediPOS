@@ -31,7 +31,7 @@ export function DispatchGoods({ transfer, active, disabled, dispatch }: { transf
       })}</tbody>
     </DataTable>
     <p>Confirma cuando entregues físicamente los lotes reservados. El destino los tendrá disponibles al registrar la recepción.</p>
-    <FormFooter><Button disabled={disabled} onClick={() => dispatch(transfer.reservedAllocations!)}>Confirmar despacho</Button></FormFooter>
+    <FormFooter docked={active}><Button disabled={disabled} onClick={() => dispatch(transfer.reservedAllocations!)}>Confirmar despacho</Button></FormFooter>
   </section>
   return <TransferLotPicker lines={transfer.lines} sourceId={transfer.sourceBranchId} sourceName={transfer.sourceBranchName}
     destinationName={transfer.destinationBranchName} active={active} disabled={disabled} dispatch={dispatch} />
@@ -106,6 +106,6 @@ export function TransferLotPicker({ lines, sourceId, sourceName, destinationName
       {!valid && <p className="form-support">Cubre toda la cantidad de cada línea sin superar el saldo de los lotes elegidos.</p>}
       <p>Confirma al entregar estos lotes desde {sourceName} hacia {destinationName}; el traslado quedará en tránsito.</p>
     </fieldset>
-    <FormFooter><Button disabled={disabled || planning || !valid || Boolean(text.trim())} onClick={() => dispatch(rows.map(row => row.input))}>Confirmar despacho</Button></FormFooter>
+    <FormFooter docked={active}><Button disabled={disabled || planning || !valid || Boolean(text.trim())} onClick={() => dispatch(rows.map(row => row.input))}>Confirmar despacho</Button></FormFooter>
   </section>
 }

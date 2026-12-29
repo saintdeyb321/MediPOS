@@ -12,10 +12,10 @@ export function TransferDirectory({ cash, status, options, changeStatus, actions
 }) {
   return <>
     <PageHeader icon={ArrowLeftRight} eyebrow="" title="Transferencias"
-      action={<div className="operation-actions">{actions}</div>} />
+      action={<div className="transfer-directory-actions" aria-label={cash ? "Operaciones de efectivo" : "Operaciones de productos"}>{actions}</div>} />
     {feedback}
     <DataSection className="transfer-directory" density="compact" tabs={<TransferTabs cash={cash} />}
-      toolbar={<FilterBar><SelectField label="Ver transferencias" value={status} onChange={event => changeStatus(event.target.value)}>
+      toolbar={<FilterBar><SelectField label="Estado" value={status} onChange={event => changeStatus(event.target.value)}>
         <option value="">Todos</option>{options}
       </SelectField></FilterBar>}
       footer={footer}>

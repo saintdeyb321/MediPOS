@@ -184,6 +184,8 @@ public sealed class PostgreSqlFixture : IAsyncLifetime
             GRANT UPDATE (status, updated_at) ON transfers TO medipos_test_runtime;
             GRANT UPDATE (received_quantity_base) ON transfer_lot_allocations TO medipos_test_runtime;
             GRANT SELECT, INSERT ON cash_transfers TO medipos_test_runtime;
+            GRANT SELECT, INSERT, UPDATE (status,decided_at,decided_by,rejection_reason,transfer_id)
+                ON cash_transfer_requests TO medipos_test_runtime;
             GRANT UPDATE (status, destination_cash_session_id, received_at, received_by_actor_id, discrepancy_count, discrepancy_at,
                 discrepancy_actor_id, discrepancy_cash_session_id, settled_amount) ON cash_transfers TO medipos_test_runtime;
             """;

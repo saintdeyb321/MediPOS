@@ -1,3 +1,12 @@
+.transfer-directory-actions {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+}
+
+.transfer-directory-actions .button { justify-content: center; }
+
 .transfer-directory .filter-bar > .form-field {
   flex: 0 1 11rem;
   inline-size: min(100%, 11rem);
@@ -5,7 +14,7 @@
 
 .transfer-progress {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-2);
   padding: 0;
   margin: 0;
@@ -33,18 +42,20 @@
 
 .transfer-progress [aria-current="step"] { color: var(--primary); font-weight: 700; }
 .transfer-progress [aria-current="step"] > span { background: var(--primary); color: var(--on-primary); }
-.transfer-detail { min-inline-size: 0; }
-.transfer-detail .data-table, .transfer-lines .data-table { max-inline-size: 100%; }
+.goods-transfer-form, .cash-transfer-form, .cash-transfer-detail { min-inline-size: 0; }
+.goods-transfer-form .data-table, .cash-transfer-detail .data-table { max-inline-size: 100%; }
 .transfer-line-picker { padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); }
 
-.task-dialog:has(.transfer-detail, .transfer-lines) { --dialog-width: 68rem; }
+.task-dialog:has(.goods-transfer-form) { --dialog-width: 60rem; }
+.task-dialog:has(.cash-transfer-form, .cash-transfer-detail) { --dialog-width: 34rem; }
 @media (max-width: 40rem) {
-  .task-dialog.task-dialog-lg:has(.transfer-detail, .transfer-lines) {
+  .task-dialog.task-dialog-lg:has(.goods-transfer-form) {
     inline-size: calc(100% - 1rem);
     block-size: auto;
     max-block-size: calc(100dvh - 1rem);
     border: 1px solid var(--border);
     border-radius: var(--radius-lg);
   }
+  .transfer-directory-actions .button { white-space: normal; min-block-size: 2.75rem; }
   .transfer-progress li { align-items: flex-start; }
 }
