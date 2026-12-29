@@ -1,4 +1,3 @@
-using MediPOS.Application.Modules.IdentityAccess.SetMembershipBranches;
 using MediPOS.Application.Modules.Transfers;
 using MediPOS.Application.Modules.Transfers.ApproveTransfer;
 using MediPOS.Application.Modules.Transfers.DispatchTransfer;
@@ -19,18 +18,18 @@ internal static class TransferTestData
     internal static async Task<Rows> CreateAsync(IServiceProvider source, TenantIsolationTestData.TenantRows tenant, decimal requested = 5m,
         IReadOnlyList<(decimal Quantity, DateOnly? Expiration)>? receipts = null)
     {
-        await source.GetRequiredService<SetMembershipBranchesHandler>().HandleAsync(
-            new(tenant.TenantId, tenant.Identity.MembershipId, [tenant.Identity.BranchId, tenant.SpareBranchId], tenant.Identity.ActorId), TestContext.Current.CancellationToken);
         var context = source.GetRequiredService<MediPosDbContext>();
+        context.SelectTenant(tenant.TenantId);
         var unit = await context.ProductUnits.Where(u => u.BusinessProductId == tenant.BusinessProductId && u.IsBaseUnit)
             .Select(u => u.Id).SingleAsync(TestContext.Current.CancellationToken);
         var lots = await SaleCheckoutTestData.ReceiveAsync(source, tenant, tenant.BusinessProductId, unit,
             receipts ?? [(2m, new(2027, 1, 1)), (3m, new(2027, 2, 1))]);
         var owner = await CashSessionTestData.AddOwnerAsync(source, tenant.Identity);
-        CashSessionTestData.Authenticate(source, tenant.Identity.UserId);
+        var requester = await CashTransferTestData.AddCashierAsync(source, tenant.Identity, tenant.SpareBranchId);
+        CashSessionTestData.Authenticate(source, requester.UserId);
         var request = await source.GetRequiredService<RequestTransferHandler>().HandleAsync(
             new(tenant.TenantId, tenant.Identity.BranchId, tenant.SpareBranchId, [new(tenant.BusinessProductId, unit, requested)]), TestContext.Current.CancellationToken);
-        return new(tenant, owner, unit, lots, request);
+        return new(tenant, owner, unit, lots, request, requester.UserId);
     }
     internal static Task<TransferDetails> ApproveAsync(IServiceProvider source, Rows rows)
     {
@@ -50,8 +49,8 @@ internal static class TransferTestData
     {
         CashSessionTestData.Authenticate(source, rows.OwnerId);
         return source.GetRequiredService<ReceiveTransferHandler>().HandleAsync(new(rows.Tenant.TenantId, rows.Requested.Id,
-            dispatched.Allocations.Select(a => new TransferReceiptSelection(a.Id, partial ? a.DispatchedQuantityBase - 1m : a.DispatchedQuantityBase)).ToArray()),
+            dispatched.Allocations.Select(a => new TransferReceiptSelection(a.Id, partial ? a.DispatchedQuantityBase - 1m : a.DispatchedQuantityBase)).ToArray(), OwnerExceptionReason: "Recepción excepcional verificada"),
             TestContext.Current.CancellationToken);
     }
-    internal sealed record Rows(TenantIsolationTestData.TenantRows Tenant, Guid OwnerId, Guid UnitId, Guid[] SourceLotIds, TransferDetails Requested);
+    internal sealed record Rows(TenantIsolationTestData.TenantRows Tenant, Guid OwnerId, Guid UnitId, Guid[] SourceLotIds, TransferDetails Requested, Guid RequesterId);
 }

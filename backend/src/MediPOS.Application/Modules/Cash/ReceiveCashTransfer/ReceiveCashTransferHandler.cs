@@ -6,7 +6,7 @@ using MediPOS.Domain.Modules.IdentityAccess;
 namespace MediPOS.Application.Modules.Cash.ReceiveCashTransfer;
 
 public sealed record ReceiveCashTransferCommand(Guid TenantId, Guid CashTransferId, Guid DestinationCashSessionId,
-    decimal? CountedAmount = null, string? Resolution = null);
+    decimal? CountedAmount = null, string? Resolution = null, string? OwnerExceptionReason = null);
 public sealed class ReceiveCashTransferHandler(ResolveAccessContextHandler resolver, ICashTransferTransaction transactions, TimeProvider clock)
 {
     public async Task<CashTransferDetails> HandleAsync(ReceiveCashTransferCommand command, CancellationToken cancellationToken)
@@ -25,6 +25,7 @@ public sealed class ReceiveCashTransferHandler(ResolveAccessContextHandler resol
         var now = clock.GetUtcNow();
         var access = await CashTransferAccess.ResolveAsync(resolver, command.TenantId, transfer.DestinationBranchId, now, CashTransferErrors.ForbiddenReceipt, cancellationToken).ConfigureAwait(false);
         CashTransferAccess.Session(destination, access, transfer.DestinationBranchId, receipt: true);
+        var ownerExceptionReason = TransferReceiptSeparation.Require(access, transfer.DispatchedByActorId, command.OwnerExceptionReason);
         var counted = command.CountedAmount ?? throw new ApplicationErrorException(ApplicationErrors.InvalidRequest);
         if (!CashSession.IsValidOpeningAmount(counted) || counted != transfer.Amount && decimal.Round(counted, 2) != counted)
             throw new ApplicationErrorException(ApplicationErrors.InvalidRequest);
@@ -40,12 +41,12 @@ public sealed class ReceiveCashTransferHandler(ResolveAccessContextHandler resol
         else if (counted != transfer.Amount)
         {
             transfer.RecordDiscrepancy(destination, counted, access.UserId, now);
-            await scope.CompleteAsync(CashTransferAccess.DiscrepancyAudit(transfer), cancellationToken).ConfigureAwait(false);
+            await scope.CompleteAsync(CashTransferAccess.DiscrepancyAudit(transfer, ownerExceptionReason), cancellationToken).ConfigureAwait(false);
             return CashTransferDetails.From(transfer);
         }
         try { transfer.Receive(destination, access.UserId, now, resolution is null ? null : counted); }
         catch (ArgumentException) { throw new ApplicationErrorException(CashTransferErrors.CorruptedHistory); }
-        await scope.CompleteAsync(CashTransferAccess.Audit(transfer, receipt: true, resolution), cancellationToken).ConfigureAwait(false);
+        await scope.CompleteAsync(CashTransferAccess.Audit(transfer, receipt: true, resolution, ownerExceptionReason), cancellationToken).ConfigureAwait(false);
         return CashTransferDetails.From(transfer);
     }
 }

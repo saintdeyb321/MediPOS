@@ -18,7 +18,7 @@ import { goodsPermissions } from './model'
 import { DispatchGoods } from './DispatchGoods'
 import { ReceiveGoods } from './ReceiveGoods'
 
-interface Props { transfer: Transfer; locked: boolean; transition: (action: Exclude<GoodsAction, 'create'>, input?: string | DispatchSelection[] | ReceiptSelection[], observation?: string) => void }
+interface Props { transfer: Transfer; locked: boolean; transition: (action: Exclude<GoodsAction, 'create'>, input?: string | DispatchSelection[] | ReceiptSelection[], observation?: string, ownerExceptionReason?: string) => void }
 const eventLabel = { requested: 'Solicitud', approved: 'Aprobación', dispatched: 'Despacho', received: 'Recepción', cancelled: 'Cancelación' }
 
 export function GoodsDetail({ transfer: t, locked, transition }: Props) {
@@ -44,7 +44,10 @@ export function GoodsDetail({ transfer: t, locked, transition }: Props) {
   const atSource = Boolean(w.branchId && equalId(w.branchId, t.sourceBranchId))
   const atTarget = Boolean(w.branchId && equalId(w.branchId, t.destinationBranchId))
   const permissions = goodsPermissions(t, w, atSource ? sourceAccess : undefined, atTarget ? targetAccess : undefined)
-  const nextBranch = allowed.approve || allowed.dispatch ? t.sourceBranchId : allowed.receive ? t.destinationBranchId : null
+  const dispatchedBy = t.events.find(event => event.eventType === 'dispatched')?.actorId
+  const ownDispatch = Boolean(dispatchedBy && equalId(dispatchedBy, w.session.userId))
+  const canReceive = !ownDispatch || w.access.role === 'owner'
+  const nextBranch = allowed.approve || allowed.dispatch ? t.sourceBranchId : allowed.receive && canReceive ? t.destinationBranchId : null
   const showSwitch = nextBranch && !locked && nextBranch !== w.branchId
   const label = (id: string) => <ProductLabel id={id} administrative={!w.branchId && w.access.role === 'owner'} />
   const hasDifferences = t.status === 'received' && t.allocations.some(row => row.differenceBase && decimalLabel(row.differenceBase) !== '0')
@@ -53,9 +56,9 @@ export function GoodsDetail({ transfer: t, locked, transition }: Props) {
     <ReadOnlyFields columns={3} entries={[
       ['Origen', t.sourceBranchName], ['Destino', t.destinationBranchName],
       ['Estado', <Badge tone={hasDifferences ? 'warning' : t.status === 'received' ? 'success' : 'info'}>{status}</Badge>],
-      ['Solicitada', <DateText value={t.requestedAt} />], ['Última actualización', <DateText value={t.updatedAt} />],
+      [t.events[0]?.eventType === 'dispatched' ? 'Enviada' : 'Solicitada', <DateText value={t.requestedAt} />], ['Última actualización', <DateText value={t.updatedAt} />],
     ]} />
-    <DataTable label="Productos solicitados" density="compact" contained>
+    <DataTable label="Productos de la transferencia" density="compact" contained>
       <thead><tr><th scope="col">Producto</th><th scope="col">Presentación</th><th scope="col">Cantidad</th><th scope="col">Unidades base</th></tr></thead>
       <tbody>{t.lines.map(line => <tr key={line.id}><th scope="row">{label(line.businessProductId)}</th><td>{line.unitNameSnapshot}</td>
         <td>{decimalLabel(line.requestedQuantity)}</td><td>{decimalLabel(line.requestedBaseQuantity)}</td></tr>)}</tbody>
@@ -77,6 +80,7 @@ export function GoodsDetail({ transfer: t, locked, transition }: Props) {
           <td><DateText value={event.occurredAt} /></td><td>{equalId(event.actorId, w.session.userId) ? 'Tú' : 'Otro operador'}</td><td>{event.reason ?? '—'}</td></tr>)}</tbody>
       </DataTable>
     </InfoAccordion>
+    {t.status === 'in_transit' && !canReceive && <p>Otra persona autorizada debe recibir este envío.</p>}
     {actionNeeded && !locked && (source.isFetching || destination.isFetching) && <p role="status">Comprobando acciones disponibles…</p>}
     {actionNeeded && source.isError && <ApiErrorState error={source.error} title="No pudimos comprobar el acceso al origen" retry={() => void source.refetch()} />}
     {actionNeeded && destination.isError && <ApiErrorState error={destination.error} title="No pudimos comprobar el acceso al destino" retry={() => void destination.refetch()} />}
@@ -86,7 +90,7 @@ export function GoodsDetail({ transfer: t, locked, transition }: Props) {
     {!task && <div className="operation-actions">
       {permissions.approve && <Button disabled={locked} onClick={() => setTask('approve')}>Aprobar solicitud</Button>}
       {permissions.dispatch && <Button disabled={locked} onClick={() => { setLotEditorOpened(true); setTask('dispatch') }}>Preparar despacho</Button>}
-      {permissions.receive && <Button disabled={locked} onClick={() => { setLotEditorOpened(true); setTask('receive') }}>Registrar recepción</Button>}
+      {permissions.receive && canReceive && <Button disabled={locked} onClick={() => { setLotEditorOpened(true); setTask('receive') }}>Registrar recepción</Button>}
       {permissions.cancel && <Button variant="secondary" disabled={locked} onClick={() => setTask('cancel')}>Cancelar transferencia</Button>}
     </div>}
     {task === 'approve' && permissions.approve && <div className="transfer-line-picker operation-body">
@@ -102,7 +106,8 @@ export function GoodsDetail({ transfer: t, locked, transition }: Props) {
       <DispatchGoods transfer={t} active={task === 'dispatch' && permissions.dispatch} disabled={locked || !permissions.dispatch} dispatch={rows => transition('dispatch', rows)} />
     </div>}
     {lotEditorOpened && atTarget && t.status === 'in_transit' && <div hidden={task !== 'receive' || !permissions.receive} className="transfer-line-picker">
-      <ReceiveGoods transfer={t} disabled={locked || !permissions.receive} receive={(rows, observation) => transition('receive', rows, observation)} />
+      <ReceiveGoods transfer={t} disabled={locked || !permissions.receive || !canReceive} ownerException={ownDispatch}
+        receive={(rows, observation, exceptionReason) => transition('receive', rows, observation, exceptionReason)} />
     </div>}
     {task && <div><Button variant="quiet" disabled={locked} onClick={() => setTask(null)}>Volver a las acciones</Button></div>}
   </section>

@@ -93,7 +93,7 @@ export function transfersApi(http: HttpClient) {
     approve: (scope: BranchScope, id: string, signal?: AbortSignal) => post(scope, `/${uuid(id)}/approve`, {}, signal, id),
     cancel: (scope: BranchScope, id: string, reason: string, signal?: AbortSignal) => post(scope, `/${uuid(id)}/cancel`, { reason }, signal, id),
     dispatch: (scope: BranchScope, id: string, allocations: DispatchSelection[], signal?: AbortSignal) => post(scope, `/${uuid(id)}/dispatch`, { allocations }, signal, id),
-    receive: (scope: BranchScope, id: string, quantities: ReceiptSelection[], signal?: AbortSignal, observation?: string) =>
-      post(scope, `/${uuid(id)}/receive`, { quantities, ...(observation && { observation }) }, signal, id),
+    receive: (scope: BranchScope, id: string, quantities: ReceiptSelection[], signal?: AbortSignal, observation?: string, ownerExceptionReason?: string) =>
+      post(scope, `/${uuid(id)}/receive`, { quantities, ...(observation && { observation }), ...(ownerExceptionReason && { ownerExceptionReason }) }, signal, id),
   }
 }

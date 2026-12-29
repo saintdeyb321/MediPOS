@@ -1,11 +1,11 @@
 ## Ejecución activa · Fase 04 · Transferencias
 
-- HEAD local `4ee1dc1c` más diff focal. Owner rechazó el candidato anterior de Transferencias. Excel de Compras sigue diferido.
-- `RequestGoods` y `useTransferCash` usan claves neutrales hasta tener sucursal válida. Se mantienen los validadores UUID.
-- Productos y Efectivo comparten cabecera, pestañas y filtro Estado compacto. Sidebar activo en la ruta de Efectivo.
-- PASS tipos y build frontend. DEV readiness 200 y bundle `transfers-Bbg8QdQS.js` cotejado con `frontend/dist`.
-- Suites y Chrome NOT_RUN. Validación funcional y visual pendiente de Owner. Ajuste exclusivo de frontend.
-- Siguiente acción: comprobar apertura, cierre, reapertura y cambio de pestañas en vista global y sucursal en `https://localhost:7243`.
+- Base auditada y HEAD local `a32bbd92` más diff focal. Excel de Compras sigue diferido.
+- Productos y Efectivo comparten un filtro. Recibir el propio envío exige Owner y motivo auditado.
+- La migración 65 ajusta el trigger de efectivo para conservar un único conteo discrepante y una única recepción.
+- PASS API, tipos y build SPA, y 8/8 comprobaciones focales. DEV esquema 65, salida del proyecto `index-BRCm8ORx.js` y `transfers-CG6HWF2K.js`.
+- PASS TLS VerifyFull, grants, respaldo restaurado, rollback en clon y huellas de 70 tablas. Chrome y aceptación Owner NOT_RUN.
+- Siguiente acción: aceptar manualmente Productos y Efectivo en https://localhost:7243, incluidos conteo discrepante y excepción Owner.
 
 ## Histórico · B06-UX revisión 1
 

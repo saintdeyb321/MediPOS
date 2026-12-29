@@ -59,8 +59,8 @@ export function cashTransfersApi(http: HttpClient) {
       if (!equalId(result.sourceBranchId, scope.branchId) || !equalId(result.sourceCashSessionId, sourceCashSessionId) || !equalId(result.destinationBranchId, destinationBranchId) || compare(result.amount, amount) !== 0) throw new ApiError(0, 'client.outcome_unknown', undefined, true)
       return result
     },
-    async receive(scope: BranchScope, id: string, destinationCashSessionId: string, signal?: AbortSignal, countedAmount?: JsonNumber, resolution?: string) {
-      const result = await post(scope, `${root(scope)}/${uuid(id)}/receive`, { destinationCashSessionId: uuid(destinationCashSessionId), countedAmount, resolution }, signal, id)
+    async receive(scope: BranchScope, id: string, destinationCashSessionId: string, signal?: AbortSignal, countedAmount?: JsonNumber, resolution?: string, ownerExceptionReason?: string) {
+      const result = await post(scope, `${root(scope)}/${uuid(id)}/receive`, { destinationCashSessionId: uuid(destinationCashSessionId), countedAmount, resolution, ownerExceptionReason }, signal, id)
       if (result.destinationCashSessionId && !equalId(result.destinationCashSessionId, destinationCashSessionId)) throw new ApiError(0, 'client.outcome_unknown', undefined, true)
       return result
     },

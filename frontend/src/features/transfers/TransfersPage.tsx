@@ -15,9 +15,8 @@ import { Modal } from '../../shared/ui/Modal'
 import { Notice } from '../../shared/ui/Notice'
 import { useNavigationProtection } from '../../shared/ui/NavigationProtection'
 import { PageControls } from '../../shared/ui/PageControls'
-import { SelectField } from '../../shared/ui/TextField'
 import { EmptyState } from '../../shared/ui/States'
-import { equalId, states, stateLabel, transfersApi } from './api'
+import { equalId, stateLabel, transfersApi } from './api'
 import type { DispatchSelection, GoodsAction, ReceiptSelection, Transfer, TransferState } from './api'
 import { GoodsDetail } from './GoodsDetail'
 import { goodsSettled, goodsSuperseded } from './model'
@@ -38,14 +37,13 @@ function TransfersWorkspace() {
   const { http } = useRuntime()
   const client = useQueryClient()
   const [params] = useSearchParams()
-  const [status, setStatus] = useState<TransferState | ''>('')
   const [offset, setOffset] = useState(0)
   const [mode, setMode] = useState<'request' | 'send' | null>(() =>
     w.branchId && params.has('nueva') ? params.get('nueva') === 'send' ? 'send' : 'request' : null)
   const [choosingBranch, setChoosingBranch] = useState<'request' | 'send' | null>(null)
   const [queue, setQueue] = useState('')
-  const byQueue = queue === 'approve' ? 'requested' : queue === 'dispatch' ? 'approved' : queue === 'receive' || queue === 'transit' ? 'in_transit' : ''
-  const direction = queue === 'approve' || queue === 'dispatch' ? 'source' : queue === 'receive' ? 'destination' : undefined
+  const status: TransferState | undefined = queue === 'approve' ? 'requested' : queue === 'dispatch' ? 'approved' : queue === 'receive' || queue === 'transit' ? 'in_transit' : queue === 'received' || queue === 'cancelled' ? queue : undefined
+  const direction = (queue === 'approve' || queue === 'dispatch') && w.access.role !== 'cashier' ? 'source' : queue === 'receive' ? 'destination' : undefined
   const api = useMemo(() => http ? transfersApi(http) : null, [http])
   const scope = w.branchId ? { tenantId: w.tenantId, branchId: w.branchId } : null
   const tenantId = w.tenantId
@@ -66,21 +64,21 @@ function TransfersWorkspace() {
   } : undefined)
   useNavigationProtection({ busy: tracked.busy, pending: Boolean(tracked.pending) })
   const branches = useBranchDirectory(w.tenantId, w.session)
-  const audience = [w.session.userId, w.access.membershipId, status, queue, offset]
+  const audience = [w.session.userId, w.access.membershipId, queue, offset]
   const list = useQuery({
     queryKey: scope ? scopedKey(scope, 'transfers', ...audience) : consolidatedKey(w, 'transfers', ...audience),
-    queryFn: ({ signal }) => api!.list(w, scope?.branchId, byQueue || status || undefined, offset, signal, { direction, differences: queue === 'differences' }),
+    queryFn: ({ signal }) => api!.list(w, scope?.branchId, status, offset, signal, { direction, differences: queue === 'differences' }),
     enabled: Boolean(api && w.viewReady !== false && (scope || w.access.role === 'owner')), retry: false,
   })
 
-  function transition(action: Exclude<GoodsAction, 'create'>, input?: string | DispatchSelection[] | ReceiptSelection[], observation?: string) {
+  function transition(action: Exclude<GoodsAction, 'create'>, input?: string | DispatchSelection[] | ReceiptSelection[], observation?: string, ownerExceptionReason?: string) {
     const t = tracked.record
     if (!api || !t || !scope || tracked.locked) return
     void tracked.run(action, signal => {
       if (action === 'approve') return api.approve(scope, t.id, signal)
       if (action === 'cancel' && typeof input === 'string') return api.cancel(scope, t.id, input, signal)
       if (action === 'dispatch' && Array.isArray(input) && input.every(row => 'transferLineId' in row)) return api.dispatch(scope, t.id, input as DispatchSelection[], signal)
-      if (action === 'receive' && Array.isArray(input) && input.every(row => 'allocationId' in row)) return api.receive(scope, t.id, input as ReceiptSelection[], signal, observation)
+      if (action === 'receive' && Array.isArray(input) && input.every(row => 'allocationId' in row)) return api.receive(scope, t.id, input as ReceiptSelection[], signal, observation, ownerExceptionReason)
       throw new ApiError(400, 'client.invalid_transfer')
     })
   }
@@ -114,14 +112,14 @@ function TransfersWorkspace() {
       {canSend && <Button variant="secondary" disabled={disabled} onClick={() => start('send')}>Enviar productos</Button>}
     </>}
       feedback={!showWizard && !showDetail && feedback}
-      status={status} changeStatus={value => { setQueue(''); setStatus(value as TransferState | ''); setOffset(0) }}
-      queues={<SelectField label="Bandeja" value={queue} onChange={event => { setQueue(event.target.value); setStatus(''); setOffset(0) }}>
-        <option value="">Todas</option>
-        {canSend && <><option value="approve">Por aprobar</option><option value="dispatch">Por despachar</option>
-          <option value="receive">Por recibir</option></>}
+      status={queue} changeStatus={value => { setQueue(value); setOffset(0) }}
+      options={<>
+        <option value="approve">{canSend ? 'Por aprobar' : 'Solicitadas'}</option>
+        <option value="dispatch">{canSend ? 'Por despachar' : 'Aprobadas'}</option>
+        {canSend && scope && <option value="receive">Por recibir</option>}
         <option value="transit">En tránsito</option><option value="differences">Con diferencias</option>
-      </SelectField>}
-      options={states.map(state => <option key={state} value={state}>{stateLabel[state]}</option>)}
+        <option value="received">Recibidas</option><option value="cancelled">Canceladas</option>
+      </>}
       footer={<PageControls offset={offset} count={!list.isError ? list.data?.length : undefined} busy={list.isFetching} change={setOffset} />}>
       {list.isPending && <p role="status">{api ? 'Consultando transferencias…' : 'Conéctate a MediPOS para consultar transferencias.'}</p>}
       {list.isError && <ApiErrorState error={list.error} title="No pudimos consultar transferencias" retry={() => void list.refetch()} />}

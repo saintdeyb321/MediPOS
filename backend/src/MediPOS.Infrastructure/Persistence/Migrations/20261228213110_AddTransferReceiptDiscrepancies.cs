@@ -88,6 +88,27 @@ public partial class AddTransferReceiptDiscrepancies : Migration
             principalTable: "cash_sessions",
             principalColumns: SessionKeyColumns,
             onDelete: ReferentialAction.Restrict);
+        migrationBuilder.Sql("""
+            CREATE OR REPLACE FUNCTION public.guard_cash_transfer_history() RETURNS trigger LANGUAGE plpgsql AS $history$
+            BEGIN
+                IF TG_OP = 'INSERT' AND NEW.status = 'in_transit' AND NEW.discrepancy_count IS NULL THEN
+                    RETURN NEW;
+                ELSIF TG_OP = 'UPDATE' AND OLD.status = 'in_transit' THEN
+                    IF NEW.status = 'in_transit' AND OLD.discrepancy_count IS NULL AND NEW.discrepancy_count IS NOT NULL
+                        AND (to_jsonb(OLD) - ARRAY['discrepancy_count','discrepancy_at','discrepancy_actor_id','discrepancy_cash_session_id'])
+                          = (to_jsonb(NEW) - ARRAY['discrepancy_count','discrepancy_at','discrepancy_actor_id','discrepancy_cash_session_id']) THEN
+                        RETURN NEW;
+                    ELSIF NEW.status = 'received'
+                        AND (to_jsonb(OLD) - ARRAY['status','destination_cash_session_id','received_at','received_by_actor_id','settled_amount'])
+                          = (to_jsonb(NEW) - ARRAY['status','destination_cash_session_id','received_at','received_by_actor_id','settled_amount']) THEN
+                        RETURN NEW;
+                    END IF;
+                END IF;
+                RAISE EXCEPTION 'Cash transfer history permits one discrepancy and one receipt.'
+                    USING ERRCODE = '23514', CONSTRAINT = 'ck_cash_transfer_history';
+            END
+            $history$;
+            """);
     }
 
     /// <inheritdoc />
@@ -110,6 +131,27 @@ public partial class AddTransferReceiptDiscrepancies : Migration
                 END IF;
             END
             $transfer_rollback$;
+            """);
+
+        migrationBuilder.Sql("""
+            CREATE OR REPLACE FUNCTION public.guard_cash_transfer_history() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN
+                IF TG_OP = 'DELETE' THEN
+                    RAISE EXCEPTION 'Cash transfer history cannot be deleted.'
+                        USING ERRCODE = '23514', CONSTRAINT = 'ck_cash_transfer_history';
+                ELSIF TG_OP = 'INSERT' THEN
+                    IF NEW.status <> 'in_transit' THEN
+                        RAISE EXCEPTION 'Cash transfers start in transit.'
+                            USING ERRCODE = '23514', CONSTRAINT = 'ck_cash_transfer_history';
+                    END IF;
+                ELSIF OLD.status <> 'in_transit' OR NEW.status <> 'received'
+                    OR (to_jsonb(OLD) - ARRAY['status','destination_cash_session_id','received_at','received_by_actor_id'])
+                        <> (to_jsonb(NEW) - ARRAY['status','destination_cash_session_id','received_at','received_by_actor_id']) THEN
+                    RAISE EXCEPTION 'Only one immutable cash transfer receipt is permitted.'
+                        USING ERRCODE = '23514', CONSTRAINT = 'ck_cash_transfer_history';
+                END IF;
+                RETURN NEW;
+            END $$;
             """);
 
         migrationBuilder.DropForeignKey(

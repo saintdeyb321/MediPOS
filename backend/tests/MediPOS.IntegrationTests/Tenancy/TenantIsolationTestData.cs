@@ -4,6 +4,7 @@ using MediPOS.Application.Modules.Catalog.ReplaceProductUnits;
 using MediPOS.Application.Modules.IdentityAccess.ReplaceWorkSchedule;
 using MediPOS.Application.Modules.IdentityAccess.SetMembershipBranches;
 using MediPOS.Domain.Modules.Catalog;
+using MediPOS.IntegrationTests.Modules.Cash;
 using MediPOS.IntegrationTests.Modules.IdentityAccess;
 using MediPOS.IntegrationTests.Modules.TenancyLicensing;
 using Microsoft.EntityFrameworkCore;
@@ -24,10 +25,12 @@ internal static class TenantIsolationTestData
         await using var scope = services.CreateAsyncScope();
         var provider = scope.ServiceProvider;
         var setup = await IdentityAccessTestSetup.CreateAsync(provider);
+        var owner = await CashSessionTestData.AddOwnerAsync(provider, setup);
+        setup = setup with { ActorId = owner };
         await provider.GetRequiredService<SetMembershipBranchesHandler>().HandleAsync(
             new(setup.TenantId, setup.MembershipId, [setup.BranchId], Guid.NewGuid()), TestContext.Current.CancellationToken);
         await provider.GetRequiredService<ReplaceWorkScheduleHandler>().HandleAsync(
-            new(setup.TenantId, setup.MembershipId, [new(DayOfWeek.Tuesday, new(9, 0), new(18, 0))], Guid.NewGuid()), TestContext.Current.CancellationToken);
+            new(setup.TenantId, setup.MembershipId, [new(DayOfWeek.Tuesday, new(9, 0), new(18, 0))], owner), TestContext.Current.CancellationToken);
         var context = provider.GetRequiredService<MediPOS.Infrastructure.Persistence.MediPosDbContext>();
         var legalId = await context.Branches.Where(value => value.Id == setup.BranchId).Select(value => value.LegalEntityId)
             .SingleAsync(TestContext.Current.CancellationToken);

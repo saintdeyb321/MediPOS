@@ -45,7 +45,7 @@ internal static class CashTransferAccess
         catch (Exception error) when (error is ArgumentException or ArithmeticException or InvalidOperationException)
         { throw new ApplicationErrorException(CashTransferErrors.CorruptedHistory); }
     }
-    public static AuditLog Audit(CashTransfer transfer, bool receipt, string? resolution = null) => AuditTrail.Record(transfer.TenantId,
+    public static AuditLog Audit(CashTransfer transfer, bool receipt, string? resolution = null, string? ownerExceptionReason = null) => AuditTrail.Record(transfer.TenantId,
         receipt ? transfer.ReceivedByActorId!.Value : transfer.DispatchedByActorId,
         receipt ? AuditAction.CashTransferReceived : AuditAction.CashTransferDispatched, transfer.Id,
         receipt ? transfer.ReceivedAt!.Value : transfer.DispatchedAt, receipt ? """{"status":"in_transit"}""" : null,
@@ -56,6 +56,7 @@ internal static class CashTransferAccess
             amount = transfer.Amount,
             creditedAmount = transfer.SettledAmount,
             resolution,
+            ownerExceptionReason,
             receivedAt = transfer.ReceivedAt
         }, JsonOptions)
             : JsonSerializer.Serialize(new
@@ -67,13 +68,14 @@ internal static class CashTransferAccess
                 dispatchedAt = transfer.DispatchedAt
             }, JsonOptions));
 
-    public static AuditLog DiscrepancyAudit(CashTransfer transfer) => AuditTrail.Record(transfer.TenantId,
+    public static AuditLog DiscrepancyAudit(CashTransfer transfer, string? ownerExceptionReason) => AuditTrail.Record(transfer.TenantId,
         transfer.DiscrepancyActorId!.Value, AuditAction.CashTransferDiscrepancyRecorded, transfer.Id,
         transfer.DiscrepancyAt!.Value, null, JsonSerializer.Serialize(new
         {
             status = "in_transit",
             expectedAmount = transfer.Amount,
             countedAmount = transfer.DiscrepancyCount,
+            ownerExceptionReason,
             destinationCashSessionId = transfer.DiscrepancyCashSessionId,
         }, JsonOptions));
 }

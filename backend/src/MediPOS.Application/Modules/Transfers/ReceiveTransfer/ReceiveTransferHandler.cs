@@ -4,7 +4,7 @@ using MediPOS.Domain.Modules.Transfers;
 
 namespace MediPOS.Application.Modules.Transfers.ReceiveTransfer;
 
-public sealed record ReceiveTransferCommand(Guid TenantId, Guid TransferId, IReadOnlyList<TransferReceiptSelection> Quantities, string? Observation = null);
+public sealed record ReceiveTransferCommand(Guid TenantId, Guid TransferId, IReadOnlyList<TransferReceiptSelection> Quantities, string? Observation = null, string? OwnerExceptionReason = null);
 public sealed class ReceiveTransferHandler(ResolveAccessContextHandler resolver, ITransferReader reader, ITransferTransaction transactions, TimeProvider clock)
 {
     public async Task<TransferDetails> HandleAsync(ReceiveTransferCommand command, CancellationToken cancellationToken)
@@ -21,6 +21,8 @@ public sealed class ReceiveTransferHandler(ResolveAccessContextHandler resolver,
         if (t.Status != TransferStatus.InTransit) throw new ApplicationErrorException(TransferErrors.InvalidTransition);
         var now = clock.GetUtcNow();
         var access = await TransferAccess.ActionAsync(resolver, scope.Snapshot, TransferEventType.Received, now, cancellationToken).ConfigureAwait(false);
+        var dispatcher = scope.Snapshot.Events.Single(e => e.EventType == TransferEventType.Dispatched).ActorId;
+        var ownerExceptionReason = TransferReceiptSeparation.Require(access, dispatcher, command.OwnerExceptionReason);
         TransferReceiptEffects effects;
         try { effects = TransferStockFlow.Receive(t, scope.Snapshot.Allocations, command.Quantities, access.UserId, now); }
         catch (TransferAllocationMismatchException) { throw new ApplicationErrorException(TransferErrors.QuantityMismatch); }
@@ -32,7 +34,7 @@ public sealed class ReceiveTransferHandler(ResolveAccessContextHandler resolver,
         var received = TransferStockFlow.Sum(scope.Snapshot.Allocations.Select(a => a.ReceivedQuantityBase!.Value));
         await scope.CompleteAsync([], effects.Lots, effects.Movements, e, TransferOperation.Audit(t, e, TransferStatus.InTransit,
             new { allocationCount = scope.Snapshot.Allocations.Count, totalDispatched = dispatched, totalReceived = received,
-                totalDifference = dispatched - received, observation = e.Reason }), cancellationToken).ConfigureAwait(false);
+                totalDifference = dispatched - received, observation = e.Reason, ownerExceptionReason }), cancellationToken).ConfigureAwait(false);
         return TransferOperation.Result(scope, e);
     }
 }

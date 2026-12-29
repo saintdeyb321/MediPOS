@@ -57,7 +57,7 @@ public static partial class TenantEndpoints
         tenants.MapPost("/transfers/{transferId}/receive", async (HttpContext c, ReceiveTransferHandler handler) =>
         {
             var input = await TenantHttp.Read<ReceiveTransferRequest>(c);
-            return TenantHttp.Response(await handler.HandleAsync(new(TenantHttp.Tenant(c), TenantHttp.Id(c, "transferId"), input.Quantities, input.Observation), c.RequestAborted));
+            return TenantHttp.Response(await handler.HandleAsync(new(TenantHttp.Tenant(c), TenantHttp.Id(c, "transferId"), input.Quantities, input.Observation, input.OwnerExceptionReason), c.RequestAborted));
         }).Accepts<ReceiveTransferRequest>("application/json").Produces<TransferDetails>().WithMetadata(new TenantRequestPolicy(256 * 1024, false)).WithName("tenant.transfers.receive");
     }
     private static async Task<IResult> DispatchDirect(HttpContext context, DispatchDirectTransferHandler handler, IRecoverableOperations operations)
@@ -98,5 +98,5 @@ public static partial class TenantEndpoints
     public sealed record DirectTransferRequest([property: JsonRequired] Guid DestinationBranchId, [property: JsonRequired] IReadOnlyList<DirectTransferLine> Lines);
     public sealed record CancelTransferRequest([property: JsonRequired] string Reason);
     public sealed record DispatchTransferRequest([property: JsonRequired] IReadOnlyList<TransferDispatchSelection> Allocations);
-    public sealed record ReceiveTransferRequest([property: JsonRequired] IReadOnlyList<TransferReceiptSelection> Quantities, string? Observation = null);
+    public sealed record ReceiveTransferRequest([property: JsonRequired] IReadOnlyList<TransferReceiptSelection> Quantities, string? Observation = null, string? OwnerExceptionReason = null);
 }

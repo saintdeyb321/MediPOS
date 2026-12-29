@@ -91,7 +91,9 @@ public sealed class CashTransferPersistenceTests(PostgreSqlFixture fixture)
         await using var scope = services.CreateAsyncScope();
         var source = scope.ServiceProvider;
         var rows = await CashTransferTestData.CreateAsync(source, tenant);
-        var sent = await CashTransferTestData.DispatchAsync(source, rows);
+        CashSessionTestData.Authenticate(source, rows.OwnerId);
+        var sent = await source.GetRequiredService<MediPOS.Application.Modules.Cash.DispatchCashTransfer.DispatchCashTransferHandler>()
+            .HandleAsync(CashTransferTestData.Command(rows), token);
         var receive = source.GetRequiredService<ReceiveCashTransferHandler>();
         var command = new ReceiveCashTransferCommand(tenant.TenantId, sent.Id, rows.DestinationSessionId, 46.75m);
         await using var verify = fixture.CreateContext(tenant.TenantId);
@@ -101,6 +103,16 @@ public sealed class CashTransferPersistenceTests(PostgreSqlFixture fixture)
         Assert.Equal(46.75m, incident.DiscrepancyCount);
         Assert.Null(incident.DestinationCashSessionId);
         Assert.Null(incident.SettledAmount);
+        var pending = await verify.CashTransfers.AsNoTracking().SingleAsync(x => x.Id == sent.Id, token);
+        Assert.Equal(rows.DestinationSessionId, pending.DiscrepancyCashSessionId);
+        Assert.Equal(rows.Destination.UserId, pending.DiscrepancyActorId);
+        var overwrite = await Assert.ThrowsAsync<PostgresException>(() => verify.Database.ExecuteSqlInterpolatedAsync(
+            $"UPDATE cash_transfers SET discrepancy_count = 41.50 WHERE id = {sent.Id}", token));
+        Assert.Equal(PostgresErrorCodes.CheckViolation, overwrite.SqlState);
+        Assert.Equal("ck_cash_transfer_history", overwrite.ConstraintName);
+        var pendingBalance = await source.GetRequiredService<MediPOS.Application.Modules.Cash.DispatchCashTransfer.GetTransferCashBalanceHandler>()
+            .HandleAsync(tenant.TenantId, rows.Destination.BranchId, rows.DestinationSessionId, token);
+        Assert.Equal(20m, pendingBalance.ExpectedCash);
         Assert.Equal(incident, await receive.HandleAsync(command, token));
         var denied = await Assert.ThrowsAsync<ApplicationErrorException>(() => receive.HandleAsync(command with { Resolution = "Recuento" }, token));
         Assert.Equal("cash_transfer.discrepancy_pending", denied.Error.Code);
@@ -108,7 +120,14 @@ public sealed class CashTransferPersistenceTests(PostgreSqlFixture fixture)
         CashSessionTestData.Authenticate(source, other.Identity.UserId);
         await Assert.ThrowsAsync<ApplicationErrorException>(() => receive.HandleAsync(command with { Resolution = "Recuento" }, token));
         CashSessionTestData.Authenticate(source, rows.OwnerId);
-        var completed = await receive.HandleAsync(command with { CountedAmount = 47.25m, Resolution = "Segundo conteo verificado" }, token);
+        var settlement = command with { CountedAmount = 47.25m, Resolution = "Segundo conteo verificado" };
+        var missingReason = await Assert.ThrowsAsync<ApplicationErrorException>(() => receive.HandleAsync(settlement, token));
+        Assert.Equal("transfer.owner_receipt_reason_required", missingReason.Error.Code);
+        var completed = await receive.HandleAsync(settlement with { OwnerExceptionReason = "Dueño a cargo del turno" }, token);
+        var audit = await verify.AuditLogs.AsNoTracking().SingleAsync(x => x.EntityId == sent.Id && x.Action == AuditAction.CashTransferReceived, token);
+        using var receiptAudit = System.Text.Json.JsonDocument.Parse(audit.AfterJson!);
+        Assert.Equal("Dueño a cargo del turno", receiptAudit.RootElement.GetProperty("ownerExceptionReason").GetString());
+        Assert.Equal(47.25m, receiptAudit.RootElement.GetProperty("creditedAmount").GetDecimal());
         Assert.Equal("received", completed.Status);
         Assert.Equal(46.75m, completed.DiscrepancyCount);
         Assert.Equal(47.25m, completed.SettledAmount);

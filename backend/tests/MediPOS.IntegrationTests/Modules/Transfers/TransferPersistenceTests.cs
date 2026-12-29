@@ -92,14 +92,14 @@ public sealed class TransferPersistenceTests(PostgreSqlFixture fixture)
         }
         var events = await verify.TransferEvents.Where(e => e.TransferId == rows.Requested.Id).ToArrayAsync(TestContext.Current.CancellationToken);
         Assert.Equal(4, events.Length);
-        Assert.Equal(tenant.Identity.UserId, Assert.Single(events, e => e.EventType == TransferEventType.Requested).ActorId);
+        Assert.Equal(rows.RequesterId, Assert.Single(events, e => e.EventType == TransferEventType.Requested).ActorId);
         Assert.All(events.Where(e => e.EventType != TransferEventType.Requested), e => Assert.Equal(rows.OwnerId, e.ActorId));
         Assert.All(events, e => Assert.Equal(TimeSpan.Zero, e.OccurredAt.Offset));
         var audits = await verify.AuditLogs.Where(a => a.EntityType == AuditEntityType.Transfer && a.EntityId == rows.Requested.Id).ToArrayAsync(TestContext.Current.CancellationToken);
         Assert.Equal(4, audits.Length);
         var receiptAudit = Assert.Single(audits, a => a.Action == AuditAction.TransferReceived);
         using var after = System.Text.Json.JsonDocument.Parse(receiptAudit.AfterJson!);
-        Assert.Equal(4, after.RootElement.EnumerateObject().Count());
+        Assert.Equal("Recepción excepcional verificada", after.RootElement.GetProperty("ownerExceptionReason").GetString());
         Assert.Equal(partial ? 2m : 0m, after.RootElement.GetProperty("totalDifference").GetDecimal());
         var get = await source.GetRequiredService<GetTransferHandler>().HandleAsync(new(tenant.TenantId, rows.Requested.Id), TestContext.Current.CancellationToken);
         Assert.Equal(received.Allocations, get.Allocations);
@@ -117,8 +117,10 @@ public sealed class TransferPersistenceTests(PostgreSqlFixture fixture)
         var (tenant, _) = await TenantIsolationTestData.CreatePairAsync(fixture);
         await using var services = IdentityAccessTestSetup.CreateServices(fixture);
         await using var scope = services.CreateAsyncScope();
-        var source = scope.ServiceProvider;
-        var rows = await TransferTestData.CreateAsync(source, tenant);
+        var rows = await TransferTestData.CreateAsync(scope.ServiceProvider, tenant);
+        await using var operationalServices = IdentityAccessTestSetup.CreateServices(fixture, fixtureAuthorization: false);
+        await using var operationalScope = operationalServices.CreateAsyncScope();
+        var source = operationalScope.ServiceProvider;
         await using var verify = fixture.CreateContext(tenant.TenantId);
         var lot = await verify.InventoryLots.AsNoTracking().SingleAsync(x => x.QuantityAvailableBase == 2m, token);
         var handler = source.GetRequiredService<DispatchDirectTransferHandler>();
@@ -129,9 +131,12 @@ public sealed class TransferPersistenceTests(PostgreSqlFixture fixture)
         Task<OperationReceipt> Submit(DirectTransferCommand input) =>
             operations.ExecuteAsync(input.TenantId, input.SourceBranchId, id, DispatchDirectTransferHandler.ReceiptKind, new string('1', 64),
                 async ct => JsonSerializer.Serialize(await handler.HandleAsync(input, ct)), token);
-        await Assert.ThrowsAsync<ApplicationErrorException>(() => Submit(command));
+        CashSessionTestData.Authenticate(source, tenant.Identity.UserId);
+        var denied = await Assert.ThrowsAsync<ApplicationErrorException>(() => Submit(command));
+        Assert.Equal("access.role_denied", denied.Error.Code);
         CashSessionTestData.Authenticate(source, rows.OwnerId);
-        await Assert.ThrowsAsync<ApplicationErrorException>(() => Submit(command));
+        var overdraw = await Assert.ThrowsAsync<ApplicationErrorException>(() => Submit(command));
+        Assert.Equal(TransferErrors.InsufficientStock, overdraw.Error);
         Assert.Equal(2m, await verify.InventoryLots.Where(x => x.Id == lot.Id).Select(x => x.QuantityAvailableBase).SingleAsync(token));
         Assert.Equal(1, await verify.Transfers.CountAsync(token));
         var valid = command with { Lines = [new(tenant.BusinessProductId, rows.UnitId, 2m, [new(lot.Id, 2m)])] };
@@ -142,8 +147,18 @@ public sealed class TransferPersistenceTests(PostgreSqlFixture fixture)
         Assert.Equal("dispatched", Assert.Single(dispatched.Events).EventType);
         Assert.Equal(0m, await verify.InventoryLots.Where(x => x.Id == lot.Id).Select(x => x.QuantityAvailableBase).SingleAsync(token));
         Assert.False(await verify.InventoryLots.AnyAsync(x => x.BranchId == tenant.SpareBranchId, token));
-        var received = await source.GetRequiredService<ReceiveTransferHandler>().HandleAsync(new(tenant.TenantId, dispatched.Id,
-            [new(Assert.Single(dispatched.Allocations).Id, 1m)], "Faltó una unidad"), token);
+        var receive = source.GetRequiredService<ReceiveTransferHandler>();
+        var receipt = new ReceiveTransferCommand(tenant.TenantId, dispatched.Id,
+            [new(Assert.Single(dispatched.Allocations).Id, 1m)], "Faltó una unidad");
+        var missingReason = await Assert.ThrowsAsync<ApplicationErrorException>(() => receive.HandleAsync(receipt, token));
+        Assert.Equal("transfer.owner_receipt_reason_required", missingReason.Error.Code);
+        Assert.False(await verify.InventoryLots.AnyAsync(x => x.BranchId == tenant.SpareBranchId, token));
+        var received = await receive.HandleAsync(receipt with { OwnerExceptionReason = "Recepción en sede sin relevo" }, token);
+        var audit = await verify.AuditLogs.AsNoTracking().SingleAsync(x => x.EntityId == dispatched.Id && x.Action == AuditAction.TransferReceived, token);
+        using var receiptAudit = JsonDocument.Parse(audit.AfterJson!);
+        Assert.Equal("Recepción en sede sin relevo", receiptAudit.RootElement.GetProperty("ownerExceptionReason").GetString());
+        var stored = await source.GetRequiredService<GetTransferHandler>().HandleAsync(new(tenant.TenantId, dispatched.Id), token);
+        Assert.Equal("Faltó una unidad", stored.Events.Single(x => x.EventType == "received").Reason);
         Assert.Equal("Faltó una unidad", received.Events.Single(x => x.EventType == "received").Reason);
         Assert.Equal(1m, Assert.Single(received.Allocations).DifferenceBase);
         var destination = await verify.InventoryLots.AsNoTracking().SingleAsync(x => x.BranchId == tenant.SpareBranchId, token);
@@ -162,7 +177,7 @@ public sealed class TransferPersistenceTests(PostgreSqlFixture fixture)
         await TransferTestData.ApproveAsync(source, rows);
         var dispatched = await TransferTestData.DispatchAsync(source, rows);
         var result = await source.GetRequiredService<ReceiveTransferHandler>().HandleAsync(new(tenant.TenantId, rows.Requested.Id,
-            dispatched.Allocations.Select(a => new TransferReceiptSelection(a.Id, 0m)).ToArray()), TestContext.Current.CancellationToken);
+            dispatched.Allocations.Select(a => new TransferReceiptSelection(a.Id, 0m)).ToArray(), OwnerExceptionReason: "Recepción excepcional verificada"), TestContext.Current.CancellationToken);
         Assert.Equal(5m, result.Allocations.Sum(a => a.DifferenceBase!.Value));
         await using var context = fixture.CreateContext(tenant.TenantId);
         Assert.False(await context.InventoryLots.AnyAsync(l => l.BranchId == tenant.SpareBranchId, TestContext.Current.CancellationToken));
@@ -203,7 +218,7 @@ public sealed class TransferPersistenceTests(PostgreSqlFixture fixture)
         var quantities = dispatched.Allocations.Select(a => new TransferReceiptSelection(a.Id, a.DispatchedQuantityBase)).ToArray();
         quantities[^1] = quantities[^1] with { QuantityBase = quantities[^1].QuantityBase + 1m };
         var error = await Assert.ThrowsAsync<ApplicationErrorException>(() => scope.ServiceProvider.GetRequiredService<ReceiveTransferHandler>()
-            .HandleAsync(new(tenant.TenantId, rows.Requested.Id, quantities), TestContext.Current.CancellationToken));
+            .HandleAsync(new(tenant.TenantId, rows.Requested.Id, quantities, OwnerExceptionReason: "Recepción excepcional verificada"), TestContext.Current.CancellationToken));
         Assert.Equal(TransferErrors.InvalidReceipt, error.Error);
         await using var verify = fixture.CreateContext(tenant.TenantId);
         Assert.All(await verify.TransferLotAllocations.ToArrayAsync(TestContext.Current.CancellationToken), a => Assert.Null(a.ReceivedQuantityBase));

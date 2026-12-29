@@ -1,5 +1,13 @@
 # RFA2 · Validación conductual y persistencia
 
+## Fase 04 · Continuación focal de Transferencias
+
+- Base `a32bbd92` más diff local. PASS compilación API Release y tipos/build de la SPA. PostgreSQL 18 aislado PASS 8/8 entre ejecuciones focales de `TransferPersistenceTests` y `CashTransferPersistenceTests`.
+- Productos PASS: envío real e idempotente, exceso rechazado sin escrituras, recepción parcial, observación persistida y motivo obligatorio para la excepción Owner. Efectivo PASS: conteo discrepante ligado a caja y operador, inmutable y sin abono previo, resolución exclusiva Owner y arqueo con S/ 47.25 realmente liquidados.
+- El trigger de historial anterior rechazó la primera incidencia con `23514`. Se corrigió en la migración pendiente para admitir un único registro de diferencia y conservar un único cierre inmutable.
+- DEV 64→65 aplicado tras restaurar el respaldo y ensayar 64→65→64. Las huellas de 70 tablas operativas coincidieron con DEV. PostgreSQL 5434 VerifyFull, RLS forzado y UPDATE limitado a columnas nuevas de historial. El rollback se detiene si existe nuevo historial dependiente.
+- Arranque con `backend/tools/start-dev.ps1`. API SHA-256 `E6887A7D7BC990AB8C188857BC0E096E3679D1E739BBF2C244258BE345DD72D4`. SPA `index-BRCm8ORx.js`, módulo `transfers-CG6HWF2K.js` y SW coinciden byte a byte con `frontend/dist`. Readiness y CSRF 200, sesión anónima 401. Rutas Productos/Efectivo presentes en el contrato servido. Chrome y aceptación Owner NOT_RUN. Excel diferido.
+
 ## Fase 04 · Corrección urgente de Transferencias
 
 - HEAD `4ee1dc1c` más diff focal. Las consultas de origen y caja esperan un contexto válido; ambos modos comparten cabecera, pestañas y filtro compacto. Se quitó el breadcrumb de Efectivo.
